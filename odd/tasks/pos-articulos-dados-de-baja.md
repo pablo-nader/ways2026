@@ -24,7 +24,7 @@ No schema change. RDD off. Delivery: `single-pr` (~300 lines forecast).
 
 ## Tasks
 - [x] T1 — Backend: filter + error code, integration tests. Route: delegated (writer trigger).
-- [ ] T2 — Web: modal in `Pos.tsx`, Vitest. Route: delegated, same writer.
+- [x] T2 — Web: modal in `Pos.tsx`, Vitest. Route: delegated, same writer.
 - [ ] T3 — POS release is a separate owner decision (needs `pos-v*` tag).
 
 ## Checks
@@ -37,3 +37,9 @@ this machine at writing time, they run in CI.
   `no_encontrado`, another tenant's inactive article stays `no_encontrado`, `soloVendibles` excludes inactive while the
   plain listing and `soloVendibles&incluirNoVendibles` include it) compile but were NOT run: no Docker here, they run in CI.
   Backend mutation evidence is pending CI.
+- T2: `npx vitest run src/pos src/paginas/Pos.test.tsx` 41 files / 1863 tests passed; `npx tsc -b --noEmit` clean;
+  `npm run lint` no errors (only pre-existing warnings). Mutation proofs (red, then reverted): dropping the scanner-read
+  flag fails the burst and "plain Enter after read" tests; dropping `evento.repeat` fails the held-Enter test; ignoring
+  space keyup fails the space test; using the raw entry instead of the code fails `3*999`; removing
+  `avisoDeCodigo !== null` from `cajaDeEscritorioOcupada` fails the F2/F9 test; changing the 404
+  branch fails the five modal tests.

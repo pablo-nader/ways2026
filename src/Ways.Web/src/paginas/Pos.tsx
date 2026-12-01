@@ -113,6 +113,7 @@ import { ModalCuentaCorrientePos } from '../componentes/ModalCuentaCorrientePos'
 import { ModalAltaRapidaDeCliente } from '../pos/ModalAltaRapidaDeCliente'
 import { altaRapidaDeClienteDisponible } from '../pos/altaRapidaDeCliente'
 import { devolucionDisponible } from '../pos/devolucion'
+import { ModalAvisoDeCodigo } from '../pos/ModalAvisoDeCodigo'
 import { ModalDeDevolucion } from '../pos/ModalDeDevolucion'
 import type { PagoACuentaRegistrado } from '../componentes/ModalCuentaCorrientePos'
 import { SelectorConBusqueda, type OpcionDeSelector } from '../componentes/SelectorConBusqueda'
@@ -143,6 +144,7 @@ import {
   resolverAtajoOffline,
   resolverEscaneoOffline,
   resolverPreviaOffline,
+  separarPrefijoYCodigo,
   todasLasLineasTienenPrecioOffline,
 } from '../pos/instantaneaOffline'
 import { guardarTurnoConfirmadoLocal, leerTurnoConfirmadoLocal, LIMITE_DE_ESPERA_DEL_TURNO_MS } from '../pos/turnoConfirmadoLocal'
@@ -886,6 +888,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   const [entradaEscaneo, setEntradaEscaneo] = useState('')
   const [escaneando, setEscaneando] = useState(false)
   const [errorEscaneo, setErrorEscaneo] = useState('')
+  // Un código que no cargó nada (inexistente, dado de baja o ausente de la copia local) se avisa con un modal, no con el banner.
+  const [avisoDeCodigo, setAvisoDeCodigo] = useState<{ titulo: string; mensaje: string } | null>(null)
   const tokenEscaneoRef = useRef(0)
   const inputEscaneoRef = useRef<HTMLInputElement>(null)
   // Gatillos EXPLÍCITOS de foco (escaneo exitoso, cerrar/agregar del buscador) — el efecto que lo
@@ -2201,7 +2205,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   // arriba tiene un modal abierto (o una escritura propia en vuelo — ninguno de los dos limpia
   // `pasoRetiro`/`pasoCierre` hasta que la operación termina), la pantalla de venta entera queda
   // tan inerte como durante el propio checkout — se suma a `pantallaCobroInerte` más abajo.
-  const cajaDeEscritorioOcupada = pasoRetiro !== null || pasoCierre !== null || devolucionAbierta
+  const cajaDeEscritorioOcupada = pasoRetiro !== null || pasoCierre !== null || devolucionAbierta || avisoDeCodigo !== null
 
   const ventaEnCurso =
     lineas.length > 0 || cobrando || confirmandoCobro || ventaFinalizada !== null || cajaDeEscritorioOcupada
@@ -2872,13 +2876,28 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
           focoPendienteRef.current = true
           return
         }
-        setErrorEscaneo(conAvisoDeCombos('Sin conexión: no se encontró ese código en la última instantánea local.'))
+        setEntradaEscaneo('')
+        setAvisoDeCodigo({
+          titulo: 'Código no encontrado',
+          mensaje: conAvisoDeCombos('Sin conexión: no se encontró ese código en la última instantánea local.'),
+        })
         return
       }
 
       // El importe que tipeó el cajero no es válido: el texto del servidor habla de punto decimal y acá la coma también vale.
       if (e instanceof ErrorApi && e.codigo === 'importe_invalido') {
         setErrorEscaneo(MENSAJE_DE_IMPORTE_INVALIDO)
+        return
+      }
+
+      if (e instanceof ErrorApi && e.estado === 404) {
+        const dadoDeBaja = e.codigo === 'articulo_dado_de_baja'
+        const codigo = separarPrefijoYCodigo(entrada)?.codigo ?? entrada
+        setEntradaEscaneo('')
+        setAvisoDeCodigo({
+          titulo: dadoDeBaja ? 'Artículo dado de baja' : 'Código inexistente',
+          mensaje: conAvisoDeCombos(dadoDeBaja ? e.message : `El código ${codigo} no existe.`),
+        })
         return
       }
 
@@ -5170,6 +5189,18 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
 
       {comboPorElegir && !modoPresupuesto && (
         <SelectorDeMiembrosDeCombo combo={comboPorElegir.combo} onConfirmar={confirmarMiembrosDeCombo} onCancelar={cancelarMiembrosDeCombo} />
+      )}
+
+      {avisoDeCodigo && (
+        <ModalAvisoDeCodigo
+          titulo={avisoDeCodigo.titulo}
+          mensaje={avisoDeCodigo.mensaje}
+          restaurarFoco={buscadorAbierto || modalDeCombosAbierto}
+          onCerrar={() => {
+            setAvisoDeCodigo(null)
+            pedirFocoEnElCodigo()
+          }}
+        />
       )}
 
       {devolucionAbierta && !modoPresupuesto && puntoVentaSeleccionada && (
