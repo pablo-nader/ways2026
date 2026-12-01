@@ -41,5 +41,8 @@ this machine at writing time, they run in CI.
   `npm run lint` no errors (only pre-existing warnings). Mutation proofs (red, then reverted): dropping the scanner-read
   flag fails the burst and "plain Enter after read" tests; dropping `evento.repeat` fails the held-Enter test; ignoring
   space keyup fails the space test; using the raw entry instead of the code fails `3*999`; removing
-  `avisoDeCodigo !== null` from `cajaDeEscritorioOcupada` fails the F2/F9 test; changing the 404
+  `avisoDeCodigo !== null` from `cajaDeEscritorioOcupada` fails the F2/scanner test; changing the 404
   branch fails the five modal tests.
+- Judgment Day: APPROVED in round 0 (no severe findings). Info rows: F9 half of a test title was unproven (removed);
+  an article removed with "Dar de baja" (soft delete) still answers as a code that does not exist, because its code can
+  be reused; an article deactivated after the last sync keeps selling from the local copy until the next one.

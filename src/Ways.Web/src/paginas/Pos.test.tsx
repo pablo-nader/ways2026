@@ -964,7 +964,7 @@ describe('Pos — escaneo', () => {
     expect(await screen.findByText('Coca Cola 1L')).toBeInTheDocument()
   })
 
-  it('con el aviso abierto F2 no abre el buscador y F9 no hace nada; una lectura del escáner no lo cierra ni agrega nada', async () => {
+  it('con el aviso abierto F2 no abre el buscador; una lectura del escáner no lo cierra ni agrega nada', async () => {
     apiGetMock.mockImplementation((ruta: string) => {
       if (ruta === '/clientes') {
         const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
@@ -982,7 +982,6 @@ describe('Pos — escaneo', () => {
     await screen.findByRole('alertdialog', { name: 'Código inexistente' })
 
     fireEvent.keyDown(document, { key: 'F2' })
-    fireEvent.keyDown(document, { key: 'F9' })
     await userEvent.keyboard('7790001234567{Enter}')
 
     expect(screen.queryByRole('dialog', { name: 'Buscar artículo' })).not.toBeInTheDocument()
