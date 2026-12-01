@@ -112,8 +112,8 @@ public class ArticulosNoVendiblesTests(WaysApiFixture fixture) : IClassFixture<W
 
     // ---- escaneo y búsqueda -----------------------------------------------------------------------
 
-    /// <summary>Por código interno y por código de barras: el vendible resuelve y el no vendible da 404, que es lo
-    /// mismo que un código que no existe (no se revela que el artículo existe).</summary>
+    /// <summary>Por código interno y por código de barras: el vendible resuelve y el de uso interno da 404
+    /// <c>no_encontrado</c>, igual que un código que no existe.</summary>
     [Fact]
     public async Task ElEscaneoNoResuelveUnArticuloNoVendiblePorCodigoInternoNiPorCodigoDeBarras()
     {
@@ -135,6 +135,8 @@ public class ArticulosNoVendiblesTests(WaysApiFixture fixture) : IClassFixture<W
             var respuesta = await ctx.Admin.GetAsync($"/api/articulos/escaneo?entrada={entrada}");
 
             Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+            var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("no_encontrado", problema.GetProperty("codigo").GetString());
         }
     }
 
@@ -159,22 +161,43 @@ public class ArticulosNoVendiblesTests(WaysApiFixture fixture) : IClassFixture<W
         }
     }
 
-    /// <summary>El parámetro no abre más que la vendibilidad: un artículo inactivo sigue sin resolverse.</summary>
+    /// <summary>El parámetro no abre más que la vendibilidad: un artículo inactivo sigue sin resolverse y se dice dado de
+    /// baja, sea de uso interno o no, con o sin el parámetro. Uno activo de uso interno sigue siendo <c>no_encontrado</c>.</summary>
     [Fact]
-    public async Task ElEscaneoConIncluirNoVendiblesSigueExigiendoQueElArticuloEsteActivo()
+    public async Task ElEscaneoDeUnArticuloInactivoDiceQueEstaDadoDeBajaAunConIncluirNoVendibles()
     {
-        var ctx = await apoyo.PrepararAsync(nameof(ElEscaneoConIncluirNoVendiblesSigueExigiendoQueElArticuloEsteActivo), ModoPuntoVenta.Web);
-        var inactivo = await apoyo.ArticuloAsync(ctx, "inactivo interno", 1000m, disponibleVenta: false);
-        await MarcarAsync(ctx, inactivo, "4833");
+        var ctx = await apoyo.PrepararAsync(nameof(ElEscaneoDeUnArticuloInactivoDiceQueEstaDadoDeBajaAunConIncluirNoVendibles), ModoPuntoVenta.Web);
+        var inactivoInterno = await apoyo.ArticuloAsync(ctx, "inactivo interno", 1000m, disponibleVenta: false);
+        var inactivoVendible = await apoyo.ArticuloAsync(ctx, "inactivo vendible", 1000m);
+        var internoActivo = await apoyo.ArticuloAsync(ctx, "interno activo", 1000m, disponibleVenta: false);
+        await MarcarAsync(ctx, inactivoInterno, "4833", "7791234500042");
+        await MarcarAsync(ctx, inactivoVendible, "4834", "7791234500059");
+        await MarcarAsync(ctx, internoActivo, "4835");
         await using (var db = apoyo.Db(ctx.IdTenant))
         {
-            (await db.Articulos.SingleAsync(a => a.Id == inactivo)).Activo = false;
+            foreach (var id in new[] { inactivoInterno, inactivoVendible })
+            {
+                (await db.Articulos.SingleAsync(a => a.Id == id)).Activo = false;
+            }
+
             await db.SaveChangesAsync();
         }
 
-        var respuesta = await ctx.Admin.GetAsync("/api/articulos/escaneo?entrada=4833&incluirNoVendibles=true");
+        async Task<string?> CodigoDeErrorAsync(string entrada, string consulta)
+        {
+            var respuesta = await ctx.Admin.GetAsync($"/api/articulos/escaneo?entrada={entrada}{consulta}");
+            Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
 
-        Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+            return (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString();
+        }
+
+        foreach (var entrada in new[] { "4833", "7791234500042", "4834", "7791234500059" })
+        {
+            Assert.Equal("articulo_dado_de_baja", await CodigoDeErrorAsync(entrada, string.Empty));
+            Assert.Equal("articulo_dado_de_baja", await CodigoDeErrorAsync(entrada, "&incluirNoVendibles=true"));
+        }
+
+        Assert.Equal("no_encontrado", await CodigoDeErrorAsync("4835", string.Empty));
     }
 
     /// <summary>La búsqueda de la caja pide <c>soloVendibles=true</c> y no ve el artículo; sin el parámetro (compras,
@@ -196,6 +219,32 @@ public class ArticulosNoVendiblesTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.Equal([sano], await BuscarAsync("&soloVendibles=true"));
         Assert.Equal([sano, interno], await BuscarAsync(string.Empty));
         Assert.Equal([sano, interno], await BuscarAsync("&soloVendibles=false"));
+    }
+
+    /// <summary>Un artículo dado de baja tampoco sale en la búsqueda de la caja, pero sí en el listado sin el parámetro y
+    /// con <c>soloVendibles=true&amp;incluirNoVendibles=true</c> (devoluciones). Mata el <c>Activo</c> del filtro.</summary>
+    [Fact]
+    public async Task LaBusquedaDeLaCajaOmiteLosArticulosDadosDeBaja()
+    {
+        var ctx = await apoyo.PrepararAsync(nameof(LaBusquedaDeLaCajaOmiteLosArticulosDadosDeBaja), ModoPuntoVenta.Web);
+        var vivo = await apoyo.ArticuloAsync(ctx, "jabon vivo", 1000m);
+        var dadoDeBaja = await apoyo.ArticuloAsync(ctx, "jabon baja", 1000m);
+        await using (var db = apoyo.Db(ctx.IdTenant))
+        {
+            (await db.Articulos.SingleAsync(a => a.Id == dadoDeBaja)).Activo = false;
+            await db.SaveChangesAsync();
+        }
+
+        async Task<List<int>> BuscarAsync(string consulta)
+        {
+            var pagina = await ctx.Admin.GetFromJsonAsync<JsonElement>($"/api/articulos?busqueda=jabon{consulta}", OpcionesJson);
+
+            return [.. pagina.GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetInt32()).Order()];
+        }
+
+        Assert.Equal([vivo], await BuscarAsync("&soloVendibles=true"));
+        Assert.Equal([vivo, dadoDeBaja], await BuscarAsync(string.Empty));
+        Assert.Equal([vivo, dadoDeBaja], await BuscarAsync("&soloVendibles=true&incluirNoVendibles=true"));
     }
 
     /// <summary>La búsqueda de una devolución manda <c>soloVendibles=true&amp;incluirNoVendibles=true</c> y ve también el

@@ -41,10 +41,10 @@ public record AtajoDeImporte(TeclaAtajo TeclaAtajo, int IdArticulo, string Codig
 /// distinto de <see cref="Articulos.ServicioDeArticulos"/> (ABM): acá no hay autorización de
 /// catálogo ni ciclo de vida de escritura, solo una lectura identity-only. Parsea con
 /// <see cref="ParserDeEscaneo"/> (pure) y corre UNA query contra <c>articulos</c>/
-/// <c>codigos_barra</c>, ambas ya filtradas por tenant (EF query filter); el artículo además
-/// exige <c>activo = true</c> (spec: "Inactive articulo is not resolved") y <c>disponible_venta = true</c> (un
-/// artículo de uso interno no se escanea para vender) — el código de barra
-/// no tiene baja lógica propia, su ciclo de vida es el soft-delete global.
+/// <c>codigos_barra</c>, ambas ya filtradas por tenant (EF query filter); el artículo no se
+/// resuelve si está dado de baja (404 <c>articulo_dado_de_baja</c>, con o sin <c>incluirNoVendibles</c>, para que el
+/// cajero sepa que el código existe) ni si es de uso interno (<c>disponible_venta = false</c>, 404 <c>no_encontrado</c>)
+/// — el código de barra no tiene baja lógica propia, su ciclo de vida es el soft-delete global.
 /// Con <c>incluirNoVendibles</c> el artículo de uso interno también se resuelve: es la salida de la devolución, que
 /// <c>ServicioDeVentas.EmitirAsync</c> exime de la regla de venta y que el back-office necesita para una nota de crédito.
 /// </summary>
@@ -57,21 +57,29 @@ public class ServicioDeEscaneo(IWaysDbContext db)
         var articulo = parseado.Objetivo switch
         {
             ObjetivoDeEscaneo.CodigoInterno => await db.Articulos
-                .Where(a => a.Activo && (incluirNoVendibles || a.DisponibleVenta) && a.CodigoInterno == parseado.Codigo)
+                .Where(a => a.CodigoInterno == parseado.Codigo)
                 .FirstOrDefaultAsync(ct),
 
             ObjetivoDeEscaneo.CodigoBarra => await (
                 from a in db.Articulos
                 join c in db.CodigosBarra on a.Id equals c.IdArticulo
-                where a.Activo && (incluirNoVendibles || a.DisponibleVenta) && c.Codigo == parseado.Codigo
+                where c.Codigo == parseado.Codigo
                 select a).FirstOrDefaultAsync(ct),
 
             _ => null
         };
 
-        if (articulo is null)
+        if (articulo is not null && !articulo.Activo)
         {
-            throw ErrorDominio.NoEncontrado($"No se encontró un artículo activo para el código {parseado.Codigo}.");
+            throw new ErrorDominio(
+                "articulo_dado_de_baja",
+                $"El artículo {articulo.Nombre} ({articulo.CodigoInterno}) está dado de baja.",
+                404);
+        }
+
+        if (articulo is null || (!articulo.DisponibleVenta && !incluirNoVendibles))
+        {
+            throw ErrorDominio.NoEncontrado($"No se encontró un artículo vendible para el código {parseado.Codigo}.");
         }
 
         var (cantidad, importe) = articulo.UnidadVenta == UnidadVenta.Importe
