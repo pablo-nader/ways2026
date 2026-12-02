@@ -217,17 +217,25 @@ public class EscaneoEndpointsTests(WaysApiFixture fixture) : IClassFixture<WaysA
         Assert.Equal("COD-2", respuesta.CodigoInterno);
     }
 
+    /// <summary>El artículo dado de baja no se resuelve, pero el 404 lo distingue de un código inexistente: el cajero
+    /// tiene que saber que el código existe. Por código interno y por código de barras.</summary>
     [Fact]
-    public async Task UnArticuloInactivoNoResuelve()
+    public async Task UnArticuloInactivoNoResuelveYElErrorDiceQueEstaDadoDeBaja()
     {
         var (idTenant, idArea, idAlicuotaIva, mailAdmin, passwordAdmin) =
-            await AprovisionarTenantAsync(nameof(UnArticuloInactivoNoResuelve));
-        await SembrarArticuloAsync(idTenant, idArea, idAlicuotaIva, "Descontinuado", "99", activo: false);
+            await AprovisionarTenantAsync(nameof(UnArticuloInactivoNoResuelveYElErrorDiceQueEstaDadoDeBaja));
+        await SembrarArticuloAsync(idTenant, idArea, idAlicuotaIva, "Descontinuado", "99", activo: false, codigoBarra: "7790001119999");
         using var admin = await ClienteLogueadoAsync(mailAdmin, passwordAdmin);
 
-        var respuesta = await admin.GetAsync("/api/articulos/escaneo?entrada=99");
+        foreach (var entrada in new[] { "99", "7790001119999" })
+        {
+            var respuesta = await admin.GetAsync($"/api/articulos/escaneo?entrada={entrada}");
 
-        Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+            var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("articulo_dado_de_baja", problema.GetProperty("codigo").GetString());
+            Assert.Contains("Descontinuado (99)", problema.GetProperty("title").GetString());
+        }
     }
 
     [Fact]
@@ -281,6 +289,29 @@ public class EscaneoEndpointsTests(WaysApiFixture fixture) : IClassFixture<WaysA
 
         Assert.Equal(HttpStatusCode.NotFound, respuestaCodigoInterno.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, respuestaCodigoBarra.StatusCode);
+    }
+
+    /// <summary>Un artículo dado de baja de otro tenant no se revela: sigue siendo <c>no_encontrado</c>.</summary>
+    [Fact]
+    public async Task UnArticuloInactivoDeOtroTenantEsNoEncontrado()
+    {
+        var (idTenantA, idAreaA, idAlicuotaIvaA, _, _) =
+            await AprovisionarTenantAsync(nameof(UnArticuloInactivoDeOtroTenantEsNoEncontrado) + "-A");
+        await SembrarArticuloAsync(
+            idTenantA, idAreaA, idAlicuotaIvaA, "Baja ajena", "78", activo: false, codigoBarra: "7790009998888");
+
+        var (_, _, _, mailAdminB, passwordAdminB) =
+            await AprovisionarTenantAsync(nameof(UnArticuloInactivoDeOtroTenantEsNoEncontrado) + "-B");
+        using var adminB = await ClienteLogueadoAsync(mailAdminB, passwordAdminB);
+
+        foreach (var entrada in new[] { "78", "7790009998888" })
+        {
+            var respuesta = await adminB.GetAsync($"/api/articulos/escaneo?entrada={entrada}");
+
+            Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+            var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("no_encontrado", problema.GetProperty("codigo").GetString());
+        }
     }
 
     /// <summary>Solo entran los artículos por importe, vivos, a la venta y con tecla; el orden es el de la tecla y no el de alta.</summary>

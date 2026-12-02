@@ -195,7 +195,7 @@ export function parsearEntradaDeEscaneoOffline(entradaCruda: string): EntradaDeE
 
 /** Texto antes del `*` (`null` si la entrada no trae `*`; vacío si estaba solo) y código, ambos recortados. `null` cuando la entrada
  * o el código quedan vacíos. */
-function separarPrefijoYCodigo(entradaCruda: string): { prefijo: string | null; codigo: string } | null {
+export function separarPrefijoYCodigo(entradaCruda: string): { prefijo: string | null; codigo: string } | null {
   const texto = entradaCruda.trim()
   if (texto === '') return null
 

@@ -84,7 +84,8 @@ public class ServicioDeArticulos(
     /// artículos que tengan, para ese proveedor, un código vivo igual (sin distinguir mayúsculas) al
     /// término buscado, los lista primero y expone ese código en
     /// <see cref="ArticuloListado.CodigoProveedor"/>. Un proveedor dado de baja no coincide por código.</param>
-    /// <param name="soloVendibles"><c>true</c> deja afuera los artículos que no están disponibles a la venta
+    /// <param name="soloVendibles"><c>true</c> deja afuera los artículos dados de baja
+    /// (<see cref="Articulo.Activo"/>) y los que no están disponibles a la venta
     /// (<see cref="Articulo.DisponibleVenta"/>): es el filtro de la búsqueda que usa la caja. Los listados de compras y
     /// del back-office no lo mandan y los ven a todos.</param>
     public async Task<PaginaDe<ArticuloListado>> ListarAsync(
@@ -107,7 +108,7 @@ public class ServicioDeArticulos(
 
         if (soloVendibles)
         {
-            query = query.Where(a => a.DisponibleVenta);
+            query = query.Where(a => a.Activo && a.DisponibleVenta);
         }
 
         if (incluirEliminados)

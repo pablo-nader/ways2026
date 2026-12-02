@@ -30,7 +30,7 @@ public static class ArticulosEndpoints
             // Con busqueda, suma (y lista primero) los artículos cuyo código de ESE proveedor
             // coincide exacto con el término; sin busqueda no tiene efecto.
             int? idProveedor,
-            // Búsqueda de la caja: deja afuera los artículos que no están disponibles a la venta.
+            // Búsqueda de la caja: deja afuera los artículos dados de baja y los no disponibles a la venta.
             bool? soloVendibles,
             // Anula soloVendibles: la búsqueda de una devolución también ve el artículo de uso interno.
             bool? incluirNoVendibles,
@@ -41,7 +41,7 @@ public static class ArticulosEndpoints
                 (soloVendibles ?? false) && !(incluirNoVendibles ?? false), ct))
         .WithSummary(
             "Lista artículos con búsqueda, filtros de disponibilidad/área/categoría/marca y paginado. Con soloVendibles "
-            + "deja afuera los artículos no disponibles a la venta (la búsqueda de la caja), salvo que se pida "
+            + "deja afuera los artículos dados de baja y los no disponibles a la venta (la búsqueda de la caja), salvo que se pida "
             + "incluirNoVendibles=true (devoluciones).");
 
         // stage-5-pos-ventas (Slice 2, task 2.9, design: API Surface): resolución de escaneo
@@ -50,8 +50,9 @@ public static class ArticulosEndpoints
         grupo.MapGet("/escaneo", (ServicioDeEscaneo servicio, string entrada, bool? incluirNoVendibles, CancellationToken ct) =>
             servicio.ResolverAsync(entrada, incluirNoVendibles ?? false, ct))
         .WithSummary(
-            "Resuelve un código escaneado (codigo_interno o codigos_barra) a su artículo vendible. Con "
-            + "incluirNoVendibles=true también resuelve uno de uso interno (devoluciones).");
+            "Resuelve un código escaneado (codigo_interno o codigos_barra) a su artículo vendible. Un "
+            + "artículo dado de baja responde 404 articulo_dado_de_baja. Con incluirNoVendibles=true también resuelve "
+            + "uno de uso interno (devoluciones).");
 
         grupo.MapGet("/atajos-de-importe", (ServicioDeEscaneo servicio, CancellationToken ct) =>
             servicio.ListarAtajosDeImporteAsync(ct))

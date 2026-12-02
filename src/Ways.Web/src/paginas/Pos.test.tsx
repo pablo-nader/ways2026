@@ -862,7 +862,11 @@ describe('Pos — escaneo', () => {
     expect(entrada).toHaveValue('')
   })
 
-  it('un código no encontrado muestra un error y no agrega ninguna línea', async () => {
+  /**
+   * Cláusula bajo prueba: un 404 del escaneo abre el aviso modal y limpia el input (no queda banner). Mutación: volver al
+   * `setErrorEscaneo(e.message)` para el 404 deja el texto en el banner y sin diálogo.
+   */
+  it('un código no encontrado abre el aviso, limpia el input y no agrega ninguna línea', async () => {
     apiGetMock.mockImplementation((ruta: string) => {
       if (ruta === '/clientes') {
         const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
@@ -880,8 +884,130 @@ describe('Pos — escaneo', () => {
     await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
     await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
 
-    expect(await screen.findByText('No se encontró un artículo activo para el código 999.')).toBeInTheDocument()
+    const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+    expect(within(aviso).getByText('El código 999 no existe.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Código escaneado')).toHaveValue('')
+    expect(screen.queryByText('No se encontró un artículo activo para el código 999.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('Escaneá o tipeá un código para empezar la venta.')).toBeInTheDocument()
+  })
+
+  it('con un prefijo de cantidad el aviso nombra solo el código (3*999 dice 999)', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/clientes') {
+        const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
+        return Promise.resolve(pagina)
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=')) {
+        return Promise.reject(new ErrorApi(404, 'no_encontrado', 'No se encontró un artículo vendible para el código 999.'))
+      }
+      return rutaBaseDePos(ruta) ?? Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderPos()
+    await esperarAlConsumidorFinal()
+
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '3*999')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+
+    const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+    expect(within(aviso).getByText('El código 999 no existe.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Código escaneado')).toHaveValue('')
+  })
+
+  it('un artículo dado de baja abre el aviso con el mensaje del servidor, limpia el input y no agrega ninguna línea', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/clientes') {
+        const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
+        return Promise.resolve(pagina)
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=')) {
+        return Promise.reject(new ErrorApi(404, 'articulo_dado_de_baja', 'El artículo Descontinuado (99) está dado de baja.'))
+      }
+      return rutaBaseDePos(ruta) ?? Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderPos()
+    await esperarAlConsumidorFinal()
+
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '99')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+
+    const aviso = await screen.findByRole('alertdialog', { name: 'Artículo dado de baja' })
+    expect(within(aviso).getByText('El artículo Descontinuado (99) está dado de baja.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Código escaneado')).toHaveValue('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Escaneá o tipeá un código para empezar la venta.')).toBeInTheDocument()
+  })
+
+  it('al aceptar el aviso el foco vuelve al input de código y un escaneo siguiente se agrega', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/clientes') {
+        const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
+        return Promise.resolve(pagina)
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=999')) {
+        return Promise.reject(new ErrorApi(404, 'no_encontrado', 'No se encontró un artículo vendible para el código 999.'))
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=')) return Promise.resolve(articuloEscaneadoFixture())
+      return rutaBaseDePos(ruta) ?? Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderPos()
+    await esperarAlConsumidorFinal()
+
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+    const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+    await userEvent.click(within(aviso).getByRole('button', { name: 'Aceptar' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Código escaneado')).toHaveFocus())
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '7790001234567')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+    expect(await screen.findByText('Coca Cola 1L')).toBeInTheDocument()
+  })
+
+  it('con el aviso abierto F2 no abre el buscador; una lectura del escáner no lo cierra ni agrega nada', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/clientes') {
+        const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
+        return Promise.resolve(pagina)
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=')) {
+        return Promise.reject(new ErrorApi(404, 'no_encontrado', 'No se encontró un artículo vendible para el código 999.'))
+      }
+      return rutaBaseDePos(ruta) ?? Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderPos()
+    await esperarAlConsumidorFinal()
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+    await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+
+    fireEvent.keyDown(document, { key: 'F2' })
+    await userEvent.keyboard('7790001234567{Enter}')
+
+    expect(screen.queryByRole('dialog', { name: 'Buscar artículo' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: 'Código inexistente' })).toBeInTheDocument()
+    expect(apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/articulos/escaneo'))).toHaveLength(1)
+    expect(screen.getByLabelText('Código escaneado')).toHaveValue('')
+  })
+
+  it('un 500 del escaneo sigue siendo un banner con el texto del servidor y deja el código en el input', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/clientes') {
+        const pagina: PaginaDe<ClienteListado> = { items: [consumidorFinal], total: 1, pagina: 1, tamanio: 25 }
+        return Promise.resolve(pagina)
+      }
+      if (ruta.startsWith('/articulos/escaneo?entrada=')) return Promise.reject(new ErrorApi(500, 'error_interno', 'Falló el servidor.'))
+      return rutaBaseDePos(ruta) ?? Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderPos()
+    await esperarAlConsumidorFinal()
+
+    await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+
+    expect(await screen.findByText('Falló el servidor.')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Código escaneado')).toHaveValue('999')
   })
 })
 
@@ -1775,7 +1901,7 @@ describe('Pos — checkout', () => {
         return Promise.resolve(pagina)
       }
       if (ruta.startsWith('/articulos/escaneo?entrada=999')) {
-        return Promise.reject(new ErrorApi(404, 'no_encontrado', 'No se encontró un artículo activo para el código 999.'))
+        return Promise.reject(new ErrorApi(500, 'error_interno', 'Falló el servidor.'))
       }
       if (ruta.startsWith('/articulos/escaneo?entrada=')) return Promise.resolve(articuloEscaneadoFixture())
       if (ruta === '/catalogos/medios-pago') return Promise.resolve<MedioPagoListado[]>([medioEfectivo, medioTarjeta, medioCuentaCorriente])
@@ -1788,7 +1914,7 @@ describe('Pos — checkout', () => {
 
     await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
     await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
-    expect(await screen.findByText('No se encontró un artículo activo para el código 999.')).toBeInTheDocument()
+    expect(await screen.findByText('Falló el servidor.')).toBeInTheDocument()
 
     await userEvent.clear(screen.getByLabelText('Código escaneado'))
     await userEvent.type(screen.getByLabelText('Código escaneado'), '7790001234567')
@@ -1803,7 +1929,7 @@ describe('Pos — checkout', () => {
     await userEvent.click(screen.getByRole('button', { name: /Cobrar/ }))
     await screen.findByRole('dialog', { name: 'Venta finalizada' })
 
-    expect(screen.queryByText('No se encontró un artículo activo para el código 999.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Falló el servidor.')).not.toBeInTheDocument()
   })
 
   it('doble click en Cobrar dispara exactamente un POST', async () => {
@@ -7437,11 +7563,13 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await userEvent.type(screen.getByLabelText('Código escaneado'), '9999999999999')
       await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
 
-      expect(await screen.findByText('Sin conexión: no se encontró ese código en la última instantánea local.')).toBeInTheDocument()
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código no encontrado' })
+      expect(within(aviso).getByText('Sin conexión: no se encontró ese código en la última instantánea local.')).toBeInTheDocument()
+      expect(screen.getByLabelText('Código escaneado')).toHaveValue('')
       expect(screen.getByText('Escaneá o tipeá un código para empezar la venta.')).toBeInTheDocument()
     })
 
-    it('fuera de la instantánea, un ErrorApi real (404) se muestra tal cual — nunca como "sin conexión"', async () => {
+    it('fuera de la instantánea, un ErrorApi real (404) abre el aviso de código inexistente — nunca el de "sin conexión"', async () => {
       await prepararAlmacenOffline()
       mockearApiGet((ruta) => {
         if (ruta.startsWith('/articulos/escaneo')) {
@@ -7454,7 +7582,8 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await userEvent.type(screen.getByLabelText('Código escaneado'), '9999999999999')
       await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
 
-      expect(await screen.findByText('No se encontró un artículo activo para el código 9999999999999.')).toBeInTheDocument()
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+      expect(within(aviso).getByText('El código 9999999999999 no existe.')).toBeInTheDocument()
       expect(screen.queryByText('Sin conexión: no se encontró ese código en la última instantánea local.')).not.toBeInTheDocument()
     })
 
@@ -9484,8 +9613,9 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
 
       await tipearYAgregar('C7')
 
-      expect(await screen.findByText('No existe un artículo con ese código. No se pudieron leer los combos.')).toBeInTheDocument()
-      expect(codigo).toHaveValue('C7')
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+      expect(within(aviso).getByText('El código C7 no existe. No se pudieron leer los combos.')).toBeInTheDocument()
+      expect(codigo).toHaveValue('')
     })
 
     it('un artículo que no existe, con los combos bien leídos, NO dice que no se pudieron leer', async () => {
@@ -9497,7 +9627,9 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
 
       await tipearYAgregar('C12')
 
-      expect(await screen.findByText('No existe un artículo con ese código.')).toBeInTheDocument()
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+      expect(within(aviso).getByText('El código C12 no existe.')).toBeInTheDocument()
+      expect(within(aviso).queryByText(/No se pudieron leer los combos/)).not.toBeInTheDocument()
     })
 
     it.each(['C012', 'C001', 'c0'])('%s no es un código de combo: va directo al artículo (puede estar codificado con ceros) y no lee combos', async (tipeado) => {
@@ -9758,7 +9890,7 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
       expect(listas()).toHaveLength(1)
 
       await tipearYAgregar('C99')
-      await screen.findByText('No existe.')
+      await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Código inexistente' })).getByRole('button', { name: 'Aceptar' }))
       expect(listas()).toHaveLength(2)
 
       await userEvent.clear(codigo)
@@ -10064,10 +10196,12 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
       await montarConInstantanea([comboLocal()])
 
       await tipearYAgregar('C13')
-      expect(await screen.findByText(NO_EXISTE_EL_ARTICULO)).toBeInTheDocument()
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+      expect(within(aviso).getByText('El código C13 no existe.')).toBeInTheDocument()
       expect(llamadasGet('/combos').filter((c) => c[0] === '/combos')).toHaveLength(1)
       expect(llamadasGet('/articulos/escaneo')).toHaveLength(1)
-
+      await userEvent.click(within(aviso).getByRole('button', { name: 'Aceptar' }))
+      await userEvent.type(screen.getByLabelText('Código escaneado'), 'C13')
       await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
       await waitFor(() => expect(llamadasGet('/articulos/escaneo')).toHaveLength(2))
 
@@ -10078,12 +10212,14 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
       mockearCombos({ escaneo: sinArticuloC13 })
       await montarConInstantanea([comboLocal()])
       await tipearYAgregar('C13')
-      await waitFor(() => expect(llamadasGet('/articulos/escaneo')).toHaveLength(1))
+      const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+      expect(llamadasGet('/articulos/escaneo')).toHaveLength(1)
+      await userEvent.click(within(aviso).getByRole('button', { name: 'Aceptar' }))
 
       await userEvent.click(screen.getByRole('button', { name: 'Buscar combo' }))
       await userEvent.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+      await tipearYAgregar('C13')
 
       await waitFor(() => expect(llamadasGet('/articulos/escaneo')).toHaveLength(2))
       expect(llamadasGet('/combos').filter((c) => c[0] === '/combos')).toHaveLength(2)
@@ -10127,7 +10263,8 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
 
         await agregarYVencerElTope()
 
-        expect(await screen.findByText(`${NO_EXISTE_EL_ARTICULO} No se pudieron leer los combos.`)).toBeInTheDocument()
+        const aviso = await screen.findByRole('alertdialog', { name: 'Código inexistente' })
+        expect(within(aviso).getByText('El código C13 no existe. No se pudieron leer los combos.')).toBeInTheDocument()
       })
     })
 
@@ -10184,7 +10321,8 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
 
         await tipearYAgregar('C9')
 
-        expect(await screen.findByText('Sin conexión: no se encontró ese código en la última instantánea local.')).toBeInTheDocument()
+        const aviso = await screen.findByRole('alertdialog', { name: 'Código no encontrado' })
+        expect(within(aviso).getByText('Sin conexión: no se encontró ese código en la última instantánea local.')).toBeInTheDocument()
         expect(llamadasGet('/combos')).toEqual([])
       })
 
