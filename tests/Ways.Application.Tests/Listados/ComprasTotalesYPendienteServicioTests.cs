@@ -112,6 +112,18 @@ public class ComprasTotalesYPendienteServicioTests : OrdenDeDocumentosBase
     }
 
     [Fact]
+    public async Task LaFilaTraeCuantosPagosAplicadosTieneSinContarLoPerdonadoNiLasAplicacionesLiberadas()
+    {
+        var (servicio, ids) = await PrepararAsync("compras-pagos-aplicados-fila");
+
+        var pagina = await servicio.ListarAsync(tamanio: 50);
+        var porId = pagina.Items.ToDictionary(i => i.Id);
+
+        Assert.Equal([1, 1, 1, 0, 0, 0, 0], ids.Select(id => porId[id].CantidadDePagos).ToArray());
+        Assert.Equal([1100m, 400m, 600m, 0m, 0m, 0m, 0m], ids.Select(id => porId[id].ImportePagado).ToArray());
+    }
+
+    [Fact]
     public async Task LosTotalesSumanTodoElConjuntoSinLasAnuladasYConLaNotaRestando()
     {
         var (servicio, _) = await PrepararAsync("compras-totales");

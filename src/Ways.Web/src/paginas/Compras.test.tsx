@@ -9,11 +9,26 @@ import type { CompraListada, PaginaDeCompras } from '../api/tipos'
 import type { ProveedorListado, SaldoDeProveedor, TipoComprobanteListado, UsuarioAutenticado } from '../api/tipos'
 
 const apiGetMock = vi.fn()
+const apiPostMock = vi.fn()
+
+vi.mock('../componentes/ModalDePagoDeCompra', () => ({
+  ModalDePagoDeCompra: (props: { idCompra: number; etiquetaDeLaCompra: string; saldoPendiente: number; onCerrar: () => void; onPagado: (r: unknown) => void }) => (
+    <div role="dialog" aria-label="Pagar compra">
+      <span>{`Pago de ${props.etiquetaDeLaCompra} (#${props.idCompra}) saldo ${props.saldoPendiente}`}</span>
+      <button type="button" onClick={() => props.onPagado({})}>
+        Registrar pago simulado
+      </button>
+      <button type="button" onClick={props.onCerrar}>
+        Cerrar pago simulado
+      </button>
+    </div>
+  ),
+}))
 
 vi.mock('../api/cliente', () => ({
   api: {
     get: (...args: unknown[]) => apiGetMock(...(args as [string])),
-    post: vi.fn(),
+    post: (...args: unknown[]) => apiPostMock(...(args as [string])),
     put: vi.fn(),
     delete: vi.fn(),
   },
@@ -104,6 +119,8 @@ function compraListadaFixture(sobrescribir: Partial<CompraListada> = {}): Compra
     nombreProveedor: 'Proveedor Uno SA',
     fechaComprobante: '2026-08-01',
     estadoPago: 'Pagada',
+    cantidadDePagos: 0,
+    importePagado: 0,
     ...sobrescribir,
   }
 }
@@ -149,6 +166,7 @@ function mockearRutasBase(sobrescribir?: (ruta: string) => Promise<unknown> | un
 
 beforeEach(() => {
   apiGetMock.mockReset()
+  apiPostMock.mockReset()
   usuarioActual = usuarioFixture()
 })
 
@@ -216,14 +234,14 @@ describe('Compras — listado', () => {
     expect(screen.queryByText('Inicio (redirigido)')).not.toBeInTheDocument()
   })
 
-  it('la grilla muestra "Fecha de carga" y "Fecha del comprobante" como columnas', async () => {
+  it('la grilla muestra una sola columna "Fecha" (la del comprobante) y ninguna "Fecha de carga"', async () => {
     mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture([compraListadaFixture()])) : undefined))
     renderCompras()
 
     await screen.findByText('0003-00012345')
-    expect(screen.getByRole('columnheader', { name: /Fecha de carga/ })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Fecha del comprobante' })).toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: /Fecha de recepción/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: /Fecha de carga/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: /Fecha del comprobante/ })).not.toBeInTheDocument()
     const fila = screen.getByRole('row', { name: /0003-00012345/ })
     expect(within(fila).getByText('01/08/2026')).toBeInTheDocument()
   })
@@ -238,10 +256,10 @@ describe('Compras — listado', () => {
 
     await screen.findByText('sin-fecha')
     const celdas = within(screen.getByRole('row', { name: /sin-fecha/ })).getAllByRole('cell')
-    expect(celdas[6].textContent).toBe('—')
+    expect(celdas[5].textContent).toBe('—')
   })
 
-  it('el estado de pago se ve como chip sin elegir proveedor: Pagado en verde, Pendiente en ámbar, guion en borrador', async () => {
+  it('el estado de pago se ve como chip sin elegir proveedor: Pagada en verde, Pendiente en ámbar, guion en borrador', async () => {
     mockearRutasBase((ruta) =>
       ruta.startsWith('/compras?')
         ? Promise.resolve(
@@ -256,7 +274,7 @@ describe('Compras — listado', () => {
     renderCompras()
 
     await screen.findByText('fila-paga')
-    const paga = within(screen.getByRole('row', { name: /fila-paga/ })).getByText('Pagado')
+    const paga = within(screen.getByRole('row', { name: /fila-paga/ })).getByText('Pagada')
     expect(paga).toHaveClass('badge', 'text-bg-success')
     const debe = within(screen.getByRole('row', { name: /fila-debe/ })).getByText('Pendiente')
     expect(debe).toHaveClass('badge', 'text-bg-warning')
@@ -275,8 +293,8 @@ describe('Compras — listado', () => {
     renderCompras()
 
     await screen.findByText('0003-00012345')
-    await waitFor(() => expect(within(screen.getByLabelText('Proveedor')).getAllByRole('option').length).toBeGreaterThan(1))
-    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await waitFor(() => expect(within(screen.getByLabelText('Filtrar por proveedor')).getAllByRole('option').length).toBeGreaterThan(1))
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por proveedor'), '1')
 
     await waitFor(() => expect(apiGetMock.mock.calls.some((c: unknown[]) => c[0] === '/proveedores/1/saldo')).toBe(true))
     expect(within(screen.getByRole('row', { name: /0003-00012345/ })).getByText('Pendiente')).toBeInTheDocument()
@@ -298,7 +316,7 @@ describe('Compras — listado', () => {
     renderCompras()
 
     await screen.findByText('0003-00012345')
-    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por proveedor'), '1')
 
     expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
     expect(screen.queryByText(/Saldo negativo/)).not.toBeInTheDocument()
@@ -319,7 +337,7 @@ describe('Compras — listado', () => {
     renderCompras()
 
     await screen.findByText('0003-00012345')
-    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por proveedor'), '1')
 
     expect(await screen.findByText('-$ 500,00')).toBeInTheDocument()
     expect(screen.getByText('Saldo a favor.')).toBeInTheDocument()
@@ -343,10 +361,10 @@ describe('Compras — listado', () => {
 
     const usuario = userEvent.setup()
     renderCompras()
-    await screen.findByLabelText('Estado')
+    await screen.findByLabelText('Filtrar por estado')
 
     // Dispara una segunda consulta (estado=Borrador) ANTES de que la primera (sin filtro) resuelva.
-    await usuario.selectOptions(screen.getByLabelText('Estado'), 'Borrador')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Borrador')
     expect(await screen.findByText('segunda-respuesta')).toBeInTheDocument()
 
     // La primera respuesta, ahora obsoleta, resuelve tarde — no debe reemplazar la tabla.
@@ -368,17 +386,34 @@ describe('Compras — orden en el servidor', () => {
     const usuario = userEvent.setup()
     renderCompras()
     await screen.findByText('0003-00012345')
-    expect(llamadasAlListado().every((ruta) => !ruta.includes('orden='))).toBe(true)
+    expect(llamadasAlListado()).toHaveLength(1)
+    expect(llamadasAlListado()[0]).toContain('orden=fechaComprobante&direccion=descendente')
+    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toHaveAttribute('aria-sort', 'descending')
 
     await usuario.click(screen.getByRole('button', { name: /^Total/ }))
     await waitFor(() => expect(llamadasAlListado().at(-1)).toContain('orden=total&direccion=ascendente'))
     expect(screen.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toHaveAttribute('aria-sort', 'none')
 
     await usuario.click(screen.getByRole('button', { name: /^Total/ }))
     await waitFor(() => expect(llamadasAlListado().at(-1)).toContain('orden=total&direccion=descendente'))
 
     await usuario.click(screen.getByRole('button', { name: /^Total/ }))
-    await waitFor(() => expect(llamadasAlListado().at(-1)).not.toContain('orden='))
+    await waitFor(() => expect(llamadasAlListado().at(-1)).toContain('orden=fechaComprobante&direccion=descendente'))
+    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toHaveAttribute('aria-sort', 'descending')
+  })
+
+  it('un clic en Fecha, que ya parte descendente, la pasa a ascendente y de nuevo a descendente', async () => {
+    mockearRutasBase(conUnaFila)
+    const usuario = userEvent.setup()
+    renderCompras()
+    await screen.findByText('0003-00012345')
+
+    await usuario.click(screen.getByRole('button', { name: /^Fecha/ }))
+    await waitFor(() => expect(llamadasAlListado().at(-1)).toContain('orden=fechaComprobante&direccion=ascendente'))
+
+    await usuario.click(screen.getByRole('button', { name: /^Fecha/ }))
+    await waitFor(() => expect(llamadasAlListado().at(-1)).toContain('orden=fechaComprobante&direccion=descendente'))
   })
 
   it.each([
@@ -386,28 +421,43 @@ describe('Compras — orden en el servidor', () => {
     ['Proveedor', 'proveedor'],
     ['Tipo', 'tipo'],
     ['Estado', 'estado'],
-    ['Fecha de carga', 'fechaRecepcion'],
+    ['Estado de pago', 'estadoPago'],
     ['Total', 'total'],
+    ['Pendiente', 'pendiente'],
   ])('la columna %s ordena por la clave %s', async (titulo, clave) => {
     mockearRutasBase(conUnaFila)
     const usuario = userEvent.setup()
     renderCompras()
     await screen.findByText('0003-00012345')
 
-    await usuario.click(screen.getByRole('button', { name: new RegExp(`^${titulo}`) }))
+    await usuario.click(screen.getByRole('button', { name: titulo }))
 
     await waitFor(() => expect(llamadasAlListado().at(-1)).toContain(`orden=${clave}&direccion=ascendente`))
   })
 
-  it('"Estado de pago" y "Fecha del comprobante" no ordenan: no son claves del servidor', async () => {
+  it('toda columna de datos ordena y la de acciones no', async () => {
     mockearRutasBase(conUnaFila)
     renderCompras()
     await screen.findByText('0003-00012345')
 
-    expect(screen.getByRole('columnheader', { name: 'Estado de pago' })).not.toHaveAttribute('aria-sort')
-    expect(screen.queryByRole('button', { name: /Estado de pago/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Fecha del comprobante' })).not.toHaveAttribute('aria-sort')
-    expect(screen.queryByRole('button', { name: /Fecha del comprobante/ })).not.toBeInTheDocument()
+    const encabezados = screen.getAllByRole('columnheader')
+    expect(encabezados.map((h) => h.textContent)).toEqual([
+      'Número',
+      'Proveedor',
+      'Tipo',
+      'Estado',
+      'Estado de pago',
+      'Fecha',
+      'Total',
+      'Pendiente',
+      'Acciones',
+    ])
+    for (const encabezado of encabezados.slice(0, -1)) {
+      expect(within(encabezado).getByRole('button')).toBeInTheDocument()
+    }
+    const acciones = screen.getByRole('columnheader', { name: 'Acciones' })
+    expect(within(acciones).queryByRole('button')).not.toBeInTheDocument()
+    expect(acciones).not.toHaveAttribute('aria-sort')
   })
 
   it('cambiar el orden desde la página 2 vuelve a la página 1 y conserva los filtros', async () => {
@@ -421,7 +471,7 @@ describe('Compras — orden en el servidor', () => {
     const usuario = userEvent.setup()
     renderCompras()
     await screen.findByText(/Página 1 de 2/)
-    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'Anulada')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Anulada')
     await screen.findByText(/Página 1 de 2/)
     await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
     await screen.findByText(/Página 2 de 2/)
@@ -455,7 +505,7 @@ describe('Compras — orden en el servidor', () => {
     await screen.findByText('0003-00012345')
 
     await usuario.click(screen.getByRole('button', { name: /^Total/ }))
-    await usuario.click(screen.getByRole('button', { name: /^Estado/ }))
+    await usuario.click(screen.getByRole('button', { name: 'Estado' }))
     await screen.findByText('nueva-99')
 
     await act(async () => {
@@ -485,7 +535,7 @@ describe('Compras — orden en el servidor', () => {
 })
 
 describe('Compras — origen', () => {
-  it('muestra la insignia "Asistente" solo en las filas cargadas por el asistente', async () => {
+  it('marca con un ícono "Cargada por el asistente" solo las filas cargadas por el asistente, sin chip de texto', async () => {
     mockearRutasBase((ruta) => {
       if (ruta.startsWith('/compras?')) {
         return Promise.resolve(
@@ -500,8 +550,10 @@ describe('Compras — origen', () => {
     renderCompras()
 
     await screen.findByText('fila-asistida')
-    expect(within(screen.getByRole('row', { name: /fila-asistida/ })).getByText('Asistente')).toBeInTheDocument()
-    expect(within(screen.getByRole('row', { name: /fila-manual/ })).queryByText('Asistente')).not.toBeInTheDocument()
+    const marca = within(screen.getByRole('row', { name: /fila-asistida/ })).getByRole('img', { name: 'Cargada por el asistente' })
+    expect(marca).toHaveAttribute('title', 'Cargada por el asistente')
+    expect(within(screen.getByRole('row', { name: /fila-asistida/ })).queryByText('Asistente')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /fila-manual/ })).queryByRole('img')).not.toBeInTheDocument()
   })
 
   it('el filtro de origen manda el parámetro al listado y "Todas" lo quita', async () => {
@@ -514,10 +566,10 @@ describe('Compras — origen', () => {
       apiGetMock.mock.calls.map((call: unknown[]) => call[0] as string).filter((ruta: string) => ruta.startsWith('/compras?'))
     expect(consultas()[0]).not.toContain('origen=')
 
-    await usuario.selectOptions(screen.getByLabelText('Origen'), 'Asistente')
+    await usuario.selectOptions(screen.getByLabelText('Origen del comprobante'), 'Asistente')
     await waitFor(() => expect(consultas().at(-1)).toContain('origen=Asistente'))
 
-    await usuario.selectOptions(screen.getByLabelText('Origen'), '')
+    await usuario.selectOptions(screen.getByLabelText('Origen del comprobante'), '')
     await waitFor(() => expect(consultas().at(-1)).not.toContain('origen='))
   })
 })
@@ -541,7 +593,7 @@ describe('Compras — proveedor por nombre de fantasía', () => {
     })
     renderCompras()
 
-    const selector = screen.getByLabelText('Proveedor')
+    const selector = screen.getByLabelText('Filtrar por proveedor')
     await waitFor(() => expect(within(selector).getAllByRole('option')).toHaveLength(3))
     expect(within(selector).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todos', 'Alfa Distribuidora', 'Beta SRL'])
     expect(within(selector).queryByRole('option', { name: 'Zeta SA' })).not.toBeInTheDocument()
@@ -574,8 +626,8 @@ describe('Compras — filtros de la grilla', () => {
     const usuario = userEvent.setup()
     renderCompras()
     await screen.findByText(/Página 1 de 2/)
-    await waitFor(() => expect(within(screen.getByLabelText('Tipo')).getAllByRole('option').length).toBeGreaterThan(1))
-    await waitFor(() => expect(within(screen.getByLabelText('Proveedor')).getAllByRole('option').length).toBeGreaterThan(1))
+    await waitFor(() => expect(within(screen.getByLabelText('Filtrar por tipo')).getAllByRole('option').length).toBeGreaterThan(1))
+    await waitFor(() => expect(within(screen.getByLabelText('Filtrar por proveedor')).getAllByRole('option').length).toBeGreaterThan(1))
     await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
     await screen.findByText(/Página 2 de 2/)
     return usuario
@@ -584,7 +636,7 @@ describe('Compras — filtros de la grilla', () => {
   it('Tipo manda idTipoComprobante y vuelve a la página 1', async () => {
     const usuario = await montarConPaginaDos()
 
-    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por tipo'), '5')
 
     await waitFor(() => {
       expect(consultas().at(-1)).toContain('idTipoComprobante=5')
@@ -596,23 +648,23 @@ describe('Compras — filtros de la grilla', () => {
   it('Estado de pago manda pagada/pendiente y vuelve a la página 1; Todos lo quita', async () => {
     const usuario = await montarConPaginaDos()
 
-    await usuario.selectOptions(screen.getByLabelText('Estado de pago'), 'Pendiente')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por estado de pago'), 'Pendiente')
     await waitFor(() => {
       expect(consultas().at(-1)).toContain('estadoPago=pendiente')
       expect(consultas().at(-1)).toContain('pagina=1')
     })
 
-    await usuario.selectOptions(screen.getByLabelText('Estado de pago'), 'Pagado')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por estado de pago'), 'Pagada')
     await waitFor(() => expect(consultas().at(-1)).toContain('estadoPago=pagada'))
 
-    await usuario.selectOptions(screen.getByLabelText('Estado de pago'), 'Todos')
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por estado de pago'), 'Todos')
     await waitFor(() => expect(consultas().at(-1)).not.toContain('estadoPago'))
   })
 
   it('Número manda numero con Enter y vuelve a la página 1', async () => {
     const usuario = await montarConPaginaDos()
 
-    await usuario.type(screen.getByLabelText('Número'), '0003{Enter}')
+    await usuario.type(screen.getByLabelText('Filtrar por número'), '0003{Enter}')
 
     await waitFor(() => {
       expect(consultas().at(-1)).toContain('numero=0003')
@@ -626,33 +678,22 @@ describe('Compras — filtros de la grilla', () => {
     renderCompras()
     await screen.findByText('No hay compras que coincidan con los filtros.')
 
-    await usuario.type(screen.getByLabelText('Número'), '77')
+    await usuario.type(screen.getByLabelText('Filtrar por número'), '77')
 
     await waitFor(() => expect(consultas().at(-1)).toContain('numero=77'), { timeout: 2000 })
   })
 
-  it('Fecha del comprobante manda desde/hasta sin offset y no toca desde/hasta de la carga', async () => {
+  it('Fecha manda desde/hasta del comprobante sin offset y no toca desde/hasta de la carga', async () => {
     mockearRutasBase()
     const usuario = userEvent.setup()
     renderCompras()
     await screen.findByText('No hay compras que coincidan con los filtros.')
 
-    await usuario.type(screen.getByLabelText('Fecha del comprobante desde'), '01/07/2026')
+    await usuario.type(screen.getByLabelText('Fecha desde'), '01/07/2026')
     await waitFor(() => expect(consultas().at(-1)).toContain('fechaComprobanteDesde=2026-07-01'))
-    await usuario.type(screen.getByLabelText('Fecha del comprobante hasta'), '31/07/2026')
+    await usuario.type(screen.getByLabelText('Fecha hasta'), '31/07/2026')
     await waitFor(() => expect(consultas().at(-1)).toContain('fechaComprobanteHasta=2026-07-31'))
     expect(consultas().at(-1)).not.toMatch(/[?&]desde=/)
-  })
-
-  it('Fecha de carga sigue mandando desde con offset', async () => {
-    mockearRutasBase()
-    const usuario = userEvent.setup()
-    renderCompras()
-    await screen.findByText('No hay compras que coincidan con los filtros.')
-
-    await usuario.type(screen.getByLabelText('Fecha de carga desde'), '01/07/2026')
-
-    await waitFor(() => expect(decodeURIComponent(consultas().at(-1)!)).toMatch(/desde=2026-07-01T00:00:00[+-]\d\d:\d\d/))
   })
 
   it('los filtros siguen visibles si el listado falla, para poder corregirlos', async () => {
@@ -660,6 +701,405 @@ describe('Compras — filtros de la grilla', () => {
     renderCompras()
 
     await screen.findByText('No se pudieron cargar las compras.')
-    expect(screen.getByLabelText('Estado de pago')).toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por estado de pago')).toBeInTheDocument()
+  })
+})
+
+describe('Compras — totales y pendiente', () => {
+  it('el pie "Totales" muestra los totales de todo el conjunto filtrado que manda el servidor, no la suma de la página', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/compras?')
+        ? Promise.resolve(
+            paginaFixture([compraListadaFixture({ total: 100 })], { total: 40, totalImporte: 123456.5, totalPendiente: 7890.25 }),
+          )
+        : undefined,
+    )
+    renderCompras()
+
+    const pie = await screen.findByRole('row', { name: /Totales/ })
+    expect(within(pie).getByRole('rowheader', { name: 'Totales' })).toBeInTheDocument()
+    expect(within(pie).getAllByRole('cell').map((c) => c.textContent)).toEqual(['$ 123.456,50', '$ 7.890,25', ''])
+  })
+
+  it('la columna Pendiente muestra el saldo o un guion cuando es cero', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/compras?')
+        ? Promise.resolve(
+            paginaFixture([
+              compraListadaFixture({ id: 1, numeroExterno: 'con-saldo', saldoPendiente: 1500.5, estadoPago: 'Pendiente' }),
+              compraListadaFixture({ id: 2, numeroExterno: 'sin-saldo', saldoPendiente: 0 }),
+            ]),
+          )
+        : undefined,
+    )
+    renderCompras()
+
+    await screen.findByText('con-saldo')
+    expect(within(screen.getByRole('row', { name: /con-saldo/ })).getAllByRole('cell')[7].textContent).toBe('$ 1.500,50')
+    expect(within(screen.getByRole('row', { name: /sin-saldo/ })).getAllByRole('cell')[7].textContent).toBe('—')
+  })
+
+  it('el número de la compra es texto plano, no un enlace', async () => {
+    mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture([compraListadaFixture()])) : undefined))
+    renderCompras()
+
+    await screen.findByText('0003-00012345')
+    expect(screen.queryByRole('link', { name: '0003-00012345' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Compras — acciones de la fila', () => {
+  const FILAS = [
+    compraListadaFixture({ id: 1, numeroExterno: 'conf-pend', saldoPendiente: 500, estadoPago: 'Pendiente', cantidadDePagos: 1, importePagado: 100 }),
+    compraListadaFixture({ id: 2, numeroExterno: 'conf-paga', saldoPendiente: 0, estadoPago: 'Pagada' }),
+    compraListadaFixture({ id: 3, numeroExterno: 'borrador', estado: 'Borrador', estadoPago: null, saldoPendiente: 0 }),
+    compraListadaFixture({ id: 4, numeroExterno: 'anulada', estado: 'Anulada', estadoPago: null, saldoPendiente: 0 }),
+  ]
+
+  function montarConFilas(filas = FILAS, props: Parameters<typeof Compras>[0] = {}) {
+    mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture(filas)) : undefined))
+    return render(<Compras {...props} />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
+  }
+
+  const fila = (nombre: RegExp) => within(screen.getByRole('row', { name: nombre }))
+
+  it('Editar y Ver son enlaces a una pestaña nueva: Editar en borrador y confirmada, Ver en anulada', async () => {
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    const editar = fila(/conf-pend/).getByRole('link', { name: 'Editar compra conf-pend en una pestaña nueva' })
+    expect(editar).toHaveAttribute('href', '/compras/1')
+    expect(editar).toHaveAttribute('target', '_blank')
+    expect(editar).toHaveAttribute('rel', 'noopener')
+    expect(editar).toHaveAttribute('title', 'Editar (pestaña nueva)')
+    expect(fila(/borrador/).getByRole('link', { name: /^Editar compra borrador/ })).toHaveAttribute('href', '/compras/3')
+
+    const ver = fila(/anulada/).getByRole('link', { name: 'Ver compra anulada en una pestaña nueva' })
+    expect(ver).toHaveAttribute('href', '/compras/4')
+    expect(ver).toHaveAttribute('target', '_blank')
+    expect(ver).toHaveAttribute('title', 'Ver detalle (pestaña nueva)')
+  })
+
+  it('una nota de crédito confirmada se ve, no se edita, y no se paga', async () => {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/proveedores?')) return Promise.resolve({ items: [proveedorFixture()], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFixture({ id: 9, codigo: 'C-NC', signo: -1 })])
+      if (ruta.startsWith('/compras?'))
+        return Promise.resolve(paginaFixture([compraListadaFixture({ id: 7, numeroExterno: 'nota', idTipoComprobante: 9, saldoPendiente: 0 })]))
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    renderCompras()
+    await screen.findByText('nota')
+    await screen.findByText('Nota de crédito')
+
+    expect(fila(/nota/).getByRole('link', { name: /^Ver compra nota/ })).toBeInTheDocument()
+    expect(fila(/nota/).queryByRole('link', { name: /^Editar/ })).not.toBeInTheDocument()
+    expect(fila(/nota/).getByRole('button', { name: 'Pagar compra nota (Una nota de crédito no se paga)' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('una acción no disponible usa aria-disabled, sigue enfocable y dice el motivo en el tooltip y en el nombre', async () => {
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    const casos: [RegExp, string, string][] = [
+      [/conf-paga/, 'Pagar compra conf-paga', 'No tiene saldo pendiente'],
+      [/borrador/, 'Pagar compra borrador', 'Confirmá la compra para pagarla'],
+      [/anulada/, 'Pagar compra anulada', 'No se puede pagar: está anulada'],
+      [/conf-paga/, 'Ver pagos de la compra conf-paga', 'Todavía no tiene pagos'],
+      [/borrador/, 'Anular compra borrador', 'Un borrador no se anula: se descarta desde el detalle'],
+      [/anulada/, 'Anular compra anulada', 'Ya está anulada'],
+    ]
+    for (const [nombreFila, nombre, motivo] of casos) {
+      const boton = fila(nombreFila).getByRole('button', { name: `${nombre} (${motivo})` })
+      expect(boton).toHaveAttribute('aria-disabled', 'true')
+      expect(boton).not.toBeDisabled()
+      expect(boton).toHaveAttribute('title', motivo)
+      boton.focus()
+      expect(boton).toHaveFocus()
+    }
+  })
+
+  it('las acciones disponibles de una confirmada con saldo y pagos dicen su nombre corto en el tooltip', async () => {
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    const pagar = fila(/conf-pend/).getByRole('button', { name: 'Pagar compra conf-pend' })
+    expect(pagar).toHaveAttribute('title', 'Pagar')
+    expect(pagar).not.toHaveAttribute('aria-disabled')
+    expect(fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' })).toHaveAttribute('title', 'Ver pagos')
+    expect(fila(/conf-pend/).getByRole('button', { name: 'Anular compra conf-pend' })).toHaveAttribute('title', 'Anular')
+  })
+
+  it('un clic en una acción no disponible no hace nada', async () => {
+    const onVerPagos = vi.fn()
+    const usuario = userEvent.setup()
+    montarConFilas(FILAS, { onVerPagos })
+    await screen.findByText('conf-paga')
+
+    await usuario.click(fila(/conf-paga/).getByRole('button', { name: /^Pagar compra conf-paga/ }))
+    await usuario.click(fila(/conf-paga/).getByRole('button', { name: /^Ver pagos de la compra conf-paga/ }))
+    await usuario.click(fila(/borrador/).getByRole('button', { name: /^Anular compra borrador/ }))
+
+    expect(onVerPagos).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('"Ver pagos" está habilitado solo con pagos y entrega la compra al manejador onVerPagos', async () => {
+    const onVerPagos = vi.fn()
+    const usuario = userEvent.setup()
+    montarConFilas(FILAS, { onVerPagos })
+    await screen.findByText('conf-pend')
+
+    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' }))
+
+    expect(onVerPagos).toHaveBeenCalledTimes(1)
+    expect(onVerPagos.mock.calls[0][0]).toMatchObject({ id: 1, numeroExterno: 'conf-pend' })
+  })
+
+  it('"Ver pagos" sin manejador no rompe: la acción existe y su clic todavía no abre nada', async () => {
+    const usuario = userEvent.setup()
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('un Vendedor solo ve la compra: ni Pagar, ni Ver pagos, ni Anular, ni Nuevo proveedor', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    expect(fila(/conf-pend/).getByRole('link', { name: /^Ver compra conf-pend/ })).toBeInTheDocument()
+    expect(fila(/conf-pend/).queryByRole('link', { name: /^Editar/ })).not.toBeInTheDocument()
+    expect(fila(/conf-pend/).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Nuevo proveedor' })).not.toBeInTheDocument()
+  })
+
+  it('Pagar abre el modal de pago existente con la compra y, al pagar, refresca el listado', async () => {
+    const usuario = userEvent.setup()
+    montarConFilas()
+    await screen.findByText('conf-pend')
+    const consultas = () => apiGetMock.mock.calls.filter((c: unknown[]) => (c[0] as string).startsWith('/compras?')).length
+
+    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Pagar compra conf-pend' }))
+    expect(await screen.findByText('Pago de conf-pend (#1) saldo 500')).toBeInTheDocument()
+    const antes = consultas()
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago simulado' }))
+
+    await waitFor(() => expect(consultas()).toBe(antes + 1))
+    expect(screen.queryByRole('dialog', { name: 'Pagar compra' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Pago registrado.')
+  })
+
+  it('el orden de tabulación de una fila va de Editar a Pagar, Ver pagos y Anular', async () => {
+    const usuario = userEvent.setup()
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    fila(/conf-pend/).getByRole('link', { name: /^Editar compra/ }).focus()
+    const nombres: string[] = []
+    for (let i = 0; i < 3; i++) {
+      await usuario.tab()
+      nombres.push(document.activeElement?.getAttribute('aria-label') ?? '')
+    }
+
+    expect(nombres).toEqual(['Pagar compra conf-pend', 'Ver pagos de la compra conf-pend', 'Anular compra conf-pend'])
+  })
+})
+
+describe('Compras — anular', () => {
+  const COMPRA = compraListadaFixture({
+    id: 1,
+    numeroExterno: 'a-anular',
+    total: 70000,
+    saldoPendiente: 0,
+    cantidadDePagos: 2,
+    importePagado: 70000,
+    nombreProveedor: 'Sorrentinos',
+  })
+
+  function montar(filas: CompraListada[] = [COMPRA]) {
+    mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture(filas)) : undefined))
+    renderCompras()
+  }
+
+  async function abrirModal(usuario: ReturnType<typeof userEvent.setup>) {
+    await screen.findByText('a-anular')
+    await usuario.click(within(screen.getByRole('row', { name: /a-anular/ })).getByRole('button', { name: 'Anular compra a-anular' }))
+    return screen.findByRole('alertdialog', { name: 'Anular compra' })
+  }
+
+  it('abre un alertdialog sin casilla, con el resumen, las consecuencias, el aviso de pagos y el foco en Cancelar', async () => {
+    const usuario = userEvent.setup()
+    montar()
+
+    const dialogo = await abrirModal(usuario)
+
+    expect(within(dialogo).queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(dialogo).toHaveTextContent('Vas a anular la compra a-anular de Sorrentinos por $ 70.000,00.')
+    expect(within(dialogo).getByText('Al anularla:')).toBeInTheDocument()
+    expect(within(dialogo).getByText('Se revierte el stock que ingresó con esta compra.')).toBeInTheDocument()
+    expect(within(dialogo).getByText('Se revierte la deuda con el proveedor.')).toBeInTheDocument()
+    expect(within(dialogo).getByText('El costo de los artículos no se corrige solo: se edita aparte.')).toBeInTheDocument()
+    expect(
+      within(dialogo).getByText('Los 2 pagos aplicados ($ 70.000,00) no se revierten: quedan como saldo a favor del proveedor.'),
+    ).toBeInTheDocument()
+    expect(within(dialogo).getByText('No se puede deshacer.')).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('con un solo pago usa el singular y sin pagos omite la línea', async () => {
+    const usuario = userEvent.setup()
+    montar([COMPRA, compraListadaFixture({ id: 2, numeroExterno: 'sin-pagos', cantidadDePagos: 0, importePagado: 0 })])
+    const dialogo = await abrirModal(usuario)
+    expect(within(dialogo).getByText(/^Los 2 pagos aplicados/)).toBeInTheDocument()
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    await usuario.click(within(screen.getByRole('row', { name: /sin-pagos/ })).getByRole('button', { name: 'Anular compra sin-pagos' }))
+    const otro = await screen.findByRole('alertdialog', { name: 'Anular compra' })
+    expect(within(otro).queryByText(/no se revierten|no se revierte/)).not.toBeInTheDocument()
+  })
+
+  it('Cancelar cierra sin llamar a la API y devuelve el foco al botón que abrió el diálogo', async () => {
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await abrirModal(usuario)
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(apiPostMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Anular compra a-anular' })).toHaveFocus()
+  })
+
+  it('confirmar manda un solo POST aunque haya dos clics, y al salir bien cierra, refresca el listado y avisa', async () => {
+    let resolver: (v: unknown) => void = () => {}
+    apiPostMock.mockImplementation(() => new Promise((resolve) => (resolver = resolve)))
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await abrirModal(usuario)
+    const consultas = () => apiGetMock.mock.calls.filter((c: unknown[]) => (c[0] as string).startsWith('/compras?')).length
+    const antes = consultas()
+    const confirmar = within(dialogo).getByRole('button', { name: 'Anular compra' })
+
+    act(() => {
+      confirmar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      confirmar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+
+    expect(apiPostMock.mock.calls.filter((c: unknown[]) => c[0] === '/compras/1/anular')).toHaveLength(1)
+    expect(within(dialogo).getByRole('button', { name: 'Anulando…' })).toBeDisabled()
+    expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+
+    await act(async () => {
+      resolver({ compra: {}, gastosLigados: 0 })
+    })
+
+    await waitFor(() => expect(consultas()).toBe(antes + 1))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Compra anulada. Los 2 pagos quedaron a cuenta del proveedor.')
+  })
+
+  it('un 409 se muestra dentro del diálogo, que sigue abierto, y no refresca el listado', async () => {
+    const { ErrorApi } = await import('../api/cliente')
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'compra_anulacion_stock_negativo', 'El artículo 10 quedaría con stock negativo.'))
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await abrirModal(usuario)
+    const consultas = () => apiGetMock.mock.calls.filter((c: unknown[]) => (c[0] as string).startsWith('/compras?')).length
+    const antes = consultas()
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular compra' }))
+
+    expect(await within(dialogo).findByText('El artículo 10 quedaría con stock negativo.')).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Anular compra' })).toBeEnabled()
+    expect(consultas()).toBe(antes)
+  })
+})
+
+describe('Compras — nuevo proveedor', () => {
+  function montarConAlta(crear: (cuerpo: unknown) => Promise<unknown>) {
+    let proveedores = [proveedorFixture()]
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/proveedores?')) return Promise.resolve({ items: proveedores, total: proveedores.length, pagina: 1, tamanio: 200 })
+      if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFixture()])
+      if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([{ id: 1, nombre: 'Responsable inscripto' }])
+      if (ruta.startsWith('/compras?')) return Promise.resolve(paginaFixture([]))
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    apiPostMock.mockImplementation(async (ruta: string, cuerpo: unknown) => {
+      if (ruta !== '/proveedores') throw new Error(`ruta no mockeada: ${ruta}`)
+      const creado = (await crear(cuerpo)) as ProveedorListado
+      proveedores = [...proveedores, creado]
+      return creado
+    })
+    renderCompras()
+  }
+
+  it('el botón secundario "Nuevo proveedor" va antes de "Nueva compra"', async () => {
+    montarConAlta(() => Promise.resolve(proveedorFixture()))
+    await screen.findByText('No hay compras que coincidan con los filtros.')
+
+    const botones = within(screen.getByRole('navigation')).getAllByRole('button').map((b) => b.textContent)
+    expect(botones).toEqual(['Nuevo proveedor', 'Nueva compra'])
+  })
+
+  it('abre el alta con los campos del prototipo y, al crear, suma el proveedor al filtro', async () => {
+    const cuerpos: unknown[] = []
+    montarConAlta((cuerpo) => {
+      cuerpos.push(cuerpo)
+      return Promise.resolve(proveedorFixture({ id: 9, razonSocial: 'Distribuidora Norte S.A.' }))
+    })
+    const usuario = userEvent.setup()
+    await screen.findByText('No hay compras que coincidan con los filtros.')
+
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo proveedor' })
+    // El dato, no el select: las condiciones llegan después de que el select ya está en pantalla.
+    await within(dialogo).findByRole('option', { name: 'Responsable inscripto' })
+    for (const etiqueta of ['Razón social', 'CUIT', 'Condición frente al IVA', 'Teléfono', 'Email']) {
+      expect(within(dialogo).getByLabelText(etiqueta)).toBeInTheDocument()
+    }
+    expect(within(dialogo).getByText('El proveedor queda disponible al instante en el filtro de esta grilla y en Nueva compra.')).toBeInTheDocument()
+
+    await usuario.type(within(dialogo).getByLabelText('Razón social'), 'Distribuidora Norte S.A.')
+    await usuario.type(within(dialogo).getByLabelText('CUIT'), '30-12345678-9')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Condición frente al IVA'), '1')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Crear proveedor' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo proveedor' })).not.toBeInTheDocument())
+    expect(cuerpos).toHaveLength(1)
+    expect(cuerpos[0]).toMatchObject({
+      razonSocial: 'Distribuidora Norte S.A.',
+      cuit: '30-12345678-9',
+      idCondicionFiscal: 1,
+      telefono: null,
+      email: null,
+    })
+    const filtro = screen.getByLabelText('Filtrar por proveedor')
+    await waitFor(() => expect(within(filtro).getByRole('option', { name: 'Distribuidora Norte S.A.' })).toBeInTheDocument())
+    expect(screen.getByRole('status')).toHaveTextContent('Proveedor creado.')
+  })
+
+  it('Cancelar cierra el alta sin crear nada', async () => {
+    montarConAlta(() => Promise.resolve(proveedorFixture()))
+    const usuario = userEvent.setup()
+    await screen.findByText('No hay compras que coincidan con los filtros.')
+
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo proveedor' })
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(apiPostMock).not.toHaveBeenCalled()
   })
 })

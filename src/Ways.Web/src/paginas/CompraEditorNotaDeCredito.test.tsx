@@ -185,6 +185,8 @@ const FACTURA_ASOCIABLE: CompraListada = {
   nombreProveedor: 'Proveedor Uno SA',
   fechaComprobante: '2026-07-01',
   estadoPago: 'Pagada',
+  cantidadDePagos: 0,
+  importePagado: 0,
 }
 
 function mockearApi(detalle: CompraDetalle) {

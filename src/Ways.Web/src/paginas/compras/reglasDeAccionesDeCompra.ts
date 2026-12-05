@@ -1,0 +1,116 @@
+import { esNotaDeCredito } from '../../api/compras'
+import type { CompraListada, TipoComprobanteListado } from '../../api/tipos'
+import { formatearImporte } from '../../formato/importes'
+
+export type TipoDeAccionDeCompra = 'editar' | 'ver' | 'pagar' | 'verPagos' | 'anular'
+
+export type AccionDeCompra = {
+  tipo: TipoDeAccionDeCompra
+  /** Nombre accesible; una acción no disponible lo lleva con el motivo entre paréntesis. */
+  etiqueta: string
+  /** Tooltip: el nombre corto de la acción, o el motivo cuando no está disponible. */
+  tooltip: string
+  deshabilitada: boolean
+  /** Solo editar y ver: se abren en una pestaña nueva. */
+  href: string | null
+}
+
+export function etiquetaDeCompra(compra: Pick<CompraListada, 'id' | 'numeroExterno'>): string {
+  return compra.numeroExterno ?? `#${compra.id}`
+}
+
+/** Se edita un borrador o una confirmada que no es nota de crédito, y solo quien escribe; el resto, solo se ve. */
+export function sePuedeEditarLaCompra(
+  compra: Pick<CompraListada, 'estado'>,
+  notaDeCredito: boolean,
+  puedeEscribir: boolean,
+): boolean {
+  if (!puedeEscribir) return false
+  return compra.estado === 'Borrador' || (compra.estado === 'Confirmada' && !notaDeCredito)
+}
+
+function motivoDeQueNoSePaga(compra: CompraListada, notaDeCredito: boolean): string | null {
+  if (compra.estado === 'Anulada') return 'No se puede pagar: está anulada'
+  if (compra.estado === 'Borrador') return 'Confirmá la compra para pagarla'
+  if (notaDeCredito) return 'Una nota de crédito no se paga'
+  if (compra.saldoPendiente <= 0) return 'No tiene saldo pendiente'
+  return null
+}
+
+function motivoDeQueNoSeAnula(compra: CompraListada): string | null {
+  if (compra.estado === 'Anulada') return 'Ya está anulada'
+  if (compra.estado === 'Borrador') return 'Un borrador no se anula: se descarta desde el detalle'
+  return null
+}
+
+function accion(
+  tipo: TipoDeAccionDeCompra,
+  tooltip: string,
+  etiqueta: string,
+  motivo: string | null,
+  href: string | null = null,
+): AccionDeCompra {
+  return {
+    tipo,
+    tooltip: motivo ?? tooltip,
+    etiqueta: motivo === null ? etiqueta : `${etiqueta} (${motivo})`,
+    deshabilitada: motivo !== null,
+    href,
+  }
+}
+
+/**
+ * Acciones de una fila de la grilla de compras, en el orden en que se muestran. Quien no escribe solo ve la compra: el
+ * listado de pagos y las escrituras son de `GestionDeCatalogo` en el servidor. "Ver pagos" se habilita si la compra
+ * tiene alguna aplicación viva de pago (`cantidadDePagos`), que es lo que lista `GET /api/compras/{id}/pagos`.
+ */
+export function accionesDeCompra(
+  compra: CompraListada,
+  tipoDeLaCompra: TipoComprobanteListado | null,
+  puedeEscribir: boolean,
+): AccionDeCompra[] {
+  const numero = etiquetaDeCompra(compra)
+  const notaDeCredito = esNotaDeCredito(tipoDeLaCompra)
+  const href = `/compras/${compra.id}`
+
+  const abrir = sePuedeEditarLaCompra(compra, notaDeCredito, puedeEscribir)
+    ? accion('editar', 'Editar (pestaña nueva)', `Editar compra ${numero} en una pestaña nueva`, null, href)
+    : accion('ver', 'Ver detalle (pestaña nueva)', `Ver compra ${numero} en una pestaña nueva`, null, href)
+  if (!puedeEscribir) return [abrir]
+
+  return [
+    abrir,
+    accion('pagar', 'Pagar', `Pagar compra ${numero}`, motivoDeQueNoSePaga(compra, notaDeCredito)),
+    accion(
+      'verPagos',
+      'Ver pagos',
+      `Ver pagos de la compra ${numero}`,
+      compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
+    ),
+    accion('anular', 'Anular', `Anular compra ${numero}`, motivoDeQueNoSeAnula(compra)),
+  ]
+}
+
+/** Lo que se muestra en la columna "Pendiente": el importe, o un guion cuando no queda nada por pagar. */
+export function textoDePendiente(saldoPendiente: number): string {
+  return saldoPendiente > 0 ? formatearImporte(saldoPendiente, { simbolo: true }) : '—'
+}
+
+/** Línea del modal de anulación sobre los pagos ya aplicados: no se revierten, quedan como saldo a favor del proveedor.
+ * `null` si no hay pagos. `cantidad` desconocida (el detalle de la compra no la trae) usa el texto sin conteo. */
+export function textoDePagosDeLaAnulacion(cantidad: number | null, importe: number): string | null {
+  if (cantidad === 0 || (cantidad === null && importe <= 0)) return null
+  const monto = formatearImporte(importe, { simbolo: true })
+  if (cantidad === null) return `Lo pagado (${monto}) no se revierte: queda como saldo a favor del proveedor.`
+  return cantidad === 1
+    ? `El pago aplicado (${monto}) no se revierte: queda como saldo a favor del proveedor.`
+    : `Los ${cantidad} pagos aplicados (${monto}) no se revierten: quedan como saldo a favor del proveedor.`
+}
+
+/** Aviso al anular: con pagos aplicados, dice que quedaron a cuenta del proveedor. */
+export function avisoDeAnulacion(cantidadDePagos: number): string {
+  if (cantidadDePagos === 0) return 'Compra anulada.'
+  return cantidadDePagos === 1
+    ? 'Compra anulada. El pago quedó a cuenta del proveedor.'
+    : `Compra anulada. Los ${cantidadDePagos} pagos quedaron a cuenta del proveedor.`
+}

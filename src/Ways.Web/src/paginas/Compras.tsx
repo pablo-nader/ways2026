@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import {
   clienteDeCompras,
   esColumnaOrdenableDeCompras,
   esNotaDeCredito,
+  ORDEN_POR_DEFECTO_DE_COMPRAS,
+  siguienteOrdenDeCompras,
   claseDeBadgeDeEstadoPagoDeLista,
   etiquetaDeEstadoCompra,
   etiquetaDeEstadoPagoDeLista,
@@ -28,13 +30,24 @@ import type {
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
+import { Icono } from '../componentes/BotonIcono'
 import { EncabezadoOrdenable } from '../componentes/grilla'
-import { siguienteOrden } from '../componentes/grilla/ordenamiento'
+import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
 import { ResumenSaldoDeProveedor } from '../componentes/ResumenSaldoDeProveedor'
 import { formatearImporte } from '../formato/importes'
 import { CampoFecha } from '../componentes/CampoFecha'
 import { pluralizar } from '../formato/pluralizar'
 import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
+import { AltaRapidaProveedor } from './articulos/AltaRapidaProveedor'
+import { AccionesDeCompra } from './compras/AccionesDeCompra'
+import {
+  accionesDeCompra,
+  avisoDeAnulacion,
+  etiquetaDeCompra,
+  textoDePagosDeLaAnulacion,
+  textoDePendiente,
+} from './compras/reglasDeAccionesDeCompra'
+import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
 
 const DEMORA_DEBOUNCE_NUMERO_MS = 400
 
@@ -55,10 +68,6 @@ function formatearMoneda(valor: number): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
-function formatearFecha(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString('es-AR') : '—'
-}
-
 /** La fecha del comprobante es una fecha de calendario (`yyyy-MM-dd`): se reordena sin pasar por `Date`, que la correría por la zona horaria. */
 function formatearFechaDeCalendario(iso: string | null): string {
   if (!iso) return '—'
@@ -68,8 +77,8 @@ function formatearFechaDeCalendario(iso: string | null): string {
 
 const OPCIONES_ESTADO_PAGO: { valor: FiltroDeEstadoPagoDeCompras | ''; etiqueta: string }[] = [
   { valor: '', etiqueta: 'Todos' },
-  { valor: 'pagada', etiqueta: 'Pagado' },
   { valor: 'pendiente', etiqueta: 'Pendiente' },
+  { valor: 'pagada', etiqueta: 'Pagada' },
 ]
 
 function claseDeBadgeDeEstado(estado: EstadoCompra): string {
@@ -96,7 +105,15 @@ function claseDeBadgeDeEstado(estado: EstadoCompra): string {
  * `puedeEscribir` oculta el botón "Nueva compra" como defensa en profundidad cosmética, la
  * política de escritura real es `GestionDeCatalogo` del lado del servidor.
  */
-export function Compras() {
+type PropsDeCompras = {
+  /** Abre los pagos de la compra. La acción ya está en la fila con su regla de habilitación; el modal que la atiende
+   * llega en una rebanada posterior, así que por ahora no hace nada. */
+  onVerPagos?: (compra: CompraListada) => void
+}
+
+function noHacerNada() {}
+
+export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
   const { usuario } = useAuth()
   const puedeEscribir = usuario !== null && usuario.rolId === ROL.Admin
   const navigate = useNavigate()
@@ -108,9 +125,9 @@ export function Compras() {
 
   const [filtros, setFiltros] = useState<FiltrosDeCompras>(filtrosDeComprasVacios())
 
-  // `null` = el orden de siempre del listado (más nuevas primero). Si una consulta falla, la tabla desaparece junto con
-  // su encabezado: nunca queda un encabezado que declare un orden que las filas no tienen.
-  const [orden, setOrden] = useState<OrdenDeCompras>(null)
+  // Parte de Fecha descendente, el orden de siempre del listado, pedido de forma explícita. Si una consulta falla, la
+  // tabla desaparece junto con su encabezado: nunca queda un encabezado que declare un orden que las filas no tienen.
+  const [orden, setOrden] = useState<OrdenDeCompras>(ORDEN_POR_DEFECTO_DE_COMPRAS)
   const [pagina, setPagina] = useState<PaginaDeCompras | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
@@ -120,20 +137,34 @@ export function Compras() {
   const demoraNumeroRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saldoProveedor, setSaldoProveedor] = useState<SaldoDeProveedor | null>(null)
 
-  useEffect(() => {
-    let vigente = true
+  // Token de la lectura de proveedores: "Nuevo proveedor" la repite y una respuesta vieja no puede pisar la nueva.
+  const proveedoresTokenRef = useRef(0)
+
+  const cargarProveedores = useCallback(() => {
+    const token = (proveedoresTokenRef.current += 1)
     api
       .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
       .then((p) => {
-        if (!vigente) return
+        if (proveedoresTokenRef.current !== token) return
         setProveedores(ordenarProveedoresPorEtiqueta(p.items))
+        setErrorProveedores('')
       })
       .catch((e) => {
-        if (!vigente) return
-        setProveedores([])
+        if (proveedoresTokenRef.current !== token) return
+        setProveedores((previos) => previos ?? [])
         setErrorProveedores(e instanceof ErrorApi ? e.message : 'No se pudieron cargar los proveedores.')
       })
+  }, [])
 
+  useEffect(() => {
+    cargarProveedores()
+    return () => {
+      proveedoresTokenRef.current += 1
+    }
+  }, [cargarProveedores])
+
+  useEffect(() => {
+    let vigente = true
     clienteDeCatalogosFiscales
       .tiposComprobante()
       .then((lista) => {
@@ -156,7 +187,7 @@ export function Compras() {
     setCargando(true)
     setError('')
 
-    clienteDeCompras
+    return clienteDeCompras
       .listar(filtros, orden)
       .then((datos) => {
         if (generacionRef.current !== miGeneracion) return
@@ -173,20 +204,20 @@ export function Compras() {
       })
   }, [filtros, orden])
 
-  // Ascendente → descendente → orden de siempre. Cambiar el orden vuelve a la página 1 y conserva los filtros; los dos
+  // Ascendente → descendente → Fecha descendente. Cambiar el orden vuelve a la página 1 y conserva los filtros; los dos
   // setState se agrupan en un solo render, es decir en una sola consulta.
   function alternarOrden(columna: string) {
     if (!esColumnaOrdenableDeCompras(columna)) return
-    setOrden((actual) => {
-      const siguiente = siguienteOrden(actual, columna)
-      return siguiente === null ? null : { columna, direccion: siguiente.direccion }
-    })
+    setOrden((actual) => siguienteOrdenDeCompras(actual, columna))
     setFiltros((prev) => (prev.pagina === 1 ? prev : { ...prev, pagina: 1 }))
   }
 
   useEffect(() => {
-    cargar()
+    void cargar()
   }, [cargar])
+
+  // Sube cuando un pago o una anulación cambia lo que debe el proveedor: el resumen de saldo se vuelve a pedir.
+  const [versionDeSaldo, setVersionDeSaldo] = useState(0)
 
   useEffect(() => {
     setSaldoProveedor(null)
@@ -207,7 +238,7 @@ export function Compras() {
     return () => {
       vigente = false
     }
-  }, [filtros.idProveedor])
+  }, [filtros.idProveedor, versionDeSaldo])
 
   const proveedorPorId = useMemo(() => {
     const indice: Record<number, ProveedorListado> = {}
@@ -259,10 +290,80 @@ export function Compras() {
     navigate('/compras/nueva')
   }
 
+  // ---- escrituras: nuevo proveedor, pagar y anular -------------------------------------------------
+  const [aviso, setAviso] = useState('')
+  const [proveedorNuevoAbierto, setProveedorNuevoAbierto] = useState(false)
+  const [pagando, setPagando] = useState<CompraListada | null>(null)
+  const [anulacion, setAnulacion] = useState<CompraListada | null>(null)
+  const [anulando, setAnulando] = useState(false)
+  const [errorAnular, setErrorAnular] = useState('')
+  // Reentrada síncrona: dos clics en el mismo tick leen el mismo `anulando` del render, la ref no.
+  const anulandoRef = useRef(false)
+  const botonNuevoProveedorRef = useRef<HTMLButtonElement>(null)
+
+  // Mientras la anulación está en vuelo (refresco incluido) el diálogo queda inerte y ninguna fila responde, así que
+  // nada puede reemplazar ni reabrir lo que su respuesta escribe; la pantalla no navega: la respuesta va sin token.
+  const bloqueado = anulando
+
+  function abrirAnulacion(compra: CompraListada) {
+    setAviso('')
+    setErrorAnular('')
+    setAnulacion(compra)
+  }
+
+  function cerrarAnulacion() {
+    setAnulacion(null)
+    setErrorAnular('')
+  }
+
+  async function anular() {
+    if (anulacion === null || anulandoRef.current) return
+    anulandoRef.current = true
+    setAnulando(true)
+    setErrorAnular('')
+    try {
+      await clienteDeCompras.anular(anulacion.id)
+      setAnulacion(null)
+      setAviso(avisoDeAnulacion(anulacion.cantidadDePagos))
+      setVersionDeSaldo((v) => v + 1)
+      await cargar()
+    } catch (e) {
+      setErrorAnular(e instanceof ErrorApi ? e.message : 'No se pudo anular la compra.')
+    } finally {
+      anulandoRef.current = false
+      setAnulando(false)
+    }
+  }
+
+  function alPagar() {
+    setPagando(null)
+    setAviso('Pago registrado.')
+    setVersionDeSaldo((v) => v + 1)
+    void cargar()
+  }
+
+  function alCrearProveedor() {
+    setProveedorNuevoAbierto(false)
+    setAviso('Proveedor creado.')
+    cargarProveedores()
+  }
+
   const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
 
   const herramientas = puedeEscribir ? (
     <nav className="p-2 d-flex gap-2">
+      <button
+        ref={botonNuevoProveedorRef}
+        type="button"
+        className="btn btn-sm btn-outline-secondary text-nowrap"
+        disabled={bloqueado}
+        onClick={() => {
+          setAviso('')
+          setProveedorNuevoAbierto(true)
+        }}
+      >
+        Nuevo proveedor
+      </button>
       <button type="button" className="btn btn-sm btn-success text-nowrap" onClick={crearBorrador}>
         Nueva compra
       </button>
@@ -274,6 +375,11 @@ export function Compras() {
       <Box titulo="Compras" variante="inverse" herramientas={herramientas}>
         {error && <div className="alert alert-danger">{error}</div>}
         {errorProveedores && <div className="alert alert-warning py-1 px-2 small">{errorProveedores}</div>}
+        {aviso && (
+          <div role="status" className="alert alert-success py-2 px-3 small">
+            {aviso}
+          </div>
+        )}
 
         {saldoProveedor && (
           <div className="border p-3 mb-3 bg-body">
@@ -307,21 +413,28 @@ export function Compras() {
                   <EncabezadoOrdenable columna="estado" orden={orden} onAlternar={alternarOrden}>
                     Estado
                   </EncabezadoOrdenable>
-                  <th>Estado de pago</th>
-                  <EncabezadoOrdenable columna="fechaRecepcion" orden={orden} onAlternar={alternarOrden}>
-                    Fecha de carga
+                  <EncabezadoOrdenable columna="estadoPago" orden={orden} onAlternar={alternarOrden}>
+                    Estado de pago
                   </EncabezadoOrdenable>
-                  <th>Fecha del comprobante</th>
+                  <EncabezadoOrdenable columna="fechaComprobante" orden={orden} onAlternar={alternarOrden}>
+                    Fecha
+                  </EncabezadoOrdenable>
                   <EncabezadoOrdenable columna="total" orden={orden} onAlternar={alternarOrden} className="text-end">
                     Total
                   </EncabezadoOrdenable>
+                  <EncabezadoOrdenable columna="pendiente" orden={orden} onAlternar={alternarOrden} className="text-end">
+                    Pendiente
+                  </EncabezadoOrdenable>
+                  <th scope="col" className="text-end">
+                    Acciones
+                  </th>
                 </tr>
               )}
               <tr>
                 <td>
                   <input
                     type="search"
-                    aria-label="Número"
+                    aria-label="Filtrar por número"
                     placeholder="Número"
                     className="form-control form-control-sm mb-1"
                     value={numeroBorrador}
@@ -331,7 +444,7 @@ export function Compras() {
                     }}
                   />
                   <select
-                    aria-label="Origen"
+                    aria-label="Origen del comprobante"
                     className="form-select form-select-sm"
                     value={filtros.origen ?? ''}
                     onChange={(e) => cambiarFiltro({ origen: e.target.value === '' ? null : (e.target.value as OrigenCompra) })}
@@ -345,7 +458,7 @@ export function Compras() {
                 </td>
                 <td>
                   <select
-                    aria-label="Proveedor"
+                    aria-label="Filtrar por proveedor"
                     className="form-select form-select-sm"
                     value={filtros.idProveedor ?? ''}
                     onChange={(e) => cambiarFiltro({ idProveedor: e.target.value === '' ? null : Number(e.target.value) })}
@@ -360,7 +473,7 @@ export function Compras() {
                 </td>
                 <td>
                   <select
-                    aria-label="Tipo"
+                    aria-label="Filtrar por tipo"
                     className="form-select form-select-sm"
                     value={filtros.idTipoComprobante ?? ''}
                     onChange={(e) => cambiarFiltro({ idTipoComprobante: e.target.value === '' ? null : Number(e.target.value) })}
@@ -375,7 +488,7 @@ export function Compras() {
                 </td>
                 <td>
                   <select
-                    aria-label="Estado"
+                    aria-label="Filtrar por estado"
                     className="form-select form-select-sm"
                     value={filtros.estado ?? ''}
                     onChange={(e) => cambiarFiltro({ estado: e.target.value === '' ? null : (e.target.value as EstadoCompra) })}
@@ -389,7 +502,7 @@ export function Compras() {
                 </td>
                 <td>
                   <select
-                    aria-label="Estado de pago"
+                    aria-label="Filtrar por estado de pago"
                     className="form-select form-select-sm"
                     value={filtros.estadoPago ?? ''}
                     onChange={(e) =>
@@ -405,32 +518,20 @@ export function Compras() {
                 </td>
                 <td>
                   <CampoFecha
-                    aria-label="Fecha de carga desde"
-                    className="form-control form-control-sm mb-1"
-                    value={filtros.desde}
-                    onChange={(valor) => cambiarFiltro({ desde: valor })}
-                  />
-                  <CampoFecha
-                    aria-label="Fecha de carga hasta"
-                    className="form-control form-control-sm"
-                    value={filtros.hasta}
-                    onChange={(valor) => cambiarFiltro({ hasta: valor })}
-                  />
-                </td>
-                <td>
-                  <CampoFecha
-                    aria-label="Fecha del comprobante desde"
+                    aria-label="Fecha desde"
                     className="form-control form-control-sm mb-1"
                     value={filtros.fechaComprobanteDesde}
                     onChange={(valor) => cambiarFiltro({ fechaComprobanteDesde: valor })}
                   />
                   <CampoFecha
-                    aria-label="Fecha del comprobante hasta"
+                    aria-label="Fecha hasta"
                     className="form-control form-control-sm"
                     value={filtros.fechaComprobanteHasta}
                     onChange={(valor) => cambiarFiltro({ fechaComprobanteHasta: valor })}
                   />
                 </td>
+                <td />
+                <td />
                 <td className="text-end">
                   <button type="button" className="btn btn-sm btn-outline-secondary" onClick={limpiarFiltros}>
                     Limpiar
@@ -440,50 +541,82 @@ export function Compras() {
             </thead>
             {pagina && (
               <tbody>
-                {pagina.items.map((c: CompraListada) => (
-                  <tr key={c.id}>
-                    <td>
-                      <Link className="link-underline-opacity-0" to={`/compras/${c.id}`}>
-                        {c.numeroExterno ?? `#${c.id}`}
-                      </Link>
-                      {c.origen === 'Asistente' && <span className="badge text-bg-info ms-2">Asistente</span>}
-                    </td>
-                    <td>{c.nombreProveedor ?? `Proveedor #${c.idProveedor}`}</td>
-                    <td>
-                      {tipoPorId[c.idTipoComprobante]?.codigo ?? `#${c.idTipoComprobante}`}
-                      {esNotaDeCredito(tipoPorId[c.idTipoComprobante] ?? null) && (
-                        <span className="badge text-bg-warning ms-2">Nota de crédito</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`badge ${claseDeBadgeDeEstado(c.estado)}`}>{etiquetaDeEstadoCompra(c.estado)}</span>
-                    </td>
-                    <td>
-                      {etiquetaDeEstadoPagoDeLista(c.estadoPago) ? (
-                        <span className={`badge ${claseDeBadgeDeEstadoPagoDeLista(c.estadoPago)}`}>
-                          {etiquetaDeEstadoPagoDeLista(c.estadoPago)}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>{formatearFecha(c.fechaRecepcion)}</td>
-                    <td>{formatearFechaDeCalendario(c.fechaComprobante)}</td>
-                    <td className="text-end">
-                      {esNotaDeCredito(tipoPorId[c.idTipoComprobante] ?? null)
-                        ? `−${formatearMoneda(c.total)}`
-                        : formatearMoneda(c.total)}
-                    </td>
-                  </tr>
-                ))}
+                {pagina.items.map((c: CompraListada) => {
+                  const tipo = tipoPorId[c.idTipoComprobante] ?? null
+                  const notaDeCredito = esNotaDeCredito(tipo)
+                  const numero = etiquetaDeCompra(c)
+                  return (
+                    <tr key={c.id}>
+                      <td className="text-nowrap">
+                        {numero}
+                        {c.origen === 'Asistente' && (
+                          <span
+                            role="img"
+                            aria-label="Cargada por el asistente"
+                            title="Cargada por el asistente"
+                            className="ms-2 text-warning-emphasis"
+                          >
+                            <Icono icono="asistente" />
+                          </span>
+                        )}
+                      </td>
+                      <td>{c.nombreProveedor ?? `Proveedor #${c.idProveedor}`}</td>
+                      <td>
+                        {tipo?.codigo ?? `#${c.idTipoComprobante}`}
+                        {notaDeCredito && <span className="badge text-bg-warning ms-2">Nota de crédito</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${claseDeBadgeDeEstado(c.estado)}`}>{etiquetaDeEstadoCompra(c.estado)}</span>
+                      </td>
+                      <td>
+                        {etiquetaDeEstadoPagoDeLista(c.estadoPago) ? (
+                          <span className={`badge ${claseDeBadgeDeEstadoPagoDeLista(c.estadoPago)}`}>
+                            {etiquetaDeEstadoPagoDeLista(c.estadoPago)}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="text-nowrap">{formatearFechaDeCalendario(c.fechaComprobante)}</td>
+                      <td className="text-end text-nowrap">
+                        {notaDeCredito ? `−${formatearMoneda(c.total)}` : formatearMoneda(c.total)}
+                      </td>
+                      <td className="text-end text-nowrap">{textoDePendiente(c.saldoPendiente)}</td>
+                      <td className="text-end text-nowrap">
+                        <AccionesDeCompra
+                          acciones={accionesDeCompra(c, tipo, puedeEscribir)}
+                          bloqueado={bloqueado}
+                          onPagar={() => {
+                            setAviso('')
+                            setPagando(c)
+                          }}
+                          onVerPagos={() => onVerPagos(c)}
+                          onAnular={() => abrirAnulacion(c)}
+                        />
+                      </td>
+                    </tr>
+                  )
+                })}
                 {pagina.items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center text-muted py-4">
+                    <td colSpan={9} className="text-center text-muted py-4">
                       No hay compras que coincidan con los filtros.
                     </td>
                   </tr>
                 )}
               </tbody>
+            )}
+            {pagina && (
+              <tfoot>
+                <tr className="fw-bold">
+                  <th scope="row" colSpan={6}>
+                    Totales
+                  </th>
+                  <td className="text-end text-nowrap">{formatearMoneda(pagina.totalImporte)}</td>
+                  <td className="text-end text-nowrap">{formatearMoneda(pagina.totalPendiente)}</td>
+                  <td />
+                </tr>
+              </tfoot>
             )}
           </table>
         </div>
@@ -518,6 +651,35 @@ export function Compras() {
           </>
         )}
       </Box>
+
+      {proveedorNuevoAbierto && (
+        <AltaRapidaProveedor variante="completa" onCreado={alCrearProveedor} onCancelar={() => setProveedorNuevoAbierto(false)} />
+      )}
+
+      {pagando && (
+        <ModalDePagoDeCompra
+          idCompra={pagando.id}
+          etiquetaDeLaCompra={etiquetaDeCompra(pagando)}
+          saldoPendiente={pagando.saldoPendiente}
+          onCerrar={() => setPagando(null)}
+          onPagado={alPagar}
+        />
+      )}
+
+      {anulacion && (
+        <ModalDeAnulacionDeCompra
+          numero={etiquetaDeCompra(anulacion)}
+          proveedor={anulacion.nombreProveedor ?? `Proveedor #${anulacion.idProveedor}`}
+          total={anulacion.total}
+          textoDePagos={textoDePagosDeLaAnulacion(anulacion.cantidadDePagos, anulacion.importePagado)}
+          anulando={anulando}
+          bloqueado={bloqueado}
+          error={errorAnular}
+          focoDeReserva={botonNuevoProveedorRef}
+          onConfirmar={() => void anular()}
+          onCancelar={cerrarAnulacion}
+        />
+      )}
     </div>
   )
 }

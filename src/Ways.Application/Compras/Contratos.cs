@@ -178,7 +178,9 @@ public sealed record CompraDetalle(
 /// (la parcial cuenta como pendiente) y <c>null</c> si la compra no está confirmada; <see cref="NombreProveedor"/>
 /// es el nombre de fantasía o, si no hay, la razón social. <see cref="SaldoPendiente"/>
 /// es lo que falta pagar de la compra (cero si no está confirmada): el selector de "vincular pago
-/// a compra" lo muestra para no ofrecer una compra ya saldada como si debiera algo.</summary>
+/// a compra" lo muestra para no ofrecer una compra ya saldada como si debiera algo. <see cref="CantidadDePagos"/> e
+/// <see cref="ImportePagado"/> cuentan las aplicaciones vivas de pagos a la compra (las que lista
+/// <c>GET /api/compras/{id}/pagos</c>), no lo perdonado por redondeo: la grilla habilita "Ver pagos" solo si hay alguna.</summary>
 public sealed record CompraListada(
     int Id,
     int IdProveedor,
@@ -191,7 +193,9 @@ public sealed record CompraListada(
     OrigenCompra Origen,
     string? NombreProveedor = null,
     DateOnly? FechaComprobante = null,
-    string? EstadoPago = null);
+    string? EstadoPago = null,
+    int CantidadDePagos = 0,
+    decimal ImportePagado = 0m);
 
 /// <summary>Filtros de <c>GET /api/compras</c> y de su export. <see cref="Desde"/>/<see cref="Hasta"/> acotan
 /// la fecha de carga (<c>FechaRecepcion</c>); <see cref="FechaComprobanteDesde"/>/<see cref="FechaComprobanteHasta"/>,

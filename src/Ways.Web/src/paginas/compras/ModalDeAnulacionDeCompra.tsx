@@ -1,22 +1,41 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, type RefObject } from 'react'
 import { Modal } from '../../componentes/Modal'
+import { formatearImporte } from '../../formato/importes'
 
 type Props = {
-  /** Cambia la advertencia: con artículos se revierte el stock que entró. */
-  tieneArticulos: boolean
+  numero: string
+  proveedor: string
+  total: number
+  /** Línea sobre los pagos ya aplicados (que no se revierten); `null` si la compra no tiene pagos. */
+  textoDePagos: string | null
   /** `true` mientras la anulación está en vuelo: el modal entero queda inerte. */
   anulando: boolean
   /** Cualquier otra escritura de la pantalla en vuelo: bloquea el botón que confirma. */
   bloqueado: boolean
   /** Motivo del rechazo; se muestra dentro del modal, que sigue abierto. */
   error: string
-  /** Solo se invoca con la casilla tildada: el botón que la dispara está deshabilitado sin ella. */
   onConfirmar: () => void
   onCancelar: () => void
+  /** Destino del foco al cerrar cuando el botón que abrió el diálogo ya no sirve (la fila quedó anulada). */
+  focoDeReserva?: RefObject<HTMLElement | null>
 }
 
-export function ModalDeAnulacionDeCompra({ tieneArticulos, anulando, bloqueado, error, onConfirmar, onCancelar }: Props) {
-  const [confirmado, setConfirmado] = useState(false)
+/**
+ * Confirmación de la anulación de una compra, compartida por el listado y el detalle. Es un `alertdialog` sin casilla
+ * de confirmación: el foco inicial cae en "Cancelar", así que anular exige elegir "Anular compra" a propósito.
+ */
+export function ModalDeAnulacionDeCompra({
+  numero,
+  proveedor,
+  total,
+  textoDePagos,
+  anulando,
+  bloqueado,
+  error,
+  onConfirmar,
+  onCancelar,
+  focoDeReserva,
+}: Props) {
   const confirmandoRef = useRef(false)
   const idDescripcion = useId()
 
@@ -32,37 +51,37 @@ export function ModalDeAnulacionDeCompra({ tieneArticulos, anulando, bloqueado, 
   return (
     <Modal
       titulo="Anular compra"
-      tamano="sm"
       rol="alertdialog"
       idDescripcion={idDescripcion}
       ocupado={anulando}
+      focoDeReserva={focoDeReserva}
       onCerrar={onCancelar}
       pie={
         <>
-          <button type="button" className="btn btn-danger" disabled={!confirmado || bloqueado || anulando} onClick={alConfirmar}>
-            {anulando ? 'Anulando…' : 'Anular'}
-          </button>
-          <button type="button" className="btn btn-outline-secondary" disabled={anulando} onClick={onCancelar}>
+          <button type="button" className="btn btn-outline-secondary" autoFocus disabled={anulando} onClick={onCancelar}>
             Cancelar
+          </button>
+          <button type="button" className="btn btn-outline-danger" disabled={bloqueado || anulando} onClick={alConfirmar}>
+            {anulando ? 'Anulando…' : 'Anular compra'}
           </button>
         </>
       }
     >
-      <div id={idDescripcion} className="form-check">
-        <input
-          id="compra-confirmacion-anular"
-          type="checkbox"
-          className="form-check-input"
-          checked={confirmado}
-          disabled={anulando}
-          autoFocus
-          onChange={(e) => setConfirmado(e.target.checked)}
-        />
-        <label className="form-check-label" htmlFor="compra-confirmacion-anular">
-          {tieneArticulos
-            ? 'Confirmo que quiero anular esta compra. Es irreversible: se revierte el stock que entró, el costo del artículo NO se corrige solo (se edita aparte).'
-            : 'Confirmo que quiero anular esta compra. Es irreversible.'}
-        </label>
+      <div id={idDescripcion}>
+        <p>
+          Vas a anular la compra <strong>{numero}</strong> de {proveedor} por{' '}
+          <strong>{formatearImporte(total, { simbolo: true })}</strong>.
+        </p>
+        <p className="fw-semibold mb-1">Al anularla:</p>
+        <ul className="text-muted">
+          <li>Se revierte el stock que ingresó con esta compra.</li>
+          <li>Se revierte la deuda con el proveedor.</li>
+          <li>El costo de los artículos no se corrige solo: se edita aparte.</li>
+          {textoDePagos && <li className="text-body">{textoDePagos}</li>}
+        </ul>
+        <div role="note" className="alert alert-danger py-2 px-3 mb-0 fw-semibold">
+          No se puede deshacer.
+        </div>
       </div>
       {error && (
         <div className="alert alert-danger mt-3 mb-0" role="alert">

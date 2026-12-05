@@ -211,6 +211,8 @@ public partial class ServicioDeCompras(
         public decimal TotalConSigno { get; init; }
         public decimal Saldo { get; init; }
         public int? RangoDePago { get; init; }
+        public int CantidadDePagos { get; init; }
+        public decimal ImportePagado { get; init; }
     }
 
     /// <summary>Filtros de <see cref="ConstruirQuery"/> más el estado de pago, ya proyectados a
@@ -229,8 +231,9 @@ public partial class ServicioDeCompras(
             from c in ConstruirQuery(filtros)
             let esNotaDeCredito = idsTipoDeCredito.Contains(c.IdTipoComprobante)
             let sePaga = c.Estado == EstadoCompra.Confirmada && !esNotaDeCredito
+            let importePagado = db.AplicacionesPago.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m
             let faltante = c.Total
-                - (db.AplicacionesPago.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m)
+                - importePagado
                 + (db.MovimientosCuentaCorrienteProveedor
                     .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdComprobanteCompra == c.Id)
                     .Sum(m => (decimal?)m.Importe) ?? 0m)
@@ -247,7 +250,9 @@ public partial class ServicioDeCompras(
                 Total = c.Total,
                 TotalConSigno = esNotaDeCredito ? -c.Total : c.Total,
                 Saldo = sePaga && faltante > 0m ? faltante : 0m,
-                RangoDePago = sePaga ? (faltante <= 0m ? 0 : 1) : (int?)null
+                RangoDePago = sePaga ? (faltante <= 0m ? 0 : 1) : (int?)null,
+                CantidadDePagos = db.AplicacionesPago.Count(a => a.IdComprobanteCompra == c.Id),
+                ImportePagado = importePagado
             };
 
         return estadoDePago is { } ep
@@ -276,7 +281,8 @@ public partial class ServicioDeCompras(
                     0 => nameof(EstadoDePagoDeCompra.Pagada),
                     1 => nameof(EstadoDePagoDeCompra.Pendiente),
                     _ => null
-                }))
+                },
+                f.CantidadDePagos, f.ImportePagado))
             .ToList();
     }
 
