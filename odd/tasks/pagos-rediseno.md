@@ -31,6 +31,6 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   (todo el conjunto filtrado); por fila `idPersonal`, `nombrePersonal`, `cantidadDeCompras`, `numeroDeCompraAplicada`, `conciliado`.
   "Sin aplicar" es el `disponible` de siempre (solo pagos de proveedor; el resto es null y va al final al ordenar).
 - Desempate por id ascendente con `orden`; sin `orden`, fecha e id descendentes. Vacíos al final en las dos direcciones.
-- Evidencia: commit 8ceb8cbb (sha previo al amend de esta nota: ver git log). Ways.Application.Tests 1738 correctas (incluye los guard
+- Evidencia: commit 40f2b6ac. Ways.Application.Tests 1738 correctas (incluye los guard
   tests estructurales); integración 6 correctas en `PagosDeAdministracionListadoTests` (orden de las 9 columnas x 2 direcciones con
   páginas de 2, totales, filtros, resumen) y 95 correctas en las clases de pagos preexistentes (administración, aplicaciones, personal, edición).
