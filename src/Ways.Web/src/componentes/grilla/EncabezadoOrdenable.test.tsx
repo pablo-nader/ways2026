@@ -45,7 +45,22 @@ describe('EncabezadoOrdenable', () => {
   it('el nombre accesible del botón es el título y el indicador queda fuera', () => {
     dibujar({ columna: 'nombre', direccion: 'ascendente' })
 
-    expect(screen.getByRole('button', { name: 'Nombre' })).toHaveTextContent('Nombre▲')
+    const boton = screen.getByRole('button', { name: 'Nombre' })
+    expect(boton).toHaveTextContent(/^Nombre$/)
+    expect(boton.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it.each([
+    [null, 'ninguno'],
+    [{ columna: 'nombre', direccion: 'ascendente' } as const, 'ascendente'],
+    [{ columna: 'nombre', direccion: 'descendente' } as const, 'descendente'],
+    [{ columna: 'otra', direccion: 'ascendente' } as const, 'ninguno'],
+  ])('con orden %o dibuja el ícono %s', (orden, esperado) => {
+    dibujar(orden)
+
+    const iconos = screen.getByRole('button', { name: 'Nombre' }).querySelectorAll('svg')
+    expect(iconos).toHaveLength(1)
+    expect(iconos[0]).toHaveAttribute('data-orden', esperado)
   })
 
   it('un clic pide alternar la columna', async () => {

@@ -672,8 +672,11 @@ describe('Categorias — filtro por nombre y orden de hermanas', () => {
     await screen.findByText('Bebidas')
     expect(screen.getByRole('button', { name: 'Nombre (orden original)' })).toBeInTheDocument()
 
+    expect(screen.getByRole('button', { name: 'Nombre (orden original)' }).querySelector('svg')).toHaveAttribute('data-orden', 'ninguno')
+
     await usuario.click(screen.getByRole('button', { name: 'Nombre (orden original)' }))
     expect(nombresEnPantalla()).toEqual(['Almacén', 'Bebidas', 'Gaseosas', 'Cola', 'Jugos'])
+    expect(screen.getByRole('button', { name: 'Nombre (orden ascendente)' }).querySelector('svg')).toHaveAttribute('data-orden', 'ascendente')
 
     await usuario.click(screen.getByRole('button', { name: 'Nombre (orden ascendente)' }))
     expect(nombresEnPantalla()).toEqual(['Bebidas', 'Jugos', 'Gaseosas', 'Cola', 'Almacén'])

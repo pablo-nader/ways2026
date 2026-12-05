@@ -217,7 +217,7 @@ describe('HistoricoDeCajas — listado (stage-11-exportacion-reportes, Slice 6a)
     expect(within(filaDosDom).getByText('$ 3.000,00')).toBeInTheDocument()
     expect(within(filaDosDom).getByText('$ 6.000,00')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: /Esperado|Declarado|Diferencia/ })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.replace(/[↕↑↓]/g, ''))).toEqual([
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Turno', 'Punto de venta', 'Apertura', 'Cierre', 'Digitales', 'Efectivo', 'Cta. cte.', 'Total',
     ])
   })

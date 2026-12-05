@@ -199,7 +199,7 @@ function llamadasAlLibro(prefijo: string): string[] {
 
 /** Texto del encabezado sin el indicador de orden. */
 function textoDeEncabezado(celda: HTMLElement): string {
-  return (celda.textContent ?? '').replace(/[↕▲▼]$/, '')
+  return celda.textContent ?? ''
 }
 
 function diferido<T>() {

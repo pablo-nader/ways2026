@@ -1,4 +1,5 @@
 export { EncabezadoOrdenable } from './EncabezadoOrdenable'
+export { IconoDeOrden } from './IconoDeOrden'
 export { FilaDeFiltros } from './FilaDeFiltros'
 export { useFiltrosDeColumna } from './useFiltrosDeColumna'
 export { useOrdenamiento } from './useOrdenamiento'

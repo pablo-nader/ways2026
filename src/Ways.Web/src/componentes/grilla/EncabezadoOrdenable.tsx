@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { IconoDeOrden } from './IconoDeOrden'
 import type { EstadoDeOrden } from './ordenamiento'
 
 type Props = {
@@ -12,7 +13,6 @@ type Props = {
 }
 
 const ARIA_SORT = { ascendente: 'ascending', descendente: 'descending' } as const
-const INDICADOR = { ascendente: '▲', descendente: '▼' } as const
 
 /** Encabezado de columna que ordena al activarlo; reemplaza a un `<th>` dentro de un `<thead>` de Bootstrap. */
 export function EncabezadoOrdenable({ columna, orden, onAlternar, className, children }: Props) {
@@ -22,13 +22,12 @@ export function EncabezadoOrdenable({ columna, orden, onAlternar, className, chi
     <th scope="col" className={className} aria-sort={direccion ? ARIA_SORT[direccion] : 'none'}>
       <button
         type="button"
-        className="btn btn-link p-0 border-0 text-reset text-decoration-none fw-bold text-nowrap"
+        className="btn btn-link p-0 border-0 text-reset text-decoration-none fw-bold text-nowrap d-inline-flex align-items-center"
+        style={{ gap: 4 }}
         onClick={() => onAlternar(columna)}
       >
         {children}
-        <span aria-hidden="true" className={`ms-1${direccion ? '' : ' opacity-25'}`}>
-          {direccion ? INDICADOR[direccion] : '↕'}
-        </span>
+        <IconoDeOrden direccion={direccion} />
       </button>
     </th>
   )

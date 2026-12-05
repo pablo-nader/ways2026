@@ -337,7 +337,7 @@ describe('Tesoreria — libro: liquidez y saldo anterior', () => {
     const encabezados = within(screen.getByRole('table'))
       .getAllByRole('columnheader')
       .slice(0, 7)
-      .map((h) => h.textContent?.replace(/[▲▼↕]/g, ''))
+      .map((h) => h.textContent)
     expect(encabezados).toEqual(['Fecha', 'Categoría', 'Detalle', 'Efectivo', 'Mercado Pago', 'Banco', 'Ver detalle'])
 
     const primera = Array.from(screen.getByRole('table').querySelectorAll('tbody tr')).at(-1) as HTMLElement

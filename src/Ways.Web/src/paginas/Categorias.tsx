@@ -7,7 +7,7 @@ import { Cargando } from '../componentes/Cargando'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { BotonIcono } from '../componentes/BotonIcono'
 import { ErrorDeFormulario } from '../componentes/ErrorDeFormulario'
-import type { EstadoDeOrden } from '../componentes/grilla'
+import { IconoDeOrden, type EstadoDeOrden } from '../componentes/grilla'
 import { normalizarTexto } from '../componentes/grilla/filtros'
 import { siguienteOrden } from '../componentes/grilla/ordenamiento'
 import { Modal } from '../componentes/Modal'
@@ -30,8 +30,6 @@ const DESCRIPCION_DE_ORDEN = {
 function quedaOculta(nombre: string, filtro: string): boolean {
   return normalizarTexto(filtro) !== '' && !normalizarTexto(nombre).includes(normalizarTexto(filtro))
 }
-
-const INDICADOR_DE_ORDEN = { ascendente: '▲', descendente: '▼' } as const
 
 type Formulario = {
   id: number | null
@@ -339,14 +337,13 @@ export function Categorias() {
           />
           <button
             type="button"
-            className="btn btn-sm btn-outline-secondary text-nowrap"
+            className="btn btn-sm btn-outline-secondary text-nowrap d-inline-flex align-items-center"
+            style={{ gap: 4 }}
             onClick={() => setOrden((actual) => siguienteOrden(actual, 'nombre'))}
           >
             Nombre{' '}
-            <span className="visually-hidden">(orden {DESCRIPCION_DE_ORDEN[orden?.direccion ?? 'original']})</span>{' '}
-            <span aria-hidden="true" className={orden ? '' : 'opacity-25'}>
-              {orden ? INDICADOR_DE_ORDEN[orden.direccion] : '↕'}
-            </span>
+            <span className="visually-hidden">(orden {DESCRIPCION_DE_ORDEN[orden?.direccion ?? 'original']})</span>
+            <IconoDeOrden direccion={orden?.direccion ?? null} />
           </button>
           <BotonIcono icono="limpiar" onClick={() => setFiltroNombre('')} disabled={bloqueado || !hayFiltro} />
         </div>

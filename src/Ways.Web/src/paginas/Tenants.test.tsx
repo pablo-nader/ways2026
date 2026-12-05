@@ -120,7 +120,7 @@ describe('Tenants (stage-20, slice 2 — contadores de hijos)', () => {
       const encabezados = screen
         .getAllByRole('columnheader')
         .slice(0, 8)
-        .map((h) => h.textContent?.replace('↕', ''))
+        .map((h) => h.textContent)
       expect(encabezados).toEqual([
         'ID',
         'Nombre',
