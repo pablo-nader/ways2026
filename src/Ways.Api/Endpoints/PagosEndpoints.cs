@@ -72,6 +72,16 @@ public static class PagosEndpoints
         .WithSummary(
             "Aplica el disponible de un pago a compras de un mismo proveedor. Un pago sin proveedor adopta el de las compras.");
 
+        grupo.MapPut("/{id:int}/aplicaciones/{idAplicacion:int}", (
+            ServicioDePagos servicio, int id, int idAplicacion, SolicitudDeActualizarAplicacion solicitud,
+            CancellationToken ct) =>
+            servicio.ActualizarAplicacionAsync(id, idAplicacion, solicitud, ct))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Cambia el importe de una aplicación de un pago a una compra: sube con lo que le sobra al pago o baja devolviéndolo. " +
+            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si, sumado a lo que el pago ya absorbió, entra en la tolerancia (por pago). " +
+            "Un pedido sin cambios en un pago conciliado también responde 409 periodo_conciliado.");
+
         grupo.MapDelete("/{id:int}/aplicaciones/{idAplicacion:int}", async (
             ServicioDePagos servicio, int id, int idAplicacion, CancellationToken ct) =>
         {
@@ -137,9 +147,18 @@ public static class PagosEndpoints
             ServicioDePagos servicio, SolicitudDePagoDeAdministracionConLineas solicitud, CancellationToken ct) =>
         {
             var pago = await servicio.RegistrarDeAdministracionAsync(solicitud.AComando(), ct);
-            return Results.Created($"/api/pagos/administracion/{pago.Id}", await servicio.ConLineasAsync(pago, ct));
+            var conLineas = await servicio.ConLineasAsync(pago, ct);
+            var estado = await servicio.ObtenerDeAdministracionAsync(pago.Id, ct);
+            var redondeo = await servicio.RedondeoAbsorbidoDelPagoAsync(pago.Id, ct);
+            return Results.Created(
+                $"/api/pagos/administracion/{pago.Id}",
+                conLineas with { Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible, RedondeoAbsorbido = redondeo });
         })
-        .WithSummary("Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería.");
+        .WithSummary(
+            "Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería. Con aplicaciones " +
+            "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar. Lo pedido de más " +
+            "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si lo absorbido en total entra en la tolerancia (por pago) " +
+            "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo.");
 
         administracion.MapPut("/{id:int}", async (
             ServicioDePagos servicio, int id, SolicitudDeEdicionDePagoConLineas solicitud, CancellationToken ct) =>

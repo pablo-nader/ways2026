@@ -15,7 +15,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 
 ## Slices (stacked-to-main, judgment-day por slice)
 - [x] S1 backend: listado de administración con orden por toda columna, totales (importe, sin aplicar) de todas las páginas, filtros por columna (destinatario proveedor/empleado, medio, concepto, categoría, origen, PV), resumen de aplicaciones por fila.
-- [ ] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
+- [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
 - [ ] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
 - [ ] S4 web: modal de alta/edición con compras pendientes.
 - [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
@@ -34,3 +34,33 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Evidencia: commit 40f2b6ac. Ways.Application.Tests 1738 correctas (incluye los guard
   tests estructurales); integración 6 correctas en `PagosDeAdministracionListadoTests` (orden de las 9 columnas x 2 direcciones con
   páginas de 2, totales, filtros, resumen) y 95 correctas en las clases de pagos preexistentes (administración, aplicaciones, personal, edición).
+
+### S2 (alta con aplicaciones y cambio de importe)
+- Ruta: inline (un escritor, sin migración ni tabla nueva). Hallazgo que condiciona el diseño: un trigger diferido de la base
+  (`tg_aplicaciones_pago_no_excede_compra`) impide que las aplicaciones vivas de una compra superen su total, así que "aplicar de
+  más dentro de la tolerancia" no se puede guardar como importe: se aplica hasta el lugar de la compra y el resto se absorbe como
+  redondeo del lado del pago (el mecanismo de `cerrarEnCero`, sin inventar otro).
+- `POST /api/pagos/administracion` acepta `aplicaciones: [{idComprobanteCompra, importe}]` (0 a 20; vacío = ninguno). Solo categoría proveedor
+  con `idProveedor` explícito (400 `aplicaciones_requieren_proveedor`) y sin `idComprobanteCompra` (400 `aplicaciones_con_compra_ligada`).
+  Misma transacción: compras `FOR UPDATE` en id ascendente, alta del pago, aplicación con las reglas de `POST /api/pagos/{id}/aplicaciones`
+  (helper compartido `AplicarSobreComprasBloqueadasAsync`); cualquier error deshace también el pago. Respuesta 201 de siempre
+  (`PagoConLineas`) más `aplicaciones` y `disponible` (sin aplicar).
+- `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}` (GestionDeCatalogo) `{importe}` = importe nuevo; responde `ResultadoDeActualizarAplicacion`
+  `{pago, idAplicacion, idComprobanteCompra, importe, redondeoAbsorbido, saldoPendienteDeLaCompra}`. 404 antes que 400
+  `aplicacion_importe_invalido`; 409 `periodo_conciliado`, `aplicacion_excede_disponible`, `aplicacion_excede_saldo` (exceso > tolerancia).
+  Bajar revierte los redondeos vigentes del pago y de la compra, como desaplicar. Mismo importe: sin escrituras ni auditoría.
+- "Cerrar en cero" no cambia: `ajuste-de-redondeo` del pago cierra el sin aplicar (caso del dueño, 0,05); lo pedido de más se absorbe en el propio PUT.
+- Evidencia: Ways.Application.Tests 1761 y Ways.Domain.Tests 2722 correctas (incluye guards estructurales; el sitio nuevo está en la lista
+  de `EscriturasSinReintentoEstructuralesTests`); integración 246 correctas (22 nuevas en `PagosAplicacionesRedisenoTests` más las clases de
+  aplicaciones, redondeo, administración, personal, conciliación y `SuperficieDeAutorizacion`). Mutaciones probadas: sin el lock del pago el
+  test de concurrencia se pone rojo (el backstop de la base responde `aplicacion_excede_pago`), sin la guarda de conciliación y con la
+  tolerancia anulada fallan los tests de periodo conciliado y de límite exacto de 500 (revertidas).
+- Regla del dueño (tolerancia por PAGO, no por compra): en el alta, lo absorbido sumado en todas las compras del pedido no puede superar la
+  tolerancia (exacto 500 entra, +0,01 da 409 `aplicacion_excede_saldo`); en el PUT cuenta el redondeo que el pago ya absorbió más el exceso
+  nuevo. `POST /{id}/aplicaciones` sigue estricto. Tests nuevos: 2 en `PagosAplicacionesRedisenoTests` (31 en la clase); mutación (tolerancia
+  por compra) los pone en rojo. Integración de pagos 114 correctas, Ways.Application.Tests 1761.
+
+## Límites conocidos
+- PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
+- Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
+- `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.
