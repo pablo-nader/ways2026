@@ -9,6 +9,14 @@ import { Modal } from '../../componentes/Modal'
 type Props = {
   onCreado: (proveedor: ProveedorListado) => void
   onCancelar: () => void
+  /** `rapida` (por defecto): razón social, nombre de fantasía y condición fiscal, como en el formulario de artículo.
+   * `completa`: el alta del listado de compras, con CUIT, teléfono y email en lugar del nombre de fantasía. */
+  variante?: 'rapida' | 'completa'
+}
+
+function textoOpcional(texto: string): string | null {
+  const recortado = texto.trim()
+  return recortado === '' ? null : recortado
 }
 
 /**
@@ -18,12 +26,16 @@ type Props = {
  * mismos defaults que usa `Proveedores.tsx` para un alta en blanco (`null`, `idEmpresa: null`,
  * `activo: true`).
  */
-export function AltaRapidaProveedor({ onCreado, onCancelar }: Props) {
+export function AltaRapidaProveedor({ onCreado, onCancelar, variante = 'rapida' }: Props) {
+  const completa = variante === 'completa'
   const [condiciones, setCondiciones] = useState<CondicionFiscalListado[] | null>(null)
   const [cargandoCondiciones, setCargandoCondiciones] = useState(true)
   const [errorCondiciones, setErrorCondiciones] = useState('')
   const [razonSocial, setRazonSocial] = useState('')
   const [nombreFantasia, setNombreFantasia] = useState('')
+  const [cuit, setCuit] = useState('')
+  const [telefono, setTelefono] = useState('')
+  const [email, setEmail] = useState('')
   const [idCondicionFiscal, setIdCondicionFiscal] = useState<number | ''>('')
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
@@ -71,11 +83,11 @@ export function AltaRapidaProveedor({ onCreado, onCancelar }: Props) {
       const creado = await clienteDeProveedores.crear({
         razonSocial: razonSocial.trim(),
         nombreFantasia: nombreFantasia.trim() === '' ? null : nombreFantasia.trim(),
-        cuit: null,
+        cuit: textoOpcional(cuit),
         idCondicionFiscal: idCondicionFiscal === '' ? 0 : idCondicionFiscal,
         domicilio: null,
-        telefono: null,
-        email: null,
+        telefono: textoOpcional(telefono),
+        email: textoOpcional(email),
         vendedor: null,
         celularVendedor: null,
         supervisor: null,
@@ -123,6 +135,7 @@ export function AltaRapidaProveedor({ onCreado, onCancelar }: Props) {
             id="alta-rapida-proveedor-razon-social"
             className="form-control"
             maxLength={150}
+            placeholder={completa ? 'Ej.: Distribuidora Norte S.A.' : undefined}
             value={razonSocial}
             disabled={guardando}
             onChange={(e) => setRazonSocial(e.target.value)}
@@ -131,23 +144,43 @@ export function AltaRapidaProveedor({ onCreado, onCancelar }: Props) {
           />
         </div>
 
-        <div className="mb-3">
-          <label className="form-label" htmlFor="alta-rapida-proveedor-nombre-fantasia">
-            Nombre de fantasía
-          </label>
-          <input
-            id="alta-rapida-proveedor-nombre-fantasia"
-            className="form-control"
-            maxLength={150}
-            value={nombreFantasia}
-            disabled={guardando}
-            onChange={(e) => setNombreFantasia(e.target.value)}
-          />
-        </div>
+        {!completa && (
+          <div className="mb-3">
+            <label className="form-label" htmlFor="alta-rapida-proveedor-nombre-fantasia">
+              Nombre de fantasía
+            </label>
+            <input
+              id="alta-rapida-proveedor-nombre-fantasia"
+              className="form-control"
+              maxLength={150}
+              value={nombreFantasia}
+              disabled={guardando}
+              onChange={(e) => setNombreFantasia(e.target.value)}
+            />
+          </div>
+        )}
+
+        {completa && (
+          <div className="mb-3">
+            <label className="form-label" htmlFor="alta-rapida-proveedor-cuit">
+              CUIT
+            </label>
+            <input
+              id="alta-rapida-proveedor-cuit"
+              className="form-control"
+              inputMode="numeric"
+              placeholder="30-12345678-9"
+              maxLength={13}
+              value={cuit}
+              disabled={guardando}
+              onChange={(e) => setCuit(e.target.value)}
+            />
+          </div>
+        )}
 
         <div className="mb-3">
           <label className="form-label" htmlFor="alta-rapida-proveedor-condicion-fiscal">
-            Condición fiscal
+            {completa ? 'Condición frente al IVA' : 'Condición fiscal'}
           </label>
           {condiciones === null ? (
             errorCondiciones ? null : <Cargando texto="Cargando condiciones fiscales…" />
@@ -172,9 +205,40 @@ export function AltaRapidaProveedor({ onCreado, onCancelar }: Props) {
           )}
         </div>
 
+        {completa && (
+          <>
+            <div className="mb-3">
+              <label className="form-label" htmlFor="alta-rapida-proveedor-telefono">
+                Teléfono
+              </label>
+              <input
+                id="alta-rapida-proveedor-telefono"
+                className="form-control"
+                value={telefono}
+                disabled={guardando}
+                onChange={(e) => setTelefono(e.target.value)}
+              />
+            </div>
+            <div className="mb-3">
+              <label className="form-label" htmlFor="alta-rapida-proveedor-email">
+                Email
+              </label>
+              <input
+                id="alta-rapida-proveedor-email"
+                type="email"
+                className="form-control"
+                value={email}
+                disabled={guardando}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <p className="small text-muted">El proveedor queda disponible al instante en el filtro de esta grilla y en Nueva compra.</p>
+          </>
+        )}
+
         <div className="d-flex gap-2">
           <button type="submit" className="btn btn-success" disabled={guardando || condiciones === null}>
-            {guardando ? 'Creando…' : 'Crear'}
+            {guardando ? 'Creando…' : completa ? 'Crear proveedor' : 'Crear'}
           </button>
           <button
             type="button"

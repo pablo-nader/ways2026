@@ -74,7 +74,17 @@ describe('etiquetas de estado que el servidor replica para ordenar', () => {
 // del backend fijan la misma lista.
 describe('claves de orden de los listados de documentos', () => {
   it('cada listado acepta exactamente las claves que fija su espejo del backend', () => {
-    expect([...COLUMNAS_ORDENABLES_DE_COMPRAS]).toEqual(['numero', 'proveedor', 'tipo', 'estado', 'fechaRecepcion', 'total'])
+    expect([...COLUMNAS_ORDENABLES_DE_COMPRAS]).toEqual([
+      'numero',
+      'proveedor',
+      'tipo',
+      'estado',
+      'estadoPago',
+      'fechaComprobante',
+      'fechaRecepcion',
+      'total',
+      'pendiente',
+    ])
     expect([...COLUMNAS_ORDENABLES_DE_PRESUPUESTOS]).toEqual([
       'numero',
       'cliente',

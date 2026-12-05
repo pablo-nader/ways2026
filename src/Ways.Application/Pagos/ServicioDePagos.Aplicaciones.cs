@@ -572,10 +572,15 @@ public partial class ServicioDePagos
     /// se absorbe como redondeo del lado de esos pagos, del último id al primero, y a la compra se le aplica solo hasta el
     /// saldo; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Un pago sin proveedor que cede todo no se adopta.
     ///
-    /// Orden de locks: 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 3) por cada
+    /// Orden de locks: 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 2.b) notas de
+    /// crédito pedidas <c>FOR UPDATE</c> en id ascendente (<c>notasDeCredito</c>: su crédito baja el saldo de la compra
+    /// ANTES de cualquier escritura de pagos, y por eso sus locks van antes que el del proveedor) → 3) por cada
     /// pago existente que se adopta (sin proveedor), la fila del proveedor, adentro de ese mismo paso y ANTES del insert
     /// del pago nuevo (<see cref="EscribirPagoAProveedorAsync"/>) → 4) insert del pago nuevo (sin lock propio) → 5) fila
     /// del proveedor del pago nuevo (ya tomada si hubo adopción) → 6) advisory de tesorería de la empresa, ÚLTIMO.
+    /// El crédito de notas cuenta junto con el de los pagos existentes contra el saldo: el pedido es
+    /// <c>409 aplicacion_excede_saldo</c> si entre los dos lo superan, y la diferencia de <c>CerrarEnCero</c> y la regla
+    /// «con líneas la compra tiene que seguir con saldo» lo descuentan igual.
     ///
     /// Con <c>CerrarEnCero</c> la diferencia entre el saldo y lo que paga este pedido (crédito aplicado + líneas nuevas) se
     /// cierra a mano si no supera la tolerancia <c>tolerancia_redondeo_pago_proveedor</c> de la compra: si faltó pagar, un
@@ -604,12 +609,17 @@ public partial class ServicioDePagos
             .FirstOrDefaultAsync(ct)
             ?? throw ErrorDominio.NoEncontrado($"No existe la compra {idCompra}.");
         await ExigirPagosPedidosExistentesAsync(solicitud.Aplicaciones, ct);
+        await notasDeCredito.ExigirNotasPedidasExistentesAsync(solicitud.NotasDeCredito, ct);
 
         var existentes = ExigirAplicacionesDePagosExistentes(solicitud.Aplicaciones);
+        var notas = ReglaDeAplicacionDeNotaDeCredito.ExigirNotasPedidas(solicitud.NotasDeCredito);
+        ReglaDeAplicacionDeNotaDeCredito.ExigirImportesValidos(notas.Select(n => n.Importe));
+        await notasDeCredito.ExigirNotasPedidasConfirmadasAsync(notas, ct);
         var plan = solicitud.Lineas is { Count: > 0 } ? ReglaDeLineasDePago.Planificar(solicitud.Lineas) : null;
-        if (plan is null && existentes.Count == 0)
+        if (plan is null && existentes.Count == 0 && notas.Count == 0)
         {
-            throw new ErrorDominio("pago_sin_lineas", "Indicá al menos una línea de pago o un pago a aplicar.", 400);
+            throw new ErrorDominio(
+                "pago_sin_lineas", "Indicá al menos una línea de pago, un pago o una nota de crédito a aplicar.", 400);
         }
 
         var concepto = string.IsNullOrWhiteSpace(solicitud.Concepto) ? null : solicitud.Concepto.Trim();
@@ -631,7 +641,7 @@ public partial class ServicioDePagos
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
             await EjecutarPagoDeCompraConAplicacionesAsync(
-                idTenant, idCompra, solicitud.Fecha, fechaDeNegocio, puntoVenta, plan, concepto, existentes,
+                idTenant, idCompra, solicitud.Fecha, fechaDeNegocio, puntoVenta, plan, concepto, existentes, notas,
                 toleranciaDeRedondeo, idEmpleado, momento, ct));
     }
 
@@ -654,7 +664,8 @@ public partial class ServicioDePagos
     private async Task<ResultadoDePagoDeCompraConAplicaciones> EjecutarPagoDeCompraConAplicacionesAsync(
         int idTenant, int idCompra, DateOnly fecha, DateTimeOffset fechaDeNegocio, PuntoVenta puntoVenta,
         PlanDeLineasDePago? plan, string? concepto, IReadOnlyList<AplicacionDePagoExistente> existentes,
-        decimal? toleranciaDeRedondeo, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        IReadOnlyList<AplicacionDeNotaDeCreditoExistente> notas, decimal? toleranciaDeRedondeo, int idEmpleado,
+        DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -715,12 +726,14 @@ public partial class ServicioDePagos
             }
         }
 
-        // Lo aplicado de pagos existentes puede pasarse del saldo solo al cerrar en cero y dentro de la tolerancia: el exceso
-        // se absorbe como redondeo del lado de esos pagos y la aplicación a la compra se topea en el saldo.
-        var totalExistente = existentes.Sum(a => a.Importe);
+        // Las notas de crédito bajan del saldo antes que cualquier pago y no tienen tolerancia: solas tienen que entrar en el
+        // saldo. Lo aplicado de pagos existentes puede pasarse de lo que queda solo al cerrar en cero y dentro de la tolerancia:
+        // el exceso se absorbe como redondeo del lado de esos pagos y la aplicación a la compra se topea en el saldo.
+        var totalNotas = notas.Sum(n => n.Importe);
+        var totalExistente = existentes.Sum(a => a.Importe) + totalNotas;
         var exceso = Math.Max(0m, totalExistente - saldo);
-        if (exceso > 0m && !(toleranciaDeRedondeo is { } toleranciaDelExceso
-                && ReglaDeRedondeoDePago.EstaEnTolerancia(exceso, toleranciaDelExceso)))
+        if (totalNotas > saldo || (exceso > 0m && !(toleranciaDeRedondeo is { } toleranciaDelExceso
+                && ReglaDeRedondeoDePago.EstaEnTolerancia(exceso, toleranciaDelExceso))))
         {
             throw new ErrorDominio(
                 "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
@@ -743,6 +756,16 @@ public partial class ServicioDePagos
             throw new ErrorDominio(
                 "redondeo_excede_tolerancia",
                 $"La diferencia de {Math.Abs(diferencia):0.00} supera la tolerancia de redondeo de {tolerancia:0.00}.", 409);
+        }
+
+        // El crédito de notas se aplica ANTES que cualquier escritura de pagos: la adopción de un pago sin proveedor toma la
+        // fila del proveedor, que tiene que ser el último lock de fila, y las notas se bloquean acá (factura → notas en id
+        // ascendente). Mide sobre lo que lee bajo sus locks, que todavía no incluye los pagos de este pedido.
+        if (notas.Count > 0)
+        {
+            await notasDeCredito.AplicarParesBajoLocksAsync(
+                idTenant, [.. notas.Select(n => new ParDeAplicacionDeNota(n.IdNotaDeCredito, idCompra, n.Importe))],
+                OrigenAplicacionNotaCredito.Manual, idEmpleado, momento, ct);
         }
 
         foreach (var pedida in existentes.OrderBy(a => a.IdPago))
@@ -848,6 +871,7 @@ public partial class ServicioDePagos
         var aplicadoDelPagoNuevo = pagoNuevo is null
             ? 0m
             : aplicaciones.Where(a => a.IdPago == pagoNuevo.Id).Sum(a => a.Importe);
+        var notasAplicadas = await notasDeCredito.ListarAplicacionesDeLaCompraAsync(idCompra, ct);
 
         // Cierre en cero: lo que falta de la compra es un redondeo del lado de la compra; lo que sobró del pago nuevo es un
         // redondeo del lado del pago. La tolerancia ya se validó contra la diferencia calculada de antemano.
@@ -880,7 +904,8 @@ public partial class ServicioDePagos
             ReglaDePagoDeCompra.SaldoPendiente(EstadoCompra.Confirmada, compra.Total, pagadoFinal),
             aplicaciones,
             pagoNuevo is null ? null : pagoNuevo.Importe - aplicadoDelPagoNuevo - redondeoDelPagoNuevo,
-            redondeo);
+            redondeo,
+            notasAplicadas);
     }
 
     /// <summary>dto-contract-honesty: cada entrada se usa o se rechaza. De 0 a 20, sin nulos, sin pagos repetidos y con
