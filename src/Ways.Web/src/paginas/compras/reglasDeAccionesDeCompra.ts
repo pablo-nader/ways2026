@@ -62,12 +62,14 @@ function accion(
 /**
  * Acciones de una fila de la grilla de compras, en el orden en que se muestran. Quien no escribe solo ve la compra: el
  * listado de pagos y las escrituras son de `GestionDeCatalogo` en el servidor. "Ver pagos" se habilita si la compra
- * tiene alguna aplicación viva de pago (`cantidadDePagos`), que es lo que lista `GET /api/compras/{id}/pagos`.
+ * tiene alguna aplicación viva de pago (`cantidadDePagos`), que es lo que lista `GET /api/compras/{id}/pagos`, y solo
+ * si hay quien atienda la acción (`verPagosDisponible`): sin ese manejador no se ofrece un control que no hace nada.
  */
 export function accionesDeCompra(
   compra: CompraListada,
   tipoDeLaCompra: TipoComprobanteListado | null,
   puedeEscribir: boolean,
+  verPagosDisponible = true,
 ): AccionDeCompra[] {
   const numero = etiquetaDeCompra(compra)
   const notaDeCredito = esNotaDeCredito(tipoDeLaCompra)
@@ -85,7 +87,7 @@ export function accionesDeCompra(
       'verPagos',
       'Ver pagos',
       `Ver pagos de la compra ${numero}`,
-      compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
+      !verPagosDisponible ? 'Disponible próximamente' : compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
     ),
     accion('anular', 'Anular', `Anular compra ${numero}`, motivoDeQueNoSeAnula(compra)),
   ]
@@ -97,11 +99,12 @@ export function textoDePendiente(saldoPendiente: number): string {
 }
 
 /** Línea del modal de anulación sobre los pagos ya aplicados: no se revierten, quedan como saldo a favor del proveedor.
- * `null` si no hay pagos. `cantidad` desconocida (el detalle de la compra no la trae) usa el texto sin conteo. */
+ * `null` si no hay pagos. `cantidad` desconocida (el detalle de la compra no la trae) usa un texto sin cifra: su `pagado`
+ * suma también lo perdonado por redondeo, así que un importe ahí diría otra cosa que el listado para la misma compra. */
 export function textoDePagosDeLaAnulacion(cantidad: number | null, importe: number): string | null {
   if (cantidad === 0 || (cantidad === null && importe <= 0)) return null
+  if (cantidad === null) return 'Los pagos aplicados no se revierten: quedan como saldo a favor del proveedor.'
   const monto = formatearImporte(importe, { simbolo: true })
-  if (cantidad === null) return `Lo pagado (${monto}) no se revierte: queda como saldo a favor del proveedor.`
   return cantidad === 1
     ? `El pago aplicado (${monto}) no se revierte: queda como saldo a favor del proveedor.`
     : `Los ${cantidad} pagos aplicados (${monto}) no se revierten: quedan como saldo a favor del proveedor.`

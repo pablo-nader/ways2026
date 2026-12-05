@@ -1259,6 +1259,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     ? etiquetaDeProveedor(proveedorDeLaCompra)
     : `Proveedor #${compra?.idProveedor}`
   const tienePreciosSugeridos = compra?.items.some((i) => i.precioSugerido !== null) ?? false
+  const tieneArticulos = compra?.items.some((i) => i.idArticulo !== null) ?? false
   // Un rol sin escritura ve el borrador existente en la tabla de solo lectura: el formulario
   // recalcula los totales desde los costos de cada línea, que el vendedor no recibe.
   const mostrarFormulario = esEditable && (puedeEscribir || compra === null)
@@ -1789,6 +1790,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                       proveedor={etiquetaDelProveedorDeLaCompra}
                       total={compra.total}
                       textoDePagos={textoDePagosDeLaAnulacion(null, compra.pagado)}
+                      revierteStock={tieneArticulos}
                       anulando={anulando}
                       bloqueado={ocupado}
                       error={errorAnular}

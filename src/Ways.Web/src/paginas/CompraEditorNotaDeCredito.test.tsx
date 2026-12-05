@@ -187,6 +187,7 @@ const FACTURA_ASOCIABLE: CompraListada = {
   estadoPago: 'Pagada',
   cantidadDePagos: 0,
   importePagado: 0,
+  tieneArticulos: true,
 }
 
 function mockearApi(detalle: CompraDetalle) {

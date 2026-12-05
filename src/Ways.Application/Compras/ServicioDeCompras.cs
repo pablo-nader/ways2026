@@ -213,6 +213,7 @@ public partial class ServicioDeCompras(
         public int? RangoDePago { get; init; }
         public int CantidadDePagos { get; init; }
         public decimal ImportePagado { get; init; }
+        public bool TieneArticulos { get; init; }
     }
 
     /// <summary>Filtros de <see cref="ConstruirQuery"/> más el estado de pago, ya proyectados a
@@ -252,7 +253,8 @@ public partial class ServicioDeCompras(
                 Saldo = sePaga && faltante > 0m ? faltante : 0m,
                 RangoDePago = sePaga ? (faltante <= 0m ? 0 : 1) : (int?)null,
                 CantidadDePagos = db.AplicacionesPago.Count(a => a.IdComprobanteCompra == c.Id),
-                ImportePagado = importePagado
+                ImportePagado = importePagado,
+                TieneArticulos = db.ItemsComprobanteCompra.Any(i => i.IdComprobanteCompra == c.Id && i.IdArticulo != null)
             };
 
         return estadoDePago is { } ep
@@ -282,7 +284,7 @@ public partial class ServicioDeCompras(
                     1 => nameof(EstadoDePagoDeCompra.Pendiente),
                     _ => null
                 },
-                f.CantidadDePagos, f.ImportePagado))
+                f.CantidadDePagos, f.ImportePagado, f.TieneArticulos))
             .ToList();
     }
 

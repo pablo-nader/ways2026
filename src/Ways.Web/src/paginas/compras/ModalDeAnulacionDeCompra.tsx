@@ -6,6 +6,8 @@ type Props = {
   numero: string
   proveedor: string
   total: number
+  /** La compra tiene líneas de artículo: solo entonces ingresó stock y el costo es algo que corregir aparte. */
+  revierteStock: boolean
   /** Línea sobre los pagos ya aplicados (que no se revierten); `null` si la compra no tiene pagos. */
   textoDePagos: string | null
   /** `true` mientras la anulación está en vuelo: el modal entero queda inerte. */
@@ -28,6 +30,7 @@ export function ModalDeAnulacionDeCompra({
   numero,
   proveedor,
   total,
+  revierteStock,
   textoDePagos,
   anulando,
   bloqueado,
@@ -74,9 +77,9 @@ export function ModalDeAnulacionDeCompra({
         </p>
         <p className="fw-semibold mb-1">Al anularla:</p>
         <ul className="text-muted">
-          <li>Se revierte el stock que ingresó con esta compra.</li>
+          {revierteStock && <li>Se revierte el stock que ingresó con esta compra.</li>}
           <li>Se revierte la deuda con el proveedor.</li>
-          <li>El costo de los artículos no se corrige solo: se edita aparte.</li>
+          {revierteStock && <li>El costo de los artículos no se corrige solo: se edita aparte.</li>}
           {textoDePagos && <li className="text-body">{textoDePagos}</li>}
         </ul>
         <div role="note" className="alert alert-danger py-2 px-3 mb-0 fw-semibold">

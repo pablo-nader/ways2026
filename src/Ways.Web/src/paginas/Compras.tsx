@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router'
 import {
   clienteDeCompras,
@@ -106,14 +107,12 @@ function claseDeBadgeDeEstado(estado: EstadoCompra): string {
  * política de escritura real es `GestionDeCatalogo` del lado del servidor.
  */
 type PropsDeCompras = {
-  /** Abre los pagos de la compra. La acción ya está en la fila con su regla de habilitación; el modal que la atiende
-   * llega en una rebanada posterior, así que por ahora no hace nada. */
+  /** Abre los pagos de la compra. Sin manejador (el modal que lo atiende llega en una rebanada posterior) la acción
+   * "Ver pagos" se muestra no disponible, para que no haya un control que no hace nada. */
   onVerPagos?: (compra: CompraListada) => void
 }
 
-function noHacerNada() {}
-
-export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
+export function Compras({ onVerPagos }: PropsDeCompras = {}) {
   const { usuario } = useAuth()
   const puedeEscribir = usuario !== null && usuario.rolId === ROL.Admin
   const navigate = useNavigate()
@@ -139,6 +138,8 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
 
   // Token de la lectura de proveedores: "Nuevo proveedor" la repite y una respuesta vieja no puede pisar la nueva.
   const proveedoresTokenRef = useRef(0)
+  // Proveedores creados en esta pantalla: el listado de 200 puede no incluirlos, y el filtro tiene que ofrecerlos igual.
+  const proveedoresCreadosRef = useRef<ProveedorListado[]>([])
 
   const cargarProveedores = useCallback(() => {
     const token = (proveedoresTokenRef.current += 1)
@@ -146,7 +147,8 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
       .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
       .then((p) => {
         if (proveedoresTokenRef.current !== token) return
-        setProveedores(ordenarProveedoresPorEtiqueta(p.items))
+        const propios = proveedoresCreadosRef.current.filter((c) => !p.items.some((i) => i.id === c.id))
+        setProveedores(ordenarProveedoresPorEtiqueta([...p.items, ...propios]))
         setErrorProveedores('')
       })
       .catch((e) => {
@@ -208,6 +210,7 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
   // setState se agrupan en un solo render, es decir en una sola consulta.
   function alternarOrden(columna: string) {
     if (!esColumnaOrdenableDeCompras(columna)) return
+    setAviso('')
     setOrden((actual) => siguienteOrdenDeCompras(actual, columna))
     setFiltros((prev) => (prev.pagina === 1 ? prev : { ...prev, pagina: 1 }))
   }
@@ -253,6 +256,7 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
   }, [tipos])
 
   function cambiarFiltro(cambios: Partial<Omit<FiltrosDeCompras, 'pagina' | 'tamanio'>>) {
+    setAviso('')
     setFiltros((prev) => ({ ...prev, ...cambios, pagina: 1 }))
   }
 
@@ -279,10 +283,12 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
     if (demoraNumeroRef.current) clearTimeout(demoraNumeroRef.current)
     demoraNumeroRef.current = null
     setNumeroBorrador('')
+    setAviso('')
     setFiltros((prev) => ({ ...filtrosDeComprasVacios(), tamanio: prev.tamanio }))
   }
 
   function cambiarPagina(delta: number) {
+    setAviso('')
     setFiltros((prev) => ({ ...prev, pagina: Math.max(1, prev.pagina + delta) }))
   }
 
@@ -323,10 +329,14 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
     setErrorAnular('')
     try {
       await clienteDeCompras.anular(anulacion.id)
-      setAnulacion(null)
       setAviso(avisoDeAnulacion(anulacion.cantidadDePagos))
       setVersionDeSaldo((v) => v + 1)
+      // El diálogo se cierra recién con el listado ya refrescado: si la fila desapareció por los filtros, el foco vuelve
+      // al destino de reserva. Este lo descarta si está inerte, y el modal lo lee en el mismo commit que lo desmonta,
+      // así que `bloqueado` se levanta antes en un commit propio (nada puede ocurrir entre ambos: es síncrono).
       await cargar()
+      flushSync(() => setAnulando(false))
+      setAnulacion(null)
     } catch (e) {
       setErrorAnular(e instanceof ErrorApi ? e.message : 'No se pudo anular la compra.')
     } finally {
@@ -342,7 +352,11 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
     void cargar()
   }
 
-  function alCrearProveedor() {
+  function alCrearProveedor(creado: ProveedorListado) {
+    proveedoresCreadosRef.current = [...proveedoresCreadosRef.current.filter((c) => c.id !== creado.id), creado]
+    setProveedores((previos) =>
+      ordenarProveedoresPorEtiqueta([...(previos ?? []).filter((p) => p.id !== creado.id), creado]),
+    )
     setProveedorNuevoAbierto(false)
     setAviso('Proveedor creado.')
     cargarProveedores()
@@ -375,11 +389,10 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
       <Box titulo="Compras" variante="inverse" herramientas={herramientas}>
         {error && <div className="alert alert-danger">{error}</div>}
         {errorProveedores && <div className="alert alert-warning py-1 px-2 small">{errorProveedores}</div>}
-        {aviso && (
-          <div role="status" className="alert alert-success py-2 px-3 small">
-            {aviso}
-          </div>
-        )}
+        {/* La región en vivo está siempre montada: un texto que aparece junto con su región no se anuncia. */}
+        <div role="status" className={aviso ? 'alert alert-success py-2 px-3 small' : undefined}>
+          {aviso}
+        </div>
 
         {saldoProveedor && (
           <div className="border p-3 mb-3 bg-body">
@@ -584,13 +597,13 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
                       <td className="text-end text-nowrap">{textoDePendiente(c.saldoPendiente)}</td>
                       <td className="text-end text-nowrap">
                         <AccionesDeCompra
-                          acciones={accionesDeCompra(c, tipo, puedeEscribir)}
+                          acciones={accionesDeCompra(c, tipo, puedeEscribir, onVerPagos !== undefined)}
                           bloqueado={bloqueado}
                           onPagar={() => {
                             setAviso('')
                             setPagando(c)
                           }}
-                          onVerPagos={() => onVerPagos(c)}
+                          onVerPagos={() => onVerPagos?.(c)}
                           onAnular={() => abrirAnulacion(c)}
                         />
                       </td>
@@ -672,6 +685,7 @@ export function Compras({ onVerPagos = noHacerNada }: PropsDeCompras = {}) {
           proveedor={anulacion.nombreProveedor ?? `Proveedor #${anulacion.idProveedor}`}
           total={anulacion.total}
           textoDePagos={textoDePagosDeLaAnulacion(anulacion.cantidadDePagos, anulacion.importePagado)}
+          revierteStock={anulacion.tieneArticulos}
           anulando={anulando}
           bloqueado={bloqueado}
           error={errorAnular}

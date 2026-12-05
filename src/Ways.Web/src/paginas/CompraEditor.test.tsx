@@ -627,8 +627,10 @@ describe('CompraEditor — compra confirmada', () => {
   describe('anular: confirmación en un modal', () => {
     const RUTA_ANULAR = '/compras/1/anular'
 
-    async function abrirConfirmacion() {
-      mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada' })) : undefined))
+    async function abrirConfirmacion(sobrescribir: Partial<CompraDetalle> = {}) {
+      mockearReferencia((ruta) =>
+        ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada', ...sobrescribir })) : undefined,
+      )
       renderEditor()
       await userEvent.click(await screen.findByRole('button', { name: 'Anular compra' }))
       return screen.findByRole('alertdialog', { name: 'Anular compra' })
@@ -649,6 +651,38 @@ describe('CompraEditor — compra confirmada', () => {
       expect(within(dialogo).getByText('Al anularla:')).toBeInTheDocument()
       expect(within(dialogo).getByText('Se revierte el stock que ingresó con esta compra.')).toBeInTheDocument()
       expect(within(dialogo).getByText('No se puede deshacer.')).toBeInTheDocument()
+    })
+
+    it('una compra solo de conceptos no promete revertir stock ni habla del costo de los artículos', async () => {
+      const dialogo = await abrirConfirmacion({ items: [itemFixture({ idArticulo: null, descripcion: 'Flete' })] })
+
+      expect(within(dialogo).getByText('Se revierte la deuda con el proveedor.')).toBeInTheDocument()
+      expect(within(dialogo).queryByText(/stock/)).not.toBeInTheDocument()
+      expect(within(dialogo).queryByText(/costo de los artículos/)).not.toBeInTheDocument()
+    })
+
+    it('una compra con una línea de artículo entre conceptos sí revierte stock', async () => {
+      const dialogo = await abrirConfirmacion({
+        items: [itemFixture({ idArticulo: null, descripcion: 'Flete' }), itemFixture({ orden: 2 })],
+      })
+
+      expect(within(dialogo).getByText('Se revierte el stock que ingresó con esta compra.')).toBeInTheDocument()
+      expect(within(dialogo).getByText('El costo de los artículos no se corrige solo: se edita aparte.')).toBeInTheDocument()
+    })
+
+    it('con pagos dice que no se revierten sin dar una cifra, porque el pagado del detalle incluye lo perdonado', async () => {
+      const dialogo = await abrirConfirmacion({ pagado: 1146, saldoPendiente: 0 })
+
+      expect(
+        within(dialogo).getByText('Los pagos aplicados no se revierten: quedan como saldo a favor del proveedor.'),
+      ).toBeInTheDocument()
+      expect(dialogo).not.toHaveTextContent('1.146')
+    })
+
+    it('sin pagado omite la línea de los pagos', async () => {
+      const dialogo = await abrirConfirmacion({ pagado: 0 })
+
+      expect(within(dialogo).queryByText(/no se revierten|no se revierte/)).not.toBeInTheDocument()
     })
 
     it('Cancelar cierra el diálogo y no llama a la API', async () => {

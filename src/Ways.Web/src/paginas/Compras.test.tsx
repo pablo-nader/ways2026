@@ -121,6 +121,7 @@ function compraListadaFixture(sobrescribir: Partial<CompraListada> = {}): Compra
     estadoPago: 'Pagada',
     cantidadDePagos: 0,
     importePagado: 0,
+    tieneArticulos: true,
     ...sobrescribir,
   }
 }
@@ -756,7 +757,7 @@ describe('Compras — acciones de la fila', () => {
     compraListadaFixture({ id: 4, numeroExterno: 'anulada', estado: 'Anulada', estadoPago: null, saldoPendiente: 0 }),
   ]
 
-  function montarConFilas(filas = FILAS, props: Parameters<typeof Compras>[0] = {}) {
+  function montarConFilas(filas = FILAS, props: Parameters<typeof Compras>[0] = { onVerPagos: () => {} }) {
     mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture(filas)) : undefined))
     return render(<Compras {...props} />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
   }
@@ -860,12 +861,15 @@ describe('Compras — acciones de la fila', () => {
     expect(onVerPagos.mock.calls[0][0]).toMatchObject({ id: 1, numeroExterno: 'conf-pend' })
   })
 
-  it('"Ver pagos" sin manejador no rompe: la acción existe y su clic todavía no abre nada', async () => {
+  it('"Ver pagos" sin manejador se muestra no disponible aunque haya pagos, y su clic no abre nada', async () => {
     const usuario = userEvent.setup()
-    montarConFilas()
+    montarConFilas(FILAS, {})
     await screen.findByText('conf-pend')
 
-    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' }))
+    const boton = fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend (Disponible próximamente)' })
+    expect(boton).toHaveAttribute('aria-disabled', 'true')
+    expect(boton).toHaveAttribute('title', 'Disponible próximamente')
+    await usuario.click(boton)
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -966,6 +970,53 @@ describe('Compras — anular', () => {
     await usuario.click(within(screen.getByRole('row', { name: /sin-pagos/ })).getByRole('button', { name: 'Anular compra sin-pagos' }))
     const otro = await screen.findByRole('alertdialog', { name: 'Anular compra' })
     expect(within(otro).queryByText(/no se revierten|no se revierte/)).not.toBeInTheDocument()
+  })
+
+  it('una compra sin líneas de artículo no promete revertir stock ni habla del costo de los artículos', async () => {
+    const usuario = userEvent.setup()
+    montar([compraListadaFixture({ id: 1, numeroExterno: 'a-anular', tieneArticulos: false })])
+
+    const dialogo = await abrirModal(usuario)
+
+    expect(within(dialogo).getByText('Se revierte la deuda con el proveedor.')).toBeInTheDocument()
+    expect(within(dialogo).queryByText(/stock/)).not.toBeInTheDocument()
+    expect(within(dialogo).queryByText(/costo de los artículos/)).not.toBeInTheDocument()
+  })
+
+  it('la región de aviso existe vacía desde el inicio, se llena al anular y se vacía al cambiar un filtro', async () => {
+    apiPostMock.mockResolvedValue({ compra: {}, gastosLigados: 0 })
+    const usuario = userEvent.setup()
+    montar()
+    await screen.findByText('a-anular')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+
+    const dialogo = await abrirModal(usuario)
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular compra' }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Compra anulada.'))
+
+    await usuario.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Anulada')
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('si el listado refrescado ya no trae la fila, el foco cae en Nuevo proveedor y no se pierde', async () => {
+    apiPostMock.mockResolvedValue({ compra: {}, gastosLigados: 0 })
+    let anulada = false
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture(anulada ? [] : [COMPRA])) : undefined,
+    )
+    renderCompras()
+    const usuario = userEvent.setup()
+    const dialogo = await abrirModal(usuario)
+    apiPostMock.mockImplementation(async () => {
+      anulada = true
+      return { compra: {}, gastosLigados: 0 }
+    })
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular compra' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.queryByText('a-anular')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toHaveFocus()
   })
 
   it('Cancelar cierra sin llamar a la API y devuelve el foco al botón que abrió el diálogo', async () => {
@@ -1088,6 +1139,37 @@ describe('Compras — nuevo proveedor', () => {
     const filtro = screen.getByLabelText('Filtrar por proveedor')
     await waitFor(() => expect(within(filtro).getByRole('option', { name: 'Distribuidora Norte S.A.' })).toBeInTheDocument())
     expect(screen.getByRole('status')).toHaveTextContent('Proveedor creado.')
+  })
+
+  it('el proveedor creado queda en el filtro aunque el listado de 200 no lo traiga ni al recargar', async () => {
+    let lecturasDeProveedores = 0
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/proveedores?')) {
+        lecturasDeProveedores += 1
+        return Promise.resolve({ items: [proveedorFixture()], total: 250, pagina: 1, tamanio: 200 })
+      }
+      if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFixture()])
+      if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([{ id: 1, nombre: 'Responsable inscripto' }])
+      if (ruta.startsWith('/compras?')) return Promise.resolve(paginaFixture([]))
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    apiPostMock.mockResolvedValue(proveedorFixture({ id: 9, razonSocial: 'Zeta Última S.A.' }))
+    const usuario = userEvent.setup()
+    renderCompras()
+    await screen.findByText('No hay compras que coincidan con los filtros.')
+
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo proveedor' })
+    await within(dialogo).findByRole('option', { name: 'Responsable inscripto' })
+    await usuario.type(within(dialogo).getByLabelText('Razón social'), 'Zeta Última S.A.')
+    await usuario.type(within(dialogo).getByLabelText('CUIT'), '30-12345678-9')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Condición frente al IVA'), '1')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Crear proveedor' }))
+
+    await waitFor(() => expect(lecturasDeProveedores).toBe(2))
+    const filtro = screen.getByLabelText('Filtrar por proveedor')
+    expect(within(filtro).getByRole('option', { name: 'Zeta Última S.A.' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo proveedor' })).not.toBeInTheDocument())
   })
 
   it('Cancelar cierra el alta sin crear nada', async () => {

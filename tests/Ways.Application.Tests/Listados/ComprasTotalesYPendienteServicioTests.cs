@@ -123,6 +123,33 @@ public class ComprasTotalesYPendienteServicioTests : OrdenDeDocumentosBase
         Assert.Equal([1100m, 400m, 600m, 0m, 0m, 0m, 0m], ids.Select(id => porId[id].ImportePagado).ToArray());
     }
 
+    /// <summary>Prueba la cláusula <c>IdArticulo != null</c> de <c>TieneArticulos</c>: una compra con línea de artículo
+    /// lo trae en true, una solo de conceptos y una sin líneas en false.</summary>
+    [Fact]
+    public async Task LaFilaTraeSiTieneLineasDeArticuloYUnConceptoNoCuenta()
+    {
+        const string baseDeDatos = "compras-tiene-articulos-fila";
+        var (servicio, ids) = await PrepararAsync(baseDeDatos);
+        await using (var siembra = CrearContexto(baseDeDatos, TenantActualFijo.Plataforma))
+        {
+            ItemComprobanteCompra Linea(int posicion, int? idArticulo) => new()
+            {
+                IdTenant = IdTenant, IdComprobanteCompra = ids[posicion - 1], Orden = 1, IdArticulo = idArticulo,
+                Descripcion = "Línea", Cantidad = 1m, CostoUnitario = 1m, Total = 1m, IdAlicuotaIva = 1,
+                CreatedAt = Ahora, UpdatedAt = Ahora
+            };
+            siembra.ItemsComprobanteCompra.AddRange(Linea(1, 7), Linea(2, null), Linea(3, 7), Linea(3, null));
+            await siembra.SaveChangesAsync();
+        }
+
+        var pagina = await servicio.ListarAsync(tamanio: 50);
+        var porId = pagina.Items.ToDictionary(i => i.Id);
+
+        Assert.Equal(
+            [true, false, true, false, false, false, false],
+            ids.Select(id => porId[id].TieneArticulos).ToArray());
+    }
+
     [Fact]
     public async Task LosTotalesSumanTodoElConjuntoSinLasAnuladasYConLaNotaRestando()
     {

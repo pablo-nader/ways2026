@@ -25,6 +25,7 @@ function compra(sobrescribir: Partial<CompraListada> = {}): CompraListada {
     estadoPago: 'Pendiente',
     cantidadDePagos: 1,
     importePagado: 600,
+    tieneArticulos: true,
     ...sobrescribir,
   }
 }
@@ -118,6 +119,16 @@ describe('accionesDeCompra — Ver pagos', () => {
     expect(porTipo(compra({ cantidadDePagos: 2 })).verPagos).toMatchObject({ deshabilitada: false, tooltip: 'Ver pagos' })
   })
 
+  it('sin manejador que la atienda queda no disponible aunque haya pagos, con el motivo en el tooltip y en el nombre', () => {
+    const { verPagos } = Object.fromEntries(
+      accionesDeCompra(compra({ cantidadDePagos: 2 }), FACTURA, true, false).map((a) => [a.tipo, a]),
+    )
+
+    expect(verPagos.deshabilitada).toBe(true)
+    expect(verPagos.tooltip).toBe('Disponible próximamente')
+    expect(verPagos.etiqueta).toBe('Ver pagos de la compra 0001-00000010 (Disponible próximamente)')
+  })
+
   it('deshabilitada sin pagos, con el motivo en el tooltip y en el nombre', () => {
     const { verPagos } = porTipo(compra({ cantidadDePagos: 0 }))
 
@@ -161,8 +172,8 @@ describe('textoDePagosDeLaAnulacion', () => {
     expect(textoDePagosDeLaAnulacion(0, 0)).toBeNull()
   })
 
-  it('sin conteo (el detalle de la compra no lo trae) habla de lo pagado, y nada si no hay importe', () => {
-    expect(textoDePagosDeLaAnulacion(null, 80)).toBe('Lo pagado ($ 80,00) no se revierte: queda como saldo a favor del proveedor.')
+  it('sin conteo (el detalle de la compra no lo trae) no da cifra, y nada si no hay importe', () => {
+    expect(textoDePagosDeLaAnulacion(null, 80)).toBe('Los pagos aplicados no se revierten: quedan como saldo a favor del proveedor.')
     expect(textoDePagosDeLaAnulacion(null, 0)).toBeNull()
   })
 })
