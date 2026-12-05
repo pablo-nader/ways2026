@@ -10,7 +10,7 @@ Regla del dueño: sin leyendas ni textos de ayuda; tooltips cortos.
 - Cerrar turno con ventas en espera: advertir; bloquear/descartar queda pendiente de respuesta del dueño.
 
 ## Slices (stacked-to-main)
-- [ ] S1 Cabecera: logo, "PV n — nombre" sin usuario, engranaje Configuración (enEscritorio), Caja intacta, menú de usuario (perfil, contraseña, tema, cerrar sesión); sin Sistema/BotonDeTema.
+- [x] S1 Cabecera: logo, "PV n — nombre" sin usuario, engranaje Configuración (enEscritorio), Caja intacta, menú de usuario (perfil, contraseña, tema, cerrar sesión); sin Sistema/BotonDeTema.
 - [ ] S2 Indicador de sync: botón único (ok/atrasado/pendientes/offline), mapeo puro + tests; reemplaza chips "Sin sincronizar"/"Precios de".
 - [ ] S3 Ventas en espera: lógica pura + persistencia local por dispositivo, F3 con las mismas reglas que las otras teclas, chips info, canje, tope 2, limpieza al cerrar turno; tests.
 - [ ] S4 Configuración: restyle Tauri `ui` (ambos temas, cabecera, primera vez, acentos en JS/HTML/Rust).

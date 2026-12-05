@@ -25,6 +25,7 @@ import { ProveedorDePuntoVentaFijo } from '../puntoVenta/ProveedorDePuntoVentaFi
 import { abrirConfiguracion, enEscritorio, imprimir } from '../impresion/impresora'
 import { cierreDeTurno, facturaDeVenta, notaDeCreditoDeVenta, ticketDeVenta } from '../impresion/plantillas'
 import type { ContextoDeImpresion } from '../impresion/plantillas'
+import { MenuDeUsuario } from '../componentes/MenuDeUsuario'
 import { MenuDeAcciones } from '../componentes/MenuDeAcciones'
 import type { ItemDeMenuDeAcciones } from '../componentes/MenuDeAcciones'
 import { ProveedorDeAccionesDePos, useAccionesDePos } from './AccionesDePosContext'
@@ -32,7 +33,6 @@ import { AvisoDeActualizacion } from './AvisoDeActualizacion'
 import { telefonoDeContacto } from './envio'
 import { ProveedorDeBorradoresDeTicket } from './BorradorDeTicketContext'
 import { RanuraHeaderPosContext } from './RanuraHeaderPosContext'
-import { BotonDeTema } from '../tema/BotonDeTema'
 import { Toaster } from '../toasts/Toaster'
 
 type Props = {
@@ -52,6 +52,8 @@ type PropsCabeceraPos = {
   inerte: boolean
   alCerrarSesion: () => void
   refRanura: (nodo: HTMLDivElement | null) => void
+  /** La pantalla de configuración está a la vista (hoy se abre en otra ventana, así que no se usa). */
+  configuracionActiva?: boolean
 }
 
 /** Un modal abierto (`Modal` o el diálogo propio de la pantalla de venta) se anuncia con `role="dialog"`. */
@@ -60,11 +62,11 @@ function hayUnDialogoAbierto(): boolean {
 }
 
 /**
- * Header del POS en una sola línea: título, navegación (Vender, Caja, Sistema), la ranura donde
- * `Pos.tsx` monta los chips de estado y, a la derecha, tema y cierre de sesión. Las acciones de
+ * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja), la ranura
+ * donde `Pos.tsx` monta los chips de estado y, a la derecha, configuración y menú de usuario. Las acciones de
  * caja y sincronización viven en `Pos.tsx`; acá se piden por `useAccionesDePos`.
  */
-function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSesion, refRanura }: PropsCabeceraPos) {
+function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSesion, refRanura, configuracionActiva = false }: PropsCabeceraPos) {
   const { estado, aviso, solicitar } = useAccionesDePos()
 
   useEffect(() => {
@@ -116,26 +118,17 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
     })
   }
 
-  const itemsDeSistema: ItemDeMenuDeAcciones[] = []
-  if (enEscritorio()) {
-    itemsDeSistema.push({ clave: 'configuracion', etiqueta: 'Configuración', alSeleccionar: () => void abrirConfiguracion() })
-  }
-  itemsDeSistema.push({
-    clave: 'sincronizar',
-    etiqueta: estado?.sincronizando ? 'Sincronizando…' : 'Sincronizar',
-    deshabilitado: !habilitadas?.sincronizar,
-    alSeleccionar: () => solicitar('sincronizar'),
-  })
-
   return (
     <header className="navbar bg-body px-3 py-2 ways-navbar d-print-none flex-nowrap gap-3" inert={inerte}>
-      <div className="d-flex align-items-baseline gap-2 flex-shrink-1" style={{ minWidth: 0 }}>
-        <strong className="text-body text-truncate">{dispositivo.empresa.nombre}</strong>
+      <div className="d-flex align-items-center gap-2 flex-shrink-1" style={{ minWidth: 0 }}>
+        <span className="navbar-brand ways-brand m-0" role="img" aria-label="Ways">
+          Ways
+        </span>
         <span className="text-body-tertiary" aria-hidden="true">
           |
         </span>
         <small className="text-body-secondary text-truncate">
-          PV {dispositivo.puntoVenta.numero} — {dispositivo.puntoVenta.nombre} · {usuario.usuario}
+          PV {dispositivo.puntoVenta.numero} — {dispositivo.puntoVenta.nombre}
         </small>
       </div>
       <nav className="d-flex align-items-center gap-2 flex-shrink-0" aria-label="Principal">
@@ -143,7 +136,6 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Vender <sup aria-hidden="true">(F1)</sup>
         </Link>
         <MenuDeAcciones etiqueta="Caja" items={itemsDeCaja} />
-        <MenuDeAcciones etiqueta="Sistema" items={itemsDeSistema} />
       </nav>
       {aviso && (
         <span role="status" className="small text-warning text-truncate flex-shrink-1" style={{ minWidth: 0, maxWidth: '22rem' }} title={aviso}>
@@ -154,10 +146,27 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Nunca se renderiza nada directamente en este `div`. */}
       <div className="d-flex align-items-center gap-2 flex-wrap ms-auto" style={{ minWidth: 0 }} ref={refRanura} />
       <div className="d-flex align-items-center gap-2 flex-shrink-0">
-        <BotonDeTema className="btn btn-outline-secondary" />
-        <button type="button" className="btn btn-outline-secondary" disabled={cerrandoSesion} onClick={alCerrarSesion}>
-          {cerrandoSesion ? 'Saliendo…' : 'Cerrar sesión'}
-        </button>
+        {enEscritorio() && (
+          <button
+            type="button"
+            className={`ws-pos-engranaje${configuracionActiva ? ' ws-pos-engranaje-activo' : ''}`}
+            aria-label="Configuración"
+            title="Configuración"
+            aria-current={configuracionActiva ? 'page' : undefined}
+            onClick={() => void abrirConfiguracion()}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+            </svg>
+          </button>
+        )}
+        <MenuDeUsuario
+          usuario={usuario}
+          alSalir={alCerrarSesion}
+          etiquetaSalir={cerrandoSesion ? 'Saliendo…' : 'Cerrar sesión'}
+          saliendo={cerrandoSesion}
+        />
       </div>
     </header>
   )
