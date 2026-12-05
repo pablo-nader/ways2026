@@ -976,10 +976,10 @@ describe('Pagos (administración) — pago de un pago de personal', () => {
     expect(within(filaDelPago).queryByRole('button', { name: /^Editar pago/ })).not.toBeInTheDocument()
     expect(within(filaDelPago).getByText('Personal')).toBeInTheDocument()
     const eliminar = within(filaDelPago).getByRole('button', { name: /^Eliminar pago Pago de personal: Ana/ })
-    expect(eliminar).toBeDisabled()
+    expect(eliminar).toHaveAttribute('aria-disabled', 'true')
     expect(eliminar).toHaveAccessibleName('Eliminar pago Pago de personal: Ana (Se corrige desde Personal)')
     expect(eliminar).toHaveAttribute('title', 'Se corrige desde Personal')
-    expect(within(filaDelPago).getByRole('button', { name: /^Aplicar a compras el pago/ })).toBeDisabled()
+    expect(within(filaDelPago).getByRole('button', { name: /^Aplicar a compras el pago/ })).toHaveAttribute('aria-disabled', 'true')
 
     const filaComun = screen.getByRole('button', { name: 'Editar pago Alquiler' }).closest('tr') as HTMLElement
     expect(screen.queryByRole('button', { name: 'Ver pago Alquiler' })).not.toBeInTheDocument()
@@ -1506,7 +1506,7 @@ describe('Pagos (administración) — edición y baja', () => {
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   })
 
-  it('un doble click sobre "Confirmar eliminación" en el mismo tick manda un solo DELETE', async () => {
+  it('un doble click sobre "Eliminar pago" en el mismo tick manda un solo DELETE y la baja se completa una vez', async () => {
     mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
     let resolver: (v: unknown) => void = () => undefined
     apiDeleteMock.mockImplementationOnce(() => new Promise((r) => (resolver = r)))
@@ -1514,6 +1514,8 @@ describe('Pagos (administración) — edición y baja', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
     const confirmar = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar pago' })
+    const antes = llamadasAlListado()
+    // Dos clics síncronos: el botón todavía no se re-renderizó deshabilitado, así que solo una guarda de ref los distingue.
     act(() => {
       confirmar.click()
       confirmar.click()
@@ -1523,6 +1525,73 @@ describe('Pagos (administración) — edición y baja', () => {
     await act(async () => {
       resolver(undefined)
     })
+    await toastDeExito('Pago eliminado.')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(apiDeleteMock).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(llamadasAlListado()).toBe(antes + 1))
+  })
+
+  it('cancelar la confirmación devuelve el foco al botón Eliminar de esa fila', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar pago Alquiler' })).toHaveFocus())
+  })
+
+  it('tras eliminar con éxito la fila ya no existe y el foco cae en el título de la pantalla, no en <body>', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
+    apiDeleteMock.mockResolvedValueOnce(undefined)
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar pago' }))
+    await toastDeExito('Pago eliminado.')
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Pagos' })).toHaveFocus())
+    expect(document.body).not.toHaveFocus()
+  })
+
+  it('tras guardar una edición el foco vuelve al botón Editar de la fila cuando el refresco la rehabilita', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler', importe: 1000 })]) })
+    apiPutMock.mockResolvedValueOnce({ id: 31 })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Alquiler' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await d.findByRole('option', { name: 'Efectivo' })
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+    await toastDeExito('Pago actualizado.')
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar pago Alquiler' })).toHaveFocus())
+  })
+
+  it('si el usuario ya movió el foco, la devolución tras guardar no se lo roba', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler', importe: 1000 })]) })
+    let resolverListado: (v: unknown) => void = () => undefined
+    apiPutMock.mockResolvedValueOnce({ id: 31 })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Alquiler' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await d.findByRole('option', { name: 'Efectivo' })
+    const rutasOk = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta.startsWith('/pagos/administracion') ? new Promise((r) => (resolverListado = r)) : rutasOk(ruta),
+    )
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+    await toastDeExito('Pago actualizado.')
+    // Con la pantalla inerte los controles están deshabilitados: el único destino alcanzable es la propia grilla.
+    const otro = screen.getByRole('table', { name: 'Pagos' })
+    act(() => otro.focus())
+    await act(async () => {
+      resolverListado(paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler', importe: 1200 })]))
+    })
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar pago Alquiler' })).toBeEnabled())
+    expect(otro).toHaveFocus()
   })
 })
 
@@ -1577,6 +1646,38 @@ describe('Pagos (administración) — enlace profundo ?id=N', () => {
 
     expect(await screen.findByText('Nació de un movimiento de personal y no se modifica por separado.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Editar pago' })).not.toBeInTheDocument()
+  })
+
+  it('un pago conciliado abre el detalle de solo lectura, no el editable, y cerrarlo quita el parámetro', async () => {
+    mockearConPago(() => Promise.resolve(pagoFixture({ id: 7, concepto: 'IIBB enlazado', conciliado: true })))
+    renderConId('/pagos?id=7')
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Detalle del pago' })
+    expect(within(dialogo).getByText('Período conciliado')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Editar pago' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ubicacion').textContent).toBe('')
+  })
+
+  it('no abre el pago si ya hay otro modal abierto: avisa y quita el parámetro', async () => {
+    let resolver: (p: PagoDeAdministracionListado) => void = () => undefined
+    mockearConPago(() => new Promise<PagoDeAdministracionListado>((r) => (resolver = r)))
+    renderConId('/pagos?id=5')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
+    await screen.findByRole('dialog', { name: 'Nuevo pago' })
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/pagos/administracion/5'))
+    await act(async () => {
+      resolver(pagoFixture({ id: 5, concepto: 'Alquiler enlazado' }))
+    })
+
+    expect(await screen.findByText('Hay una operación en curso: volvé a abrir el pago cuando termine.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Editar pago' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nuevo pago' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('ubicacion').textContent).toBe(''))
   })
 
   it('un identificador que no es entero positivo se ignora sin pedir nada', async () => {
@@ -2083,6 +2184,45 @@ describe('Pagos (administración) — filtros por columna', () => {
     expect(ultimaConsultaDelListado().get('idEmpresa')).toBe('2')
     expect(screen.getByLabelText('Filtrar por categoría')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+  })
+
+  it('si el listado falla tras cambiar un filtro, la grilla sigue a la vista con su banner y Limpiar recupera', async () => {
+    await montarYEsperar()
+    const rutasOk = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta.startsWith('/pagos/administracion') && ruta.includes('categoria=')
+        ? Promise.reject(new ErrorApi(503, 'no_disponible', 'El listado no responde.'))
+        : rutasOk(ruta),
+    )
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Viáticos')
+
+    await bannerDeCargaPersistente('El listado no responde.')
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por categoría')).toHaveValue('Viaticos')
+    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toBeInTheDocument()
+    expect(screen.queryByText('Alquiler')).not.toBeInTheDocument()
+    expect(screen.queryByText('Todavía no hay pagos.')).not.toBeInTheDocument()
+    expect(screen.queryByText('No hay pagos que coincidan con los filtros.')).not.toBeInTheDocument()
+    const limpiar = screen.getByRole('button', { name: 'Limpiar' })
+    expect(limpiar).toBeEnabled()
+
+    await userEvent.click(limpiar)
+
+    expect(await screen.findByText('Alquiler')).toBeInTheDocument()
+    expect(screen.queryByText('El listado no responde.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por categoría')).toHaveValue('')
+  })
+
+  it('Limpiar deja el foco en la grilla en lugar de perderlo al deshabilitarse', async () => {
+    await montarYEsperar()
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Otros')
+    await waitFor(() => expect(ultimaConsultaDelListado().get('categoria')).toBe('Otros'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+    await waitFor(() => expect(ultimaConsultaDelListado().has('categoria')).toBe(false))
+    expect(screen.getByRole('table', { name: 'Pagos' })).toHaveFocus()
   })
 
   it('la empresa vive en la cabecera, junto a "Nuevo pago", y cambiarla filtra el listado', async () => {

@@ -51,7 +51,7 @@ function pagina(items: PagoDeAdministracionListado[], extra: Partial<PaginaDePag
 }
 
 function montar(
-  datos: PaginaDePagosDeAdministracion,
+  datos: PaginaDePagosDeAdministracion | null,
   props: Partial<Parameters<typeof GrillaDePagos>[0]> = {},
 ) {
   const manejadores = {
@@ -276,11 +276,17 @@ describe('GrillaDePagos — acciones', () => {
     }
   })
 
-  it('un pago que no es de proveedor deshabilita Aplicar con su motivo y lo repite en el nombre accesible', () => {
-    montar(pagina([pagoFixture({ concepto: 'Luz', categoria: 'Servicios' })]))
+  it('un pago que no es de proveedor marca Aplicar como no disponible con su motivo y lo repite en el nombre accesible', async () => {
+    const { onAccion } = montar(pagina([pagoFixture({ concepto: 'Luz', categoria: 'Servicios' })]))
 
     const aplicar = screen.getByRole('button', { name: /^Aplicar a compras el pago Luz/ })
-    expect(aplicar).toBeDisabled()
+    // aria-disabled y no `disabled`: sigue al alcance del teclado para que el motivo se pueda leer.
+    expect(aplicar).toHaveAttribute('aria-disabled', 'true')
+    expect(aplicar).toBeEnabled()
+    aplicar.focus()
+    expect(aplicar).toHaveFocus()
+    await userEvent.click(aplicar)
+    expect(onAccion).not.toHaveBeenCalled()
     expect(aplicar).toHaveAttribute('title', 'No es un pago a proveedor')
     expect(aplicar).toHaveAccessibleName('Aplicar a compras el pago Luz (No es un pago a proveedor)')
     expect(aplicar.closest('span')).toHaveAttribute('title', 'No es un pago a proveedor')
@@ -296,7 +302,7 @@ describe('GrillaDePagos — acciones', () => {
     montar(pagina([pagoFixture({ concepto: 'Luz', cantidadDeCompras: 0 })]))
 
     const compras = screen.getByRole('button', { name: /^Ver compras del pago Luz/ })
-    expect(compras).toBeDisabled()
+    expect(compras).toHaveAttribute('aria-disabled', 'true')
     expect(compras).toHaveAttribute('title', 'No está aplicado a compras')
   })
 
@@ -309,7 +315,7 @@ describe('GrillaDePagos — acciones', () => {
     expect(ver).toBeEnabled()
     expect(ver).toHaveAttribute('title', 'Ver detalle')
     expect(screen.getByRole('button', { name: /^Eliminar pago Quincena/ })).toHaveAttribute('title', 'Se corrige desde Personal')
-    expect(screen.getByRole('button', { name: /^Aplicar a compras el pago Quincena/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Aplicar a compras el pago Quincena/ })).toHaveAttribute('aria-disabled', 'true')
 
     await userEvent.click(ver)
     expect(onAccion).toHaveBeenCalledWith('ver', pago, ver)
@@ -327,6 +333,55 @@ describe('GrillaDePagos — acciones', () => {
 
     const fila = screen.getByText('Pago').closest('tr')!
     for (const boton of within(fila).getAllByRole('button')) expect(boton).toBeDisabled()
+  })
+})
+
+describe('GrillaDePagos — carga y error', () => {
+  it('mientras refresca, el pie de totales se atenúa como el cuerpo y la tabla anuncia aria-busy', () => {
+    montar(pagina([pagoFixture()], { totalImporte: 10, totalSinAplicar: 0 }), { cargando: true })
+
+    const tabla = screen.getByRole('table', { name: 'Pagos' })
+    expect(tabla).toHaveAttribute('aria-busy', 'true')
+    expect(tabla.querySelector('tbody')).toHaveStyle({ opacity: '0.6' })
+    expect(tabla.querySelector('tfoot')).toHaveStyle({ opacity: '0.6' })
+  })
+
+  it('sin refrescar no atenúa nada ni anuncia aria-busy', () => {
+    montar(pagina([pagoFixture()]))
+
+    const tabla = screen.getByRole('table', { name: 'Pagos' })
+    expect(tabla).not.toHaveAttribute('aria-busy')
+    expect(tabla.querySelector('tfoot')).not.toHaveAttribute('style', expect.stringContaining('opacity'))
+  })
+
+  it('con la consulta fallida (sin página) la grilla sigue con filtros y Limpiar, el cuerpo vacío y sin falso vacío', async () => {
+    const { onLimpiar } = montar(null, { hayFiltros: true })
+
+    expect(screen.getByLabelText('Filtrar por categoría')).toBeEnabled()
+    expect(screen.queryByText('Todavía no hay pagos.')).not.toBeInTheDocument()
+    expect(screen.queryByText('No hay pagos que coincidan con los filtros.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Total del importe')).toHaveTextContent('—')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+    expect(onLimpiar).toHaveBeenCalledTimes(1)
+  })
+
+  it('ningún encabezado de la cabecera está vacío: lo que no es un título ni lleva un control con nombre es una celda común', () => {
+    montar(pagina([pagoFixture()]))
+
+    const cabecera = screen.getByRole('table', { name: 'Pagos' }).querySelector('thead')!
+    for (const encabezado of Array.from(cabecera.querySelectorAll('th'))) {
+      const tieneTexto = (encabezado.textContent ?? '').trim() !== ''
+      expect(tieneTexto || encabezado.querySelector('[aria-label]') !== null).toBe(true)
+    }
+  })
+
+  it('Limpiar lleva el foco a la grilla antes de deshabilitarse', async () => {
+    montar(pagina([pagoFixture()]), { hayFiltros: true })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+    expect(screen.getByRole('table', { name: 'Pagos' })).toHaveFocus()
   })
 })
 

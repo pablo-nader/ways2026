@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import {
   esColumnaOrdenableDePagos,
   type FiltrosDePagosDeAdministracion,
@@ -44,7 +44,8 @@ function formatearFecha(iso: string): string {
 type AccionDeFila = 'ver' | 'editar' | 'aplicar' | 'compras' | 'eliminar'
 
 type Props = {
-  pagina: PaginaDePagosDeAdministracion
+  /** `null` cuando la consulta falló: la grilla sigue a la vista (para poder limpiar los filtros) con el cuerpo vacío. */
+  pagina: PaginaDePagosDeAdministracion | null
   orden: OrdenDePagos
   onAlternarOrden: (columna: string) => void
   /** Filtros ya aplicados (los de fecha, selector y ya consultados). */
@@ -88,15 +89,21 @@ function BotonDeAccion({
 }) {
   const motivo = estado.habilitada ? null : estado.motivo
 
+  // El motivo de una acción no disponible tiene que seguir al alcance del teclado: `aria-disabled` conserva el foco
+  // (el `disabled` real lo saca del orden de tabulación) y el clic se ignora acá. `disabled` queda solo para la inercia.
   return (
     <span title={motivo ?? tip} className="d-inline-block">
       <BotonIcono
         icono={icono}
         etiqueta={motivo ? `${etiqueta} (${motivo})` : etiqueta}
         title={motivo ?? tip}
-        className="ms-1"
-        disabled={inerte || !estado.habilitada}
-        onClick={(evento) => onClick(evento.currentTarget)}
+        className={motivo ? 'ms-1 disabled' : 'ms-1'}
+        disabled={inerte}
+        aria-disabled={motivo ? true : undefined}
+        onClick={(evento) => {
+          if (motivo) return
+          onClick(evento.currentTarget)
+        }}
       />
     </span>
   )
@@ -129,6 +136,7 @@ export function GrillaDePagos({
   limpiarRef,
   onAccion,
 }: Props) {
+  const tablaRef = useRef<HTMLTableElement>(null)
   const encabezado = (columna: string, titulo: string, clase?: string) => {
     if (!esColumnaOrdenableDePagos(columna)) return null
 
@@ -141,7 +149,14 @@ export function GrillaDePagos({
 
   return (
     <div className="table-responsive">
-      <table className="table table-sm table-striped table-hover table-bordered align-middle" style={{ minWidth: 1260 }}>
+      <table
+        ref={tablaRef}
+        tabIndex={-1}
+        aria-label="Pagos"
+        aria-busy={cargando || undefined}
+        className="table table-sm table-striped table-hover table-bordered align-middle"
+        style={{ minWidth: 1260, outline: 'none' }}
+      >
         <thead>
           <tr>
             {encabezado('fecha', 'Fecha')}
@@ -280,23 +295,27 @@ export function GrillaDePagos({
                 ))}
               </select>
             </th>
-            <th scope="col" />
-            <th scope="col" />
-            <th scope="col" className="text-end">
+            <td />
+            <td />
+            <td className="text-end">
               <button
                 ref={limpiarRef}
                 type="button"
                 className="btn btn-sm btn-outline-secondary"
                 disabled={bloqueado || !hayFiltros}
-                onClick={onLimpiar}
+                onClick={() => {
+                  // Limpiar queda deshabilitado al vaciar los filtros: el foco pasa a la grilla antes de que se pierda.
+                  tablaRef.current?.focus()
+                  onLimpiar()
+                }}
               >
                 Limpiar
               </button>
-            </th>
+            </td>
           </tr>
         </thead>
         <tbody style={cargando ? { opacity: 0.6 } : undefined}>
-          {pagina.items.map((g) => {
+          {(pagina?.items ?? []).map((g) => {
             const destinatario = destinatarioDelPago(g, razonSocialDeProveedor)
             const aplicado = textoDeAplicacionDelPago(g)
             const acciones = accionesDelPago(g)
@@ -381,7 +400,7 @@ export function GrillaDePagos({
               </tr>
             )
           })}
-          {pagina.items.length === 0 && (
+          {pagina !== null && pagina.items.length === 0 && (
             <tr>
               <td colSpan={10} className="text-center text-muted py-4">
                 {hayFiltros ? 'No hay pagos que coincidan con los filtros.' : 'Todavía no hay pagos.'}
@@ -389,16 +408,16 @@ export function GrillaDePagos({
             </tr>
           )}
         </tbody>
-        <tfoot>
+        <tfoot style={cargando ? { opacity: 0.6 } : undefined}>
           <tr style={{ borderTop: '2px solid var(--ws-line-control)' }}>
             <th scope="row" colSpan={7}>
               Totales
             </th>
             <td className="text-end text-nowrap fw-bold" aria-label="Total del importe">
-              {pagina.totalImporte === undefined ? '—' : formatearMoneda(pagina.totalImporte)}
+              {pagina?.totalImporte === undefined ? '—' : formatearMoneda(pagina.totalImporte)}
             </td>
             <td className="text-end text-nowrap fw-bold" aria-label="Total sin aplicar" style={{ color: 'var(--ws-info)' }}>
-              {pagina.totalSinAplicar === undefined ? '—' : formatearMoneda(pagina.totalSinAplicar)}
+              {pagina?.totalSinAplicar === undefined ? '—' : formatearMoneda(pagina.totalSinAplicar)}
             </td>
             <td />
           </tr>

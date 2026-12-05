@@ -67,6 +67,7 @@ import {
   destinatarioDelPago,
   efectosDeEliminarPago,
   hayFiltrosDeColumna,
+  motivoDeBloqueoDelPago,
 } from './pagos/utilidadesGrillaDePagos'
 
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
@@ -166,6 +167,12 @@ export function Pagos() {
 
   /** Destino de foco si el disparador ya no es alcanzable al cerrar un modal. */
   const contenedorRef = useRef<HTMLDivElement>(null)
+  /** Botón de fila que abrió el modal, capturado sincrónicamente en su `onClick` (regla 12 de react-async-state). */
+  const disparadorDeFilaRef = useRef<HTMLElement | null>(null)
+  /** Una escritura salió bien y su refresco todavía deja inertes las filas: el foco se devuelve cuando se rehabilitan. */
+  const focoPendienteRef = useRef(false)
+  /** Espejo de `bloqueado` para el enlace profundo, que decide después de un `await`. */
+  const bloqueadoRef = useRef(false)
 
   const [edicion, setEdicion] = useState<PagoDeAdministracionListado | null>(null)
   const [guardandoEdicion, setGuardandoEdicion] = useState(false)
@@ -430,9 +437,13 @@ export function Pagos() {
         if (esPagoOriginadoEnPersonal(pago)) {
           setErrorDelEnlace(MOTIVO_PAGO_ORIGINADO_EN_PERSONAL)
           quitarIdDeLaUrl()
-        } else if (escribiendoRef.current || guardandoRef.current || vinculandoRef.current) {
+        } else if (bloqueadoRef.current || escribiendoRef.current || guardandoRef.current || vinculandoRef.current) {
           setErrorDelEnlace('Hay una operación en curso: volvé a abrir el pago cuando termine.')
           quitarIdDeLaUrl()
+        } else if (motivoDeBloqueoDelPago(pago) !== null) {
+          // Igual que la grilla: un pago conciliado se ve, no se edita.
+          setErrorEdicion('')
+          setDetalle(pago)
         } else {
           setErrorEdicion('')
           setEdicion(pago)
@@ -483,6 +494,7 @@ export function Pagos() {
       }
 
       setEdicion(null)
+      focoPendienteRef.current = true
       quitarIdDeLaUrl()
       toast.exito('Pago actualizado.')
       // regla 6: el refresco está aislado de la escritura; si falla, `error` lo dice aparte y el
@@ -528,6 +540,7 @@ export function Pagos() {
       }
 
       setReasignacion(null)
+      focoPendienteRef.current = true
       await grilla.recargar()
     } finally {
       escribiendoRef.current = false
@@ -567,6 +580,7 @@ export function Pagos() {
 
       setBaja(null)
       setDisparadorDeLaBaja(null)
+      focoPendienteRef.current = true
       toast.exito('Pago eliminado.')
       await grilla.recargar()
     } finally {
@@ -617,6 +631,23 @@ export function Pagos() {
   /** Las acciones de fila además esperan al refresco posterior a una escritura. */
   const filasBloqueadas = bloqueado || cargando
 
+  useEffect(() => {
+    bloqueadoRef.current = bloqueado
+  })
+
+  // Tras una escritura exitosa el disparador sigue `disabled` hasta que el refresco aterriza, así que el modal no pudo
+  // devolverle el foco y este cayó en `<body>`. Al rehabilitarse las filas se lo devuelve (solo si nadie lo movió): al
+  // disparador si sigue en pantalla y, si se fue con la baja, al contenedor de la pantalla.
+  useEffect(() => {
+    if (filasBloqueadas || !focoPendienteRef.current) return
+    focoPendienteRef.current = false
+    const activo = document.activeElement
+    if (activo !== null && activo !== document.body) return
+    const disparador = disparadorDeFilaRef.current
+    if (disparador?.isConnected && !disparador.matches(':disabled')) disparador.focus()
+    else contenedorRef.current?.focus()
+  }, [filasBloqueadas])
+
   const hayFiltros = hayFiltrosDeColumna(filtros, borrador.concepto)
 
   /** Limpiar vacía los filtros de columna; la empresa es de la cabecera y se conserva. */
@@ -628,6 +659,7 @@ export function Pagos() {
 
   function alAccionarFila(accion: 'ver' | 'editar' | 'aplicar' | 'compras' | 'eliminar', pago: PagoDeAdministracionListado, disparador: HTMLElement) {
     if (ocupadoEscribiendo()) return
+    disparadorDeFilaRef.current = disparador
     switch (accion) {
       case 'editar':
         abrirEdicion(pago)
@@ -750,7 +782,7 @@ export function Pagos() {
         )}
         {cargando && !cargaInicialHecha && <Cargando />}
 
-        {pagina && (
+        {cargaInicialHecha && (
           <>
             <GrillaDePagos
               pagina={pagina}
@@ -773,16 +805,18 @@ export function Pagos() {
               filasInertes={filasBloqueadas}
               onAccion={alAccionarFila}
             />
-            <PaginadorDeServidor
-              pagina={pagina.pagina}
-              tamanio={pagina.tamanio}
-              total={pagina.total}
-              sustantivo="pago"
-              etiquetaDeTamanio="Pagos por página"
-              inerte={filasBloqueadas}
-              onTamanio={grilla.cambiarTamanio}
-              onPagina={grilla.cambiarPagina}
-            />
+            {pagina && (
+              <PaginadorDeServidor
+                pagina={pagina.pagina}
+                tamanio={pagina.tamanio}
+                total={pagina.total}
+                sustantivo="pago"
+                etiquetaDeTamanio="Pagos por página"
+                inerte={filasBloqueadas}
+                onTamanio={grilla.cambiarTamanio}
+                onPagina={grilla.cambiarPagina}
+              />
+            )}
           </>
         )}
 
@@ -858,7 +892,10 @@ export function Pagos() {
                 }
               : null
           }
-          onCerrar={() => setDetalle(null)}
+          onCerrar={() => {
+            setDetalle(null)
+            quitarIdDeLaUrl()
+          }}
         />
       )}
 
