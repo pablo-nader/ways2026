@@ -67,3 +67,5 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 
 ### S3 fix round 1 (2026-12-05)
 - F1 stock line conditional again (`revierteStock`; list uses new `CompraListada.TieneArticulos`, detail uses its items; no-article wording drops stock and cost lines). F2 detail line no longer shows an amount. F3 status region always mounted, cleared on filter/sort/page change. F4 "Ver pagos" is `aria-disabled` ("Disponible próximamente") without `onVerPagos`. F5 the Anular modal closes after the reload (`flushSync` so the fallback focus target is operable). F6 created proveedor merged into the filter options and kept across refetches. Mutation-proved F1 (web list, detail, backend) and F4; reverted.
+
+- S3 judgment-day: JUDGMENT APPROVED after fix round 1 (F1-F6 resolved by both re-judges, no CRITICAL/WARNING new). Info: modal stays "Anulando…" until the list refresh settles; extra EXISTS/COUNT subqueries in the list projection (unmeasured, page rows only); every row shows "Ver pagos: Disponible próximamente" until S5 wires onVerPagos; detail wording "Los pagos aplicados no se revierten" can show for a compra whose only pagado is forgiven redondeo.
