@@ -21,6 +21,7 @@ skills).
 - `.editorconfig` at the repo root is law (C# rules from alborbackend; general/front rules from the albor-3 MFE). Fix violations; never suppress without justification.
 - Comments: only when the code cannot express the intent by itself. When a comment is warranted, write it in Spanish (neutral, professional). No narrative, redundant, or changelog comments (S125 enforces no commented-out code).
 - Identifiers: C#/TS code in English; database objects follow the Spanish naming convention of doc 10.
+- Grids: every data column of every grid in Ways.Web is sortable; the actions column is exempt. Use `EncabezadoOrdenable` (server grids sort via `orden`/`direccion`); new or changed grids ship a test asserting it (see the `grid-columns-sortable` skill).
 
 ## Testing policy
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { clienteDeCatalogo } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import {
@@ -41,6 +41,8 @@ type Props = {
   /** Cómo se nombra la compra en pantalla: su número externo o `#id`. */
   etiquetaDeLaCompra: string
   saldoPendiente: number
+  /** Destino del foco al cerrar cuando quien lo abrió ya no es operable (se abrió desde otro modal que se cerró). */
+  focoDeReserva?: RefObject<HTMLElement | null>
   onCerrar: () => void
   /** Se llama una sola vez con el pago ya registrado; quien abrió el modal lo cierra y refresca. */
   onPagado: (resultado: ResultadoDePagoDeCompra) => void
@@ -83,7 +85,7 @@ function claseDelChip(diferencia: number): string {
  * tolerancia; cuando está tildado, lo aplicado puede pasar del saldo hasta esa tolerancia. Si el usuario cambia los importes
  * y deja de entrar, el tilde queda sin efecto y no se envía. La última palabra es del servidor.
  */
-export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendiente, onCerrar, onPagado }: Props) {
+export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendiente, focoDeReserva, onCerrar, onPagado }: Props) {
   const [hoy] = useState(() => fechaDeHoyParaPago())
   const [medios, setMedios] = useState<MedioPagoListado[] | null>(null)
   const [errorMedios, setErrorMedios] = useState('')
@@ -272,7 +274,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const mostrarVacio = aplicables !== null && !errorAplicables && visibles.length === 0
 
   return (
-    <Modal titulo={`Pagar compra ${etiquetaDeLaCompra}`} tamano="xl" desplazable ocupado={pagando} pie={pie} onCerrar={onCerrar}>
+    <Modal titulo={`Pagar compra ${etiquetaDeLaCompra}`} tamano="xl" desplazable ocupado={pagando} pie={pie} focoDeReserva={focoDeReserva} onCerrar={onCerrar}>
       <fieldset disabled={pagando} className="border-0 p-0 m-0 d-flex flex-column gap-3">
         <div className="row g-2 m-0">
           <Dato rotulo="Total" valor={importeOGuion(totalDeLaCompra)} />

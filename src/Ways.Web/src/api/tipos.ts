@@ -2927,6 +2927,28 @@ export type PagosAplicables = {
   conceptoPorDefecto?: string | null
 }
 
+/** Un pago aplicado a una compra (espejo de `PagoAplicadoALaCompra`). `idAplicacion` + `idPago` alcanzan para quitarlo de la
+ * compra. `origen` es "Tesorería", "Caja del turno" o "Pago a cuenta"; `conciliado` es que la tesorería ya está conciliada
+ * hasta la fecha del pago y entonces no se quita. */
+export type PagoAplicadoALaCompra = {
+  idAplicacion: number
+  idPago: number
+  fecha: string
+  concepto: string
+  medios: string[]
+  origen: string
+  importeAplicado: number
+  conciliado: boolean
+}
+
+/** Respuesta de `GET /api/compras/{id}/pagos` (espejo de `PagosAplicadosALaCompra`): mismo pagado y saldo que el listado. */
+export type PagosAplicadosALaCompra = {
+  total: number
+  pagado: number
+  saldoPendiente: number
+  pagos: PagoAplicadoALaCompra[]
+}
+
 /** Página de resultados de `GET /api/compras` (espejo de `PaginaDeCompras`). */
 export type PaginaDeCompras = {
   items: CompraListada[]

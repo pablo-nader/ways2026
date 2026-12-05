@@ -49,6 +49,8 @@ import {
   textoDePendiente,
 } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
+import { ModalDePagosDeCompra } from './compras/ModalDePagosDeCompra'
+import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 
 const DEMORA_DEBOUNCE_NUMERO_MS = 400
 
@@ -67,13 +69,6 @@ const OPCIONES_ORIGEN: { valor: OrigenCompra | ''; etiqueta: string }[] = [
 
 function formatearMoneda(valor: number): string {
   return formatearImporte(valor, { simbolo: true })
-}
-
-/** La fecha del comprobante es una fecha de calendario (`yyyy-MM-dd`): se reordena sin pasar por `Date`, que la correría por la zona horaria. */
-function formatearFechaDeCalendario(iso: string | null): string {
-  if (!iso) return '—'
-  const [anio, mes, dia] = iso.split('-')
-  return `${dia}/${mes}/${anio}`
 }
 
 const OPCIONES_ESTADO_PAGO: { valor: FiltroDeEstadoPagoDeCompras | ''; etiqueta: string }[] = [
@@ -106,13 +101,7 @@ function claseDeBadgeDeEstado(estado: EstadoCompra): string {
  * `puedeEscribir` oculta el botón "Nueva compra" como defensa en profundidad cosmética, la
  * política de escritura real es `GestionDeCatalogo` del lado del servidor.
  */
-type PropsDeCompras = {
-  /** Abre los pagos de la compra. Sin manejador (el modal que lo atiende llega en una rebanada posterior) la acción
-   * "Ver pagos" se muestra no disponible, para que no haya un control que no hace nada. */
-  onVerPagos?: (compra: CompraListada) => void
-}
-
-export function Compras({ onVerPagos }: PropsDeCompras = {}) {
+export function Compras() {
   const { usuario } = useAuth()
   const puedeEscribir = usuario !== null && usuario.rolId === ROL.Admin
   const navigate = useNavigate()
@@ -300,6 +289,7 @@ export function Compras({ onVerPagos }: PropsDeCompras = {}) {
   const [aviso, setAviso] = useState('')
   const [proveedorNuevoAbierto, setProveedorNuevoAbierto] = useState(false)
   const [pagando, setPagando] = useState<CompraListada | null>(null)
+  const [verPagos, setVerPagos] = useState<CompraListada | null>(null)
   const [anulacion, setAnulacion] = useState<CompraListada | null>(null)
   const [anulando, setAnulando] = useState(false)
   const [errorAnular, setErrorAnular] = useState('')
@@ -350,6 +340,20 @@ export function Compras({ onVerPagos }: PropsDeCompras = {}) {
     setAviso('Pago registrado.')
     setVersionDeSaldo((v) => v + 1)
     void cargar()
+  }
+
+  // Quitar un pago de la compra cambia su saldo y el del proveedor: la grilla y el resumen se vuelven a leer, y el modal de
+  // pagos espera a que termine para cerrar su confirmación.
+  async function alQuitarPago() {
+    setVersionDeSaldo((v) => v + 1)
+    await cargar()
+  }
+
+  function pagarSaldoDesdeLosPagos(saldoPendiente: number) {
+    if (verPagos === null) return
+    setAviso('')
+    setPagando({ ...verPagos, saldoPendiente })
+    setVerPagos(null)
   }
 
   function alCrearProveedor(creado: ProveedorListado) {
@@ -590,20 +594,23 @@ export function Compras({ onVerPagos }: PropsDeCompras = {}) {
                           '—'
                         )}
                       </td>
-                      <td className="text-nowrap">{formatearFechaDeCalendario(c.fechaComprobante)}</td>
+                      <td className="text-nowrap">{fechaDeCalendarioATexto(c.fechaComprobante)}</td>
                       <td className="text-end text-nowrap">
                         {notaDeCredito ? `−${formatearMoneda(c.total)}` : formatearMoneda(c.total)}
                       </td>
                       <td className="text-end text-nowrap">{textoDePendiente(c.saldoPendiente)}</td>
                       <td className="text-end text-nowrap">
                         <AccionesDeCompra
-                          acciones={accionesDeCompra(c, tipo, puedeEscribir, onVerPagos !== undefined)}
+                          acciones={accionesDeCompra(c, tipo, puedeEscribir)}
                           bloqueado={bloqueado}
                           onPagar={() => {
                             setAviso('')
                             setPagando(c)
                           }}
-                          onVerPagos={() => onVerPagos?.(c)}
+                          onVerPagos={() => {
+                            setAviso('')
+                            setVerPagos(c)
+                          }}
                           onAnular={() => abrirAnulacion(c)}
                         />
                       </td>
@@ -674,8 +681,20 @@ export function Compras({ onVerPagos }: PropsDeCompras = {}) {
           idCompra={pagando.id}
           etiquetaDeLaCompra={etiquetaDeCompra(pagando)}
           saldoPendiente={pagando.saldoPendiente}
+          focoDeReserva={botonNuevoProveedorRef}
           onCerrar={() => setPagando(null)}
           onPagado={alPagar}
+        />
+      )}
+
+      {verPagos && (
+        <ModalDePagosDeCompra
+          compra={verPagos}
+          notaDeCredito={esNotaDeCredito(tipoPorId[verPagos.idTipoComprobante] ?? null)}
+          focoDeReserva={botonNuevoProveedorRef}
+          onCerrar={() => setVerPagos(null)}
+          onPagarSaldo={pagarSaldoDesdeLosPagos}
+          onPagoQuitado={alQuitarPago}
         />
       )}
 

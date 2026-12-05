@@ -5,6 +5,7 @@ import {
   avisoDeAnulacion,
   etiquetaDeCompra,
   sePuedeEditarLaCompra,
+  sePuedePagarConSaldo,
   textoDePagosDeLaAnulacion,
   textoDePendiente,
 } from './reglasDeAccionesDeCompra'
@@ -114,19 +115,24 @@ describe('accionesDeCompra — Pagar', () => {
   })
 })
 
+describe('sePuedePagarConSaldo', () => {
+  it('usa el saldo que se le pasa y no el de la fila: quitar un pago devuelve saldo a una compra saldada', () => {
+    const saldada = compra({ saldoPendiente: 0 })
+
+    expect(sePuedePagarConSaldo(saldada, false, 0)).toBe(false)
+    expect(sePuedePagarConSaldo(saldada, false, 250)).toBe(true)
+  })
+
+  it('una anulada, un borrador o una nota de crédito nunca se pagan, aunque haya saldo', () => {
+    expect(sePuedePagarConSaldo(compra({ estado: 'Anulada' }), false, 250)).toBe(false)
+    expect(sePuedePagarConSaldo(compra({ estado: 'Borrador' }), false, 250)).toBe(false)
+    expect(sePuedePagarConSaldo(compra(), true, 250)).toBe(false)
+  })
+})
+
 describe('accionesDeCompra — Ver pagos', () => {
   it('habilitada solo si la compra tiene pagos aplicados', () => {
     expect(porTipo(compra({ cantidadDePagos: 2 })).verPagos).toMatchObject({ deshabilitada: false, tooltip: 'Ver pagos' })
-  })
-
-  it('sin manejador que la atienda queda no disponible aunque haya pagos, con el motivo en el tooltip y en el nombre', () => {
-    const { verPagos } = Object.fromEntries(
-      accionesDeCompra(compra({ cantidadDePagos: 2 }), FACTURA, true, false).map((a) => [a.tipo, a]),
-    )
-
-    expect(verPagos.deshabilitada).toBe(true)
-    expect(verPagos.tooltip).toBe('Disponible próximamente')
-    expect(verPagos.etiqueta).toBe('Ver pagos de la compra 0001-00000010 (Disponible próximamente)')
   })
 
   it('deshabilitada sin pagos, con el motivo en el tooltip y en el nombre', () => {

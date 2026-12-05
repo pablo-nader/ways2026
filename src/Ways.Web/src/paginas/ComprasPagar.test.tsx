@@ -105,7 +105,7 @@ describe('Compras — Pagar con el modal compartido', () => {
     mockearRutas()
     apiPostMock.mockResolvedValue({ pago: null, pagado: 1000, saldoPendiente: 0, aplicaciones: [], disponibleDelPago: null, redondeo: -100 })
     const usuario = userEvent.setup()
-    render(<Compras onVerPagos={() => {}} />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
+    render(<Compras />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
     await screen.findByText('a-pagar')
     const consultas = () => apiGetMock.mock.calls.filter((c: unknown[]) => (c[0] as string).startsWith('/compras?')).length
 
@@ -139,7 +139,7 @@ describe('Compras — Pagar con el modal compartido', () => {
     const { ErrorApi } = await import('../api/cliente')
     apiPostMock.mockRejectedValue(new ErrorApi(409, 'aplicacion_excede_saldo', 'La aplicación excede el saldo de la compra.'))
     const usuario = userEvent.setup()
-    render(<Compras onVerPagos={() => {}} />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
+    render(<Compras />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
     await screen.findByText('a-pagar')
 
     await usuario.click(within(screen.getByRole('row', { name: /a-pagar/ })).getByRole('button', { name: 'Pagar compra a-pagar' }))

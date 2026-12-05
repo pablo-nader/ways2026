@@ -29,6 +29,11 @@ export function sePuedeEditarLaCompra(
   return compra.estado === 'Borrador' || (compra.estado === 'Confirmada' && !notaDeCredito)
 }
 
+/** `true` si la compra se puede pagar con ese saldo: confirmada, no es nota de crédito y queda algo por pagar. */
+export function sePuedePagarConSaldo(compra: CompraListada, notaDeCredito: boolean, saldoPendiente: number): boolean {
+  return motivoDeQueNoSePaga({ ...compra, saldoPendiente }, notaDeCredito) === null
+}
+
 function motivoDeQueNoSePaga(compra: CompraListada, notaDeCredito: boolean): string | null {
   if (compra.estado === 'Anulada') return 'No se puede pagar: está anulada'
   if (compra.estado === 'Borrador') return 'Confirmá la compra para pagarla'
@@ -62,14 +67,12 @@ function accion(
 /**
  * Acciones de una fila de la grilla de compras, en el orden en que se muestran. Quien no escribe solo ve la compra: el
  * listado de pagos y las escrituras son de `GestionDeCatalogo` en el servidor. "Ver pagos" se habilita si la compra
- * tiene alguna aplicación viva de pago (`cantidadDePagos`), que es lo que lista `GET /api/compras/{id}/pagos`, y solo
- * si hay quien atienda la acción (`verPagosDisponible`): sin ese manejador no se ofrece un control que no hace nada.
+ * tiene alguna aplicación viva de pago (`cantidadDePagos`), que es lo que lista `GET /api/compras/{id}/pagos`.
  */
 export function accionesDeCompra(
   compra: CompraListada,
   tipoDeLaCompra: TipoComprobanteListado | null,
   puedeEscribir: boolean,
-  verPagosDisponible = true,
 ): AccionDeCompra[] {
   const numero = etiquetaDeCompra(compra)
   const notaDeCredito = esNotaDeCredito(tipoDeLaCompra)
@@ -87,7 +90,7 @@ export function accionesDeCompra(
       'verPagos',
       'Ver pagos',
       `Ver pagos de la compra ${numero}`,
-      !verPagosDisponible ? 'Disponible próximamente' : compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
+      compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
     ),
     accion('anular', 'Anular', `Anular compra ${numero}`, motivoDeQueNoSeAnula(compra)),
   ]

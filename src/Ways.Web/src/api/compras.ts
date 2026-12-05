@@ -30,6 +30,7 @@ import type {
   PaginaDeCompras,
   PagoAplicable,
   PagosAplicables,
+  PagosAplicadosALaCompra,
   ResultadoDeRedondeoDeCompra,
   PercepcionSolicitada,
   ResultadoAnulacion,
@@ -205,6 +206,11 @@ export const clienteDeCompras = {
     api.post<ResultadoAplicarPrecio[]>(`/compras/${id}/precios`, solicitud),
   /** `GET /api/compras/{id}/pagos-aplicables` — pagos con disponible que se pueden aplicar a la compra. */
   obtenerPagosAplicables: (id: number) => api.get<PagosAplicables>(`/compras/${id}/pagos-aplicables`),
+  /** `GET /api/compras/{id}/pagos` — `GestionDeCatalogo`: los pagos aplicados vivos de la compra, con su total, pagado y saldo. */
+  obtenerPagosAplicados: (id: number) => api.get<PagosAplicadosALaCompra>(`/compras/${id}/pagos`),
+  /** `DELETE /api/pagos/{idPago}/aplicaciones/{idAplicacion}` — `GestionDeCatalogo`: quita el pago de la compra. El pago no se
+   * borra, su importe queda a cuenta del proveedor (409 `periodo_conciliado` si el pago ya está conciliado). */
+  quitarPago: (idPago: number, idAplicacion: number) => api.delete<void>(`/pagos/${idPago}/aplicaciones/${idAplicacion}`),
   /** `POST /api/compras/{id}/ajuste-de-redondeo` — `GestionDeCatalogo`: perdona el saldo de una compra confirmada si no supera
    * la tolerancia de redondeo (409 `redondeo_excede_tolerancia` / `compra_sin_saldo_pendiente`). */
   ajustarRedondeo: (id: number) => api.post<ResultadoDeRedondeoDeCompra>(`/compras/${id}/ajuste-de-redondeo`),
