@@ -153,6 +153,23 @@ describe('ModalDePagosDeCompra — lectura', () => {
     expect(ids()).toEqual(['71', '70'])
   })
 
+  it('el orden inicial es fecha descendente (el más reciente primero) y el encabezado Fecha lo muestra activo', async () => {
+    apiGetMock.mockResolvedValue({
+      ...DOS_PAGOS,
+      pagos: [pago(), pago({ idAplicacion: 12, idPago: 71, fecha: '2026-08-20T12:00:00Z', concepto: 'Anticipo' })],
+    })
+    montar()
+    const dialogo = await modalConPagos()
+
+    const fecha = within(dialogo).getByRole('columnheader', { name: 'Fecha' })
+    expect(fecha).toHaveAttribute('aria-sort', 'descending')
+    const ids = within(dialogo)
+      .getAllByRole('row')
+      .slice(1)
+      .map((fila) => (/#(\d+)/.exec(fila.textContent ?? '') ?? [])[1])
+    expect(ids).toEqual(['71', '70'])
+  })
+
   it('Editar si el pago no está conciliado y Ver si lo está: los dos abren /pagos?id=N en una pestaña nueva', async () => {
     montar()
     const dialogo = await modalConPagos()

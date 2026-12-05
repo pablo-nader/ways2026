@@ -6,7 +6,7 @@ import type { CompraListada, PagoAplicadoALaCompra, PagosAplicadosALaCompra } fr
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { Cargando } from '../../componentes/Cargando'
 import { Modal } from '../../componentes/Modal'
-import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
+import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables, type EstadoDeOrden } from '../../componentes/grilla'
 import { formatearImporte } from '../../formato/importes'
 import { ModalDeQuitarPagoDeCompra } from './ModalDeQuitarPagoDeCompra'
 import { etiquetaDeCompra, sePuedePagarConSaldo } from './reglasDeAccionesDeCompra'
@@ -34,6 +34,8 @@ type Props = {
   /** Se llama con el pago ya quitado: quien abrió el modal vuelve a leer su lista. La promesa dice cuándo terminó y si la lectura llegó (`false`: falló). */
   onPagoQuitado: () => Promise<boolean>
 }
+
+const ORDEN_INICIAL: EstadoDeOrden = { columna: 'fecha', direccion: 'descendente' }
 
 const COLUMNAS_DE_PAGOS: ColumnasOrdenables<PagoAplicadoALaCompra> = {
   fecha: { valor: (p) => new Date(p.fecha) },
@@ -82,7 +84,7 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
   const [quitando, setQuitando] = useState(false)
   const [errorAlQuitar, setErrorAlQuitar] = useState('')
 
-  const { filas: pagosOrdenados, orden, alternar } = useOrdenamiento(datos?.pagos ?? [], COLUMNAS_DE_PAGOS)
+  const { filas: pagosOrdenados, orden, alternar } = useOrdenamiento(datos?.pagos ?? [], COLUMNAS_DE_PAGOS, ORDEN_INICIAL)
 
   // Cada lectura toma un token nuevo; el desmontaje también lo invalida, así que una respuesta tardía no toca nada.
   const tokenRef = useRef(0)
