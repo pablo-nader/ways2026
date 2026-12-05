@@ -162,7 +162,10 @@ export function ModalMiPerfil({ focoDeReserva, alCerrar, alCambiarContrasena }: 
               aria-describedby={errores.usuario ? `${idFormulario}-usuario-error` : undefined}
               value={usuario}
               disabled={guardando}
-              onChange={(e) => setUsuario(e.target.value)}
+              onChange={(e) => {
+                setUsuario(e.target.value)
+                setErrores((previo) => ({ ...previo, usuario: undefined }))
+              }}
             />
             {errores.usuario && (
               <div id={`${idFormulario}-usuario-error`} className="invalid-feedback d-block" role="alert">
@@ -183,7 +186,10 @@ export function ModalMiPerfil({ focoDeReserva, alCerrar, alCambiarContrasena }: 
               aria-describedby={errores.mail ? `${idFormulario}-mail-error` : undefined}
               value={mail}
               disabled={guardando}
-              onChange={(e) => setMail(e.target.value)}
+              onChange={(e) => {
+                setMail(e.target.value)
+                setErrores((previo) => ({ ...previo, mail: undefined }))
+              }}
             />
             {errores.mail && (
               <div id={`${idFormulario}-mail-error`} className="invalid-feedback d-block" role="alert">

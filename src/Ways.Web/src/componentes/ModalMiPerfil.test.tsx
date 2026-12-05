@@ -162,6 +162,20 @@ describe('ModalMiPerfil', () => {
     expect(screen.getByLabelText('Mail')).toHaveAttribute('aria-invalid', 'true')
   })
 
+  it('editar el campo con error limpia su mensaje', async () => {
+    const usuario = userEvent.setup()
+    actualizarMock.mockRejectedValue(new ErrorApi(409, 'mail_duplicado', 'Ese mail ya está registrado en otra cuenta.'))
+    renderizar()
+    await esperarFormulario()
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await screen.findByText('Ese mail ya está registrado en otra cuenta.')
+
+    await usuario.type(screen.getByLabelText('Mail'), 'x')
+
+    expect(screen.queryByText('Ese mail ya está registrado en otra cuenta.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Mail')).not.toHaveAttribute('aria-invalid')
+  })
+
   it('otro error del servidor se muestra como alerta general', async () => {
     const usuario = userEvent.setup()
     actualizarMock.mockRejectedValue(new ErrorApi(400, 'solicitud_invalida', 'Datos inválidos.'))
