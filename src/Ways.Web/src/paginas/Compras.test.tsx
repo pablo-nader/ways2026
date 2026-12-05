@@ -772,13 +772,13 @@ describe('Compras — acciones de la fila', () => {
     expect(editar).toHaveAttribute('href', '/compras/1')
     expect(editar).toHaveAttribute('target', '_blank')
     expect(editar).toHaveAttribute('rel', 'noopener')
-    expect(editar).toHaveAttribute('title', 'Editar (pestaña nueva)')
+    expect(editar).toHaveAttribute('title', 'Editar')
     expect(fila(/borrador/).getByRole('link', { name: /^Editar compra borrador/ })).toHaveAttribute('href', '/compras/3')
 
     const ver = fila(/anulada/).getByRole('link', { name: 'Ver compra anulada en una pestaña nueva' })
     expect(ver).toHaveAttribute('href', '/compras/4')
     expect(ver).toHaveAttribute('target', '_blank')
-    expect(ver).toHaveAttribute('title', 'Ver detalle (pestaña nueva)')
+    expect(ver).toHaveAttribute('title', 'Ver detalle')
   })
 
   it('una nota de crédito confirmada se ve, no se edita, y no se paga', async () => {

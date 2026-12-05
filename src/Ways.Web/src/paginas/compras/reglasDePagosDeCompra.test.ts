@@ -22,7 +22,7 @@ describe('accionDeAbrirUnPago', () => {
     expect(accionDeAbrirUnPago({ idPago: 70, conciliado: false })).toEqual({
       tipo: 'editar',
       etiqueta: 'Editar el pago #70 en una pestaña nueva',
-      tooltip: 'Editar pago (pestaña nueva)',
+      tooltip: 'Editar pago',
       href: '/pagos?id=70',
     })
   })
@@ -31,7 +31,7 @@ describe('accionDeAbrirUnPago', () => {
     expect(accionDeAbrirUnPago({ idPago: 70, conciliado: true })).toEqual({
       tipo: 'ver',
       etiqueta: 'Ver el pago #70 en una pestaña nueva',
-      tooltip: 'Ver pago (pestaña nueva) · conciliado, no se puede editar',
+      tooltip: 'Ver pago · conciliado, no se puede editar',
       href: '/pagos?id=70',
     })
   })

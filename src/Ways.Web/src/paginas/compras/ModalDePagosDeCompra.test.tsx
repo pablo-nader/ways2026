@@ -161,12 +161,12 @@ describe('ModalDePagosDeCompra — lectura', () => {
     expect(editar).toHaveAttribute('href', '/pagos?id=70')
     expect(editar).toHaveAttribute('target', '_blank')
     expect(editar).toHaveAttribute('rel', 'noopener')
-    expect(editar).toHaveAttribute('title', 'Editar pago (pestaña nueva)')
+    expect(editar).toHaveAttribute('title', 'Editar pago')
     const ver = within(dialogo).getByRole('link', { name: 'Ver el pago #71 en una pestaña nueva' })
     expect(ver).toHaveAttribute('href', '/pagos?id=71')
     expect(ver).toHaveAttribute('target', '_blank')
     expect(ver).toHaveAttribute('rel', 'noopener')
-    expect(ver).toHaveAttribute('title', 'Ver pago (pestaña nueva) · conciliado, no se puede editar')
+    expect(ver).toHaveAttribute('title', 'Ver pago · conciliado, no se puede editar')
   })
 
   it('un error de lectura se dice en el modal y Reintentar vuelve a pedir la lista', async () => {

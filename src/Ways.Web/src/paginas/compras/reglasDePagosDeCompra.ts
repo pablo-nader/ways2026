@@ -46,13 +46,13 @@ export function accionDeAbrirUnPago(pago: Pick<PagoAplicadoALaCompra, 'idPago' |
     ? {
         tipo: 'ver',
         etiqueta: `Ver el pago ${nombre} en una pestaña nueva`,
-        tooltip: 'Ver pago (pestaña nueva) · conciliado, no se puede editar',
+        tooltip: 'Ver pago · conciliado, no se puede editar',
         href,
       }
     : {
         tipo: 'editar',
         etiqueta: `Editar el pago ${nombre} en una pestaña nueva`,
-        tooltip: 'Editar pago (pestaña nueva)',
+        tooltip: 'Editar pago',
         href,
       }
 }
