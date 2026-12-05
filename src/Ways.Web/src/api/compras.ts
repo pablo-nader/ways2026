@@ -677,7 +677,7 @@ export function primerCreditoExcedido<T extends { disponible: number }>(
   return creditos.find((c) => (seleccion[idDe(c)] ?? 0) > c.disponible) ?? null
 }
 
-/** Notas de crédito del pago: las de importe en blanco o cero se descartan en el envío. */
+/** Notas de crédito tildadas del pago; un importe en blanco viaja como 0 y la validación del pago lo rechaza. */
 export function notasDeCreditoSolicitadas(seleccion: Record<number, number | null>): AplicacionDeNotaDeCreditoSolicitada[] {
   return Object.entries(seleccion).map(([idNotaDeCredito, importe]) => ({ idNotaDeCredito: Number(idNotaDeCredito), importe: importe ?? 0 }))
 }
