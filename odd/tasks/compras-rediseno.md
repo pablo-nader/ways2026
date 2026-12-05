@@ -108,3 +108,5 @@ Prototype: same artifact, board "Compras — alta y edición" (`project/Editor.d
 2. Percibe checks: a proveedor without the check -> that percepción's alícuota defaults empty. Existing compras: edit + save recomputes percepciones from the new rules and overwrites the old values (no migration of old percepción rows).
 3. Fiscal comprobantes (Factura A/B/C, Nota de crédito A/B/C) require proveedor razón social AND CUIT; blocking inline message + "Completar datos del proveedor" opening the proveedor edit modal in place; backend enforces with a new error code; Remito exempt; use the repo's CUIT validator if one exists.
 4. A negative article line DECREMENTS stock (earlier owner decision); a negative line must not update the article cost.
+
+- S5 judgment-day: JUDGMENT APPROVED after fix round 1 (F1-F5 resolved by both re-judges, no CRITICAL/WARNING new). Info: default order of the modal table is the server order (fecha ascending) — owner may want descending; NC confirmation reads "$0,00 de saldo pendiente"; saldoTrasQuitarlo is a read-time prediction; grid-refresh warning is cleared by the next confirmation.
