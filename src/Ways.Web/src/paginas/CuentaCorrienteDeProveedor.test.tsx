@@ -593,6 +593,113 @@ describe('CuentaCorrienteDeProveedor — pagar una compra desde su fila', () => 
   })
 })
 
+describe('CuentaCorrienteDeProveedor — el modal de pago nuevo', () => {
+  const medioEfectivo = { id: 1, nombre: 'Efectivo', activo: true, idEmpresa: null, orden: 1, comportamiento: 'Efectivo', admiteVuelto: true, requiereReferencia: false, recargoPorcentaje: null }
+
+  it('al pagar desde el libro el modal trae los pagos ya realizados y cierra en cero dentro de la tolerancia', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+    mockearRutasBase((ruta) => {
+      if (ruta === '/catalogos/medios-pago') return Promise.resolve([medioEfectivo])
+      if (ruta === '/compras/10/pagos-aplicables') {
+        return Promise.resolve({ pagos: [], toleranciaRedondeo: 500, total: 300, pagado: 180, conceptoPorDefecto: 'Pago Factura 10' })
+      }
+      if (ruta.includes('/cuenta-corriente')) {
+        return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
+          paginaFixture({ items: [movimientoFixture({ saldoPendienteDeLaCompra: 120 })], total: 1 }),
+        )
+      }
+      return undefined
+    })
+    apiPostMock.mockResolvedValue({ pago: { id: 9, importe: 118 }, pagado: 298, saldoPendiente: 0, redondeo: 2 })
+    const usuario = userEvent.setup()
+
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra #10' })
+
+    expect(await within(dialogo).findByText('No hay pagos a cuenta de este proveedor.')).toBeInTheDocument()
+    expect(within(dialogo).getByText('Ya pagado').nextElementSibling).toHaveTextContent('$ 180,00')
+    await screen.findByRole('option', { name: 'Efectivo' })
+    await usuario.selectOptions(within(dialogo).getByLabelText('Medio de la línea 1'), 'Efectivo')
+    const importe = within(dialogo).getByLabelText('Importe de la línea 1')
+    await usuario.clear(importe)
+    await usuario.type(importe, '118')
+    await usuario.click(await within(dialogo).findByRole('checkbox', { name: /Cerrar en cero \(Se perdonan/ }))
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/10', expect.objectContaining({ cerrarEnCero: true })),
+    )
+  })
+
+  async function abrirElModalConUnPagoAplicable() {
+    usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+    mockearRutasBase((ruta) => {
+      if (ruta === '/catalogos/medios-pago') return Promise.resolve([medioEfectivo])
+      if (ruta === '/compras/10/pagos-aplicables') {
+        return Promise.resolve({
+          pagos: [{ idPago: 70, fecha: '2026-09-01T03:00:00Z', concepto: 'Seña', importe: 500, disponible: 500, idProveedor: 1 }],
+          toleranciaRedondeo: 500,
+          total: 300,
+          pagado: 180,
+          conceptoPorDefecto: 'Pago Factura 10',
+        })
+      }
+      if (ruta.includes('/cuenta-corriente')) {
+        return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
+          paginaFixture({ items: [movimientoFixture({ saldoPendienteDeLaCompra: 120 })], total: 1 }),
+        )
+      }
+      return undefined
+    })
+    apiPostMock.mockResolvedValue({ pago: null, pagado: 300, saldoPendiente: 0, aplicaciones: [], disponibleDelPago: null })
+    const usuario = userEvent.setup()
+
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra #10' })
+    await within(dialogo).findByRole('checkbox', { name: 'Aplicar el pago #70' })
+    await usuario.click(within(dialogo).getByRole('checkbox', { name: 'Aplicar el pago #70' }))
+    return { usuario, dialogo, aplicar: within(dialogo).getByLabelText('Importe a aplicar del pago #70') }
+  }
+
+  it('aplicar un pago ya realizado por encima del saldo, dentro de la tolerancia y cerrando en cero, manda solo las aplicaciones', async () => {
+    const { usuario, dialogo, aplicar } = await abrirElModalConUnPagoAplicable()
+
+    await usuario.clear(aplicar)
+    await usuario.type(aplicar, '121')
+    await usuario.click(await within(dialogo).findByRole('checkbox', { name: /Cerrar en cero \(Se absorben/ }))
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/10', {
+        fecha: expect.any(String),
+        lineas: [],
+        concepto: null,
+        aplicaciones: [{ idPago: 70, importe: 121 }],
+        cerrarEnCero: true,
+      }),
+    )
+  })
+
+  it('un pago parcial aplicando solo un pago ya realizado no manda líneas ni cerrarEnCero', async () => {
+    const { usuario, dialogo, aplicar } = await abrirElModalConUnPagoAplicable()
+
+    await usuario.clear(aplicar)
+    await usuario.type(aplicar, '50')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/10', {
+        fecha: expect.any(String),
+        lineas: [],
+        concepto: null,
+        aplicaciones: [{ idPago: 70, importe: 50 }],
+      }),
+    )
+  })
+})
+
 describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
   const llamadasAlLibro = () =>
     apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((ruta) => ruta.includes('/cuenta-corriente'))

@@ -2959,7 +2959,14 @@ export type PagoAplicable = {
 
 /** Respuesta de `GET /api/compras/{id}/pagos-aplicables` (espejo de `PagosAplicables`). `toleranciaRedondeo` es la tolerancia
  * de redondeo vigente para esa compra (ausente o `null` en la lista de un proveedor, que no tiene compra de referencia). */
-export type PagosAplicables = { pagos: PagoAplicable[]; toleranciaRedondeo?: number | null }
+export type PagosAplicables = {
+  pagos: PagoAplicable[]
+  toleranciaRedondeo?: number | null
+  /** Total de la compra, lo ya pagado (aplicado) y el concepto que se registra si no se escribe uno: solo en la lista de una compra. */
+  total?: number | null
+  pagado?: number | null
+  conceptoPorDefecto?: string | null
+}
 
 /** Página de resultados de `GET /api/compras` (espejo de `PaginaDeCompras`). */
 export type PaginaDeCompras = {
