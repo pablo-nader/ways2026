@@ -195,7 +195,7 @@ describe('Combos — listado', () => {
     render(<><Combos /><Toaster /></>)
 
     await screen.findByText('En la tienda')
-    const posicion = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader').map((c) => c.textContent?.replace('↕', '')).indexOf('Online')
+    const posicion = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader').map((c) => c.textContent).indexOf('Online')
     expect(posicion).toBeGreaterThan(-1)
     const celdaDe = (nombre: string) => within(screen.getByText(nombre).closest('tr')!).getAllByRole('cell')[posicion]
     expect(celdaDe('En la tienda')).toHaveTextContent('Sí')

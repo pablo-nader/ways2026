@@ -80,7 +80,7 @@ describe('EquiposPos — listado', () => {
 
     expect(apiGetMock).toHaveBeenCalledWith('/dispositivos')
     const encabezados = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader')
-    expect(encabezados.map((c) => c.textContent?.replace('↕', ''))).toEqual([
+    expect(encabezados.map((c) => c.textContent)).toEqual([
       'Nombre',
       'Punto de venta',
       'Vinculado el',

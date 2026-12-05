@@ -766,7 +766,7 @@ describe('CajaZ — tickets del turno', () => {
 
     const fila = await screen.findByRole('row', { name: /0003-00000001/ })
     const tabla = within(fila.closest('table') as HTMLElement)
-    expect(tabla.getAllByRole('columnheader').map((h) => h.textContent?.replace(/[↕↑↓]/g, ''))).toEqual([
+    expect(tabla.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Número', 'Fecha', 'Cliente', 'Total', 'Medios de pago', 'Estado', 'Acciones',
     ])
     expect(within(fila).getByText('Cliente 1')).toBeInTheDocument()

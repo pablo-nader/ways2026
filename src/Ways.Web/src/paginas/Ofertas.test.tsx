@@ -984,7 +984,7 @@ describe('Ofertas — disponible online', () => {
     const columnas = screen
       .getAllByRole('columnheader')
       .slice(0, 8)
-      .map((c) => c.textContent?.replace('↕', ''))
+      .map((c) => c.textContent)
     const posicion = columnas.indexOf('Online')
     expect(posicion).toBeGreaterThan(-1)
 

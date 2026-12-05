@@ -112,7 +112,7 @@ describe('Familias — listado', () => {
       screen
         .getAllByRole('columnheader')
         .slice(0, 4)
-        .map((c) => c.textContent?.replace('↕', '')),
+        .map((c) => c.textContent),
     ).toEqual(['Nombre', 'Artículos', 'Estado', 'Acciones'])
     expect(celdas('Sabores').slice(0, 3)).toEqual(['Sabores', '3', 'Activa'])
     expect(celdas('Talles').slice(0, 3)).toEqual(['Talles', '1', 'Inactiva'])
