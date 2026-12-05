@@ -16,8 +16,8 @@ import type {
   PuntoVentaListado,
 } from '../api/tipos'
 
-// stage-gasto-a-compra (PR4): Pagos.tsx ahora usa useNavigate (acciones "Vincular a compra" /
-// "Crear compra") — necesita un Router alrededor, mismo criterio que CompraEditor.test.tsx.
+// Pagos.tsx enlaza a las compras con <Link> (modal "Ver compras") — necesita un Router alrededor, mismo criterio que
+// CompraEditor.test.tsx.
 function renderPagos() {
   return render(
     <MemoryRouter initialEntries={['/pagos']}>
@@ -25,6 +25,11 @@ function renderPagos() {
       <Toaster />
     </MemoryRouter>,
   )
+}
+
+/** Las opciones del alta: el filtro de la grilla repite los medios, así que se buscan dentro del diálogo abierto. */
+function opcionDelAlta(nombre: string) {
+  return within(screen.getByRole('dialog')).findByRole('option', { name: nombre })
 }
 
 /** El fallo de carga queda en el banner persistente de la pantalla: ni es un toast ni hay uno con su texto. */
@@ -243,14 +248,14 @@ describe('Pagos (administración) — columna de medios', () => {
   })
 })
 
-describe('Pagos (administración) — disponible', () => {
-  it('muestra lo disponible de un pago de proveedor y un guion cuando no aplica', async () => {
+describe('Pagos (administración) — sin aplicar', () => {
+  it('muestra lo que queda sin aplicar de un pago de proveedor y un guion cuando no aplica', async () => {
     const conCredito = pagoFixture({ id: 50, concepto: 'Pago con crédito', importe: 900, aplicado: 600, disponible: 300 })
     const sinCredito = pagoFixture({ id: 51, concepto: 'Pago de caja', disponible: null })
     mockearRutas({ pagina: paginaFixture([conCredito, sinCredito]) })
     renderPagos()
 
-    expect(await screen.findByRole('columnheader', { name: 'Disponible' })).toBeInTheDocument()
+    expect(await screen.findByRole('columnheader', { name: 'Sin aplicar' })).toBeInTheDocument()
     const filaConCredito = screen.getByText('Pago con crédito').closest('tr')!
     expect(within(filaConCredito).getByText('$ 300,00')).toBeInTheDocument()
     const filaSinCredito = screen.getByText('Pago de caja').closest('tr')!
@@ -265,10 +270,11 @@ describe('Pagos (administración) — medio de pago', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
 
-    expect(screen.getByRole('option', { name: 'Efectivo' })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: 'Cuenta corriente' })).not.toBeInTheDocument()
+    const dialogo = within(screen.getByRole('dialog'))
+    expect(dialogo.getByRole('option', { name: 'Efectivo' })).toBeInTheDocument()
+    expect(dialogo.queryByRole('option', { name: 'Cuenta corriente' })).not.toBeInTheDocument()
   })
 })
 
@@ -284,7 +290,7 @@ describe('Pagos (administración) — proveedor cambia la categoría', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     expect(categoriaDelFormulario()).toHaveValue('Otros')
 
     await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
@@ -298,7 +304,7 @@ describe('Pagos (administración) — proveedor cambia la categoría', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
 
     await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Sin proveedor')
@@ -333,7 +339,7 @@ describe('Pagos (administración) — fecha', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
 
     const maniana = new Date()
     maniana.setDate(maniana.getDate() + 1)
@@ -356,7 +362,7 @@ describe('Pagos (administración) — alta', () => {
   async function abrirYCompletarFormulario() {
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
@@ -391,7 +397,7 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByRole('option', { name: 'Transferencia' })
+    await opcionDelAlta('Transferencia')
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '600')
@@ -420,7 +426,7 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByRole('option', { name: 'Transferencia' })
+    await opcionDelAlta('Transferencia')
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '600')
@@ -542,7 +548,7 @@ describe('Pagos (administración) — alta', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
@@ -641,7 +647,7 @@ describe('Pagos (administración) — alta', () => {
     await waitFor(() => expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled())
 
     // El filtro de la pantalla recarga el listado y acuña una generación nueva en pleno alta.
-    fireEvent.change(screen.getAllByLabelText('Categoría')[0], { target: { value: 'Proveedor' } })
+    fireEvent.change(screen.getByLabelText('Filtrar por categoría'), { target: { value: 'Proveedor' } })
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('categoria=Proveedor')))
     await act(async () => resolverPost({ id: 1 }))
 
@@ -704,7 +710,7 @@ describe('Pagos (administración) — área del alta', () => {
   }
 
   async function completarYRegistrar() {
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
@@ -716,7 +722,7 @@ describe('Pagos (administración) — área del alta', () => {
     apiPostMock.mockResolvedValueOnce({ id: 1 })
     renderPagos()
     await abrirFormulario()
-    await screen.findByRole('option', { name: 'General' })
+    await opcionDelAlta('General')
 
     const select = screen.getByLabelText('Área')
     expect(select).toHaveValue('10')
@@ -732,7 +738,7 @@ describe('Pagos (administración) — área del alta', () => {
     apiPostMock.mockResolvedValue({ id: 1 })
     renderPagos()
     await abrirFormulario()
-    await screen.findByRole('option', { name: 'Cocina' })
+    await opcionDelAlta('Cocina')
 
     await userEvent.selectOptions(screen.getByLabelText('Área'), 'Cocina')
     await completarYRegistrar()
@@ -787,18 +793,21 @@ describe('Pagos (administración) — área del alta', () => {
 })
 
 describe('Pagos (administración) — listado y filtros', () => {
-  it('lista los pagos con empresa, categoría, proveedor/área resueltos y origen', async () => {
+  it('lista los pagos con categoría, destinatario, origen y punto de venta resueltos', async () => {
     mockearRutas({
       pagina: paginaFixture([
-        pagoFixture({ id: 1, categoria: 'Proveedor', idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' }),
-        pagoFixture({ id: 2, idPuntoVenta: 7, origenFondos: 'Tesoreria' }),
+        pagoFixture({ id: 1, concepto: 'Pago factura', categoria: 'Proveedor', idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' }),
+        pagoFixture({ id: 2, concepto: 'Alquiler', idPuntoVenta: 7, origenFondos: 'Tesoreria' }),
       ]),
     })
     renderPagos()
 
-    const tabla = await screen.findByRole('table')
-    expect(within(tabla).getByText('Distribuidora Sur SRL')).toBeInTheDocument()
-    expect(within(tabla).getAllByText('Caja general').length).toBe(2)
+    const filaProveedor = (await screen.findByText('Pago factura')).closest('tr')!
+    expect(within(filaProveedor).getByText('Distribuidora Sur SRL')).toBeInTheDocument()
+    expect(within(filaProveedor).getByText('Proveedor')).toBeInTheDocument()
+    const filaAlquiler = screen.getByText('Alquiler').closest('tr')!
+    expect(within(filaAlquiler).getByText('Caja general')).toBeInTheDocument()
+    expect(within(filaAlquiler).getByText('Local Centro')).toBeInTheDocument()
   })
 
   it('un proveedor dado de baja lógica (nombreProveedor null) se muestra como "(no disponible)" sin perder la fila', async () => {
@@ -808,10 +817,10 @@ describe('Pagos (administración) — listado y filtros', () => {
     renderPagos()
 
     const tabla = await screen.findByRole('table')
-    expect(within(tabla).getByText('(no disponible)')).toBeInTheDocument()
+    expect(await within(tabla).findByText('(no disponible)')).toBeInTheDocument()
   })
 
-  it('cambiar el filtro de categoría dispara una nueva consulta con ese filtro', async () => {
+  it('cambiar el filtro de categoría dispara una nueva consulta con ese filtro y vuelve a la página 1', async () => {
     mockearRutas({})
     renderPagos()
 
@@ -819,25 +828,26 @@ describe('Pagos (administración) — listado y filtros', () => {
     apiGetMock.mockClear()
     mockearRutas({})
 
-    // El formulario de alta está cerrado en este test — "Categoría" es unívoco (el del filtro).
-    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Proveedor')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Proveedor')
 
-    await waitFor(() =>
-      expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('categoria=Proveedor')),
-    )
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('categoria=Proveedor')))
+    expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('pagina=1'))
   })
 
-  it('sin resultados, muestra el mensaje de listado vacío', async () => {
+  it('sin pagos ni filtros muestra que todavía no hay pagos, y con un filtro, que ninguno coincide', async () => {
     mockearRutas({ pagina: paginaFixture([]) })
     renderPagos()
 
+    await screen.findByText('Todavía no hay pagos.')
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Proveedor')
     await screen.findByText('No hay pagos que coincidan con los filtros.')
   })
 })
 
-// stage-gasto-a-compra (PR4): acciones por fila para un pago sin compra ligada — "Vincular a
-// compra" abre un picker filtrado por el proveedor del pago (si tiene), "Crear compra" navega.
-describe('Pagos (administración) — vincular a una compra existente', () => {
+// stage-gasto-a-compra (PR4): "Aplicar a compras" (hasta que S4 traiga su flujo propio) abre el picker de compras
+// confirmadas filtrado por el proveedor del pago.
+describe('Pagos (administración) — aplicar a una compra existente', () => {
   function compraListadaFixture(sobrescribir: Partial<{ id: number; idProveedor: number; numeroExterno: string | null; estado: string; fechaRecepcion: string | null; total: number; saldoPendiente: number }> = {}) {
     return { id: 9, idProveedor: 2, idTipoComprobante: 5, numeroExterno: '0003-00000009', estado: 'Confirmada', fechaRecepcion: '2026-08-20T12:00:00Z', total: 500, saldoPendiente: 320, ...sobrescribir }
   }
@@ -859,10 +869,10 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
   }
 
   it('un pago con proveedor abre el picker filtrado por ESE proveedor', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
+    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
     renderPagos()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a compra' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
 
     await waitFor(() =>
       expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('idProveedor=1')),
@@ -874,17 +884,17 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
   // stage-tesoreria-por-empresa (PR5): el picker filtra por la EMPRESA del pago (join PV→empresa
   // del lado del servidor) para no ofrecer nunca una compra de otra empresa.
   it('el picker filtra las compras por la empresa del pago', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, idEmpresa: 1, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
+    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, idEmpresa: 1, categoria: 'Proveedor', disponible: 100, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
     renderPagos()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a compra' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
 
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('idEmpresa=1')))
   })
 
   it('el picker muestra el saldo pendiente de cada compra junto a su total', async () => {
     mockearConCompras({
-      pagina: paginaFixture([pagoFixture({ id: 3 })]),
+      pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]),
       compras: [
         compraListadaFixture({ id: 9, numeroExterno: '0003-00000009', total: 500, saldoPendiente: 320 }),
         compraListadaFixture({ id: 10, numeroExterno: '0003-00000010', total: 700, saldoPendiente: 0 }),
@@ -892,7 +902,7 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
     })
     renderPagos()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a compra' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
 
     const fila9 = (await screen.findByText('0003-00000009')).closest('tr') as HTMLElement
     const fila10 = screen.getByText('0003-00000010').closest('tr') as HTMLElement
@@ -904,25 +914,17 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
   })
 
   it('elegir una compra del picker vincula el pago y refresca el listado', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3 })]) })
+    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]) })
     apiPostMock.mockResolvedValue({ id: 3, idComprobanteCompra: 9 })
     renderPagos()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a compra' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Elegir' }))
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/pagos/3/vincular-compra', { idComprobanteCompra: 9 }))
     await toastDeExito('Pago vinculado a la compra.')
     // El picker se cierra tras el éxito.
     expect(screen.queryByText('Vincular a compra', { selector: 'h5' })).not.toBeInTheDocument()
-  })
-
-  it('un pago ya vinculado muestra el link a la compra en vez de las acciones', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, idComprobanteCompra: 9 })]) })
-    renderPagos()
-
-    expect(await screen.findByRole('link', { name: 'Compra #9' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Vincular a compra' })).not.toBeInTheDocument()
   })
 
   // stage-tesoreria-por-empresa (PR5, react-async-state regla 10): `vincularACompra` usaba el
@@ -932,7 +934,7 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
   // tenido éxito. Con el guard AISLADO (`generacionVinculoRef`), un refresco del listado en el
   // medio nunca puede pisar la finalización de este vínculo puntual.
   it('un refresco del listado en vuelo durante el vínculo no le impide cerrar el picker ni avisar', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3 })]) })
+    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]) })
     let resolverPost: (valor: unknown) => void = () => undefined
     apiPostMock.mockImplementationOnce(
       () =>
@@ -942,13 +944,13 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
     )
     renderPagos()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Vincular a compra' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Elegir' }))
 
     // Dispara un refresco del listado (bumpea el `generacionRef` COMPARTIDO del listado) mientras
     // el vínculo sigue en vuelo — con el bug pre-PR5 esto haría que la finalización de abajo se
     // descartara como "obsoleta".
-    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Otros')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Otros')
 
     resolverPost({ id: 3, idComprobanteCompra: 9 })
 
@@ -958,30 +960,51 @@ describe('Pagos (administración) — vincular a una compra existente', () => {
 })
 
 describe('Pagos (administración) — pago de un pago de personal', () => {
-  it('deshabilita editar, eliminar, vincular y crear compra en un pago de un pago y deja habilitados los de un pago común', async () => {
+  it('un pago de personal se ve en lugar de editarse, no se elimina ni se aplica, y lo explica; uno común sí', async () => {
     mockearRutas({
       pagina: paginaFixture([
-        pagoFixture({ id: 40, concepto: 'Pago de personal: Ana', idMovimientoPersonal: 9 }),
+        pagoFixture({ id: 40, concepto: 'Pago de personal: Ana', idMovimientoPersonal: 9, idPersonal: 9, nombrePersonal: 'Ana' }),
         pagoFixture({ id: 41, concepto: 'Alquiler' }),
       ]),
     })
     renderPagos()
 
     // web-test-data-gates: se espera a la fila (el dato), no a la tabla.
-    const delPago = await screen.findByRole('button', { name: 'Editar pago Pago de personal: Ana' })
-    expect(delPago).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Eliminar pago Pago de personal: Ana' })).toBeDisabled()
-    const filaDelPago = delPago.closest('tr') as HTMLElement
-    expect(within(filaDelPago).getByRole('button', { name: 'Reasignar' })).toBeEnabled()
-    expect(within(filaDelPago).queryByRole('button', { name: 'Vincular a compra' })).not.toBeInTheDocument()
-    expect(within(filaDelPago).queryByRole('button', { name: 'Crear compra' })).not.toBeInTheDocument()
+    const ver = await screen.findByRole('button', { name: 'Ver pago Pago de personal: Ana' })
+    expect(ver).toBeEnabled()
+    const filaDelPago = ver.closest('tr') as HTMLElement
+    expect(within(filaDelPago).queryByRole('button', { name: /^Editar pago/ })).not.toBeInTheDocument()
+    expect(within(filaDelPago).getByText('Personal')).toBeInTheDocument()
+    const eliminar = within(filaDelPago).getByRole('button', { name: /^Eliminar pago Pago de personal: Ana/ })
+    expect(eliminar).toBeDisabled()
+    expect(eliminar).toHaveAccessibleName('Eliminar pago Pago de personal: Ana (Se corrige desde Personal)')
+    expect(eliminar).toHaveAttribute('title', 'Se corrige desde Personal')
+    expect(within(filaDelPago).getByRole('button', { name: /^Aplicar a compras el pago/ })).toBeDisabled()
 
-    expect(screen.getByRole('button', { name: 'Editar pago Alquiler' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Eliminar pago Alquiler' })).toBeEnabled()
     const filaComun = screen.getByRole('button', { name: 'Editar pago Alquiler' }).closest('tr') as HTMLElement
-    expect(within(filaComun).queryByRole('button', { name: 'Reasignar' })).not.toBeInTheDocument()
-    expect(within(filaComun).getByRole('button', { name: 'Vincular a compra' })).toBeEnabled()
-    expect(within(filaComun).getByRole('button', { name: 'Crear compra' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Ver pago Alquiler' })).not.toBeInTheDocument()
+    expect(within(filaComun).getByRole('button', { name: 'Eliminar pago Alquiler' })).toBeEnabled()
+  })
+
+  it('el detalle de un pago de personal ofrece Reasignar; el de un pago conciliado, no', async () => {
+    mockearRutas({
+      pagina: paginaFixture([
+        pagoFixture({ id: 40, concepto: 'Pago de personal: Ana', idMovimientoPersonal: 9, idPersonal: 9, nombrePersonal: 'Ana' }),
+        pagoFixture({ id: 41, concepto: 'Ingresos brutos', conciliado: true }),
+      ]),
+    })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver pago Pago de personal: Ana' }))
+    let dialogo = await screen.findByRole('dialog', { name: 'Detalle del pago' })
+    expect(within(dialogo).getByText('Se corrige desde Personal')).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Reasignar' })).toBeEnabled()
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver pago Ingresos brutos' }))
+    dialogo = await screen.findByRole('dialog', { name: 'Detalle del pago' })
+    expect(within(dialogo).getByText('Período conciliado')).toBeInTheDocument()
+    expect(within(dialogo).queryByRole('button', { name: 'Reasignar' })).not.toBeInTheDocument()
   })
 })
 
@@ -1012,8 +1035,14 @@ describe('Pagos (administración) — reasignar un pago de sueldo', () => {
     return apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/pagos/administracion')).length
   }
 
+  /** Reasignar vive en el detalle (Ver) del pago de personal. */
+  async function abrirReasignacion() {
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver pago Pago de personal: Ana' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Detalle del pago' })).getByRole('button', { name: 'Reasignar' }))
+  }
+
   async function abrirYElegir(nombre: string) {
-    await userEvent.click(await screen.findByRole('button', { name: 'Reasignar' }))
+    await abrirReasignacion()
     const dialogo = await screen.findByRole('dialog', { name: 'Reasignar pago' })
     // web-test-data-gates: se espera la opción (el dato), no el <select> que nace vacío.
     await within(dialogo).findByRole('option', { name: nombre })
@@ -1091,7 +1120,7 @@ describe('Pagos (administración) — reasignar un pago de sueldo', () => {
 
   it('no habilita Reasignar hasta elegir un empleado', async () => {
     montar()
-    await userEvent.click(await screen.findByRole('button', { name: 'Reasignar' }))
+    await abrirReasignacion()
     const dialogo = await screen.findByRole('dialog', { name: 'Reasignar pago' })
     await within(dialogo).findByRole('option', { name: 'Beto' })
     expect(within(dialogo).getByRole('button', { name: 'Reasignar' })).toBeDisabled()
@@ -1369,11 +1398,11 @@ describe('Pagos (administración) — edición y baja', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
-    const confirmacion = await screen.findByRole('alertdialog', { name: 'Confirmar eliminación' })
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Eliminar pago' })
     expect(apiDeleteMock).not.toHaveBeenCalled()
 
     const antes = llamadasAlListado()
-    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Confirmar eliminación' }))
+    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Eliminar pago' }))
 
     await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledWith('/pagos/administracion/31'))
     await toastDeExito('Pago eliminado.')
@@ -1387,14 +1416,14 @@ describe('Pagos (administración) — edición y baja', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
-    const confirmacion = await screen.findByRole('alertdialog', { name: 'Confirmar eliminación' })
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Eliminar pago' })
     const rutasOk = apiGetMock.getMockImplementation()!
     apiGetMock.mockImplementation((ruta: string) =>
       ruta.startsWith('/pagos/administracion')
         ? Promise.reject(new ErrorApi(503, 'no_disponible', 'El listado no responde.'))
         : rutasOk(ruta),
     )
-    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Confirmar eliminación' }))
+    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Eliminar pago' }))
 
     await toastDeExito('Pago eliminado.')
     await bannerDeCargaPersistente('El listado no responde.')
@@ -1411,17 +1440,57 @@ describe('Pagos (administración) — edición y baja', () => {
     expect(apiDeleteMock).not.toHaveBeenCalled()
   })
 
-  it('la confirmación de baja de un pago de un turno cerrado advierte del recálculo del arqueo', async () => {
+  it('la confirmación de baja de un pago de caja de un turno avisa que vuelve a la caja del turno y se recalcula el arqueo', async () => {
     mockearRutas({ pagina: paginaFixture([pagoDeCajaCerrado()]) })
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Flete' }))
 
-    expect(
-      await within(await screen.findByRole('alertdialog')).findByText(
-        /Este pago pertenece a un turno cerrado: se recalculará el arqueo del turno y quedará marcado como recalculado\./,
-      ),
-    ).toBeInTheDocument()
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Eliminar pago' })
+    expect(await within(confirmacion).findByText('Vuelve el dinero a la caja del turno y se recalcula su arqueo.')).toBeInTheDocument()
+    expect(within(confirmacion).queryByText(/caja general/)).not.toBeInTheDocument()
+    expect(within(confirmacion).queryByText(/vuelven a tener saldo pendiente/)).not.toBeInTheDocument()
+  })
+
+  it('la confirmación nombra el pago, a quién y cuánto; avisa de la caja general y de las compras; el foco queda en Cancelar', async () => {
+    mockearRutas({
+      pagina: paginaFixture([
+        pagoFixture({
+          id: 32,
+          concepto: 'Pago factura',
+          categoria: 'Proveedor',
+          idProveedor: 1,
+          nombreProveedor: 'Distribuidora Sur SRL',
+          importe: 1500,
+          origenFondos: 'Tesoreria',
+          disponible: 0,
+          cantidadDeCompras: 2,
+        }),
+      ]),
+    })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Pago factura' }))
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Eliminar pago' })
+
+    expect(confirmacion).toHaveTextContent(/Vas a eliminar el pago Pago factura a Distribuidora Sur SRL por \$\s1\.500,00\./)
+    expect(within(confirmacion).getByText('Vuelve el dinero a la caja general y se corrige el libro de tesorería.')).toBeInTheDocument()
+    expect(within(confirmacion).getByText('Las compras a las que estaba aplicado vuelven a tener saldo pendiente.')).toBeInTheDocument()
+    expect(within(confirmacion).getByText('No se puede deshacer.')).toBeInTheDocument()
+    expect(within(confirmacion).getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+  })
+
+  it('un 409 gasto_de_pago_de_personal al eliminar se muestra dentro de la confirmación, que sigue abierta', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
+    apiDeleteMock.mockRejectedValueOnce(new ErrorApi(409, 'gasto_de_pago_de_personal', 'Se corrige desde Personal.'))
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Eliminar pago' })
+    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Eliminar pago' }))
+
+    expect(await within(confirmacion).findByText('Se corrige desde Personal.')).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   })
 
   it('un fallo del DELETE se muestra y la confirmación sigue abierta', async () => {
@@ -1431,7 +1500,7 @@ describe('Pagos (administración) — edición y baja', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar eliminación' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar pago' }))
 
     expect(await screen.findByText('No existe el pago 31.')).toBeInTheDocument()
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
@@ -1444,7 +1513,7 @@ describe('Pagos (administración) — edición y baja', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Eliminar pago Alquiler' }))
-    const confirmar = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar eliminación' })
+    const confirmar = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar pago' })
     act(() => {
       confirmar.click()
       confirmar.click()
@@ -1532,7 +1601,7 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
   async function abrirEnSueldos() {
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByRole('option', { name: 'Efectivo' }) // espera al dato: los medios llegan después del modal
+    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Sueldos')
   }
 
@@ -1558,7 +1627,7 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByRole('option', { name: 'Efectivo' })
+    await opcionDelAlta('Efectivo')
 
     expect(within(dialogo()).getByLabelText('Proveedor (opcional)')).toBeInTheDocument()
     expect(within(dialogo()).queryByLabelText('Empleado (opcional)')).not.toBeInTheDocument()
@@ -1644,7 +1713,7 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByRole('option', { name: 'Efectivo' })
+    await opcionDelAlta('Efectivo')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Sueldos')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Servicios')
@@ -1813,5 +1882,289 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
 
     expect(await d.findByText('No existe el personal 13.')).toBeInTheDocument()
     expect(dialogo()).toBeInTheDocument()
+  })
+})
+
+function consultasDelListado(): URLSearchParams[] {
+  return apiGetMock.mock.calls
+    .map((c) => c[0] as string)
+    .filter((ruta) => ruta.startsWith('/pagos/administracion?'))
+    .map((ruta) => new URLSearchParams(ruta.split('?')[1]))
+}
+
+function ultimaConsultaDelListado(): URLSearchParams {
+  const consultas = consultasDelListado()
+  return consultas[consultas.length - 1]
+}
+
+describe('Pagos (administración) — orden en el servidor', () => {
+  const COLUMNAS: [string, string][] = [
+    ['Fecha', 'fecha'],
+    ['Destinatario', 'destinatario'],
+    ['Categoría', 'categoria'],
+    ['Concepto', 'concepto'],
+    ['Medio', 'medio'],
+    ['Origen', 'origen'],
+    ['Punto de venta', 'puntoVenta'],
+    ['Importe', 'importe'],
+    ['Sin aplicar', 'sinAplicar'],
+  ]
+
+  it('sin orden elegido el listado no manda orden ni dirección y ningún encabezado anuncia un orden', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture()]) })
+    renderPagos()
+
+    await screen.findByText('Alquiler')
+    const consulta = ultimaConsultaDelListado()
+    expect(consulta.has('orden')).toBe(false)
+    expect(consulta.has('direccion')).toBe(false)
+    for (const encabezado of screen.getAllByRole('columnheader').filter((h) => h.hasAttribute('aria-sort'))) {
+      expect(encabezado).toHaveAttribute('aria-sort', 'none')
+    }
+  })
+
+  it.each(COLUMNAS)('ordenar por %s pide orden=%s: ascendente, descendente y de vuelta al orden de siempre', async (titulo, clave) => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture()]) })
+    renderPagos()
+    await screen.findByText('Alquiler')
+    const boton = () => within(screen.getByRole('columnheader', { name: titulo })).getByRole('button')
+
+    await userEvent.click(boton())
+    await waitFor(() => expect(ultimaConsultaDelListado().get('orden')).toBe(clave))
+    expect(ultimaConsultaDelListado().get('direccion')).toBe('ascendente')
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: titulo })).toHaveAttribute('aria-sort', 'ascending'))
+
+    await userEvent.click(boton())
+    await waitFor(() => expect(ultimaConsultaDelListado().get('direccion')).toBe('descendente'))
+    expect(ultimaConsultaDelListado().get('orden')).toBe(clave)
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: titulo })).toHaveAttribute('aria-sort', 'descending'))
+
+    await userEvent.click(boton())
+    await waitFor(() => expect(ultimaConsultaDelListado().has('orden')).toBe(false))
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: titulo })).toHaveAttribute('aria-sort', 'none'))
+  })
+
+  it('cambiar de columna deja una sola ordenada', async () => {
+    mockearRutas({ pagina: paginaFixture([pagoFixture()]) })
+    renderPagos()
+    await screen.findByText('Alquiler')
+
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Importe' })).getByRole('button'))
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Importe' })).toHaveAttribute('aria-sort', 'ascending'))
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Concepto' })).getByRole('button'))
+
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Concepto' })).toHaveAttribute('aria-sort', 'ascending'))
+    expect(screen.getByRole('columnheader', { name: 'Importe' })).toHaveAttribute('aria-sort', 'none')
+    expect(ultimaConsultaDelListado().get('orden')).toBe('concepto')
+  })
+
+  it('ordenar vuelve a la página 1 y conserva los filtros', async () => {
+    mockearRutas({ pagina: { ...paginaFixture([pagoFixture()]), total: 60 } })
+    renderPagos()
+    await screen.findByText('Alquiler')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Otros')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Siguiente' }))
+    await waitFor(() => expect(ultimaConsultaDelListado().get('pagina')).toBe('2'))
+
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Importe' })).getByRole('button'))
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('orden')).toBe('importe'))
+    expect(ultimaConsultaDelListado().get('pagina')).toBe('1')
+    expect(ultimaConsultaDelListado().get('categoria')).toBe('Otros')
+  })
+})
+
+describe('Pagos (administración) — totales', () => {
+  it('el pie "Totales" muestra lo que manda el servidor para todas las páginas', async () => {
+    mockearRutas({
+      pagina: { ...paginaFixture([pagoFixture({ importe: 1000 })]), total: 80, totalImporte: 987654.32, totalSinAplicar: 4321.1 },
+    })
+    renderPagos()
+
+    const pie = (await screen.findByRole('rowheader', { name: 'Totales' })).closest('tr')!
+    expect(within(pie).getByLabelText('Total del importe')).toHaveTextContent(/\$\s987\.654,32/)
+    expect(within(pie).getByLabelText('Total sin aplicar')).toHaveTextContent(/\$\s4\.321,10/)
+  })
+})
+
+describe('Pagos (administración) — filtros por columna', () => {
+  async function montarYEsperar(extra: Parameters<typeof mockearRutas>[0] = {}) {
+    mockearRutas({
+      proveedores: [proveedorFixture({ id: 1, razonSocial: 'Distribuidora Sur SRL' }), proveedorFixture({ id: 2, razonSocial: 'Lácteos del Sur' })],
+      medios: [medioEfectivo, medioTransferencia, medioCuentaCorriente],
+      personal: [{ id: 9, nombre: 'Juan Pérez' } as PersonalListado],
+      pagina: paginaFixture([pagoFixture()]),
+      ...extra,
+    })
+    renderPagos()
+    await screen.findByText('Alquiler')
+    // web-test-data-gates: la opción (el dato) y no el selector que nace vacío.
+    await within(screen.getByLabelText('Filtrar por destinatario')).findByRole('option', { name: 'Juan Pérez' })
+    await within(screen.getByLabelText('Filtrar por medio')).findByRole('option', { name: 'Transferencia' })
+  }
+
+  it('el destinatario proveedor viaja como idProveedor', async () => {
+    await montarYEsperar()
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por destinatario'), 'Lácteos del Sur')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('idProveedor')).toBe('2'))
+    expect(ultimaConsultaDelListado().has('idPersonal')).toBe(false)
+  })
+
+  it('el destinatario empleado viaja como idPersonal y reemplaza al proveedor elegido', async () => {
+    await montarYEsperar()
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por destinatario'), 'Lácteos del Sur')
+    await waitFor(() => expect(ultimaConsultaDelListado().get('idProveedor')).toBe('2'))
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por destinatario'), 'Juan Pérez')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('idPersonal')).toBe('9'))
+    expect(ultimaConsultaDelListado().has('idProveedor')).toBe(false)
+  })
+
+  it('el medio excluye la cuenta corriente y viaja como idMedioPago', async () => {
+    await montarYEsperar()
+    const selector = screen.getByLabelText('Filtrar por medio')
+    expect(within(selector).queryByRole('option', { name: 'Cuenta corriente' })).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(selector, 'Transferencia')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('idMedioPago')).toBe('4'))
+  })
+
+  it('origen, punto de venta y categoría viajan con los valores del servidor', async () => {
+    await montarYEsperar()
+    await within(screen.getByLabelText('Filtrar por punto de venta')).findByRole('option', { name: 'Local Centro' })
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por origen'), 'Caja del turno')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por punto de venta'), 'Local Centro')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Viáticos')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('categoria')).toBe('Viaticos'))
+    expect(ultimaConsultaDelListado().get('origenFondos')).toBe('CajaTurno')
+    expect(ultimaConsultaDelListado().get('idPuntoVenta')).toBe('7')
+  })
+
+  it('el concepto se manda con demora y recortado, una sola vez, no por cada tecla', async () => {
+    await montarYEsperar()
+    const antes = consultasDelListado().length
+
+    await userEvent.type(screen.getByLabelText('Filtrar por concepto'), ' luz ')
+
+    expect(consultasDelListado()).toHaveLength(antes)
+    await waitFor(() => expect(ultimaConsultaDelListado().get('concepto')).toBe('luz'))
+    expect(consultasDelListado()).toHaveLength(antes + 1)
+  })
+
+  it('el rango de fechas viaja con desde y hasta', async () => {
+    await montarYEsperar()
+
+    await userEvent.type(screen.getByLabelText('Fecha desde'), '01/09/2026')
+    await userEvent.type(screen.getByLabelText('Fecha hasta'), '28/09/2026')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('hasta')).toMatch(/^2026-09-28T23:59:59\.999/))
+    expect(ultimaConsultaDelListado().get('desde')).toMatch(/^2026-09-01T00:00:00/)
+  })
+
+  it('Limpiar vacía los filtros de columna, conserva la empresa de la cabecera y vuelve a consultar', async () => {
+    await montarYEsperar({
+      empresas: [empresaFixture({ id: 1 }), empresaFixture({ id: 2, razonSocial: 'Otra SA' })],
+    })
+    expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+    await userEvent.selectOptions(screen.getByLabelText('Empresa'), 'Otra SA')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Otros')
+    await waitFor(() => expect(ultimaConsultaDelListado().get('categoria')).toBe('Otros'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+    await waitFor(() => expect(ultimaConsultaDelListado().has('categoria')).toBe(false))
+    expect(ultimaConsultaDelListado().get('idEmpresa')).toBe('2')
+    expect(screen.getByLabelText('Filtrar por categoría')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+  })
+
+  it('la empresa vive en la cabecera, junto a "Nuevo pago", y cambiarla filtra el listado', async () => {
+    await montarYEsperar({ empresas: [empresaFixture({ id: 1 }), empresaFixture({ id: 2, razonSocial: 'Otra SA' })] })
+
+    const cabecera = screen.getByRole('button', { name: 'Nuevo pago' }).closest('header')!
+    const selector = within(cabecera).getByLabelText('Empresa')
+    await userEvent.selectOptions(selector, 'Otra SA')
+
+    await waitFor(() => expect(ultimaConsultaDelListado().get('idEmpresa')).toBe('2'))
+    expect(ultimaConsultaDelListado().get('pagina')).toBe('1')
+  })
+})
+
+describe('Pagos (administración) — compras de un pago', () => {
+  const conCompras = () =>
+    pagoFixture({
+      id: 60,
+      concepto: 'Pago facturas',
+      categoria: 'Proveedor',
+      idProveedor: 1,
+      nombreProveedor: 'Distribuidora Sur SRL',
+      importe: 120000,
+      disponible: 12500,
+      cantidadDeCompras: 2,
+      aplicaciones: [
+        { idAplicacion: 1, idComprobanteCompra: 11, numeroCompra: '0001-00004388', importe: 87120, fecha: '2026-11-28T12:00:00Z' },
+        { idAplicacion: 2, idComprobanteCompra: 12, numeroCompra: null, importe: 20380, fecha: '2026-12-04T12:00:00Z' },
+      ],
+    })
+
+  it('Ver compras lista cada aplicación en solo lectura, con enlace a la compra y lo que queda sin aplicar', async () => {
+    mockearRutas({ pagina: paginaFixture([conCompras()]) })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Compras de este pago' })
+
+    const fila = within(dialogo).getByText('0001-00004388').closest('tr')!
+    expect(within(fila).getByText(/\$\s87\.120,00/)).toBeInTheDocument()
+    expect(within(dialogo).getByText('#12')).toBeInTheDocument()
+    expect(within(dialogo).queryByRole('textbox')).not.toBeInTheDocument()
+    const enlace = within(fila).getByRole('link', { name: 'Ver compra 0001-00004388 en una pestaña nueva' })
+    expect(enlace).toHaveAttribute('href', '/compras/11')
+    expect(enlace).toHaveAttribute('target', '_blank')
+    expect(enlace).toHaveAttribute('title', 'Ver compra')
+    expect(within(dialogo).getByText('Sin aplicar del pago').parentElement).toHaveTextContent(/\$\s12\.500,00/)
+
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('un pago sin nada sin aplicar muestra "Sin diferencia"', async () => {
+    mockearRutas({ pagina: paginaFixture([{ ...conCompras(), disponible: 0 }]) })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' }))
+
+    expect(within(await screen.findByRole('dialog')).getByText('Sin diferencia')).toBeInTheDocument()
+  })
+
+  it('"Aplicado a" bajo el concepto: la compra única o la cantidad', async () => {
+    mockearRutas({
+      pagina: paginaFixture([
+        conCompras(),
+        pagoFixture({ id: 61, concepto: 'Una sola', cantidadDeCompras: 1, numeroDeCompraAplicada: '0003-00000009' }),
+      ]),
+    })
+    renderPagos()
+
+    expect(await screen.findByText('Aplicado a 2 compras')).toBeInTheDocument()
+    expect(screen.getByText('Aplicado a 0003-00000009')).toBeInTheDocument()
+  })
+
+  it('mientras el modal está abierto, las acciones de la grilla quedan inertes', async () => {
+    mockearRutas({ pagina: paginaFixture([conCompras(), pagoFixture({ id: 62, concepto: 'Otro' })]) })
+    renderPagos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' }))
+    await screen.findByRole('dialog', { name: 'Compras de este pago' })
+
+    expect(screen.getByRole('button', { name: 'Eliminar pago Otro' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Nuevo pago' })).toBeDisabled()
   })
 })

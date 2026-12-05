@@ -7,7 +7,9 @@ import {
   aSolicitudDePagoDeAdministracion,
   categoriaAlElegirProveedorAdministracion,
   clienteDePagosDeAdministracion,
+  COLUMNAS_ORDENABLES_DE_PAGOS,
   construirQueryDePagosDeAdministracion,
+  esColumnaOrdenableDePagos,
   filtrosDePagosDeAdministracionVacios,
   formularioDePagoDeAdministracionCompleto,
   formularioDePagoDeAdministracionVacio,
@@ -170,6 +172,45 @@ describe('filtrosDePagosDeAdministracionVacios / construirQueryDePagosDeAdminist
     expect(parametros.get('idProveedor')).toBe('11')
     expect(parametros.has('desde')).toBe(false)
     expect(parametros.has('hasta')).toBe(false)
+  })
+
+  it('incluye empleado, medio y concepto (recortado) y omite el concepto en blanco', () => {
+    const con = new URLSearchParams(
+      construirQueryDePagosDeAdministracion({
+        ...filtrosDePagosDeAdministracionVacios(),
+        idPersonal: 9,
+        idMedioPago: 4,
+        concepto: '  luz ',
+      }).slice(1),
+    )
+    expect(con.get('idPersonal')).toBe('9')
+    expect(con.get('idMedioPago')).toBe('4')
+    expect(con.get('concepto')).toBe('luz')
+
+    const sin = new URLSearchParams(
+      construirQueryDePagosDeAdministracion({ ...filtrosDePagosDeAdministracionVacios(), concepto: '   ' }).slice(1),
+    )
+    expect(sin.has('concepto')).toBe(false)
+  })
+
+  it.each(COLUMNAS_ORDENABLES_DE_PAGOS)('manda orden y direccion para la columna %s', (columna) => {
+    const parametros = new URLSearchParams(
+      construirQueryDePagosDeAdministracion(filtrosDePagosDeAdministracionVacios(), { columna, direccion: 'descendente' }).slice(1),
+    )
+    expect(parametros.get('orden')).toBe(columna)
+    expect(parametros.get('direccion')).toBe('descendente')
+  })
+
+  it('sin orden no manda orden ni direccion', () => {
+    const parametros = new URLSearchParams(construirQueryDePagosDeAdministracion(filtrosDePagosDeAdministracionVacios(), null).slice(1))
+    expect(parametros.has('orden')).toBe(false)
+    expect(parametros.has('direccion')).toBe(false)
+  })
+
+  it('esColumnaOrdenableDePagos acepta las nueve columnas y rechaza el resto', () => {
+    expect(COLUMNAS_ORDENABLES_DE_PAGOS).toHaveLength(9)
+    expect(esColumnaOrdenableDePagos('sinAplicar')).toBe(true)
+    expect(esColumnaOrdenableDePagos('acciones')).toBe(false)
   })
 
   it('desde/hasta viajan con offset horario explícito (mismo criterio que compras.ts)', () => {

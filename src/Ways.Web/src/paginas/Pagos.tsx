@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import {
   advertenciasDePagoDeAdministracion,
   aSolicitudDePagoDeAdministracion,
   clienteDePagos,
   clienteDePagosDeAdministracion,
+  esColumnaOrdenableDePagos,
   filtrosDePagosDeAdministracionVacios,
   formularioDePagoDeAdministracionCompleto,
   formularioDePagoDeAdministracionVacio,
@@ -14,6 +15,7 @@ import {
   MOTIVO_PAGO_ORIGINADO_EN_PERSONAL,
   type FiltrosDePagosDeAdministracion,
   type FormularioDePagoDeAdministracion,
+  type OrdenDePagos,
 } from '../api/registroDePagos'
 import { clienteDeCatalogo } from '../api/catalogos'
 import { clienteDeCompras, filtrosDeComprasVacios } from '../api/compras'
@@ -31,39 +33,50 @@ import { ErrorApi } from '../api/cliente'
 import { esResultadoIncierto } from '../api/cuentasTesoreria'
 import { COPIA_RESULTADO_INCIERTO } from '../api/bajas'
 import { toast } from '../toasts/toasts'
-import { CATEGORIAS_PAGO, ORIGENES_DE_FONDOS_PAGO } from '../api/tipos'
 import type {
   AreaListado,
   AreaAlta,
-  CategoriaPago,
   CompraListada,
   EmpresaListado,
   PagoDeAdministracionListado,
   MedioPagoAlta,
   MedioPagoListado,
   OpcionDeProveedor,
-  OrigenFondosPago,
   PaginaDePagosDeAdministracion,
   PersonalListado,
   PuntoVentaListado,
   SolicitudDeEdicionDePagoConLineas,
 } from '../api/tipos'
 import { Box } from '../componentes/Box'
-import { BotonIcono } from '../componentes/BotonIcono'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { Cargando } from '../componentes/Cargando'
+import { PaginadorDeServidor } from '../componentes/grilla/PaginadorDeServidor'
+import { useGrillaDeServidor } from '../componentes/grilla/useGrillaDeServidor'
 import { ordenarProveedoresPorEtiqueta } from './articulos/helpers'
 import { formatearImporte } from '../formato/importes'
 import { ModalDeEdicionDePago } from './ModalDeEdicionDePago'
 import { ModalDeAltaDePago } from './pagos/ModalDeAltaDePago'
 import { ModalDeReasignacionDePago } from './pagos/ModalDeReasignacionDePago'
 import { areaPorDefecto, origenEditableDelPago } from './utilidadesPagosDelTurno'
-import { errorDeLineasDePago, textoDeMediosDelPago } from '../api/lineasDePago'
-import { CampoFecha } from '../componentes/CampoFecha'
-import { pluralizar } from '../formato/pluralizar'
+import { errorDeLineasDePago } from '../api/lineasDePago'
+import { GrillaDePagos } from './pagos/GrillaDePagos'
+import { ModalDeComprasDelPago } from './pagos/ModalDeComprasDelPago'
+import { ModalDeDetalleDePago } from './pagos/ModalDeDetalleDePago'
+import {
+  accionesDelPago,
+  destinatarioDelPago,
+  efectosDeEliminarPago,
+  hayFiltrosDeColumna,
+} from './pagos/utilidadesGrillaDePagos'
 
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
 const clienteAreas = clienteDeCatalogo<AreaListado, AreaAlta>('areas')
+
+const CLAVES_DE_BORRADOR = ['concepto'] as const satisfies readonly (keyof FiltrosDePagosDeAdministracion)[]
+
+function consultarPagos(filtros: FiltrosDePagosDeAdministracion, orden: OrdenDePagos) {
+  return clienteDePagosDeAdministracion.listar(filtros, orden)
+}
 
 function formatearMoneda(valor: number): string {
   return formatearImporte(valor, { simbolo: true })
@@ -104,8 +117,8 @@ function mediosValidosParaPagoDeAdministracion(medios: MedioPagoListado[]): Medi
  * turno" (POS), esta pantalla no depende del punto de venta de sesión: empresa es el filtro/campo
  * ancla, punto de venta es opcional.
  *
- * react-async-state: `generacionRef` compartido entre la carga del listado y el alta — una
- * respuesta desactualizada de cualquiera de las dos nunca pisa un estado más nuevo (regla 3); el
+ * react-async-state: el listado lo carga `useGrillaDeServidor`, cuya generación descarta la respuesta de toda
+ * consulta que ya no es la última (regla 3; cada escritura termina con un `recargar` que la supera); el
  * formulario entero queda inerte mientras un alta está en vuelo (regla 5); un doble click en el
  * mismo tick lo bloquea `guardandoRef` antes de que el re-render deshabilite el botón (regla 11).
  *
@@ -115,7 +128,6 @@ function mediosValidosParaPagoDeAdministracion(medios: MedioPagoListado[]): Medi
  * pago es de caja de un turno cerrado, ambos avisan que el servidor recalcula el arqueo.
  */
 export function Pagos() {
-  const navigate = useNavigate()
   const [parametros, setParametros] = useSearchParams()
   const idDeLaUrl = idDePagoDeLaUrl(parametros.get('id'))
   const [errorDelEnlace, setErrorDelEnlace] = useState('')
@@ -129,10 +141,18 @@ export function Pagos() {
   const [personal, setPersonal] = useState<PersonalListado[] | null>(null)
   const [errorDePersonal, setErrorDePersonal] = useState('')
 
-  const [filtros, setFiltros] = useState<FiltrosDePagosDeAdministracion>(filtrosDePagosDeAdministracionVacios())
-  const [pagina, setPagina] = useState<PaginaDePagosDeAdministracion | null>(null)
-  const [cargando, setCargando] = useState(true)
-  const [error, setError] = useState('')
+  const grilla = useGrillaDeServidor({
+    filtrosVacios: filtrosDePagosDeAdministracionVacios,
+    clavesDeBorrador: CLAVES_DE_BORRADOR,
+    consultar: consultarPagos,
+    esColumna: esColumnaOrdenableDePagos,
+    mensajeDeError: 'No se pudieron cargar los pagos.',
+  })
+  const { filtros, borrador, orden, pagina, cargando, cargaInicialHecha, error } = grilla
+  const cambiarFiltroRef = useRef(grilla.cambiarFiltro)
+  useEffect(() => {
+    cambiarFiltroRef.current = grilla.cambiarFiltro
+  })
 
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [formulario, setFormulario] = useState<FormularioDePagoDeAdministracion>(() =>
@@ -144,7 +164,6 @@ export function Pagos() {
   /** Cambia en cada rechazo: el mismo mensaje repetido igual se vuelve a anunciar y a traer a la vista. */
   const [disparoDeError, setDisparoDeError] = useState(0)
 
-  const generacionRef = useRef(0)
   /** Destino de foco si el disparador ya no es alcanzable al cerrar un modal. */
   const contenedorRef = useRef<HTMLDivElement>(null)
 
@@ -156,6 +175,8 @@ export function Pagos() {
   const [eliminando, setEliminando] = useState(false)
   const [errorBaja, setErrorBaja] = useState('')
   const escribiendoRef = useRef(false)
+  const [detalle, setDetalle] = useState<PagoDeAdministracionListado | null>(null)
+  const [comprasDelPago, setComprasDelPago] = useState<PagoDeAdministracionListado | null>(null)
   const [reasignacion, setReasignacion] = useState<PagoDeAdministracionListado | null>(null)
   const [reasignando, setReasignando] = useState(false)
   const [errorReasignacion, setErrorReasignacion] = useState('')
@@ -224,7 +245,7 @@ export function Pagos() {
       setVinculando(false)
     }
 
-    cargar()
+    void grilla.recargar()
   }
 
   // Carga inicial: catálogos de tenant, independientes del filtro/formulario.
@@ -249,7 +270,7 @@ export function Pagos() {
         // Empresa única: se preselecciona tanto el filtro como el formulario de alta.
         if (empresasCargadas.length === 1) {
           const unica = empresasCargadas[0].id
-          setFiltros((prev) => ({ ...prev, idEmpresa: unica }))
+          cambiarFiltroRef.current({ idEmpresa: unica })
           setFormulario((prev) => ({ ...prev, idEmpresa: unica }))
         }
       })
@@ -288,40 +309,6 @@ export function Pagos() {
       vigente = false
     }
   }, [])
-
-  const cargar = useCallback(() => {
-    const miGeneracion = (generacionRef.current += 1)
-    setCargando(true)
-    setError('')
-
-    return clienteDePagosDeAdministracion
-      .listar(filtros)
-      .then((datos) => {
-        if (generacionRef.current !== miGeneracion) return
-        setPagina(datos)
-      })
-      .catch((e) => {
-        if (generacionRef.current !== miGeneracion) return
-        setPagina(null)
-        setError(e instanceof ErrorApi ? e.message : 'No se pudieron cargar los pagos.')
-      })
-      .finally(() => {
-        if (generacionRef.current !== miGeneracion) return
-        setCargando(false)
-      })
-  }, [filtros])
-
-  useEffect(() => {
-    cargar()
-  }, [cargar])
-
-  function cambiarFiltro(cambios: Partial<Omit<FiltrosDePagosDeAdministracion, 'pagina' | 'tamanio'>>) {
-    setFiltros((prev) => ({ ...prev, ...cambios, pagina: 1 }))
-  }
-
-  function cambiarPagina(delta: number) {
-    setFiltros((prev) => ({ ...prev, pagina: Math.max(1, prev.pagina + delta) }))
-  }
 
   function alCambiarProveedorDelFormulario(valorCrudo: string) {
     const nuevoIdProveedor = valorCrudo === '' ? null : Number(valorCrudo)
@@ -363,10 +350,6 @@ export function Pagos() {
     setGuardando(true)
     setErrorGuardar('')
 
-    // regla 3: bumpea la generación ANTES de la escritura — un refresco del listado en vuelo
-    // desde antes de este alta queda obsoleto aunque su respuesta llegue después.
-    generacionRef.current += 1
-
     // La respuesta de la escritura no se gatea por la generación del listado: el modal queda inerte
     // mientras dura y nada puede reabrirlo ni reemplazarlo, así que siempre se aplica y siempre libera
     // `guardando`. Gatearla dejaba el modal trabado si otra lectura acuñaba una generación en el medio.
@@ -404,7 +387,7 @@ export function Pagos() {
       setGuardando(false)
     }
 
-    cargar()
+    void grilla.recargar()
   }
 
   function abrirAlta() {
@@ -491,9 +474,6 @@ export function Pagos() {
     setGuardandoEdicion(true)
     setErrorEdicion('')
 
-    // regla 3: un refresco del listado anterior a esta escritura queda obsoleto.
-    generacionRef.current += 1
-
     try {
       try {
         await clienteDePagosDeAdministracion.actualizar(idGasto, solicitud)
@@ -507,7 +487,7 @@ export function Pagos() {
       toast.exito('Pago actualizado.')
       // regla 6: el refresco está aislado de la escritura; si falla, `error` lo dice aparte y el
       // toast de éxito se mantiene.
-      await cargar()
+      await grilla.recargar()
     } finally {
       // Sin gate de token a propósito: la guarda de ref impide otra escritura en vuelo.
       escribiendoRef.current = false
@@ -535,9 +515,6 @@ export function Pagos() {
     setReasignando(true)
     setErrorReasignacion('')
 
-    // regla 3: un refresco del listado anterior a esta escritura queda obsoleto.
-    generacionRef.current += 1
-
     try {
       try {
         const respuesta = await clienteDePagosDeAdministracion.reasignarPersonal(idPago, idPersonal)
@@ -551,7 +528,7 @@ export function Pagos() {
       }
 
       setReasignacion(null)
-      await cargar()
+      await grilla.recargar()
     } finally {
       escribiendoRef.current = false
       setReasignando(false)
@@ -579,7 +556,6 @@ export function Pagos() {
     escribiendoRef.current = true
     setEliminando(true)
     setErrorBaja('')
-    generacionRef.current += 1
 
     try {
       try {
@@ -592,7 +568,7 @@ export function Pagos() {
       setBaja(null)
       setDisparadorDeLaBaja(null)
       toast.exito('Pago eliminado.')
-      await cargar()
+      await grilla.recargar()
     } finally {
       escribiendoRef.current = false
       setEliminando(false)
@@ -615,8 +591,16 @@ export function Pagos() {
     return indice
   }, [proveedores])
 
-  /** La edición o la baja abiertas, o cualquier escritura (y su refresco) en vuelo, dejan inerte la
-   * pantalla entera: ver el comentario del componente. */
+  function razonSocialDeProveedor(idProveedor: number): string | undefined {
+    return proveedorPorId[idProveedor]?.razonSocial
+  }
+
+  function nombreDePuntoVenta(idPuntoVenta: number): string {
+    return puntosVenta?.find((pv) => pv.id === idPuntoVenta)?.nombre ?? `PV #${idPuntoVenta}`
+  }
+
+  /** La edición, la baja, el detalle o las compras abiertos, o cualquier escritura (y su refresco) en vuelo, dejan inerte
+   * la pantalla entera: ver el comentario del componente. */
   const bloqueado =
     guardando ||
     vinculando ||
@@ -627,24 +611,69 @@ export function Pagos() {
     eliminando ||
     edicion !== null ||
     baja !== null ||
+    detalle !== null ||
+    comprasDelPago !== null ||
     mostrarFormulario
   /** Las acciones de fila además esperan al refresco posterior a una escritura. */
   const filasBloqueadas = bloqueado || cargando
 
-  const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
+  const hayFiltros = hayFiltrosDeColumna(filtros, borrador.concepto)
+
+  /** Limpiar vacía los filtros de columna; la empresa es de la cabecera y se conserva. */
+  function limpiarFiltros() {
+    const idEmpresa = filtros.idEmpresa
+    grilla.limpiar()
+    grilla.cambiarFiltro({ idEmpresa })
+  }
+
+  function alAccionarFila(accion: 'ver' | 'editar' | 'aplicar' | 'compras' | 'eliminar', pago: PagoDeAdministracionListado, disparador: HTMLElement) {
+    if (ocupadoEscribiendo()) return
+    switch (accion) {
+      case 'editar':
+        abrirEdicion(pago)
+        break
+      case 'ver':
+        setDetalle(pago)
+        break
+      case 'aplicar':
+        abrirPicker(pago)
+        break
+      case 'compras':
+        setComprasDelPago(pago)
+        break
+      case 'eliminar':
+        pedirBaja(pago, disparador)
+        break
+    }
+  }
 
   const herramientas = (
-    <nav className="p-2 d-flex gap-2">
-      <button
-        type="button"
-        className="btn btn-sm btn-success text-nowrap"
-        disabled={bloqueado}
-        onClick={abrirAlta}
-      >
+    <nav className="p-2 d-flex gap-2 align-items-center">
+      <label className="d-inline-flex align-items-center gap-2 small text-nowrap mb-0" htmlFor="pagos-admin-filtro-empresa">
+        Empresa
+        <select
+          id="pagos-admin-filtro-empresa"
+          className="form-select form-select-sm w-auto"
+          value={filtros.idEmpresa ?? ''}
+          disabled={bloqueado}
+          onChange={(e) => grilla.cambiarFiltro({ idEmpresa: e.target.value === '' ? null : Number(e.target.value), idPuntoVenta: null })}
+        >
+          <option value="">Todas</option>
+          {(empresas ?? []).map((emp) => (
+            <option key={emp.id} value={emp.id}>
+              {emp.razonSocial}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="btn btn-sm btn-success text-nowrap" disabled={bloqueado} onClick={abrirAlta}>
         Nuevo pago
       </button>
     </nav>
   )
+
+  const destinatarioDe = (pago: PagoDeAdministracionListado) => destinatarioDelPago(pago, razonSocialDeProveedor).texto
+  const efectosDeLaBaja = baja ? efectosDeEliminarPago(baja) : null
 
   return (
     <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
@@ -660,12 +689,26 @@ export function Pagos() {
         )}
         {errorDelEnlace && <div className="alert alert-danger">{errorDelEnlace}</div>}
 
-        {baja && (
+        {baja && efectosDeLaBaja && (
           <ConfirmacionDeBaja
             titulo={`el pago "${baja.concepto}"`}
             pregunta="Eliminar"
-            nota={advertenciasDePagoDeAdministracion(baja).join(' ') || null}
-            etiquetaConfirmar="Confirmar eliminación"
+            cuerpo={
+              <>
+                <p className="mb-2">
+                  Vas a eliminar el pago <strong>{baja.concepto}</strong>
+                  {destinatarioDe(baja) ? ` a ${destinatarioDe(baja)}` : ''} por <strong>{formatearMoneda(baja.importe)}</strong>.
+                </p>
+                <ul className="ps-3 text-body-secondary">
+                  <li>{efectosDeLaBaja.cajaYArqueo}</li>
+                  {efectosDeLaBaja.recuperaSaldoLaCompra && <li className="text-body">{efectosDeLaBaja.recuperaSaldoLaCompra}</li>}
+                </ul>
+                <div role="note" className="alert alert-danger py-2 px-3 mb-0 fw-semibold">
+                  No se puede deshacer.
+                </div>
+              </>
+            }
+            etiquetaConfirmar="Eliminar pago"
             etiquetaEnCurso="Eliminando…"
             ocupado={eliminando}
             disparador={disparadorDeLaBaja}
@@ -697,239 +740,49 @@ export function Pagos() {
           />
         )}
 
-        <fieldset disabled={bloqueado} className="row g-2 align-items-end mb-3 border-0 p-0 m-0">
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-empresa">
-              Empresa
-            </label>
-            <select
-              id="pagos-admin-filtro-empresa"
-              className="form-select"
-              value={filtros.idEmpresa ?? ''}
-              onChange={(e) => cambiarFiltro({ idEmpresa: e.target.value === '' ? null : Number(e.target.value) })}
-            >
-              <option value="">Todas</option>
-              {(empresas ?? []).map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.razonSocial}
-                </option>
-              ))}
-            </select>
+        {error && (
+          <div className="alert alert-danger d-flex justify-content-between align-items-center gap-2" role="alert">
+            <span>{error}</span>
+            <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => void grilla.recargar()}>
+              Reintentar
+            </button>
           </div>
-
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-pv">
-              Punto de venta
-            </label>
-            <select
-              id="pagos-admin-filtro-pv"
-              className="form-select"
-              value={filtros.idPuntoVenta ?? ''}
-              onChange={(e) => cambiarFiltro({ idPuntoVenta: e.target.value === '' ? null : Number(e.target.value) })}
-            >
-              <option value="">Todos</option>
-              {puntosVentaDeLaEmpresaDelFiltro.map((pv) => (
-                <option key={pv.id} value={pv.id}>
-                  {pv.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-categoria">
-              Categoría
-            </label>
-            <select
-              id="pagos-admin-filtro-categoria"
-              className="form-select"
-              value={filtros.categoria ?? ''}
-              onChange={(e) => cambiarFiltro({ categoria: e.target.value === '' ? null : (e.target.value as CategoriaPago) })}
-            >
-              <option value="">Todas</option>
-              {CATEGORIAS_PAGO.map((c) => (
-                <option key={c.valor} value={c.valor}>
-                  {c.etiqueta}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-origen">
-              Origen
-            </label>
-            <select
-              id="pagos-admin-filtro-origen"
-              className="form-select"
-              value={filtros.origenFondos ?? ''}
-              onChange={(e) => cambiarFiltro({ origenFondos: e.target.value === '' ? null : (e.target.value as OrigenFondosPago) })}
-            >
-              <option value="">Todos</option>
-              {ORIGENES_DE_FONDOS_PAGO.map((o) => (
-                <option key={o.valor} value={o.valor}>
-                  {o.etiqueta}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-desde">
-              Desde
-            </label>
-            <CampoFecha
-              id="pagos-admin-filtro-desde"
-              className="form-control"
-              value={filtros.desde}
-              onChange={(valor) => cambiarFiltro({ desde: valor })}
-            />
-          </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="pagos-admin-filtro-hasta">
-              Hasta
-            </label>
-            <CampoFecha
-              id="pagos-admin-filtro-hasta"
-              className="form-control"
-              value={filtros.hasta}
-              onChange={(valor) => cambiarFiltro({ hasta: valor })}
-            />
-          </div>
-        </fieldset>
-
-        {error && <div className="alert alert-danger">{error}</div>}
-        {cargando && !pagina && <Cargando />}
+        )}
+        {cargando && !cargaInicialHecha && <Cargando />}
 
         {pagina && (
           <>
-            <div className="table-responsive">
-              <table className="table table-sm table-striped table-bordered align-middle">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Empresa</th>
-                    <th>Punto de venta</th>
-                    <th>Categoría</th>
-                    <th>Proveedor</th>
-                    <th>Área</th>
-                    <th>Concepto</th>
-                    <th>Medio de pago</th>
-                    <th>Origen</th>
-                    <th className="text-end">Importe</th>
-                    <th className="text-end">Disponible</th>
-                    <th>Compra</th>
-                    <th className="text-end">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagina.items.map((g) => (
-                    <tr key={g.id}>
-                      <td>{formatearFecha(g.fecha)}</td>
-                      <td>{empresas?.find((e) => e.id === g.idEmpresa)?.razonSocial ?? `Empresa #${g.idEmpresa}`}</td>
-                      <td>{g.idPuntoVenta === null ? '—' : (puntosVenta?.find((pv) => pv.id === g.idPuntoVenta)?.nombre ?? `PV #${g.idPuntoVenta}`)}</td>
-                      <td>{CATEGORIAS_PAGO.find((c) => c.valor === g.categoria)?.etiqueta ?? g.categoria}</td>
-                      <td>{g.idProveedor === null ? '—' : (g.nombreProveedor ?? proveedorPorId[g.idProveedor]?.razonSocial ?? '(no disponible)')}</td>
-                      <td>{g.idArea === null ? '—' : (g.nombreArea ?? '(no disponible)')}</td>
-                      <td>{g.concepto}</td>
-                      <td>{textoDeMediosDelPago(g)}</td>
-                      <td>
-                        <span className={`badge ${g.origenFondos === 'Tesoreria' ? 'text-bg-secondary' : 'bg-body-secondary text-body border'}`}>
-                          {ORIGENES_DE_FONDOS_PAGO.find((o) => o.valor === g.origenFondos)?.etiqueta ?? g.origenFondos}
-                        </span>
-                      </td>
-                      <td className="text-end">{formatearMoneda(g.importe)}</td>
-                      <td className="text-end">
-                        {g.disponible === undefined || g.disponible === null ? '—' : formatearMoneda(g.disponible)}
-                      </td>
-                      <td>
-                        {g.idComprobanteCompra !== null ? (
-                          <Link to={`/compras/${g.idComprobanteCompra}`}>
-                            Compra #{g.idComprobanteCompra}
-                          </Link>
-                        ) : esPagoOriginadoEnPersonal(g) ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary"
-                            disabled={filasBloqueadas}
-                            onClick={() => abrirReasignacion(g)}
-                          >
-                            Reasignar
-                          </button>
-                        ) : (
-                          <div className="d-flex gap-1">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary"
-                              disabled={filasBloqueadas}
-                              onClick={() => abrirPicker(g)}
-                            >
-                              Vincular a compra
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary"
-                              disabled={filasBloqueadas}
-                              onClick={() => navigate(`/compras/nueva?desdePago=${g.id}`)}
-                            >
-                              Crear compra
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                      <td className="text-end text-nowrap">
-                        <BotonIcono
-                          icono="editar"
-                          etiqueta={`Editar pago ${g.concepto}`}
-                          className="me-1"
-                          disabled={filasBloqueadas || esPagoOriginadoEnPersonal(g)}
-                          title={esPagoOriginadoEnPersonal(g) ? MOTIVO_PAGO_ORIGINADO_EN_PERSONAL : undefined}
-                          onClick={() => abrirEdicion(g)}
-                        />
-                        <BotonIcono
-                          icono="eliminar"
-                          etiqueta={`Eliminar pago ${g.concepto}`}
-                          disabled={filasBloqueadas || esPagoOriginadoEnPersonal(g)}
-                          title={esPagoOriginadoEnPersonal(g) ? MOTIVO_PAGO_ORIGINADO_EN_PERSONAL : undefined}
-                          onClick={(evento) => pedirBaja(g, evento.currentTarget)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                  {pagina.items.length === 0 && (
-                    <tr>
-                      <td colSpan={13} className="text-center text-muted py-4">
-                        No hay pagos que coincidan con los filtros.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="d-flex justify-content-between align-items-center">
-              <span className="small text-muted">
-                Página {pagina.pagina} de {totalPaginas} — {pluralizar(pagina.total, 'pago')}
-              </span>
-              <div className="d-flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={pagina.pagina <= 1 || cargando || bloqueado}
-                  onClick={() => cambiarPagina(-1)}
-                >
-                  Anterior
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={pagina.pagina >= totalPaginas || cargando || bloqueado}
-                  onClick={() => cambiarPagina(1)}
-                >
-                  Siguiente
-                </button>
-              </div>
-            </div>
+            <GrillaDePagos
+              pagina={pagina}
+              orden={orden}
+              onAlternarOrden={grilla.alternarOrden}
+              filtros={filtros}
+              borrador={borrador}
+              onFiltro={grilla.cambiarFiltro}
+              onBorrador={grilla.cambiarBorrador}
+              onLimpiar={limpiarFiltros}
+              hayFiltros={hayFiltros}
+              proveedores={proveedoresOrdenados}
+              personal={personal}
+              medios={mediosParaPago}
+              puntosVentaDelFiltro={puntosVentaDeLaEmpresaDelFiltro}
+              nombreDePuntoVenta={nombreDePuntoVenta}
+              razonSocialDeProveedor={razonSocialDeProveedor}
+              cargando={cargando}
+              bloqueado={bloqueado}
+              filasInertes={filasBloqueadas}
+              onAccion={alAccionarFila}
+            />
+            <PaginadorDeServidor
+              pagina={pagina.pagina}
+              tamanio={pagina.tamanio}
+              total={pagina.total}
+              sustantivo="pago"
+              etiquetaDeTamanio="Pagos por página"
+              inerte={filasBloqueadas}
+              onTamanio={grilla.cambiarTamanio}
+              onPagina={grilla.cambiarPagina}
+            />
           </>
         )}
 
@@ -988,6 +841,35 @@ export function Pagos() {
           </div>
         )}
       </Box>
+
+      {detalle && (
+        <ModalDeDetalleDePago
+          key={detalle.id}
+          pago={detalle}
+          destinatario={destinatarioDe(detalle)}
+          nombreDePuntoVenta={detalle.idPuntoVenta === null ? null : nombreDePuntoVenta(detalle.idPuntoVenta)}
+          motivoDeBloqueo={accionesDelPago(detalle).motivoDeBloqueo}
+          onReasignar={
+            esPagoOriginadoEnPersonal(detalle)
+              ? () => {
+                  const pago = detalle
+                  setDetalle(null)
+                  abrirReasignacion(pago)
+                }
+              : null
+          }
+          onCerrar={() => setDetalle(null)}
+        />
+      )}
+
+      {comprasDelPago && (
+        <ModalDeComprasDelPago
+          key={comprasDelPago.id}
+          pago={comprasDelPago}
+          destinatario={destinatarioDe(comprasDelPago) ?? 'Sin destinatario'}
+          onCerrar={() => setComprasDelPago(null)}
+        />
+      )}
 
       {reasignacion && (
         <ModalDeReasignacionDePago
