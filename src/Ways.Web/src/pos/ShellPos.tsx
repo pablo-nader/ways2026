@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes } from 'react-router'
 import type { DispositivoActual } from '../api/dispositivos'
 import { api, ErrorApi } from '../api/cliente'
 import { clienteParaElTicketDeVenta } from '../api/cuentaCorriente'
-import { establecerTokenDeSesionBearer } from '../api/entornoTauri'
+import { establecerTokenDeSesionBearer, refrescarVentanaDeSesionPersistida } from '../api/entornoTauri'
 import { terminarSesionLocalDelPos } from './finDeSesionLocal'
 import type {
   ClienteListado,
@@ -52,8 +52,6 @@ type PropsCabeceraPos = {
   inerte: boolean
   alCerrarSesion: () => void
   refRanura: (nodo: HTMLDivElement | null) => void
-  /** La pantalla de configuración está a la vista (hoy se abre en otra ventana, así que no se usa). */
-  configuracionActiva?: boolean
 }
 
 /** Un modal abierto (`Modal` o el diálogo propio de la pantalla de venta) se anuncia con `role="dialog"`. */
@@ -66,7 +64,7 @@ function hayUnDialogoAbierto(): boolean {
  * donde `Pos.tsx` monta los chips de estado y, a la derecha, configuración y menú de usuario. Las acciones de
  * caja y sincronización viven en `Pos.tsx`; acá se piden por `useAccionesDePos`.
  */
-function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSesion, refRanura, configuracionActiva = false }: PropsCabeceraPos) {
+function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSesion, refRanura }: PropsCabeceraPos) {
   const { estado, aviso, solicitar } = useAccionesDePos()
 
   useEffect(() => {
@@ -149,10 +147,9 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
         {enEscritorio() && (
           <button
             type="button"
-            className={`ws-pos-engranaje${configuracionActiva ? ' ws-pos-engranaje-activo' : ''}`}
+            className="ws-pos-engranaje"
             aria-label="Configuración"
             title="Configuración"
-            aria-current={configuracionActiva ? 'page' : undefined}
             onClick={() => void abrirConfiguracion()}
           >
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -173,8 +170,8 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
 }
 
 /**
- * Shell del POS de escritorio con sesión activa (stage-desktop-pos): header compacto (empresa, PV,
- * cajero, navegación) + las pantallas que reusa sin fork (`Pos`, `CajaZ`, `VentasDelTurno`).
+ * Shell del POS de escritorio con sesión activa (stage-desktop-pos): header compacto (marca, PV,
+ * navegación, configuración y menú de usuario) + las pantallas que reusa sin fork (`Pos`, `CajaZ`, `VentasDelTurno`).
  *
  * El punto de venta lo fija el dispositivo — `ProveedorDePuntoVentaFijo`, nunca el
  * `PuertaDePuntoVenta` de elección manual de la app completa. La sesión se expone por el mismo
@@ -183,7 +180,7 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
  * no conoce `POST /auth/login-dispositivo`.
  *
  * Las acciones de caja (abrir/cerrar turno, retirar efectivo) y la sincronización manual viven en
- * `Pos.tsx`, que es la dueña de esos flujos: el header las ofrece en los menús "Caja" y "Sistema"
+ * `Pos.tsx`, que es la dueña de esos flujos: el header las ofrece en el menú "Caja"
  * y las pide por `ProveedorDeAccionesDePos`, que las ejecuta desde cualquier ruta del shell. El
  * cierre de turno del escritorio se resuelve íntegro dentro de `Pos.tsx` vía el seam
  * `cajaDeEscritorio` (contexto de impresión + `encolarImpresion`, la MISMA cola FIFO que usa el
@@ -192,7 +189,10 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
  * shell no la monta. `CajaZ` (`/caja/turnos/:id/z`) se mantiene montada por si hace falta más
  * adelante, aunque ningún control de este shell navega ahí hoy.
  */
-export function ShellPos({ dispositivo, usuario, puntoVenta, alCerrarSesion }: Props) {
+export function ShellPos({ dispositivo, usuario: usuarioDeSesion, puntoVenta, alCerrarSesion }: Props) {
+  // Usuario y mail editados desde "Mi perfil": se superponen a la sesión sin tocar la prop.
+  const [datosDePerfil, setDatosDePerfil] = useState<{ usuario: string; mail: string } | null>(null)
+  const usuario = useMemo(() => (datosDePerfil ? { ...usuarioDeSesion, ...datosDePerfil } : usuarioDeSesion), [usuarioDeSesion, datosDePerfil])
   const [cerrandoSesion, setCerrandoSesion] = useState(false)
   // Si el cajero sale de "Vender" con ítems en el carrito, el último valor informado se mantiene:
   // el borrador sigue vivo y la actualización sigue bloqueada.
@@ -303,10 +303,21 @@ export function ShellPos({ dispositivo, usuario, puntoVenta, alCerrarSesion }: P
       // que ya corrió en `LoginDeDispositivo` antes de montar este componente.
       iniciarSesion: () => Promise.reject(new Error('El POS de escritorio inicia sesión con login-dispositivo.')),
       cerrarSesion,
+      actualizarDatosDePerfil,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [usuario],
   )
+
+  /** Refleja el perfil guardado en el shell y en la sesión persistida, para que un reinicio sin red conserve el nombre. */
+  function actualizarDatosDePerfil(datos: { usuario: string; mail: string }) {
+    setDatosDePerfil(datos)
+    void refrescarVentanaDeSesionPersistida({
+      dispositivo,
+      puntoVenta,
+      usuario: { id: usuarioDeSesion.id, usuario: datos.usuario, rolId: usuarioDeSesion.rolId },
+    })
+  }
 
   async function cerrarSesion() {
     if (cerrandoSesionRef.current) return
