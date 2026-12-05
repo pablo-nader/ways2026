@@ -39,7 +39,7 @@ namespace Ways.Application.Pagos;
 public partial class ServicioDePagos(
     IWaysDbContext db, ServicioDeTurnos servicioDeTurnos, ServicioDeParametros servicioDeParametros,
     IRelojDelSistema reloj, IContextoDeUsuario contexto, LectorDeMovimientosDelTurno lectorDeMovimientos,
-    ServicioDeAuditoria auditoria)
+    ServicioDeAuditoria auditoria, ServicioDeAplicacionesDeNotasDeCredito notasDeCredito)
 {
     /// <summary>Alta del POS con líneas por medio: el importe del pago es la suma de las líneas y el medio
     /// de compatibilidad es el de la primera. Resuelve el punto de venta (404 ADR-8) antes que el turno abierto (spec: Pago
@@ -1872,7 +1872,9 @@ public partial class ServicioDePagos(
         }
 
         var perdonadoPorRedondeo = -await RedondeoDeProveedor.NetoDeLaCompraAsync(db, idCompraDelVinculo, ct);
-        var lugar = compra.Total - aplicadoPorOtros - existente.Importe - perdonadoPorRedondeo;
+        var aplicadoPorNotas = (await LectorDeAplicacionesDeNotaDeCredito.LeerAplicadoALasFacturasAsync(
+            db, [idCompraDelVinculo], ct)).GetValueOrDefault(idCompraDelVinculo, 0m);
+        var lugar = compra.Total - aplicadoPorOtros - aplicadoPorNotas - existente.Importe - perdonadoPorRedondeo;
         var agregado = Math.Min(Math.Min(aumento, pago.Importe - aplicado), lugar);
         if (agregado <= 0m)
         {

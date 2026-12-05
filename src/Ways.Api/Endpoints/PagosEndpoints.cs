@@ -118,7 +118,7 @@ public static class PagosEndpoints
             var cuerpo = new ResultadoDePagoDeCompraConLineas(
                 resultado.Pago is null ? null : await servicio.ConLineasAsync(resultado.Pago, ct),
                 resultado.Pagado, resultado.SaldoPendiente, resultado.Aplicaciones, resultado.DisponibleDelPago,
-                resultado.Redondeo);
+                resultado.Redondeo, resultado.NotasDeCredito);
             return resultado.Pago is null
                 ? Results.Ok(cuerpo)
                 : Results.Created($"/api/pagos/administracion/{resultado.Pago.Id}", cuerpo);

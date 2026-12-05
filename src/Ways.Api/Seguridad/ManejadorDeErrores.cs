@@ -266,6 +266,13 @@ public class ManejadorDeErrores(
             { SqlState: "23505", ConstraintName: "ux_aplicaciones_pago_pago_compra" } =>
                 (StatusCodes.Status409Conflict, "Ese pago ya está aplicado a esa compra.", "aplicacion_duplicada"),
 
+            // Una sola aplicación viva por par nota de crédito-factura. El servicio agranda la fila existente y los escritores
+            // se serializan con el FOR UPDATE de las facturas y de la nota, así que este índice es solo el respaldo de una
+            // escritura que se salte esos locks.
+            { SqlState: "23505", ConstraintName: "ux_aplicaciones_nota_credito_compra_par" } =>
+                (StatusCodes.Status409Conflict, "Esa nota de crédito ya está aplicada a esa factura.",
+                    "aplicacion_nota_de_credito_duplicada"),
+
             // E7-S2: una sola aplicación viva por par recibo-venta. El servicio agranda la fila existente y los escritores
             // se serializan con el FOR UPDATE de los dos comprobantes, así que este índice es solo el respaldo de una
             // escritura que se salte esos locks.
@@ -1410,9 +1417,30 @@ public class ManejadorDeErrores(
                     "Las aplicaciones superan el importe del pago, o el pago está dado de baja.",
                     "aplicacion_excede_pago"),
 
+            // Aplicaciones de notas de crédito de compra a facturas: los escritores (aplicar, pagar una factura con crédito de
+            // notas, la confirmación de una nota con factura asociada) calculan cada tope con los locks de la nota y de las
+            // facturas, así que ninguna rama es alcanzable por operación normal; son el backstop de una escritura que se salte
+            // esos locks. Los constraint triggers son diferidos: fallan al comitear, no al insertar. El tope combinado de una
+            // factura (pagos más notas) sale por tg_aplicaciones_pago_no_excede_compra, de más abajo.
+            // Las FKs fk_aplicaciones_nota_credito_compra_* salen como referencia_invalida por el backstop genérico de las fk_*.
+            "ck_aplicaciones_nota_credito_compra_importe_positivo" =>
+                (StatusCodes.Status400BadRequest,
+                    "El importe de una aplicación de nota de crédito tiene que ser positivo.",
+                    "aplicacion_importe_invalido"),
+
+            "tg_aplicaciones_nota_credito_no_excede_nota" =>
+                (StatusCodes.Status409Conflict,
+                    "Las aplicaciones superan el total de la nota de crédito, o la nota no admite aplicaciones.",
+                    "aplicacion_excede_nota_de_credito"),
+
+            "tg_aplicaciones_nota_credito_no_excede_compra" =>
+                (StatusCodes.Status409Conflict,
+                    "La nota de crédito no se puede aplicar a esa compra: tiene que ser una factura confirmada del mismo proveedor.",
+                    "aplicacion_nota_de_credito_no_admitida"),
+
             "tg_aplicaciones_pago_no_excede_compra" =>
                 (StatusCodes.Status409Conflict,
-                    "Las aplicaciones superan el total de la compra, o la compra o el pago no admiten aplicaciones.",
+                    "Las aplicaciones (pagos y notas de crédito) superan el total de la compra, o la compra o el pago no admiten aplicaciones.",
                     "aplicacion_excede_compra"),
 
             "ck_movimientos_tesoreria_cadena" =>

@@ -128,6 +128,7 @@ public interface IWaysDbContext
     DbSet<Pago> Pagos { get; }
     DbSet<ItemPago> ItemsPago { get; }
     DbSet<AplicacionPago> AplicacionesPago { get; }
+    DbSet<AplicacionNotaCreditoCompra> AplicacionesNotaCreditoCompra { get; }
 
     // stage-8-compras-transferencias-inventario, Slice 2: ServicioDeCompras es el primer
     // consumidor de Application de estos 2 — Slice 1 solo adelantaba el modelo a la migración
