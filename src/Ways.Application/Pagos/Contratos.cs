@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using Ways.Application.Compras;
+using Ways.Domain.Compras;
 using Ways.Domain.Pagos;
 
 namespace Ways.Application.Pagos;
@@ -284,15 +286,19 @@ public sealed record SolicitudDeEdicionDePagoConLineas(
 /// (<c>409 compra_sin_saldo_pendiente</c>). <c>cerrarEnCero</c> (por defecto <c>false</c>) cierra a mano la diferencia entre el
 /// saldo y lo que paga el pedido (aplicaciones + líneas) si no supera la tolerancia de redondeo de la compra: lo que falta se
 /// perdona (la compra queda Pagada) y lo que sobra del pago nuevo se absorbe en vez de quedar a favor; pasada la tolerancia es
-/// <c>409 redondeo_excede_tolerancia</c> y no se escribe nada.</summary>
+/// <c>409 redondeo_excede_tolerancia</c> y no se escribe nada. <c>notasDeCredito</c> (0 a 20, cada nota una vez) consume crédito de
+/// notas de crédito confirmadas del mismo proveedor (<c>idNotaDeCredito</c> e <c>importe</c>) y baja el saldo de la compra antes
+/// que el pago nuevo, igual que un pago existente; cuenta como pedido (con <c>lineas</c> y <c>aplicaciones</c> vacías alcanza).</summary>
 public sealed record SolicitudDePagoDeCompraConLineas(
     DateOnly Fecha,
     IReadOnlyList<LineaDePago>? Lineas,
     string? Concepto,
     IReadOnlyList<AplicacionDePagoExistente>? Aplicaciones = null,
-    bool CerrarEnCero = false)
+    bool CerrarEnCero = false,
+    IReadOnlyList<AplicacionDeNotaDeCreditoExistente?>? NotasDeCredito = null)
 {
-    public ComandoDePagoDeCompraConAplicaciones AComando() => new(Fecha, Lineas, Concepto, Aplicaciones, CerrarEnCero);
+    public ComandoDePagoDeCompraConAplicaciones AComando() =>
+        new(Fecha, Lineas, Concepto, Aplicaciones, CerrarEnCero, NotasDeCredito);
 }
 
 /// <summary>Pago recién persistido del contrato nuevo: sin el medio ni el nombre de la cabecera, el reparto vive en
@@ -331,7 +337,8 @@ public sealed record ResultadoDePagoDeCompraConLineas(
     decimal SaldoPendiente,
     IReadOnlyList<AplicacionALaCompraListada> Aplicaciones,
     decimal? DisponibleDelPago,
-    decimal? Redondeo = null);
+    decimal? Redondeo = null,
+    IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);
 
 /// <summary>Una aplicación viva de un pago a la compra, tal como la devuelve el pago de una compra.</summary>
 public sealed record AplicacionALaCompraListada(int IdAplicacion, int IdPago, decimal Importe, DateTimeOffset Fecha);
@@ -343,4 +350,5 @@ public sealed record ResultadoDePagoDeCompraConAplicaciones(
     decimal SaldoPendiente,
     IReadOnlyList<AplicacionALaCompraListada> Aplicaciones,
     decimal? DisponibleDelPago,
-    decimal? Redondeo = null);
+    decimal? Redondeo = null,
+    IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);

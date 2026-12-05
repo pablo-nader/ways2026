@@ -214,8 +214,8 @@ public partial class ServicioDeCompras(
     }
 
     /// <summary>Filtros de <see cref="ConstruirQuery"/> más el estado de pago, ya proyectados a
-    /// <see cref="FilaDeCompra"/>. Mismo pagado que <see cref="LectorDePagadoPorCompra"/> (aplicaciones vivas más lo
-    /// perdonado por redondeo, que se guarda con importe negativo) y la misma resta que
+    /// <see cref="FilaDeCompra"/>. Mismo pagado que <see cref="LectorDePagadoPorCompra"/> (aplicaciones vivas de pagos y de
+    /// notas de crédito más lo perdonado por redondeo, que se guarda con importe negativo) y la misma resta que
     /// <see cref="ReglaDePagoDeCompra"/>; la baja lógica de las aplicaciones la filtra el modelo también dentro de la
     /// subconsulta. Los tipos de nota de crédito se leen aparte, sin la baja lógica, para que una nota de un tipo dado de
     /// baja siga restando: <c>IgnoreQueryFilters</c> dentro de la consulta principal desactivaría el filtro de baja de
@@ -231,6 +231,7 @@ public partial class ServicioDeCompras(
             let sePaga = c.Estado == EstadoCompra.Confirmada && !esNotaDeCredito
             let faltante = c.Total
                 - (db.AplicacionesPago.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m)
+                - (db.AplicacionesNotaCreditoCompra.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m)
                 + (db.MovimientosCuentaCorrienteProveedor
                     .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdComprobanteCompra == c.Id)
                     .Sum(m => (decimal?)m.Importe) ?? 0m)
@@ -876,7 +877,10 @@ public partial class ServicioDeCompras(
         // FOR SHARE ahora y no más tarde, en la posición 2 del orden de locks, antes de lotes y stock. Una anulación
         // de la factura toma su header exclusivo y después mueve stock: leerla después de tomar lotes cerraría un
         // ciclo con ella. El FOR SHARE se sostiene hasta el commit, así que la factura no puede anularse entre este
-        // chequeo y el asiento de la nota.
+        // chequeo y el asiento de la nota. Tampoco puede cambiar su saldo: todo escritor de aplicaciones a la factura
+        // (pagos, otra nota aplicada a mano) la toma FOR UPDATE y espera a esta transacción, y otra nota de ese
+        // proveedor que se confirma a la vez espera en el lock de la fila del proveedor (paso 5), que está ANTES de la
+        // lectura del saldo de la aplicación automática (paso 7).
         var esNotaDeCredito = ReglaDeNotaDeCredito.EsNotaDeCredito(
             await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
                 .Where(t => t.Id == encabezado.IdTipoComprobante)
@@ -1075,9 +1079,53 @@ public partial class ServicioDeCompras(
             conexion, transaccionCruda, idTenant, encabezado.IdProveedor, momento, encabezado.IdPuntoVenta, idEmpleado,
             TipoMovimientoCcProveedor.Compra, id, idPago: null, importeDelAsiento, nuevoSaldoProveedor, detalle: null, ct);
 
+        // 7. Una nota que corrige una factura se aplica a ella: min(total de la nota, saldo pendiente de la factura), con
+        // origen automática. No toca proveedores.saldo ni el libro (el asiento de arriba ya bajó la deuda): solo dice qué
+        // factura cancela. Va DESPUÉS del lock del proveedor (paso 5): dos notas del mismo proveedor que se confirman a la
+        // vez se serializan ahí, así que la segunda lee el saldo que dejó la primera. Moverla antes reabre esa carrera.
+        if (esNotaDeCredito && encabezado.IdComprobanteCompraAsociado is { } idFacturaAsociada)
+        {
+            await AplicarLaNotaALaFacturaAsociadaAsync(
+                conexion, transaccionCruda, id, idFacturaAsociada, encabezado.Total, idTenant, idEmpleado, momento, ct);
+        }
+
         await transaccion.CommitAsync(ct);
 
         return await ObtenerAsync(id, ct);
+    }
+
+    /// <summary>Aplicación automática de una nota recién confirmada a su factura asociada. El saldo se lee con
+    /// <see cref="LectorDePagadoPorCompra"/> (pagos, redondeo y notas ya aplicadas) bajo el lock de la factura, y el total
+    /// con una proyección escalar sin entidad rastreada. Si la factura ya no tiene saldo no escribe nada.</summary>
+    private async Task AplicarLaNotaALaFacturaAsociadaAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idNota, int idFactura, decimal totalDeLaNota, int idTenant,
+        int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+    {
+        var totalDeLaFactura = await db.ComprobantesCompra.AsNoTracking()
+            .Where(c => c.Id == idFactura)
+            .Select(c => c.Total)
+            .FirstAsync(ct);
+        var pagado = (await LectorDePagadoPorCompra.LeerAsync(db, [idFactura], ct)).GetValueOrDefault(idFactura, 0m);
+        var importe = Math.Min(
+            totalDeLaNota, ReglaDePagoDeCompra.SaldoPendiente(EstadoCompra.Confirmada, totalDeLaFactura, pagado));
+        if (importe <= 0m)
+        {
+            return;
+        }
+
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "INSERT INTO aplicaciones_nota_credito_compra " +
+            "(id_tenant, id_nota_credito, id_comprobante_compra, importe, origen, id_empleado, fecha, created_at, updated_at) " +
+            "VALUES ($1, $2, $3, $4, 'automatica', $5, $6, $6, $6)";
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, idNota);
+        ParametrosDeComando.Agregar(comando, idFactura);
+        ParametrosDeComando.Agregar(comando, importe);
+        ParametrosDeComando.Agregar(comando, idEmpleado);
+        ParametrosDeComando.Agregar(comando, momento);
+        await comando.ExecuteNonQueryAsync(ct);
     }
 
     // ---- anular (design: Transactions — ANULAR COMPRA; decisión 6, la regla invertida) -----------
@@ -1150,6 +1198,12 @@ public partial class ServicioDeCompras(
         // en el commit. El header exclusivo de arriba ya serializa contra cualquier escritor de aplicaciones de la
         // compra. Los pagos y sus movimientos no se tocan: lo liberado queda como crédito a favor.
         await LiberarAplicacionesDeLaCompraAsync(conexion, transaccionCruda, id, idTenant, momento, ct);
+
+        // 1.4.b. Lo mismo con las aplicaciones de notas de crédito: las que esta compra hizo como nota (anular una nota
+        // libera todo lo que aplicó a facturas) y las que recibió como factura (el crédito vuelve a su nota). El trigger
+        // diferido exige que una compra no confirmada no tenga ninguna viva. Las de una nota asociada a esta factura no
+        // llegan acá: la anulación se rechazó arriba (compra_con_notas_de_credito).
+        await LiberarAplicacionesDeNotasDeLaCompraAsync(conexion, transaccionCruda, id, idTenant, momento, ct);
 
         // 1.5. Auditoría (stage-14-auditoria-trazabilidad, Slice 3; spec auditoria-de-operaciones;
         // design call site 8) — MISMA transacción cruda; id_punto_venta sale del RETURNING que
@@ -1290,6 +1344,24 @@ public partial class ServicioDeCompras(
         comando.CommandText =
             "UPDATE aplicaciones_pago SET deleted_at = $1, updated_at = $1 " +
             "WHERE id_comprobante_compra = $2 AND id_tenant = $3 AND deleted_at IS NULL";
+        ParametrosDeComando.Agregar(comando, momento);
+        ParametrosDeComando.Agregar(comando, idCompra);
+        ParametrosDeComando.Agregar(comando, idTenant);
+        await comando.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>Libera las aplicaciones vivas de notas de crédito de una compra, miradas de los dos lados: como nota
+    /// (<c>id_nota_credito</c>) y como factura (<c>id_comprobante_compra</c>). Una compra es una cosa o la otra, pero el
+    /// mismo statement cubre las dos anulaciones.</summary>
+    private static async Task LiberarAplicacionesDeNotasDeLaCompraAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idCompra, int idTenant, DateTimeOffset momento,
+        CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "UPDATE aplicaciones_nota_credito_compra SET deleted_at = $1, updated_at = $1 " +
+            "WHERE (id_nota_credito = $2 OR id_comprobante_compra = $2) AND id_tenant = $3 AND deleted_at IS NULL";
         ParametrosDeComando.Agregar(comando, momento);
         ParametrosDeComando.Agregar(comando, idCompra);
         ParametrosDeComando.Agregar(comando, idTenant);

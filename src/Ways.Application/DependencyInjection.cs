@@ -135,6 +135,7 @@ public static class DependencyInjection
         services.AddScoped<ServicioDeRetiros>();
         services.AddScoped<ServicioDeResumenDeTurno>();
         services.AddScoped<VisibilidadDeTurnos>();
+        services.AddScoped<ServicioDeAplicacionesDeNotasDeCredito>();
         services.AddScoped<ServicioDePagos>();
 
         // stage-7-cuenta-corriente (Slice 2): pago a cuenta (RC) — reusa
