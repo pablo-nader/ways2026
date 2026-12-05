@@ -59,3 +59,8 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   tolerancia (exacto 500 entra, +0,01 da 409 `aplicacion_excede_saldo`); en el PUT cuenta el redondeo que el pago ya absorbió más el exceso
   nuevo. `POST /{id}/aplicaciones` sigue estricto. Tests nuevos: 2 en `PagosAplicacionesRedisenoTests` (31 en la clase); mutación (tolerancia
   por compra) los pone en rojo. Integración de pagos 114 correctas, Ways.Application.Tests 1761.
+
+## Límites conocidos
+- PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
+- Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
+- `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.
