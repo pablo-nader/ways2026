@@ -539,3 +539,106 @@
   color: var(--ws-ink);
   margin: 0 0 var(--ws-space-2);
 }
+
+/* ----- Selector de punto de venta de la barra ----- */
+
+.ws-pv {
+  position: relative;
+}
+
+.ws-pv-punto {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ws-pv-texto,
+.ws-pv-pastilla {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ws-space-2);
+  height: 36px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ws-pv-pastilla {
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-md);
+  background: transparent;
+  color: var(--ws-ink);
+}
+
+.ws-pv-pastilla:hover {
+  background-color: var(--ws-surface-sunken);
+}
+
+.ws-pv-icono {
+  color: var(--ws-ink-muted);
+}
+
+.ws-pv-chevron {
+  opacity: 0.7;
+}
+
+.ws-pv-lista {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1050;
+  min-width: 300px;
+  max-width: calc(100vw - 2rem);
+  padding: var(--ws-space-2);
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface-raised);
+  box-shadow: var(--ws-shadow-overlay);
+}
+
+.ws-pv-lista[hidden] {
+  display: none;
+}
+
+.ws-pv-opcion {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ws-space-2);
+  width: 100%;
+  padding: var(--ws-space-2) var(--ws-space-3);
+  border: 0;
+  border-radius: var(--ws-radius-md);
+  background: transparent;
+  color: var(--ws-ink);
+  text-align: left;
+}
+
+.ws-pv-opcion:hover,
+.ws-pv-opcion:focus-visible {
+  background-color: var(--ws-surface-sunken);
+}
+
+.ws-pv-opcion .ws-pv-punto {
+  margin-top: 5px;
+}
+
+.ws-pv-opcion-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ws-pv-opcion-nombre {
+  font-weight: 600;
+}
+
+.ws-pv-opcion-domicilio {
+  font-size: 12px;
+  color: var(--ws-ink-muted);
+}
+
+.ws-pv-tilde {
+  margin-top: 2px;
+  color: var(--ws-brand);
+}
