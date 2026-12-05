@@ -63,7 +63,7 @@ describe('accionesDeCompra — abrir', () => {
     expect(ver).toBeUndefined()
     expect(editar).toEqual({
       tipo: 'editar',
-      tooltip: 'Editar (pestaña nueva)',
+      tooltip: 'Editar',
       etiqueta: 'Editar compra 0001-00000010 en una pestaña nueva',
       deshabilitada: false,
       href: '/compras/1',
@@ -78,7 +78,7 @@ describe('accionesDeCompra — abrir', () => {
     ]) {
       expect(acciones.editar).toBeUndefined()
       expect(acciones.ver).toMatchObject({
-        tooltip: 'Ver detalle (pestaña nueva)',
+        tooltip: 'Ver detalle',
         etiqueta: 'Ver compra 0001-00000010 en una pestaña nueva',
         deshabilitada: false,
         href: '/compras/1',

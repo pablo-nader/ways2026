@@ -76,8 +76,8 @@ export function accionesDeCompra(
   const href = `/compras/${compra.id}`
 
   const abrir = sePuedeEditarLaCompra(compra, notaDeCredito, puedeEscribir)
-    ? accion('editar', 'Editar (pestaña nueva)', `Editar compra ${numero} en una pestaña nueva`, null, href)
-    : accion('ver', 'Ver detalle (pestaña nueva)', `Ver compra ${numero} en una pestaña nueva`, null, href)
+    ? accion('editar', 'Editar', `Editar compra ${numero} en una pestaña nueva`, null, href)
+    : accion('ver', 'Ver detalle', `Ver compra ${numero} en una pestaña nueva`, null, href)
   if (!puedeEscribir) return [abrir]
 
   return [
