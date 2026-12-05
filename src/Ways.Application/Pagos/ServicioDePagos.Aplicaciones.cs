@@ -777,6 +777,7 @@ public partial class ServicioDePagos
             marcas[idEmpresa] = await GuardaDeConciliacion.LeerMarcaAsync(db, idEmpresa, ct);
         }
 
+        var aplicadoVigente = filas.Sum(f => f.Importe);
         var pagos = filas
             .Select(f => new PagoAplicadoALaCompra(
                 f.IdAplicacion, f.IdPago, f.Fecha, f.Concepto,
@@ -784,7 +785,9 @@ public partial class ServicioDePagos
                 ReglaDePagosAplicadosALaCompra.OrigenDelPago(f.OrigenFondos, f.OrigenAplicacion),
                 f.Importe,
                 ReglasDeConciliacion.EstaCongelado(
-                    ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(f.Fecha, f.CierreDelTurno), marcas[f.IdEmpresa])))
+                    ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(f.Fecha, f.CierreDelTurno), marcas[f.IdEmpresa]),
+                ReglaDePagoDeCompra.SaldoTrasQuitarUnaAplicacion(
+                    compra.Estado, esNotaDeCredito, compra.Total, aplicadoVigente, f.Importe)))
             .ToList();
 
         return new PagosAplicadosALaCompra(
