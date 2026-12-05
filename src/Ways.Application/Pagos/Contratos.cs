@@ -352,3 +352,25 @@ public sealed record ResultadoDePagoDeCompraConAplicaciones(
     decimal? DisponibleDelPago,
     decimal? Redondeo = null,
     IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);
+
+/// <summary>Un pago aplicado a una compra, como lo muestra <c>GET /api/compras/{id}/pagos</c>. <c>idAplicacion</c> + <c>idPago</c>
+/// alcanzan para desaplicar (<c>DELETE /api/pagos/{idPago}/aplicaciones/{idAplicacion}</c>). <c>origen</c> es «Tesorería»,
+/// «Caja del turno» o «Pago a cuenta» (aplicación hecha después sobre un crédito del proveedor); <c>conciliado</c> es que la
+/// tesorería ya está conciliada hasta la fecha con la que el pago cuenta para el libro, y entonces no se desaplica.</summary>
+public sealed record PagoAplicadoALaCompra(
+    int IdAplicacion,
+    int IdPago,
+    DateTimeOffset Fecha,
+    string Concepto,
+    IReadOnlyList<string> Medios,
+    string Origen,
+    decimal ImporteAplicado,
+    bool Conciliado);
+
+/// <summary>Respuesta de <c>GET /api/compras/{id}/pagos</c>: los pagos aplicados vivos y el estado de pago de la compra
+/// (mismo <c>pagado</c> y saldo que el listado: aplicaciones más redondeo perdonado, saldo con piso en 0).</summary>
+public sealed record PagosAplicadosALaCompra(
+    decimal Total,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    IReadOnlyList<PagoAplicadoALaCompra> Pagos);
