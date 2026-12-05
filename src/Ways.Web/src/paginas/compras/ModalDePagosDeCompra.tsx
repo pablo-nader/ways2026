@@ -6,6 +6,7 @@ import type { CompraListada, PagoAplicadoALaCompra, PagosAplicadosALaCompra } fr
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { Cargando } from '../../componentes/Cargando'
 import { Modal } from '../../componentes/Modal'
+import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
 import { formatearImporte } from '../../formato/importes'
 import { ModalDeQuitarPagoDeCompra } from './ModalDeQuitarPagoDeCompra'
 import { etiquetaDeCompra, sePuedePagarConSaldo } from './reglasDeAccionesDeCompra'
@@ -13,6 +14,7 @@ import {
   accionDeAbrirUnPago,
   accionDeQuitarUnPago,
   AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR,
+  AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR_LA_GRILLA,
   avisoDePagoQuitado,
   convieneRecargarTrasElRechazo,
   etiquetaDePago,
@@ -29,8 +31,16 @@ type Props = {
   onCerrar: () => void
   /** Cierra este modal y abre el de pago, con el saldo que la lista de pagos acaba de leer. */
   onPagarSaldo: (saldoPendiente: number) => void
-  /** Se llama con el pago ya quitado: quien abrió el modal vuelve a leer su lista, y la promesa dice cuándo terminó. */
-  onPagoQuitado: () => Promise<void>
+  /** Se llama con el pago ya quitado: quien abrió el modal vuelve a leer su lista. La promesa dice cuándo terminó y si la lectura llegó (`false`: falló). */
+  onPagoQuitado: () => Promise<boolean>
+}
+
+const COLUMNAS_DE_PAGOS: ColumnasOrdenables<PagoAplicadoALaCompra> = {
+  fecha: { valor: (p) => new Date(p.fecha) },
+  pago: { valor: (p) => `${etiquetaDePago(p.idPago)} ${p.concepto}` },
+  medios: { valor: (p) => textoDeMedios(p.medios) },
+  origen: { valor: (p) => p.origen },
+  aplicado: { valor: (p) => p.importeAplicado },
 }
 
 function moneda(valor: number): string {
@@ -66,10 +76,13 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
   const [errorDeLectura, setErrorDeLectura] = useState('')
   const [leyendo, setLeyendo] = useState(true)
   const [aviso, setAviso] = useState('')
+  const [fallaDeLaGrilla, setFallaDeLaGrilla] = useState('')
 
   const [porQuitar, setPorQuitar] = useState<PagoAplicadoALaCompra | null>(null)
   const [quitando, setQuitando] = useState(false)
   const [errorAlQuitar, setErrorAlQuitar] = useState('')
+
+  const { filas: pagosOrdenados, orden, alternar } = useOrdenamiento(datos?.pagos ?? [], COLUMNAS_DE_PAGOS)
 
   // Cada lectura toma un token nuevo; el desmontaje también lo invalida, así que una respuesta tardía no toca nada.
   const tokenRef = useRef(0)
@@ -122,6 +135,7 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
 
   function pedirQuitar(pago: PagoAplicadoALaCompra) {
     setAviso('')
+    setFallaDeLaGrilla('')
     setErrorAlQuitar('')
     setPorQuitar(pago)
   }
@@ -149,9 +163,11 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
       if (!vigenteRef.current) return
 
       // Ya está escrito: lo que falle de acá en adelante no es un fallo de quitar. Las dos lecturas corren juntas.
-      const [grillaOk, listaOk] = await Promise.all([onPagoQuitado().then(() => true, () => false), leer('aviso')])
+      const [grillaOk, listaOk] = await Promise.all([onPagoQuitado().catch(() => false), leer('aviso')])
       if (!vigenteRef.current) return
-      setAviso(grillaOk && listaOk ? avisoDePagoQuitado(pago) : AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR)
+      // Cada fallo se muestra una sola vez y como error: la lista que no llegó ya lleva su propio aviso con "Reintentar".
+      setAviso(listaOk && grillaOk ? avisoDePagoQuitado(pago) : '')
+      setFallaDeLaGrilla(grillaOk ? '' : AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR_LA_GRILLA)
       // El diálogo se cierra con las lecturas ya terminadas, y el foco de reserva se lee en el mismo commit que lo
       // desmonta: `quitando` se levanta antes en un commit propio para que ese destino esté operable.
       flushSync(() => setQuitando(false))
@@ -182,7 +198,7 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
               Cerrar
             </button>
             {puedePagar && datos !== null && (
-              <button type="button" className="btn btn-primary" disabled={quitando} onClick={() => onPagarSaldo(datos.saldoPendiente)}>
+              <button type="button" className="btn btn-primary" disabled={quitando || leyendo} onClick={() => onPagarSaldo(datos.saldoPendiente)}>
                 Pagar saldo
               </button>
             )}
@@ -202,6 +218,11 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
             </button>
           </div>
         )}
+        {fallaDeLaGrilla && (
+          <div className="alert alert-warning" role="alert">
+            {fallaDeLaGrilla}
+          </div>
+        )}
         {leyendo && datos === null && !errorDeLectura && <Cargando />}
         {datos !== null && (
           <>
@@ -218,20 +239,28 @@ export function ModalDePagosDeCompra({ compra, notaDeCredito, focoDeReserva, onC
               <table className="table table-sm table-striped table-bordered align-middle mb-0" aria-label="Pagos aplicados">
                 <thead>
                   <tr>
-                    <th scope="col">Fecha</th>
-                    <th scope="col">Pago</th>
-                    <th scope="col">Medios</th>
-                    <th scope="col">Origen</th>
-                    <th scope="col" className="text-end">
+                    <EncabezadoOrdenable columna="fecha" orden={orden} onAlternar={alternar}>
+                      Fecha
+                    </EncabezadoOrdenable>
+                    <EncabezadoOrdenable columna="pago" orden={orden} onAlternar={alternar}>
+                      Pago
+                    </EncabezadoOrdenable>
+                    <EncabezadoOrdenable columna="medios" orden={orden} onAlternar={alternar}>
+                      Medios
+                    </EncabezadoOrdenable>
+                    <EncabezadoOrdenable columna="origen" orden={orden} onAlternar={alternar}>
+                      Origen
+                    </EncabezadoOrdenable>
+                    <EncabezadoOrdenable columna="aplicado" orden={orden} onAlternar={alternar} className="text-end">
                       Aplicado
-                    </th>
+                    </EncabezadoOrdenable>
                     <th scope="col" className="text-end">
                       Acciones
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {datos.pagos.map((pago) => {
+                  {pagosOrdenados.map((pago) => {
                     const abrir = accionDeAbrirUnPago(pago)
                     const quitar = accionDeQuitarUnPago(pago)
                     const inerteAlQuitar = quitar.deshabilitada || quitando

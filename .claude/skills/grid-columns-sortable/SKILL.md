@@ -18,6 +18,8 @@ Load whenever a grid is created, a column is added, renamed or removed, or a gri
    The actions column ("Acciones", row buttons only) keeps a plain `<th scope="col">`. A column that mixes data and buttons is a
    data column and sorts.
 2. **Client-side grids** (the whole set is in memory): `useOrdenamiento(filas, columnas)` with one accessor per column.
+   **Small tables inside modals fed by a fully loaded list are grids too** (for example the pagos table of "Ver pagos"): they
+   sort client-side with `useOrdenamiento`, never with a bare `<th>`. Server sorting is only for paged listings.
 3. **Server-paginated grids** (the page is a slice): sorting must happen on the server, or the order would only cover the
    visible page. The screen keeps `orden` state (`OrdenDeServidor<Columna>`), sends `orden` + `direccion` through
    `agregarOrdenAlQuery` (`api/reportes.ts`), resets to page 1 on a change, and the endpoint maps each key to a real

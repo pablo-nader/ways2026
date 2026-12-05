@@ -77,6 +77,7 @@ const pagosDeLaCompra: PagosAplicadosALaCompra = {
       origen: 'Tesorería',
       importeAplicado: 1000,
       conciliado: false,
+      saldoTrasQuitarlo: 1000,
     },
   ],
 }
@@ -185,6 +186,36 @@ describe('Compras — Ver pagos con el modal compartido', () => {
     // El disparador quedó inerte con la fila refrescada, así que al cerrar el modal el foco va al destino de reserva.
     await usuario.click(within(dialogo).getAllByRole('button', { name: 'Cerrar' }).at(-1)!)
     expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toHaveFocus()
+  })
+
+  it('si el pago se quitó pero la grilla no se pudo recargar, el modal lo dice y no anuncia el éxito', async () => {
+    mockearRutas()
+    const previo = apiGetMock.getMockImplementation()!
+    apiDeleteMock.mockImplementation(() => {
+      apiGetMock.mockImplementation((ruta: string) => {
+        if (ruta.startsWith('/compras?')) return Promise.reject(new Error('sin red'))
+        if (ruta === '/compras/1/pagos') return Promise.resolve({ total: 1000, pagado: 0, saldoPendiente: 1000, pagos: [] })
+        return previo(ruta)
+      })
+      return Promise.resolve()
+    })
+    const usuario = userEvent.setup()
+    montar()
+    await screen.findByText('con-pago')
+    await usuario.click(
+      within(screen.getByRole('row', { name: /con-pago/ })).getByRole('button', { name: 'Ver pagos de la compra con-pago' }),
+    )
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagos de la compra con-pago' })
+    await within(dialogo).findByText('· Seña')
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar el pago #70 de esta compra' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Quitar pago' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(
+      await within(dialogo).findByText(/no se pudo actualizar la grilla de compras/),
+    ).toBeInTheDocument()
+    expect(within(dialogo).getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('"Pagar saldo" cierra los pagos y abre el modal de pago de esa compra con el saldo recién leído', async () => {

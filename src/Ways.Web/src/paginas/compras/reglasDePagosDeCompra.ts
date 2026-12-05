@@ -83,6 +83,9 @@ export function avisoDePagoQuitado(pago: Pick<PagoAplicadoALaCompra, 'idPago' | 
 export const AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR =
   'El pago se quitó de la compra, pero no se pudo actualizar la lista. Cerrá y volvé a abrir los pagos.'
 
+export const AVISO_DE_PAGO_QUITADO_SIN_ACTUALIZAR_LA_GRILLA =
+  'El pago se quitó de la compra, pero no se pudo actualizar la grilla de compras. Recargá la pantalla para ver los saldos al día.'
+
 /** Los rechazos que dejan a la lista mostrando algo que ya no es cierto: el pago ya no está (404) o ahora está conciliado (409). */
 export function convieneRecargarTrasElRechazo(estado: number | undefined): boolean {
   return estado === 404 || estado === 409

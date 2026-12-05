@@ -54,6 +54,7 @@ function pago(cambios: Partial<PagoAplicadoALaCompra> = {}): PagoAplicadoALaComp
     origen: 'Tesorería',
     importeAplicado: 400,
     conciliado: false,
+    saldoTrasQuitarlo: 800,
     ...cambios,
   }
 }
@@ -64,21 +65,21 @@ const DOS_PAGOS: PagosAplicadosALaCompra = {
   saldoPendiente: 400,
   pagos: [
     pago(),
-    pago({ idAplicacion: 12, idPago: 71, concepto: 'Anticipo', medios: ['Transferencia', 'Cheque'], origen: 'Pago a cuenta', importeAplicado: 200, conciliado: true }),
+    pago({ idAplicacion: 12, idPago: 71, concepto: 'Anticipo', medios: ['Transferencia', 'Cheque'], origen: 'Pago a cuenta', importeAplicado: 200, conciliado: true, saldoTrasQuitarlo: 600 }),
   ],
 }
 
 type Callbacks = {
   onCerrar: () => void
   onPagarSaldo: (saldo: number) => void
-  onPagoQuitado: () => Promise<void>
+  onPagoQuitado: () => Promise<boolean>
 }
 
 function montar(cambios: { compra?: CompraListada; notaDeCredito?: boolean } & Partial<Callbacks> = {}) {
   const callbacks: Callbacks = {
     onCerrar: cambios.onCerrar ?? vi.fn(),
     onPagarSaldo: cambios.onPagarSaldo ?? vi.fn(),
-    onPagoQuitado: cambios.onPagoQuitado ?? vi.fn(() => Promise.resolve()),
+    onPagoQuitado: cambios.onPagoQuitado ?? vi.fn(() => Promise.resolve(true)),
   }
   render(
     <ModalDePagosDeCompra compra={cambios.compra ?? compra} notaDeCredito={cambios.notaDeCredito ?? false} {...callbacks} />,
@@ -123,6 +124,33 @@ describe('ModalDePagosDeCompra — lectura', () => {
     const segunda = within(within(dialogo).getByRole('row', { name: /#71/ }))
     expect(segunda.getByText('Transferencia, Cheque')).toBeInTheDocument()
     expect(segunda.getByText('Pago a cuenta')).toBeInTheDocument()
+  })
+
+  it('todas las columnas de datos son ordenables (la de acciones no) y el clic reordena las filas', async () => {
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await modalConPagos()
+
+    const encabezados = within(dialogo).getAllByRole('columnheader')
+    expect(encabezados).toHaveLength(6)
+    for (const th of encabezados.filter((th) => th.textContent !== 'Acciones')) expect(within(th).getByRole('button')).toBeInTheDocument()
+    expect(within(encabezados.at(-1)!).queryByRole('button')).not.toBeInTheDocument()
+
+    const ids = () =>
+      within(dialogo)
+        .getAllByRole('row')
+        .slice(1)
+        .map((fila) => (/#(\d+)/.exec(fila.textContent ?? '') ?? [])[1])
+    expect(ids()).toEqual(['70', '71'])
+    const aplicado = within(dialogo).getByRole('columnheader', { name: 'Aplicado' })
+    await usuario.click(within(aplicado).getByRole('button'))
+    expect(aplicado).toHaveAttribute('aria-sort', 'ascending')
+    expect(ids()).toEqual(['71', '70'])
+    await usuario.click(within(aplicado).getByRole('button'))
+    expect(aplicado).toHaveAttribute('aria-sort', 'descending')
+    expect(ids()).toEqual(['70', '71'])
+    await usuario.click(within(within(dialogo).getByRole('columnheader', { name: 'Origen' })).getByRole('button'))
+    expect(ids()).toEqual(['71', '70'])
   })
 
   it('Editar si el pago no está conciliado y Ver si lo está: los dos abren /pagos?id=N en una pestaña nueva', async () => {
@@ -200,11 +228,41 @@ describe('ModalDePagosDeCompra — quitar un pago de la compra', () => {
     const alerta = await screen.findByRole('alertdialog', { name: 'Quitar pago de la compra' })
     expect(alerta).toHaveTextContent(/Vas a quitar el pago #70 por \$\s400,00 de la compra FC-0003\./)
     expect(alerta).toHaveTextContent('El pago no se borra: su importe queda a cuenta de Proveedor Uno SA para aplicarlo a otra compra.')
-    expect(alerta).toHaveTextContent(/La compra vuelve a tener \$\s400,00 de saldo pendiente\./)
+    expect(alerta).toHaveTextContent(/La compra vuelve a tener \$\s800,00 de saldo pendiente\./)
     expect(within(alerta).getByRole('note')).toHaveTextContent('Se puede volver a aplicar desde Pagar.')
     expect(within(alerta).getByRole('button', { name: 'Cancelar' })).toHaveFocus()
     // El modal de pagos sigue abierto debajo: la confirmación está apilada, no lo reemplaza.
     expect(screen.getByRole('dialog', { name: 'Pagos de la compra FC-0003' })).toBeInTheDocument()
+  })
+
+  it('la confirmación dice el saldo real que deja quitar un pago: la compra parcialmente pagada (saldo 400, pago 400) vuelve a $800', async () => {
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await modalConPagos()
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar el pago #70 de esta compra' }))
+
+    const alerta = await screen.findByRole('alertdialog')
+    expect(alerta).toHaveTextContent(/La compra vuelve a tener \$\s800,00 de saldo pendiente\./)
+    expect(alerta).not.toHaveTextContent(/vuelve a tener \$\s400,00/)
+  })
+
+  it('con redondeo perdonado, el saldo que vuelve es el que informa el servidor y no el importe del pago', async () => {
+    apiGetMock.mockResolvedValue({
+      total: 1000,
+      pagado: 1000,
+      saldoPendiente: 0,
+      pagos: [pago({ importeAplicado: 996.5, saldoTrasQuitarlo: 1000 })],
+    })
+    const usuario = userEvent.setup()
+    montar({ compra: { ...compra, saldoPendiente: 0 } })
+    const dialogo = await modalConPagos()
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar el pago #70 de esta compra' }))
+
+    const alerta = await screen.findByRole('alertdialog')
+    expect(alerta).toHaveTextContent(/Vas a quitar el pago #70 por \$\s996,50/)
+    expect(alerta).toHaveTextContent(/La compra vuelve a tener \$\s1\.000,00 de saldo pendiente\./)
   })
 
   it('Cancelar cierra solo la confirmación, sin pedir nada, y devuelve el foco al botón del pago', async () => {
@@ -236,7 +294,7 @@ describe('ModalDePagosDeCompra — quitar un pago de la compra', () => {
   })
 
   it('confirmar quita la aplicación, refresca la grilla y la lista, cierra la confirmación y avisa', async () => {
-    const onPagoQuitado = vi.fn(() => Promise.resolve())
+    const onPagoQuitado = vi.fn(() => Promise.resolve(true))
     apiDeleteMock.mockResolvedValue(undefined)
     const usuario = userEvent.setup()
     montar({ onPagoQuitado })
@@ -263,7 +321,7 @@ describe('ModalDePagosDeCompra — quitar un pago de la compra', () => {
   it('un 409 se muestra dentro de la confirmación, que sigue abierta, y no se refresca la grilla', async () => {
     const { ErrorApi } = await import('../../api/cliente')
     apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'periodo_conciliado', 'El período del pago ya está conciliado.'))
-    const onPagoQuitado = vi.fn(() => Promise.resolve())
+    const onPagoQuitado = vi.fn(() => Promise.resolve(true))
     const usuario = userEvent.setup()
     montar({ onPagoQuitado })
     const dialogo = await modalConPagos()
@@ -331,10 +389,55 @@ describe('ModalDePagosDeCompra — quitar un pago de la compra', () => {
     await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Quitar pago' }))
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(
-      within(dialogo).getAllByText('El pago se quitó de la compra, pero no se pudo actualizar la lista. Cerrá y volvé a abrir los pagos.').length,
-    ).toBeGreaterThan(0)
+    const aviso = 'El pago se quitó de la compra, pero no se pudo actualizar la lista. Cerrá y volvé a abrir los pagos.'
+    expect(within(dialogo).getAllByText(aviso)).toHaveLength(1)
+    expect(within(dialogo).getByRole('alert')).toHaveTextContent(aviso)
+    expect(within(dialogo).getByRole('status')).toBeEmptyDOMElement()
     expect(within(dialogo).queryByText('· Seña')).not.toBeInTheDocument()
+
+    // Reintentar con éxito: el aviso desaparece y no queda ningún texto de éxito viejo.
+    apiGetMock.mockResolvedValue({ ...DOS_PAGOS, pagado: 200, saldoPendiente: 800, pagos: [DOS_PAGOS.pagos[1]] })
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Reintentar' }))
+    await within(dialogo).findByText('· Anticipo')
+    expect(within(dialogo).queryByText(aviso)).not.toBeInTheDocument()
+    expect(within(dialogo).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(dialogo).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('si el pago se quitó pero la grilla no se pudo actualizar, lo dice una sola vez como error y no anuncia el éxito', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    const usuario = userEvent.setup()
+    montar({ onPagoQuitado: vi.fn(() => Promise.resolve(false)) })
+    const dialogo = await modalConPagos()
+    apiGetMock.mockResolvedValue({ ...DOS_PAGOS, pagado: 200, saldoPendiente: 800, pagos: [DOS_PAGOS.pagos[1]] })
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar el pago #70 de esta compra' }))
+
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Quitar pago' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    const aviso = 'El pago se quitó de la compra, pero no se pudo actualizar la grilla de compras. Recargá la pantalla para ver los saldos al día.'
+    expect(within(dialogo).getAllByText(aviso)).toHaveLength(1)
+    expect(within(dialogo).getByRole('alert')).toHaveTextContent(aviso)
+    expect(within(dialogo).getByRole('status')).toBeEmptyDOMElement()
+    expect(within(dialogo).queryByText('· Seña')).not.toBeInTheDocument()
+  })
+
+  it('"Pagar saldo" queda deshabilitado mientras se relee la lista tras un rechazo, para no entregar un saldo viejo', async () => {
+    const { ErrorApi } = await import('../../api/cliente')
+    apiDeleteMock.mockRejectedValue(new ErrorApi(404, 'no_encontrado', 'El pago ya no está aplicado.'))
+    const usuario = userEvent.setup()
+    montar()
+    const dialogo = await modalConPagos()
+    let resolverLectura: (v: PagosAplicadosALaCompra) => void = () => {}
+    apiGetMock.mockImplementation(() => new Promise<PagosAplicadosALaCompra>((r) => (resolverLectura = r)))
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar el pago #70 de esta compra' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Quitar pago' }))
+
+    await waitFor(() => expect(lecturas()).toBeGreaterThan(1))
+    expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Quitar pago' })).toBeEnabled()
+    expect(within(dialogo).getByRole('button', { name: 'Pagar saldo' })).toBeDisabled()
+    await act(async () => resolverLectura({ ...DOS_PAGOS, pagado: 200, saldoPendiente: 800, pagos: [DOS_PAGOS.pagos[1]] }))
+    await waitFor(() => expect(within(dialogo).getByRole('button', { name: 'Pagar saldo' })).toBeEnabled())
   })
 })
 

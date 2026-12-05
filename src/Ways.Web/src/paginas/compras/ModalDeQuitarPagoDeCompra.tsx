@@ -5,7 +5,7 @@ import { formatearImporte } from '../../formato/importes'
 import { etiquetaDePago } from './reglasDePagosDeCompra'
 
 type Props = {
-  pago: Pick<PagoAplicadoALaCompra, 'idPago' | 'importeAplicado'>
+  pago: Pick<PagoAplicadoALaCompra, 'idPago' | 'importeAplicado' | 'saldoTrasQuitarlo'>
   numeroDeLaCompra: string
   proveedor: string
   /** `true` mientras el pago se quita (la lista incluida): el diálogo entero queda inerte. */
@@ -35,6 +35,7 @@ export function ModalDeQuitarPagoDeCompra({
 }: Props) {
   const idDescripcion = useId()
   const importe = formatearImporte(pago.importeAplicado, { simbolo: true })
+  const saldoResultante = formatearImporte(pago.saldoTrasQuitarlo, { simbolo: true })
 
   return (
     <Modal
@@ -63,7 +64,7 @@ export function ModalDeQuitarPagoDeCompra({
         </p>
         <ul className="text-muted">
           <li>El pago no se borra: su importe queda a cuenta de {proveedor} para aplicarlo a otra compra.</li>
-          <li>La compra vuelve a tener {importe} de saldo pendiente.</li>
+          <li>La compra vuelve a tener {saldoResultante} de saldo pendiente.</li>
         </ul>
         <div role="note" className="alert alert-warning py-2 px-3 mb-0 fw-semibold">
           Se puede volver a aplicar desde Pagar.

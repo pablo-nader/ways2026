@@ -26,6 +26,12 @@ public static class ReglaDePagoDeCompra
     public static decimal SaldoPendiente(EstadoCompra estado, bool esNotaDeCredito, decimal total, decimal pagado) =>
         esNotaDeCredito ? 0m : SaldoPendiente(estado, total, pagado);
 
+    /// <summary>Saldo pendiente de la compra una vez desaplicado un pago: lo que queda aplicado sin ese importe. Quitar una
+    /// aplicación revierte entero el redondeo de la compra, así que lo perdonado no cuenta y el saldo es total − aplicado restante.</summary>
+    public static decimal SaldoTrasQuitarUnaAplicacion(
+        EstadoCompra estado, bool esNotaDeCredito, decimal total, decimal aplicadoVigente, decimal importeQuitado) =>
+        SaldoPendiente(estado, esNotaDeCredito, total, aplicadoVigente - importeQuitado);
+
     /// <summary>Una nota de crédito no tiene estado de pago: no es ni pagada ni pendiente.</summary>
     public static EstadoDePagoDeCompra? EstadoDePago(EstadoCompra estado, bool esNotaDeCredito, decimal total, decimal pagado) =>
         esNotaDeCredito ? null : EstadoDePago(estado, total, pagado);

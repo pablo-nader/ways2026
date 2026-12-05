@@ -5,6 +5,28 @@ namespace Ways.Domain.Tests.Compras;
 
 public class ReglaDePagoDeCompraTests
 {
+    [Theory]
+    [InlineData(1000, 400, 400, 1000)]
+    [InlineData(1000, 600, 400, 800)]
+    [InlineData(1000, 1000, 400, 400)]
+    public void ElSaldoTrasQuitarUnaAplicacionEsElTotalMenosLoAplicadoQueQueda(
+        double total, double aplicado, double quitado, double esperado) =>
+        Assert.Equal(
+            (decimal)esperado,
+            ReglaDePagoDeCompra.SaldoTrasQuitarUnaAplicacion(
+                EstadoCompra.Confirmada, false, (decimal)total, (decimal)aplicado, (decimal)quitado));
+
+    [Fact]
+    public void ElSaldoTrasQuitarUnaAplicacionNoCuentaElRedondeoPerdonadoPorqueSeRevierte()
+    {
+        // 996,50 aplicados + 3,50 perdonados = pagada; al quitar el único pago el redondeo se revierte: vuelve el total.
+        Assert.Equal(1000m, ReglaDePagoDeCompra.SaldoTrasQuitarUnaAplicacion(EstadoCompra.Confirmada, false, 1000m, 996.50m, 996.50m));
+    }
+
+    [Fact]
+    public void ElSaldoTrasQuitarUnaAplicacionDeUnaNotaDeCreditoEsCero() =>
+        Assert.Equal(0m, ReglaDePagoDeCompra.SaldoTrasQuitarUnaAplicacion(EstadoCompra.Confirmada, true, 1000m, 400m, 400m));
+
     [Fact]
     public void ElSaldoPendienteDeUnaCompraConfirmadaEsElTotalMenosLoPagado()
     {

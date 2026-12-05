@@ -2939,6 +2939,8 @@ export type PagoAplicadoALaCompra = {
   origen: string
   importeAplicado: number
   conciliado: boolean
+  /** Saldo pendiente de la compra una vez quitado este pago: el servidor lo calcula con la regla del quitar (el redondeo perdonado se revierte). */
+  saldoTrasQuitarlo: number
 }
 
 /** Respuesta de `GET /api/compras/{id}/pagos` (espejo de `PagosAplicadosALaCompra`): mismo pagado y saldo que el listado. */

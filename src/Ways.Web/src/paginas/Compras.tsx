@@ -173,7 +173,8 @@ export function Compras() {
 
   // regla 2: cada cambio de filtro dispara una nueva consulta — una respuesta desactualizada
   // nunca puede pisar la más reciente.
-  const cargar = useCallback(() => {
+  /** Resuelve `true` si la lectura llegó (o la reemplazó otra más nueva) y `false` si falló: nunca rechaza. */
+  const cargar = useCallback((): Promise<boolean> => {
     const miGeneracion = (generacionRef.current += 1)
     setCargando(true)
     setError('')
@@ -181,13 +182,15 @@ export function Compras() {
     return clienteDeCompras
       .listar(filtros, orden)
       .then((datos) => {
-        if (generacionRef.current !== miGeneracion) return
+        if (generacionRef.current !== miGeneracion) return true
         setPagina(datos)
+        return true
       })
       .catch((e) => {
-        if (generacionRef.current !== miGeneracion) return
+        if (generacionRef.current !== miGeneracion) return true
         setPagina(null)
         setError(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras.')
+        return false
       })
       .finally(() => {
         if (generacionRef.current !== miGeneracion) return
@@ -344,9 +347,9 @@ export function Compras() {
 
   // Quitar un pago de la compra cambia su saldo y el del proveedor: la grilla y el resumen se vuelven a leer, y el modal de
   // pagos espera a que termine para cerrar su confirmación.
-  async function alQuitarPago() {
+  async function alQuitarPago(): Promise<boolean> {
     setVersionDeSaldo((v) => v + 1)
-    await cargar()
+    return cargar()
   }
 
   function pagarSaldoDesdeLosPagos(saldoPendiente: number) {
