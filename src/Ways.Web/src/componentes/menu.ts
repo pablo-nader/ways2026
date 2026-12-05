@@ -15,8 +15,6 @@ export type EnlaceDeMenu = {
   tipo: 'enlace'
   etiqueta: string
   a: string
-  /** La acción principal de la barra: se pinta como botón, no como link. */
-  principal?: boolean
   /** Sin declarar, el enlace reclama `a` y todo lo que cuelga de ella (ver `esRutaActiva`). */
   rutasActivas?: string[]
 }
@@ -43,27 +41,34 @@ function enlace(
 /** Mismo criterio que el gate de Empresas/Puntos de venta que hoy tiene `Layout`. */
 const rootOAdmin: Permiso = (rolId) => rolId === ROL.Root || rolId === ROL.Admin
 
+/** El catálogo de medios de pago vive en Configuración, no en la lista de catálogos de Mercadería. */
+const RECURSO_MEDIOS_DE_PAGO = 'medios-pago'
+
+const enlacesDeDescriptores = (incluirMediosDePago: boolean) =>
+  Object.values(DESCRIPTORES_DE_CATALOGO)
+    .filter((descriptor) => (descriptor.recurso === RECURSO_MEDIOS_DE_PAGO) === incluirMediosDePago)
+    .map((descriptor) => enlace(puedeGestionarCatalogos, descriptor.titulo, `/catalogos/${descriptor.recurso}`))
+
 /** El menú completo, en el orden en que se muestra; cada enlace lleva su permiso y
- * `construirMenu` deja solo lo que el rol puede ver. */
+ * `construirMenu` deja solo lo que el rol puede ver.
+ *
+ * Presupuestos (/presupuestos), Remitos de venta (/remitos) y Consulta de precios
+ * (/consulta-precios) están en pausa: salieron del menú pero sus rutas, pantallas y endpoints
+ * siguen vivos. */
 const MODELO: EntradaDelModelo[] = [
-  enlace(puedeOperarPos, 'Vender', '/pos', { principal: true }),
-  enlace(puedeOperarPos, 'Caja', '/caja', { rutasActivas: ['/caja', '/caja/cierre', '/caja/turnos'] }),
   {
-    etiqueta: 'Ventas',
+    etiqueta: 'Comercial',
     secciones: [
       {
+        titulo: 'Ventas',
         enlaces: [
-          enlace(puedeOperarPos, 'Presupuestos', '/presupuestos'),
-          enlace(puedeOperarPos, 'Remitos', '/remitos'),
-          enlace(puedeOperarPos, 'Consulta de precios', '/consulta-precios'),
+          enlace(puedeOperarPos, 'Vender', '/pos'),
+          enlace(puedeOperarPos, 'Caja', '/caja', { rutasActivas: ['/caja', '/caja/cierre', '/caja/turnos'] }),
+          enlace(puedeGestionarCatalogos, 'Clientes', '/clientes'),
         ],
       },
-    ],
-  },
-  {
-    etiqueta: 'Compras',
-    secciones: [
       {
+        titulo: 'Compras',
         enlaces: [
           enlace(puedeOperarPos, 'Compras', '/compras'),
           enlace(puedeOperarPos, 'Órdenes de compra', '/ordenes-compra'),
@@ -71,6 +76,43 @@ const MODELO: EntradaDelModelo[] = [
           // de arriba) — mismo gate que Proveedores, la pantalla entera vive bajo
           // Politicas.GestionDeCatalogo del lado del servidor.
           enlace(puedeGestionarCatalogos, 'Pagos', '/pagos'),
+          enlace(puedeGestionarCatalogos, 'Proveedores', '/proveedores'),
+        ],
+      },
+    ],
+  },
+  {
+    etiqueta: 'Mercadería',
+    secciones: [
+      {
+        titulo: 'Artículos',
+        enlaces: [
+          enlace(puedeGestionarCatalogos, 'Artículos', '/articulos'),
+          // Familias de artículos (doc 10 §3): admin-only end a end, la misma puerta que Artículos
+          // (Politicas.GestionDeCatalogo del lado del servidor, también para las lecturas).
+          enlace(puedeGestionarCatalogos, 'Familias', '/familias'),
+          enlace(puedeGestionarCatalogos, 'Categorías', '/catalogos/categorias'),
+          ...enlacesDeDescriptores(false),
+          // Imprime carteles con los precios que ya ve el Supervisor en Reportes: misma puerta que ellos, no la del ABM.
+          enlace(puedeVerReportes, 'Etiquetas de góndola', '/etiquetas-gondola'),
+        ],
+      },
+      {
+        titulo: 'Precios',
+        enlaces: [
+          enlace(puedeGestionarCatalogos, 'Listas de precio', '/listas-precio'),
+          enlace(puedeGestionarCatalogos, 'Ofertas', '/ofertas'),
+          enlace(puedeGestionarCatalogos, 'Combos', '/combos'),
+        ],
+      },
+      {
+        titulo: 'Stock',
+        enlaces: [
+          enlace(puedeVerReportes, 'Existencias', '/reportes/existencias'),
+          enlace(puedeVerReportes, 'Vencimientos', '/reportes/stock/vencimientos'),
+          enlace(puedeVerReportes, 'Reposición', '/reportes/stock/reposicion'),
+          enlace(puedeGestionarCatalogos, 'Transferencias', '/stock/transferencias'),
+          enlace(puedeGestionarCatalogos, 'Conteo de inventario', '/stock/conteo'),
         ],
       },
     ],
@@ -80,7 +122,6 @@ const MODELO: EntradaDelModelo[] = [
     secciones: [
       {
         enlaces: [
-          enlace(puedeVerReportes, 'Tablero', '/tablero'),
           enlace(puedeVerReportes, 'Histórico de cajas', '/caja/historico'),
           enlace(puedeVerReportes, 'Tesorería', '/caja/tesoreria'),
           enlace(puedeVerReportes, 'Listado de ventas', '/caja/ventas'),
@@ -90,9 +131,6 @@ const MODELO: EntradaDelModelo[] = [
           enlace(puedeGestionarCatalogos, 'Cuentas de tesorería', '/caja/cuentas-tesoreria'),
           // Lectura de Supervisor y Admin (Politicas.LecturaDeReportes); subir y confirmar son del Admin y la pantalla los oculta al Supervisor.
           enlace(puedeVerReportes, 'Conciliación Mercado Pago', '/caja/conciliacion-mercadopago'),
-          enlace(puedeVerReportes, 'Existencias', '/reportes/existencias'),
-          enlace(puedeVerReportes, 'Vencimientos', '/reportes/stock/vencimientos'),
-          enlace(puedeVerReportes, 'Reposición', '/reportes/stock/reposicion'),
           enlace(puedeVerReportes, 'Artículos', '/reportes/articulos'),
           enlace(puedeVerReportes, 'Ventas por artículo', '/reportes/ventas-por-articulo'),
           enlace(puedeVerReportes, 'Ventas por hora', '/reportes/ventas-por-hora'),
@@ -106,29 +144,8 @@ const MODELO: EntradaDelModelo[] = [
     etiqueta: 'Administración',
     secciones: [
       {
-        titulo: 'Catálogo',
+        titulo: 'Personal',
         enlaces: [
-          enlace(puedeGestionarCatalogos, 'Artículos', '/articulos'),
-          // Familias de artículos (doc 10 §3): admin-only end a end, la misma puerta que Artículos
-          // (Politicas.GestionDeCatalogo del lado del servidor, también para las lecturas).
-          enlace(puedeGestionarCatalogos, 'Familias', '/familias'),
-          enlace(puedeGestionarCatalogos, 'Categorías', '/catalogos/categorias'),
-          ...Object.values(DESCRIPTORES_DE_CATALOGO).map((descriptor) =>
-            enlace(puedeGestionarCatalogos, descriptor.titulo, `/catalogos/${descriptor.recurso}`),
-          ),
-          enlace(puedeGestionarCatalogos, 'Listas de precio', '/listas-precio'),
-          enlace(puedeGestionarCatalogos, 'Ofertas', '/ofertas'),
-          // Imprime carteles con los precios que ya ve el Supervisor en Reportes: misma puerta que ellos, no la del ABM.
-          enlace(puedeVerReportes, 'Etiquetas de góndola', '/etiquetas-gondola'),
-          enlace(puedeGestionarCatalogos, 'Combos', '/combos'),
-          enlace(puedeGestionarCatalogos, 'Catálogos fiscales', '/catalogos-fiscales'),
-        ],
-      },
-      {
-        titulo: 'Terceros',
-        enlaces: [
-          enlace(puedeGestionarCatalogos, 'Clientes', '/clientes'),
-          enlace(puedeGestionarCatalogos, 'Proveedores', '/proveedores'),
           // Lectura de Admin y Supervisor (Politicas.LecturaDePersonal): el Supervisor ve la pantalla
           // en solo lectura, sin el resto de Administración.
           enlace(puedeVerPersonal, 'Personal', '/personal'),
@@ -136,16 +153,11 @@ const MODELO: EntradaDelModelo[] = [
         ],
       },
       {
-        titulo: 'Stock',
-        enlaces: [
-          enlace(puedeGestionarCatalogos, 'Transferencias', '/stock/transferencias'),
-          enlace(puedeGestionarCatalogos, 'Conteo de inventario', '/stock/conteo'),
-        ],
-      },
-      {
         titulo: 'Configuración',
         enlaces: [
           enlace(puedeGestionarCatalogos, 'Parámetros', '/parametros'),
+          ...enlacesDeDescriptores(true),
+          enlace(puedeGestionarCatalogos, 'Catálogos fiscales', '/catalogos-fiscales'),
           enlace(puedeGestionarUsuarios, 'Usuarios', '/usuarios'),
           enlace(puedeVerAuditoria, 'Auditoría', '/auditoria'),
         ],

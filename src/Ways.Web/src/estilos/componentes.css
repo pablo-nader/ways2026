@@ -331,6 +331,51 @@
   --bs-dropdown-link-hover-bg: var(--ws-surface-sunken);
 }
 
+/* Barra del back-office: ancho completo y menús en columnas por sección. La cabecera del POS
+ * comparte `.ways-navbar` pero no estas reglas. */
+.ways-navbar-admin > .ways-navbar-interior {
+  display: flex;
+  flex-wrap: inherit;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-inline: 20px;
+}
+
+.ways-navbar-admin .dropdown-menu.ways-menu {
+  --bs-dropdown-padding-x: var(--ws-space-2);
+  --bs-dropdown-padding-y: var(--ws-space-2);
+  max-width: calc(100vw - 2rem);
+}
+
+.ways-navbar-admin .dropdown-menu.ways-menu.show {
+  display: grid;
+  grid-template-columns: repeat(var(--ways-menu-columnas, 1), minmax(200px, 1fr));
+  gap: var(--ws-space-1) var(--ws-space-2);
+  min-width: 240px;
+}
+
+.ways-navbar-admin .dropdown-menu.ways-menu .dropdown-header {
+  padding: var(--ws-space-3) var(--ws-space-3) var(--ws-space-1);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ws-ink-muted);
+}
+
+.ways-navbar-admin .dropdown-menu.ways-menu .dropdown-item {
+  border-radius: var(--ws-radius-md);
+  padding: var(--ws-space-2) var(--ws-space-3);
+  font-weight: 500;
+}
+
+@media (max-width: 991.98px) {
+  .ways-navbar-admin .dropdown-menu.ways-menu.show {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ----- Modales ----- */
 
 .modal,

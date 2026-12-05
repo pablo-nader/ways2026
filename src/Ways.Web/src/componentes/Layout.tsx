@@ -13,13 +13,6 @@ import { construirMenu, esRutaActiva } from './menu'
 
 const RUTA_DE_CAMBIO_DE_PUNTO_VENTA = '/punto-de-venta'
 
-// El botón principal anuncia la ruta actual solo con `aria-current`: la clase `active` de
-// Bootstrap lo pintaría como "presionado".
-function claseDeEnlace(principal: boolean | undefined, activo: boolean) {
-  if (principal) return 'btn btn-success fw-bold me-2'
-  return activo ? 'nav-link active' : 'nav-link'
-}
-
 type PropsDeInsignia = {
   usuario: UsuarioAutenticado
   puntoVenta: PuntoVentaListado | null
@@ -97,8 +90,8 @@ export function Layout() {
       <div id="top">
         <nav className={`ways-nav ${colorDePuntoVenta(puntoVenta, puntosVenta)}`} />
 
-        <nav className="navbar navbar-expand-lg bg-body border-top-0 ways-navbar">
-          <div className="container">
+        <nav className="navbar navbar-expand-lg bg-body border-top-0 ways-navbar ways-navbar-admin">
+          <div className="ways-navbar-interior">
             <Link className="navbar-brand ways-brand" to="/" aria-label="Ways, ir al inicio">
               Ways
             </Link>
@@ -133,6 +126,7 @@ export function Layout() {
                           setGrupoAbierto((previo) => (previo === entrada.etiqueta ? null : entrada.etiqueta))
                         }
                         alCerrar={() => setGrupoAbierto((previo) => (previo === entrada.etiqueta ? null : previo))}
+                        alElegir={dejarBarraEnReposo}
                       />
                     )
                   }
@@ -143,7 +137,7 @@ export function Layout() {
                           alcanza para cerrar la barra: lo hace el propio clic. */}
                       <Link
                         to={entrada.a}
-                        className={claseDeEnlace(entrada.principal, activo)}
+                        className={activo ? 'nav-link active' : 'nav-link'}
                         aria-current={activo ? 'page' : undefined}
                         onClick={dejarBarraEnReposo}
                       >

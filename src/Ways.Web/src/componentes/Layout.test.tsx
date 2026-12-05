@@ -119,14 +119,18 @@ beforeEach(() => {
 })
 
 describe('Layout — barra de navegación agrupada', () => {
-  it('Admin: Vender es un botón-link a /pos y las entradas de primer nivel son las del menú por rol', () => {
+  it('Admin: las entradas de primer nivel son solo los grupos del menú por rol, sin links sueltos', () => {
     renderLayout()
 
-    const vender = barra().getByRole('link', { name: 'Vender' })
-    expect(vender).toHaveAttribute('href', '/pos')
-    expect(vender).toHaveClass('btn', 'btn-success')
-    expect(nombres(barra().getAllByRole('link'))).toEqual(['Vender', 'Caja'])
-    expect(nombres(barra().getAllByRole('button'))).toEqual(['Ventas', 'Compras', 'Reportes', 'Administración'])
+    expect(barra().queryAllByRole('link')).toEqual([])
+    expect(nombres(barra().getAllByRole('button'))).toEqual(['Comercial', 'Mercadería', 'Reportes', 'Administración'])
+  })
+
+  it('el logo del back-office lleva a "/" y la barra ocupa todo el ancho, sin .container', () => {
+    renderLayout('/pos')
+
+    expect(screen.getByRole('link', { name: 'Ways, ir al inicio' })).toHaveAttribute('href', '/')
+    expect(document.querySelector('nav.ways-navbar .container')).toBeNull()
   })
 
   it('no hay ninguna entrada "Inicio": el logo es el link al inicio', () => {
@@ -136,16 +140,14 @@ describe('Layout — barra de navegación agrupada', () => {
     expect(screen.getByRole('link', { name: 'Ways, ir al inicio' })).toHaveAttribute('href', '/')
   })
 
-  it('Vendedor: sin Reportes ni Administración', () => {
+  it('Vendedor: solo Comercial, sin Mercadería, Reportes ni Administración', () => {
     usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
     renderLayout()
 
-    expect(screen.queryByRole('button', { name: 'Administración' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Reportes' })).not.toBeInTheDocument()
-    expect(barra().getByRole('link', { name: 'Vender' })).toBeInTheDocument()
+    expect(nombres(barra().getAllByRole('button'))).toEqual(['Comercial'])
   })
 
-  it('Root: solo el desplegable Administración, sin Vender', () => {
+  it('Root: solo el desplegable Administración, sin Comercial', () => {
     usuarioActual = usuarioFixture({ rolId: ROL.Root, rol: 'Root', idTenant: null })
     renderLayout()
 
@@ -156,9 +158,9 @@ describe('Layout — barra de navegación agrupada', () => {
   it.each([
     ['/caja/historico', ['Reportes']],
     ['/caja/tesoreria', ['Reportes']],
-    ['/pos', ['Vender']],
-    ['/caja/turnos/7/z', ['Caja']],
-    ['/catalogos/marcas', ['Administración']],
+    ['/pos', ['Comercial']],
+    ['/caja/turnos/7/z', ['Comercial']],
+    ['/catalogos/marcas', ['Mercadería']],
     ['/', []],
   ])('en %s las entradas activas de la barra son %j', (ruta, esperadas) => {
     renderLayout(ruta)
@@ -166,28 +168,33 @@ describe('Layout — barra de navegación agrupada', () => {
     expect(nombres(entradasActivas())).toEqual(esperadas)
   })
 
-  it('en /caja/historico la entrada activa es el botón del grupo Reportes, no un link', () => {
+  it('en /caja/historico la entrada activa es Reportes y Comercial no se marca', () => {
     renderLayout('/caja/historico')
 
     const [activa] = entradasActivas()
     expect(activa).toBe(screen.getByRole('button', { name: 'Reportes' }))
-    expect(screen.queryByRole('link', { name: 'Caja' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('button', { name: 'Comercial' })).not.toHaveClass('active')
   })
 
-  it('Vender anuncia la ruta actual con aria-current, nunca con la clase active del botón', () => {
-    renderLayout('/pos')
-
-    const vender = barra().getByRole('link', { name: 'Vender' })
-    expect(vender).toHaveAttribute('aria-current', 'page')
-    expect(vender).not.toHaveClass('active')
-  })
-
-  it('Caja anuncia la ruta actual con aria-current y con la clase active del nav-link', () => {
+  it('en /caja el botón Comercial queda activo y su ítem Caja anuncia la página con aria-current', async () => {
+    const usuario = userEvent.setup()
     renderLayout('/caja')
 
-    const caja = barra().getByRole('link', { name: 'Caja' })
-    expect(caja).toHaveAttribute('aria-current', 'page')
-    expect(caja).toHaveClass('nav-link', 'active')
+    expect(screen.getByRole('button', { name: 'Comercial' })).toHaveClass('active')
+    await usuario.click(screen.getByRole('button', { name: 'Comercial' }))
+
+    expect(screen.getByRole('link', { name: 'Caja' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Vender' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('Comercial lista Vender y Caja como ítems en sus secciones, con Vender hacia /pos', async () => {
+    const usuario = userEvent.setup()
+    renderLayout()
+
+    await usuario.click(screen.getByRole('button', { name: 'Comercial' }))
+
+    expect(nombres(screen.getAllByRole('heading', { level: 6 }))).toEqual(['Ventas', 'Compras'])
+    expect(screen.getByRole('link', { name: 'Vender' })).toHaveAttribute('href', '/pos')
   })
 
   it('abrir Administración muestra las secciones del Admin con sus encabezados', async () => {
@@ -196,13 +203,17 @@ describe('Layout — barra de navegación agrupada', () => {
 
     await usuario.click(screen.getByRole('button', { name: 'Administración' }))
 
-    expect(nombres(screen.getAllByRole('heading', { level: 6 }))).toEqual([
-      'Catálogo',
-      'Terceros',
-      'Stock',
-      'Configuración',
-      'Organización',
-    ])
+    expect(nombres(screen.getAllByRole('heading', { level: 6 }))).toEqual(['Personal', 'Configuración', 'Organización'])
+    expect(screen.getByRole('link', { name: 'Medios de pago' })).toHaveAttribute('href', '/catalogos/medios-pago')
+  })
+
+  it('Mercadería muestra Artículos, Precios y Stock en columnas', async () => {
+    const usuario = userEvent.setup()
+    renderLayout()
+
+    await usuario.click(screen.getByRole('button', { name: 'Mercadería' }))
+
+    expect(nombres(screen.getAllByRole('heading', { level: 6 }))).toEqual(['Artículos', 'Precios', 'Stock'])
     expect(screen.getByRole('link', { name: 'Artículos' })).toHaveAttribute('href', '/articulos')
   })
 
@@ -210,15 +221,15 @@ describe('Layout — barra de navegación agrupada', () => {
     const usuario = userEvent.setup()
     renderLayout()
 
-    await usuario.click(screen.getByRole('button', { name: 'Ventas' }))
-    expect(screen.getByRole('link', { name: 'Presupuestos' })).toBeInTheDocument()
+    await usuario.click(screen.getByRole('button', { name: 'Comercial' }))
+    expect(screen.getByRole('link', { name: 'Vender' })).toBeInTheDocument()
 
     await usuario.click(screen.getByRole('button', { name: 'Reportes' }))
 
-    expect(screen.getByRole('button', { name: 'Ventas' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'Presupuestos' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Comercial' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('link', { name: 'Vender' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reportes' })).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('link', { name: 'Tablero' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Tesorería' })).toBeInTheDocument()
   })
 
   it('elegir un ítem del desplegable navega y cierra el grupo', async () => {
@@ -226,11 +237,11 @@ describe('Layout — barra de navegación agrupada', () => {
     renderLayout()
 
     await usuario.click(screen.getByRole('button', { name: 'Reportes' }))
-    await usuario.click(screen.getByRole('link', { name: 'Tablero' }))
+    await usuario.click(screen.getByRole('link', { name: 'Tesorería' }))
 
-    expect(screen.getByText('Contenido de /tablero')).toBeInTheDocument()
+    expect(screen.getByText('Contenido de /caja/tesoreria')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reportes' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'Tablero' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Tesorería' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reportes' })).toHaveClass('active')
   })
 
@@ -257,6 +268,7 @@ describe('Layout — barra de navegación agrupada', () => {
     renderLayout()
 
     await usuario.click(screen.getByRole('button', { name: 'Abrir menú' }))
+    await usuario.click(screen.getByRole('button', { name: 'Comercial' }))
     await usuario.click(screen.getByRole('link', { name: 'Caja' }))
 
     expect(screen.getByText('Contenido de /caja')).toBeInTheDocument()
@@ -274,6 +286,7 @@ describe('Layout — barra de navegación agrupada', () => {
     await usuario.click(alternador)
     expect(alternador).toHaveAttribute('aria-expanded', 'true')
 
+    await usuario.click(screen.getByRole('button', { name: 'Comercial' }))
     await usuario.click(screen.getByRole('link', { name: 'Caja' }))
 
     expect(screen.getByText('Contenido de /caja')).toBeInTheDocument()
