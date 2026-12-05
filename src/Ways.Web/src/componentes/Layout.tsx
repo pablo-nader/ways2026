@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
-import type { Location } from 'react-router'
 import { puedeOperarPos } from '../api/tipos'
 import type { PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
@@ -9,54 +8,31 @@ import { colorDePuntoVenta } from '../puntoVenta/colorDePuntoVenta'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
 import { BotonDeTema } from '../tema/BotonDeTema'
 import { MenuDesplegable } from './MenuDesplegable'
+import { SelectorDePuntoDeVenta } from './SelectorDePuntoDeVenta'
 import { construirMenu, esRutaActiva } from './menu'
-
-const RUTA_DE_CAMBIO_DE_PUNTO_VENTA = '/punto-de-venta'
 
 type PropsDeInsignia = {
   usuario: UsuarioAutenticado
   puntoVenta: PuntoVentaListado | null
   puntosVenta: PuntoVentaListado[]
-  ubicacion: Location
+  alElegir: (id: number) => void
 }
 
-function InsigniaDePuntoVenta({ usuario, puntoVenta, puntosVenta, ubicacion }: PropsDeInsignia) {
+function InsigniaDePuntoVenta({ usuario, puntoVenta, puntosVenta, alElegir }: PropsDeInsignia) {
   if (!puedeOperarPos(usuario.rolId)) return null
 
   if (!puntoVenta) {
     return <span className="text-warning small">Sin punto de venta</span>
   }
 
-  if (puntosVenta.length <= 1) {
-    return <span className="text-body small">Punto de venta: {puntoVenta.nombre}</span>
-  }
-
-  if (ubicacion.pathname === RUTA_DE_CAMBIO_DE_PUNTO_VENTA) {
-    return (
-      <span className="text-body small" aria-current="page">
-        Punto de venta: {puntoVenta.nombre}
-      </span>
-    )
-  }
-
-  return (
-    <Link
-      to={RUTA_DE_CAMBIO_DE_PUNTO_VENTA}
-      state={{ desde: ubicacion }}
-      className="btn btn-outline-secondary btn-sm"
-      aria-label={`Punto de venta ${puntoVenta.nombre}, cambiar`}
-    >
-      {puntoVenta.nombre}
-    </Link>
-  )
+  return <SelectorDePuntoDeVenta puntoVenta={puntoVenta} puntosVenta={puntosVenta} alElegir={alElegir} />
 }
 
 export function Layout() {
   const { usuario, cerrarSesion } = useAuth()
-  const { puntoVenta, puntosVenta } = usePuntoVenta()
+  const { puntoVenta, puntosVenta, elegir } = usePuntoVenta()
   const navegar = useNavigate()
-  const ubicacion = useLocation()
-  const { pathname } = ubicacion
+  const { pathname } = useLocation()
   const idColapso = useId()
   const [colapsoAbierto, setColapsoAbierto] = useState(false)
   const [grupoAbierto, setGrupoAbierto] = useState<string | null>(null)
@@ -158,7 +134,7 @@ export function Layout() {
                   usuario={usuario}
                   puntoVenta={puntoVenta}
                   puntosVenta={puntosVenta}
-                  ubicacion={ubicacion}
+                  alElegir={elegir}
                 />
               )}
               <BotonDeTema />

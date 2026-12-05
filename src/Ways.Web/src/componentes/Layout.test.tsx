@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Layout } from './Layout'
 import { ROL } from '../api/tipos'
 import type { PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
+import { Toaster } from '../toasts/Toaster'
 import type { EstadoDePuntoVenta } from '../puntoVenta/PuntoVentaContext'
 
 function usuarioFixture(sobrescribir: Partial<UsuarioAutenticado> = {}): UsuarioAutenticado {
@@ -76,6 +77,7 @@ function Contenido() {
 function renderLayout(ruta = '/') {
   return render(
     <MemoryRouter initialEntries={[ruta]}>
+      <Toaster />
       <Routes>
         <Route path="/login" element={<div>Pantalla de login</div>} />
         <Route element={<Layout />}>
@@ -320,32 +322,25 @@ describe('Layout — barra de navegación agrupada', () => {
 })
 
 describe('Layout — punto de venta en la cabecera', () => {
-  it('con más de un punto de venta el nombre es un link a /punto-de-venta que lleva la ubicación actual', async () => {
+  it('con más de un punto de venta muestra una pastilla con el nombre, sin link a ninguna página de cambio', () => {
+    renderLayout('/caja?turno=3')
+
+    const pastilla = screen.getByRole('button', { name: 'Punto de venta actual: Centro. Cambiar' })
+    expect(pastilla).toHaveAttribute('aria-haspopup', 'listbox')
+    expect(pastilla).toHaveTextContent('Centro')
+    expect(screen.queryByRole('link', { name: /Punto de venta/ })).not.toBeInTheDocument()
+  })
+
+  it('elegir otro punto de venta lo cambia en el momento, sin navegar, y avisa con un toast', async () => {
     const usuario = userEvent.setup()
     renderLayout('/caja?turno=3')
 
-    const insignia = screen.getByRole('link', { name: 'Punto de venta Centro, cambiar' })
-    expect(insignia).toHaveAttribute('href', '/punto-de-venta')
-    expect(insignia).toHaveTextContent('Centro')
+    await usuario.click(screen.getByRole('button', { name: /Punto de venta actual/ }))
+    await usuario.click(screen.getByRole('option', { name: /Norte/ }))
 
-    await usuario.click(insignia)
-
-    expect(screen.getByText('Contenido de /punto-de-venta desde /caja?turno=3')).toBeInTheDocument()
-  })
-
-  it('en /punto-de-venta el nombre deja de ser link y marca la página actual', () => {
-    renderLayout('/punto-de-venta')
-
-    expect(screen.queryByRole('link', { name: /Punto de venta/ })).not.toBeInTheDocument()
-    expect(screen.getByText('Punto de venta: Centro')).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('con un solo punto de venta muestra el nombre como texto, sin link para cambiarlo', () => {
-    estadoDePuntoVenta = estadoConPuntosVenta([centro], centro)
-    renderLayout()
-
-    expect(screen.queryByRole('link', { name: /Punto de venta/ })).not.toBeInTheDocument()
-    expect(screen.getByText('Punto de venta: Centro')).not.toHaveAttribute('aria-current')
+    expect(estadoDePuntoVenta.elegir).toHaveBeenCalledExactlyOnceWith(101)
+    expect(screen.getByText('Contenido de /caja')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Ahora estás en Norte')
   })
 
   it('sin punto de venta activo avisa a quien opera el POS', () => {
@@ -354,7 +349,7 @@ describe('Layout — punto de venta en la cabecera', () => {
     renderLayout()
 
     expect(screen.getByText('Sin punto de venta')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Punto de venta/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Punto de venta/ })).not.toBeInTheDocument()
   })
 
   it('Root no ve nada del punto de venta', () => {
@@ -364,7 +359,7 @@ describe('Layout — punto de venta en la cabecera', () => {
 
     expect(screen.queryByText('Sin punto de venta')).not.toBeInTheDocument()
     expect(screen.queryByText(/Punto de venta/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Punto de venta/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Punto de venta/ })).not.toBeInTheDocument()
   })
 
   it.each([
