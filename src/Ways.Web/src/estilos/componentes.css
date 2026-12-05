@@ -684,12 +684,6 @@
   background-color: var(--ws-surface-sunken);
 }
 
-.ws-pos-engranaje-activo,
-.ws-pos-engranaje-activo:hover {
-  background-color: var(--ws-brand-soft);
-  color: var(--ws-brand-ink);
-}
-
 .ws-usuario-chevron {
   opacity: 0.7;
 }

@@ -60,6 +60,16 @@ vi.mock('../api/cliente', () => ({
   },
 }))
 
+const obtenerPerfilMock = vi.fn()
+const actualizarPerfilMock = vi.fn()
+vi.mock('../api/perfil', () => ({
+  clienteDePerfil: {
+    obtener: () => obtenerPerfilMock(),
+    actualizar: (datos: unknown) => actualizarPerfilMock(datos),
+    cambiarPassword: vi.fn(),
+  },
+}))
+
 const terminarSesionLocalDelPosMock = vi.fn(() => Promise.resolve())
 vi.mock('./finDeSesionLocal', () => ({
   terminarSesionLocalDelPos: () => terminarSesionLocalDelPosMock(),
@@ -373,6 +383,9 @@ beforeEach(() => {
   apiPostMock.mockReset()
   apiPostMock.mockResolvedValue(undefined)
   abrirConfiguracionMock.mockReset()
+  obtenerPerfilMock.mockReset()
+  actualizarPerfilMock.mockReset()
+  obtenerPerfilMock.mockResolvedValue({ usuario: 'jperez', mail: 'jperez@ways.test', rol: 'Vendedor', ultimaConexion: null, passwordActualizadaEl: null })
   imprimirMock.mockReset()
   imprimirMock.mockResolvedValue({ ok: true })
   escritorioMock = false
@@ -396,12 +409,11 @@ describe('ShellPos', () => {
     expect(screen.queryByRole('button', { name: 'Configuración' })).not.toBeInTheDocument()
   })
 
-  it('con escritorio, el engranaje "Configuración" invoca abrirConfiguracion y no está resaltado', async () => {
+  it('con escritorio, el engranaje "Configuración" invoca abrirConfiguracion', async () => {
     escritorioMock = true
     renderShell()
     const engranaje = await screen.findByRole('button', { name: 'Configuración' })
     expect(engranaje).toHaveAttribute('title', 'Configuración')
-    expect(engranaje).not.toHaveAttribute('aria-current')
     await userEvent.click(engranaje)
     expect(abrirConfiguracionMock).toHaveBeenCalledTimes(1)
   })
@@ -1605,6 +1617,23 @@ describe('ShellPos — header en una línea con menú Caja y menú de usuario', 
     const otroMenu = await abrirMenuDeUsuario()
     await userEvent.click(within(otroMenu).getByRole('menuitem', { name: 'Cambiar contraseña' }))
     expect(await screen.findByRole('dialog', { name: 'Cambiar contraseña' })).toBeInTheDocument()
+  })
+
+  it('guardar "Mi perfil" actualiza el nombre del menú de usuario del header', async () => {
+    const perfil = { usuario: 'jperez', mail: 'jperez@ways.test', rol: 'Vendedor', ultimaConexion: null, passwordActualizadaEl: null }
+    obtenerPerfilMock.mockResolvedValue(perfil)
+    actualizarPerfilMock.mockResolvedValue({ ...perfil, usuario: 'jperez2' })
+    renderShell()
+    const menu = await abrirMenuDeUsuario()
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Mi perfil' }))
+    const campo = await screen.findByLabelText('Usuario')
+    await waitFor(() => expect(campo).toHaveValue('jperez'))
+    await userEvent.clear(campo)
+    await userEvent.type(campo, 'jperez2')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByRole('button', { name: 'Menú de jperez2' })).toBeInTheDocument()
+    expect(actualizarPerfilMock).toHaveBeenCalledExactlyOnceWith({ usuario: 'jperez2', mail: 'jperez@ways.test' })
   })
 
   it('el selector de tema del menú de usuario cambia y persiste el tema', async () => {
