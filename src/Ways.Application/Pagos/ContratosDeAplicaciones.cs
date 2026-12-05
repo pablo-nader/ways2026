@@ -1,3 +1,5 @@
+using Ways.Domain.Compras;
+
 namespace Ways.Application.Pagos;
 
 /// <summary>Una parte del pago que se aplica a una compra.</summary>
@@ -12,7 +14,8 @@ public sealed record ComandoDePagoDeCompraConAplicaciones(
     IReadOnlyList<Ways.Domain.Pagos.LineaDePago>? Lineas,
     string? Concepto,
     IReadOnlyList<AplicacionDePagoExistente>? Aplicaciones,
-    bool CerrarEnCero = false);
+    bool CerrarEnCero = false,
+    IReadOnlyList<AplicacionDeNotaDeCreditoExistente?>? NotasDeCredito = null);
 
 /// <summary>Cuerpo de <c>POST /api/pagos/{id}/aplicaciones</c>: de 1 a 20 compras de UN mismo proveedor, cada una una vez.
 /// Todo campo se usa: <c>idComprobanteCompra</c> elige la compra y <c>importe</c> es lo que se aplica.</summary>

@@ -234,6 +234,16 @@ public sealed record AccionAuditada(string Accion, string Entidad)
     /// recibo.</summary>
     public static readonly AccionAuditada CobroDesaplicacion = new("cobro.desaplicacion", "comprobante_venta");
 
+    /// <summary>Aplicación manual de lo disponible de una nota de crédito de compra a una o más facturas del proveedor, o
+    /// consumo de su crédito al pagar una factura — <c>Compras/ServicioDeAplicacionesDeNotasDeCredito.cs</c>. El
+    /// <c>id_entidad</c> es la nota. La aplicación automática de la confirmación (<c>origen = automatica</c>) no audita
+    /// aparte: es parte de la confirmación de la nota.</summary>
+    public static readonly AccionAuditada NotaDeCreditoAplicacion = new("compra.notaaplicacion", "comprobante_compra");
+
+    /// <summary>Desaplicación de una nota de crédito de compra de una factura —
+    /// <c>Compras/ServicioDeAplicacionesDeNotasDeCredito.cs</c>. El <c>id_entidad</c> es la nota.</summary>
+    public static readonly AccionAuditada NotaDeCreditoDesaplicacion = new("compra.notadesaplicacion", "comprobante_compra");
+
     /// <summary>Cambio de los medios de pago de una venta ya emitida — <c>Ventas/ServicioDeCambioDeMedios.cs</c>, desde la caja o
     /// desde administración. <c>valor_anterior</c> y <c>valor_nuevo</c> llevan los cobros vivos antes y después.</summary>
     public static readonly AccionAuditada VentaCambioDeMedios = new("venta.medios", "comprobante_venta");
@@ -294,6 +304,8 @@ public sealed record AccionAuditada(string Accion, string Entidad)
         CompraEdicion,
         CobroAplicacion,
         CobroDesaplicacion,
+        NotaDeCreditoAplicacion,
+        NotaDeCreditoDesaplicacion,
         SucursalAlta,
         SucursalEdicion,
         SucursalBaja,

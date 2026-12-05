@@ -317,6 +317,7 @@ app.MapearPos();
 app.MapearStock();
 app.MapearCaja();
 app.MapearPagos();
+app.MapearAplicacionesDeNotasDeCredito();
 app.MapearCuentaCorriente();
 // E7-S3: aplicar y liberar cobros de recibos a ventas en cuenta corriente.
 app.MapearCobros();

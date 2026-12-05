@@ -29,9 +29,9 @@ public partial class AccionAuditadaTests
     private static partial Regex FormatoDeAccion();
 
     [Fact]
-    public void TieneCuarentaYOchoEntradas()
+    public void TieneCincuentaYDosEntradas()
     {
-        Assert.Equal(50, AccionAuditada.Todas.Count);
+        Assert.Equal(52, AccionAuditada.Todas.Count);
     }
 
     [Fact]
@@ -108,6 +108,8 @@ public partial class AccionAuditadaTests
             ("compra.edicion", "comprobante_compra"),
             ("cobro.aplicacion", "comprobante_venta"),
             ("cobro.desaplicacion", "comprobante_venta"),
+            ("compra.notaaplicacion", "comprobante_compra"),
+            ("compra.notadesaplicacion", "comprobante_compra"),
             ("sucursal.alta", "sucursal"),
             ("sucursal.edicion", "sucursal"),
             ("sucursal.baja", "sucursal"),

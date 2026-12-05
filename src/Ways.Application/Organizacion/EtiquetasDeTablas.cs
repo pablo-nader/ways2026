@@ -33,6 +33,7 @@ public static class EtiquetasDeTablas
         {
             ["alicuotas_comprobante_compra"] = "compras",
             ["aplicaciones_cobro"] = "aplicaciones de cobros a ventas",
+            ["aplicaciones_nota_credito_compra"] = "aplicaciones de notas de crédito a facturas",
             ["aplicaciones_pago"] = "aplicaciones de pagos a compras",
             ["areas"] = "áreas",
             ["arqueos_turno"] = "arqueos de caja",

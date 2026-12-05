@@ -649,6 +649,101 @@ aplicaciones_pago (          -- [operativa, hija de pagos: scope id_tenant únic
 >   solo concepto, categoría o medios sin cambiar el importe no revierte nada. Aplicar o vincular sobre una compra con redondeo
 >   vigente no tiene lugar (su saldo es 0), y crecer una aplicación por edición descuenta lo perdonado.
 
+### Aplicaciones de notas de crédito a facturas: `aplicaciones_nota_credito_compra`
+
+Una nota de crédito de compra confirmada (ver «Notas de crédito de compra») es un crédito con el proveedor: ya bajó
+`proveedores.saldo` y escribió su asiento negativo en el libro cuando se confirmó. La hija `aplicaciones_nota_credito_compra`
+dice contra qué facturas se aplica ese crédito y baja el saldo pendiente de cada una, igual que una aplicación de pago pero sin
+mover plata: **aplicar y desaplicar nunca tocan `proveedores.saldo` ni el libro de cuenta corriente**.
+
+```sql
+aplicaciones_nota_credito_compra (   -- [operativa, hija de dos comprobantes: scope id_tenant únicamente]
+    id_aplicacion_nota_credito_compra, id_tenant,
+    id_nota_credito integer NOT NULL,        -- FK compuesta (id_nota_credito, id_tenant) → comprobantes_compra, RESTRICT
+    id_comprobante_compra integer NOT NULL,  -- la factura: FK compuesta (id_comprobante_compra, id_tenant) → comprobantes_compra, RESTRICT
+    importe numeric(14,2) NOT NULL,
+    origen text NOT NULL,                    -- 'manual' | 'automatica' (CHECK, no es un enum nativo)
+    id_empleado integer NOT NULL,            -- FK simple a usuarios (quién aplicó)
+    fecha timestamptz NOT NULL,
+    created_at, updated_at, deleted_at,
+
+    CONSTRAINT ck_aplicaciones_nota_credito_compra_importe_positivo CHECK (importe > 0),
+    CONSTRAINT ck_aplicaciones_nota_credito_compra_origen CHECK (origen IN ('manual', 'automatica')),
+    CONSTRAINT ck_aplicaciones_nota_credito_compra_comprobantes_distintos CHECK (id_nota_credito <> id_comprobante_compra)
+);
+-- único parcial: ux_aplicaciones_nota_credito_compra_par (id_nota_credito, id_comprobante_compra, id_tenant) WHERE deleted_at IS NULL
+-- índices: ix_aplicaciones_nota_credito_compra_tenant, _nota (id_nota_credito, id_tenant),
+--          _compra (id_comprobante_compra, id_tenant), _empleado
+```
+
+> **Qué cuenta.** El disponible de una nota es `total − Σ aplicaciones vivas` (cero si no está confirmada) y lo pagado de una factura
+> (`LectorDePagadoPorCompra`) es `Σ aplicaciones de pago vivas + Σ aplicaciones de notas vivas + redondeo perdonado`. El filtro
+> `estadoPago`, el orden y los totales por pendiente del listado de compras, el detalle, el estado de cuenta y el saldo de proveedor
+> leen todos de esa misma suma. No hay backfill: las notas ya cargadas (con o sin factura asociada) quedan sin aplicar y se aplican a
+> mano.
+>
+> **Invariantes** (constraint triggers `DEFERRABLE INITIALLY DEFERRED`; fallan al comitear como `23514` con el nombre del trigger como
+> constraint, que `ManejadorDeErrores` traduce a `409`). Solo cuentan las aplicaciones vivas:
+>
+> - `tg_aplicaciones_nota_credito_no_excede_nota` (`409 aplicacion_excede_nota_de_credito`): la suma de las aplicaciones de una nota no
+>   supera su total, y la nota está `confirmada` y es de un tipo de signo negativo. Dispara en insert/update/delete de la tabla.
+> - `tg_aplicaciones_nota_credito_no_excede_compra` (`409 aplicacion_nota_de_credito_no_admitida`): la factura no es una nota y es del
+>   proveedor de cada nota aplicada (mirado desde los dos lados). El tope y el estado de la factura los mide la función compartida de
+>   abajo.
+> - **Tope combinado de la factura**: `fn_aplicaciones_pago_exigir_compra` (la de `tg_aplicaciones_pago_no_excede_compra`) ahora suma
+>   las aplicaciones de pago Y las de notas: ambas no superan `comprobantes_compra.total` y la factura está `confirmada`. Los dos
+>   triggers de aplicaciones la llaman, así que el tope se mide desde cualquiera de los dos lados, y el error sale con el nombre
+>   histórico (`409 aplicacion_excede_compra`).
+> - `tg_comprobantes_compra_admiten_aplicaciones_de_nota`: el update de `total`, `estado`, `id_proveedor` o `id_tipo_comprobante` de un
+>   comprobante vuelve a medir la nota y la factura. Anular una nota con aplicaciones vivas, o mover de proveedor una factura con
+>   notas aplicadas, falla al commit si no se liberan en la misma transacción.
+> - El `23505` de `ux_aplicaciones_nota_credito_compra_par` sale como `409 aplicacion_nota_de_credito_duplicada` y el `23514` de la CHECK
+>   de importe como `400 aplicacion_importe_invalido`. La empresa NO es una condición (igual que en los pagos desde
+>   `AplicacionesEntreEmpresas`).
+>
+> **Escritores** (`ServicioDeAplicacionesDeNotasDeCredito`, todos `FabricaDeEstrategiaSinReintento`; las rutas apilan
+> `GestionDeCatalogo`):
+>
+> - `POST /api/compras/{id}/aplicaciones-de-nota-de-credito` (`id` = la nota) `{aplicaciones: [{idComprobanteCompra, importe}]}`: de 1 a
+>   20 facturas, cada una una vez; una sola aplicación viva por par (aplicar de nuevo la agranda). 404 primero para la nota y cada
+>   factura; después `400 aplicacion_sin_compras | aplicacion_demasiadas_compras | aplicacion_compra_repetida |
+>   aplicacion_importe_invalido`, `400 compra_no_es_nota_de_credito`, `409 nota_de_credito_no_confirmada`, `400 compra_es_nota_de_credito`
+>   (la «factura» es una nota), `409 compra_no_confirmada | compra_anulada`, `409 compra_de_otro_proveedor`, `409
+>   aplicacion_excede_disponible` (la nota) y `409 aplicacion_excede_saldo` (la factura, contando pagos, redondeo y otras notas).
+>   Responde el estado de la nota (`total`, `aplicado`, `disponible`, `aplicaciones[]`).
+> - `DELETE /api/compras/{id}/aplicaciones-de-nota-de-credito/{idAplicacion}` libera una aplicación (baja lógica; 404 si no existe, no es de esa
+>   nota o ya está liberada). Si la factura tenía un redondeo vigente se revierte, igual que al desaplicar un pago. Responde el estado
+>   de la nota.
+> - `POST /api/pagos/de-compra/{idCompra}` acepta `notasDeCredito: [{idNotaDeCredito, importe}]` (0 a 20, cada nota una vez): consume
+>   crédito de notas en la misma transacción que el pago, ANTES que el pago nuevo y que cualquier adopción de pagos existentes (el lock
+>   del proveedor sigue siendo el último). Cuenta como pedido: con `lineas` y `aplicaciones` vacías alcanza (`200` sin pago nuevo). La
+>   respuesta suma `notasDeCredito[]` (las aplicaciones vivas de notas a la factura).
+> - **Aplicación automática al confirmar**: una nota con `id_comprobante_compra_asociado` se aplica a su factura al confirmarse, en la misma
+>   transacción, por `min(total de la nota, saldo pendiente de la factura)` si es mayor que cero, con `origen = 'automatica'`. Va después
+>   del lock de la fila del proveedor (que serializa dos notas del mismo proveedor que se confirman a la vez) y con la factura asociada
+>   ya releída `FOR SHARE` (que frena a todo escritor de aplicaciones a esa factura hasta el commit): el saldo que mide no cambia.
+> - **Anular** una nota libera todas sus aplicaciones (el crédito no existe más; la factura vuelve a deber lo aplicado); anular una
+>   factura libera las que recibió (el crédito vuelve a su nota), igual que con las de pagos. Una factura con notas ASOCIADAS
+>   confirmadas sigue sin poder anularse (`409 compra_con_notas_de_credito`). Anular una nota no revierte el redondeo que una factura
+>   hubiera cerrado apoyada en esa nota (residual conocido: la factura queda con lo pendiente visible, y lo perdonado se mantiene).
+> - **Edición de la factura**: bajo el total nuevo, las aplicaciones de pagos se recortan hasta `total − aplicado de notas` (lo de las
+>   notas nunca se recorta solo); si las notas solas superan el total nuevo es `409 compra_con_notas_de_credito_aplicadas`. Con cambio
+>   de proveedor o de empresa se liberan también las aplicaciones de notas. La edición de un pago hacia arriba descuenta lo aplicado de
+>   notas del lugar de la factura.
+> - Orden de locks: facturas `FOR UPDATE` en id ascendente → notas `FOR UPDATE` en id ascendente → (pagos y proveedor, si el pedido los
+>   usa). `AplicarAsync` exige ANTES de tomar ningún lock que la nota esté confirmada (sin lock): la confirmación de una nota toma
+>   al revés (su propio header y después la factura asociada), y esa lectura evita el ciclo con una nota que se está confirmando. La
+>   anulación de una nota solo toma su header y libera con un UPDATE, así que no espera a quien tiene las facturas.
+> - Audita `compra.notaaplicacion` y `compra.notadesaplicacion` (entidad `comprobante_compra`, `id_entidad` = la nota), 50 → 52 códigos del
+>   catálogo. La aplicación automática no audita aparte: es parte de la confirmación.
+>
+> **Lecturas** (`GestionDeCatalogo`): `GET /api/compras/{id}/aplicaciones-de-nota-de-credito` (estado de una nota; `400
+> compra_no_es_nota_de_credito` en otra compra), `GET /api/compras/{id}/notas-de-credito-aplicables` y
+> `GET /api/proveedores/{id}/notas-de-credito-disponibles` (`{notas: [{idNotaDeCredito, idProveedor, numeroExterno, fechaComprobante,
+> total, disponible}]}`: notas confirmadas del proveedor con disponible > 0, las más antiguas primero, hasta 200),
+> `GET /api/compras/{id}/notas-de-credito-aplicadas` (`{idComprobanteCompra, totalAplicado, aplicaciones: [{idAplicacion, idNotaDeCredito,
+> numeroExterno, importe, fecha, origen}]}` de una factura).
+
 ### Edición de una compra confirmada (E6)
 
 > **Sin cambio de esquema.** `PUT /api/compras/{id}` (`GestionDeCatalogo`) despacha por estado: `borrador` reemplaza su set completo (sin
@@ -796,7 +891,7 @@ consumidor:
 | Compras por proveedor | el total de la nota resta |
 | Listado y saldo del proveedor | saldo pendiente 0 y sin estado de pago; no figura en la lista de compras con estado de pago |
 | Ficha del artículo | sus líneas no aparecen en las últimas compras |
-| Pagos | una nota es un crédito, no se paga |
+| Pagos | una nota es un crédito, no se paga; su crédito se aplica a facturas del proveedor (`aplicaciones_nota_credito_compra`) |
 
 Anular una nota revierte el stock y el saldo con los mismos contramovimientos que cualquier
 compra. Una nota confirmada no se edita (409 `nota_de_credito_no_editable`) y una compra
@@ -804,7 +899,8 @@ confirmada no pasa a ser nota (409 `compra_confirmada_no_puede_ser_nota_de_credi
 una orden de compra y el asistente (MCP) no la carga (400 `nota_de_credito_solo_manual`).
 
 **`id_comprobante_compra_asociado integer NULL`** (solo en una nota): la factura que corrige.
-Informativa: no aplica la nota contra la factura ni toca su saldo. FK compuesta
+Al confirmar la nota se aplica a esa factura (ver «Aplicaciones de notas de crédito a facturas»): baja su saldo pendiente por
+`min(total de la nota, saldo pendiente)`, sin tocar `proveedores.saldo` ni el libro. FK compuesta
 `fk_comprobantes_compra_comprobante_asociado` `(id_comprobante_compra_asociado, id_tenant)` →
 `comprobantes_compra`, RESTRICT, MATCH SIMPLE, con índice `ix_comprobantes_compra_comprobante_asociado`;
 su `23503` cae en el mapeo genérico `referencia_invalida`. El servicio exige una factura (tipo de
