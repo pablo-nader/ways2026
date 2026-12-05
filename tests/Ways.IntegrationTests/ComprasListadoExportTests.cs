@@ -330,7 +330,7 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
         {
             IdTenant = ctx.IdTenant, IdProveedor = idProveedor, IdTipoComprobante = idTipo, NumeroExterno = numero,
             FechaComprobante = fechaComprobante,
-            FechaRecepcion = estado == EstadoCompra.Confirmada ? ahora : null,
+            FechaRecepcion = estado != EstadoCompra.Borrador ? ahora : null,
             IdPuntoVenta = ctx.IdPuntoVenta, IdEmpleado = ctx.IdEmpleadoAdmin,
             Subtotal = total, DescuentoTotal = 0m, Total = total, Estado = estado, CreatedAt = ahora, UpdatedAt = ahora
         };
@@ -339,7 +339,8 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
         return compra.Id;
     }
 
-    private async Task AplicarPagoAsync(Contexto ctx, int idTurno, int idCompra, int idProveedor, decimal importe)
+    private async Task AplicarPagoAsync(
+        Contexto ctx, int idTurno, int idCompra, int idProveedor, decimal importe, bool liberada = false)
     {
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
         var ahora = DateTimeOffset.UtcNow;
@@ -362,7 +363,7 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
         {
             IdTenant = ctx.IdTenant, IdPago = pago.Id, IdComprobanteCompra = idCompra, Importe = importe,
             Origen = OrigenAplicacionPago.Migracion, IdEmpleado = ctx.IdEmpleadoAdmin, Fecha = ahora,
-            CreatedAt = ahora, UpdatedAt = ahora
+            CreatedAt = ahora, UpdatedAt = ahora, DeletedAt = liberada ? ahora : null
         });
         await db.SaveChangesAsync();
     }
@@ -520,5 +521,176 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.Equal(2, filas.Count);
         Assert.All(filas, f => Assert.Equal("Pagada", f.Cell(7).GetString()));
         Assert.Contains(filas, f => f.Cell(3).GetString() == "Fantasia Uno");
+    }
+
+    // ---- lista de compras: orden en el servidor, pendiente y totales --------------------------------
+
+    /// <summary>El escenario base más una compra anulada (300, 2026-08-15) y una nota de crédito confirmada (200,
+    /// 2026-08-25), en orden de alta: pagada, parcial, por redondeo, sin pagos, borrador, anulada, nota. Totales sin
+    /// filtros (sin la anulada, nota restando): importe 4000, pendiente 1100 (parcial 600 y sin pagos 500).</summary>
+    private sealed record EscenarioConTotales(Escenario Base, int IdAnulada, int IdNota, int IdTipoNota)
+    {
+        public int[] EnOrdenDeAlta =>
+            [Base.IdPagadaTotal, Base.IdParcial, Base.IdPagadaPorRedondeo, Base.IdSinPagos, Base.IdBorrador, IdAnulada, IdNota];
+
+        public List<int> Posiciones(string posiciones) =>
+            [.. posiciones.Split(',').Select(p => EnOrdenDeAlta[int.Parse(p) - 1])];
+    }
+
+    private async Task<EscenarioConTotales> SembrarEscenarioConTotalesAsync(Contexto ctx)
+    {
+        var e = await SembrarEscenarioAsync(ctx);
+
+        int idTipoNota;
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
+        {
+            idTipoNota = await db.TiposComprobante.Where(t => t.Codigo == "C-NCA").Select(t => t.Id).SingleAsync();
+        }
+
+        var anulada = await SembrarCompraAsync(
+            ctx, ctx.IdProveedor, ctx.IdTipoCFA, "0001-00000106", new DateOnly(2026, 8, 15), 300m, EstadoCompra.Anulada);
+        var nota = await SembrarCompraAsync(ctx, ctx.IdProveedor, idTipoNota, "0001-00000107", new DateOnly(2026, 8, 25), 200m);
+
+        // Un pago aplicado y después liberado a la compra sin pagos: no cuenta como pagado.
+        int idTurno;
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
+        {
+            idTurno = await db.TurnosCaja.Select(t => t.Id).FirstAsync();
+        }
+
+        await AplicarPagoAsync(ctx, idTurno, e.IdSinPagos, await IdProveedorDeAsync(ctx, e.IdSinPagos), 500m, liberada: true);
+
+        return new EscenarioConTotales(e, anulada, nota, idTipoNota);
+    }
+
+    private async Task<int> IdProveedorDeAsync(Contexto ctx, int idCompra)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        return await db.ComprobantesCompra.Where(c => c.Id == idCompra).Select(c => c.IdProveedor).SingleAsync();
+    }
+
+    private static async Task<(List<CompraListada> Filas, PaginaDeCompras Primera)> RecorrerAsync(
+        HttpClient cliente, string consulta)
+    {
+        var filas = new List<CompraListada>();
+        PaginaDeCompras? primera = null;
+        for (var numero = 1; ; numero++)
+        {
+            var pagina = await ListarAsync(cliente, $"pagina={numero}&{consulta}", tamanio: 2);
+            primera ??= pagina;
+            filas.AddRange(pagina.Items);
+            if (numero * 2 >= pagina.Total)
+            {
+                break;
+            }
+        }
+
+        return (filas, primera!);
+    }
+
+    [Theory]
+    [InlineData("estadoPago", "ascendente", "1,3,2,4,5,6,7")]
+    [InlineData("estadoPago", "descendente", "2,4,1,3,5,6,7")]
+    [InlineData("fechaComprobante", "ascendente", "1,5,2,6,3,7,4")]
+    [InlineData("fechaComprobante", "descendente", "4,7,3,6,2,5,1")]
+    [InlineData("total", "ascendente", "7,6,4,5,1,2,3")]
+    [InlineData("total", "descendente", "1,2,3,5,4,6,7")]
+    [InlineData("pendiente", "ascendente", "1,3,5,6,7,4,2")]
+    [InlineData("pendiente", "descendente", "2,4,1,3,5,6,7")]
+    public async Task LasPaginasContinuanElOrdenDeEstadoDePagoFechaDelComprobanteTotalYPendiente(
+        string orden, string direccion, string esperado)
+    {
+        var ctx = await PrepararAsync($"Ord{orden}{direccion[..3]}", fixture);
+        var e = await SembrarEscenarioConTotalesAsync(ctx);
+
+        var (filas, _) = await RecorrerAsync(ctx.Admin, $"orden={orden}&direccion={direccion}");
+
+        Assert.Equal(e.Posiciones(esperado), filas.Select(f => f.Id).ToList());
+    }
+
+    [Fact]
+    public async Task SinOrdenElListadoVaPorLaFechaDelComprobanteDescendente()
+    {
+        var ctx = await PrepararAsync(nameof(SinOrdenElListadoVaPorLaFechaDelComprobanteDescendente), fixture);
+        var e = await SembrarEscenarioConTotalesAsync(ctx);
+
+        var (filas, _) = await RecorrerAsync(ctx.Admin, "");
+
+        Assert.Equal(e.Posiciones("4,7,3,6,2,5,1"), filas.Select(f => f.Id).ToList());
+    }
+
+    [Fact]
+    public async Task ElPendienteYElEstadoDePagoDeLaFilaSalenDeLaMismaCuentaQueElOrdenYElFiltro()
+    {
+        var ctx = await PrepararAsync(nameof(ElPendienteYElEstadoDePagoDeLaFilaSalenDeLaMismaCuentaQueElOrdenYElFiltro), fixture);
+        var e = await SembrarEscenarioConTotalesAsync(ctx);
+
+        var pagina = await ListarAsync(ctx.Admin, "");
+        var porId = pagina.Items.ToDictionary(i => i.Id);
+
+        Assert.Equal(0m, porId[e.Base.IdPagadaTotal].SaldoPendiente);
+        Assert.Equal(600m, porId[e.Base.IdParcial].SaldoPendiente);
+        Assert.Equal(0m, porId[e.Base.IdPagadaPorRedondeo].SaldoPendiente);
+        Assert.Equal(500m, porId[e.Base.IdSinPagos].SaldoPendiente);
+        Assert.Equal(0m, porId[e.Base.IdBorrador].SaldoPendiente);
+        Assert.Equal(0m, porId[e.IdAnulada].SaldoPendiente);
+        Assert.Equal(0m, porId[e.IdNota].SaldoPendiente);
+        Assert.Null(porId[e.IdNota].EstadoPago);
+        Assert.Null(porId[e.IdAnulada].EstadoPago);
+
+        var pendientes = await ListarAsync(ctx.Admin, "estadoPago=pendiente&orden=pendiente&direccion=descendente");
+        Assert.Equal([e.Base.IdParcial, e.Base.IdSinPagos], pendientes.Items.Select(i => i.Id).ToList());
+    }
+
+    [Fact]
+    public async Task LosTotalesSumanTodoElConjuntoFiltradoSinLasAnuladasYRestandoLasNotasDeCredito()
+    {
+        var ctx = await PrepararAsync(nameof(LosTotalesSumanTodoElConjuntoFiltradoSinLasAnuladasYRestandoLasNotasDeCredito), fixture);
+        await SembrarEscenarioConTotalesAsync(ctx);
+
+        var todas = await ListarAsync(ctx.Admin, "");
+        Assert.Equal(7, todas.Total);
+        Assert.Equal(4000m, todas.TotalImporte);
+        Assert.Equal(1100m, todas.TotalPendiente);
+
+        var pendientes = await ListarAsync(ctx.Admin, "estadoPago=pendiente");
+        Assert.Equal(1500m, pendientes.TotalImporte);
+        Assert.Equal(1100m, pendientes.TotalPendiente);
+
+        var rango = await ListarAsync(ctx.Admin, "fechaComprobanteDesde=2026-08-10&fechaComprobanteHasta=2026-08-20");
+        Assert.Equal(3, rango.Total);
+        Assert.Equal(2000m, rango.TotalImporte);
+        Assert.Equal(600m, rango.TotalPendiente);
+
+        var soloAnuladas = await ListarAsync(ctx.Admin, "estado=Anulada");
+        Assert.Equal(1, soloAnuladas.Total);
+        Assert.Equal(0m, soloAnuladas.TotalImporte);
+        Assert.Equal(0m, soloAnuladas.TotalPendiente);
+
+        var vacio = await ListarAsync(ctx.Admin, "numero=no-existe");
+        Assert.Equal(0, vacio.Total);
+        Assert.Equal(0m, vacio.TotalImporte);
+        Assert.Equal(0m, vacio.TotalPendiente);
+    }
+
+    [Fact]
+    public async Task LosTotalesSonLosMismosEnCadaPaginaYCoincidenConLaSumaDeTodasLasFilas()
+    {
+        var ctx = await PrepararAsync(nameof(LosTotalesSonLosMismosEnCadaPaginaYCoincidenConLaSumaDeTodasLasFilas), fixture);
+        var e = await SembrarEscenarioConTotalesAsync(ctx);
+
+        for (var numero = 1; numero <= 4; numero++)
+        {
+            var pagina = await ListarAsync(ctx.Admin, $"pagina={numero}&orden=total&direccion=ascendente", tamanio: 2);
+            Assert.Equal(4000m, pagina.TotalImporte);
+            Assert.Equal(1100m, pagina.TotalPendiente);
+        }
+
+        var (filas, _) = await RecorrerAsync(ctx.Admin, "");
+        var vigentes = filas.Where(f => f.Estado != EstadoCompra.Anulada).ToList();
+        Assert.Equal(
+            vigentes.Sum(f => f.IdTipoComprobante == e.IdTipoNota ? -f.Total : f.Total),
+            (await ListarAsync(ctx.Admin, "")).TotalImporte);
+        Assert.Equal(vigentes.Sum(f => f.SaldoPendiente), (await ListarAsync(ctx.Admin, "")).TotalPendiente);
     }
 }

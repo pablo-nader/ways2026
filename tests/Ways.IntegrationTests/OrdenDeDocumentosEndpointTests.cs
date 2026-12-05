@@ -183,10 +183,16 @@ public class ComprasOrdenEndpointTests(WaysApiFixture fixture) : IClassFixture<W
     [InlineData("tipo", "descendente", "2,3,4,1,5")]
     [InlineData("estado", "ascendente", "4,2,5,1,3")]
     [InlineData("estado", "descendente", "1,3,2,5,4")]
+    [InlineData("estadoPago", "ascendente", "1,3,2,4,5")]
+    [InlineData("estadoPago", "descendente", "1,3,2,4,5")]
+    [InlineData("fechaComprobante", "ascendente", "3,4,1,2,5")]
+    [InlineData("fechaComprobante", "descendente", "1,4,3,2,5")]
     [InlineData("fechaRecepcion", "ascendente", "3,4,1,5,2")]
     [InlineData("fechaRecepcion", "descendente", "5,1,4,3,2")]
     [InlineData("total", "ascendente", "2,4,3,5,1")]
     [InlineData("total", "descendente", "1,5,3,4,2")]
+    [InlineData("pendiente", "ascendente", "2,4,5,3,1")]
+    [InlineData("pendiente", "descendente", "1,3,2,4,5")]
     public async Task LasPaginasConsecutivasContinuanElOrdenDeTodoElConjunto(string orden, string direccion, string esperado)
     {
         var e = await SembradoDeDocumentos.AprovisionarAsync(fixture, "cmp");
@@ -198,13 +204,13 @@ public class ComprasOrdenEndpointTests(WaysApiFixture fixture) : IClassFixture<W
     }
 
     [Fact]
-    public async Task SinOrdenElListadoSigueSiendoPorIdDescendenteYUnFiltroConviveConElOrden()
+    public async Task SinOrdenElListadoVaPorFechaDelComprobanteDescendenteYUnFiltroConviveConElOrden()
     {
         var e = await SembradoDeDocumentos.AprovisionarAsync(fixture, "cmp");
         var ids = await SembrarAsync(e);
 
         Assert.Equal(
-            SembradoDeDocumentos.PorPosicion(ids, "5,4,3,2,1"),
+            SembradoDeDocumentos.PorPosicion(ids, "1,4,3,5,2"),
             await SembradoDeDocumentos.RecorrerAsync(e.Admin, Ruta, ""));
         Assert.Equal(
             SembradoDeDocumentos.PorPosicion(ids, "5,2"),
@@ -212,7 +218,7 @@ public class ComprasOrdenEndpointTests(WaysApiFixture fixture) : IClassFixture<W
     }
 
     [Theory]
-    [InlineData("orden=estadoPago", "orden_invalido")]
+    [InlineData("orden=pagado", "orden_invalido")]
     [InlineData("orden=numero&direccion=sube", "direccion_invalida")]
     [InlineData("direccion=ascendente", "direccion_sin_orden")]
     public async Task UnOrdenODireccionInvalidosSeRechazanConCuatrocientos(string query, string codigo)

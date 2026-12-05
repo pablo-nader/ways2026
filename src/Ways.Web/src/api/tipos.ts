@@ -2916,7 +2916,14 @@ export type PagoAplicable = {
 export type PagosAplicables = { pagos: PagoAplicable[]; toleranciaRedondeo?: number | null }
 
 /** Página de resultados de `GET /api/compras` (espejo de `PaginaDeCompras`). */
-export type PaginaDeCompras = { items: CompraListada[]; total: number; pagina: number; tamanio: number }
+export type PaginaDeCompras = {
+  items: CompraListada[]
+  total: number
+  pagina: number
+  tamanio: number
+  totalImporte: number
+  totalPendiente: number
+}
 
 /** Respuesta de `POST /api/compras/{id}/anular` — `gastosLigados` es la regla invertida
  * (design decisión 6): la anulación NUNCA bloquea por pagos ligados, solo REPORTA cuántos pagos

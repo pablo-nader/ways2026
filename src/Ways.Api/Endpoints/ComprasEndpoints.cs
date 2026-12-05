@@ -49,8 +49,10 @@ public static class ComprasEndpoints
             "numero (contiene, sin distinguir mayúsculas), idTipoComprobante, estadoPago (pagada o pendiente; " +
             "solo compras confirmadas, 400 estado_pago_invalido si es otro valor) y fechaComprobanteDesde/Hasta " +
             "(yyyy-MM-dd, inclusivos) filtran antes de paginar; desde/hasta siguen acotando la fecha de carga. " +
-            "orden (numero, proveedor, tipo, estado, fechaRecepcion, total) y direccion (ascendente, " +
-            "descendente) ordenan todo el conjunto filtrado antes de paginar; 400 si no son válidos. " +
+            "orden (numero, proveedor, tipo, estado, estadoPago, fechaComprobante, fechaRecepcion, total, pendiente) y " +
+            "direccion (ascendente, descendente) ordenan todo el conjunto filtrado antes de paginar (sin orden: " +
+            "fechaComprobante descendente); 400 si no son válidos. totalImporte y totalPendiente suman todo el " +
+            "conjunto filtrado, no la página, sin contar las anuladas. " +
             "Lista comprobantes de compra con filtros y paginado. idEmpresa (stage-tesoreria-por-" +
             "empresa, PR5) filtra por la empresa del punto de venta de la compra — usado por el " +
             "picker 'Vincular a compra' de Pagos para no ofrecer compras de otra empresa. origen " +
