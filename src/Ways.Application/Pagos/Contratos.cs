@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using Ways.Application.Compras;
+using Ways.Domain.Compras;
 using Ways.Domain.Pagos;
 
 namespace Ways.Application.Pagos;
@@ -83,7 +85,12 @@ public sealed record PaginaDePagos(IReadOnlyList<PagoListado> Items, int Total, 
 /// sigue abierto (la edición de un pago de caja de un turno cerrado recalcula su arqueo).
 /// <see cref="IdMovimientoPersonal"/> no nulo: el pago nació de un pago de personal y su edición, su baja y su
 /// vinculación a una compra responden 409 <c>gasto_de_pago_de_personal</c>.
-/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.</summary>
+/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.
+/// <see cref="Disponible"/> es lo que la pantalla rotula «Sin aplicar». <see cref="IdPersonal"/>/<see cref="NombrePersonal"/>: el
+/// empleado de un pago nacido de personal. <see cref="CantidadDeCompras"/> cuenta las compras distintas con una aplicación viva;
+/// <see cref="NumeroDeCompraAplicada"/> es el número externo de esa compra solo cuando es una única y lo tiene.
+/// <see cref="Conciliado"/>: la marca vigente de la empresa cubre la fecha con la que el pago cuenta para el libro, la misma
+/// regla que decide la edición, la baja y la desaplicación.</summary>
 public sealed record PagoDeAdministracionListado(
     int Id,
     DateTimeOffset Fecha,
@@ -108,7 +115,12 @@ public sealed record PagoDeAdministracionListado(
     IReadOnlyList<LineaDePagoListada> Lineas,
     decimal Aplicado = 0m,
     decimal? Disponible = null,
-    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null);
+    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
+    int? IdPersonal = null,
+    string? NombrePersonal = null,
+    int CantidadDeCompras = 0,
+    string? NumeroDeCompraAplicada = null,
+    bool Conciliado = false);
 
 /// <summary>Una aplicación viva de un pago a una compra, tal como la ve el historial de administración. El número es el
 /// externo de la compra (<c>null</c> si no lo tiene).</summary>
@@ -118,7 +130,37 @@ public sealed record AplicacionDePagoListada(
 /// <summary>Página de resultados de <c>GET /api/pagos/administracion</c> — mismo shape que
 /// <see cref="PaginaDePagos"/>.</summary>
 public sealed record PaginaDePagosDeAdministracion(
-    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio);
+    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio,
+    decimal TotalImporte = 0m, decimal TotalSinAplicar = 0m);
+
+/// <summary>Filtros de <c>GET /api/pagos/administracion</c>. <see cref="Concepto"/> es "contiene", sin distinguir mayúsculas.
+/// <see cref="IdPersonal"/> matchea el pago nacido de un movimiento de ese empleado; <see cref="IdMedioPago"/>, el pago con una
+/// línea viva de ese medio.</summary>
+public sealed record FiltrosDePagosDeAdministracion(
+    int? IdEmpresa = null,
+    int? IdPuntoVenta = null,
+    DateTimeOffset? Desde = null,
+    DateTimeOffset? Hasta = null,
+    CategoriaPago? Categoria = null,
+    OrigenFondosPago? OrigenFondos = null,
+    int? IdProveedor = null,
+    int? IdPersonal = null,
+    int? IdMedioPago = null,
+    string? Concepto = null);
+
+/// <summary>Columnas por las que <c>GET /api/pagos/administracion</c> acepta <c>orden</c>.</summary>
+public enum ColumnaDeOrdenDePagos
+{
+    Fecha,
+    Destinatario,
+    Categoria,
+    Concepto,
+    Medio,
+    Origen,
+    PuntoVenta,
+    Importe,
+    SinAplicar,
+}
 
 // ---- Vinculación posterior a una compra (stage-gasto-a-compra, PR4) ------------------------
 //
@@ -284,15 +326,19 @@ public sealed record SolicitudDeEdicionDePagoConLineas(
 /// (<c>409 compra_sin_saldo_pendiente</c>). <c>cerrarEnCero</c> (por defecto <c>false</c>) cierra a mano la diferencia entre el
 /// saldo y lo que paga el pedido (aplicaciones + líneas) si no supera la tolerancia de redondeo de la compra: lo que falta se
 /// perdona (la compra queda Pagada) y lo que sobra del pago nuevo se absorbe en vez de quedar a favor; pasada la tolerancia es
-/// <c>409 redondeo_excede_tolerancia</c> y no se escribe nada.</summary>
+/// <c>409 redondeo_excede_tolerancia</c> y no se escribe nada. <c>notasDeCredito</c> (0 a 20, cada nota una vez) consume crédito de
+/// notas de crédito confirmadas del mismo proveedor (<c>idNotaDeCredito</c> e <c>importe</c>) y baja el saldo de la compra antes
+/// que el pago nuevo, igual que un pago existente; cuenta como pedido (con <c>lineas</c> y <c>aplicaciones</c> vacías alcanza).</summary>
 public sealed record SolicitudDePagoDeCompraConLineas(
     DateOnly Fecha,
     IReadOnlyList<LineaDePago>? Lineas,
     string? Concepto,
     IReadOnlyList<AplicacionDePagoExistente>? Aplicaciones = null,
-    bool CerrarEnCero = false)
+    bool CerrarEnCero = false,
+    IReadOnlyList<AplicacionDeNotaDeCreditoExistente?>? NotasDeCredito = null)
 {
-    public ComandoDePagoDeCompraConAplicaciones AComando() => new(Fecha, Lineas, Concepto, Aplicaciones, CerrarEnCero);
+    public ComandoDePagoDeCompraConAplicaciones AComando() =>
+        new(Fecha, Lineas, Concepto, Aplicaciones, CerrarEnCero, NotasDeCredito);
 }
 
 /// <summary>Pago recién persistido del contrato nuevo: sin el medio ni el nombre de la cabecera, el reparto vive en
@@ -331,7 +377,8 @@ public sealed record ResultadoDePagoDeCompraConLineas(
     decimal SaldoPendiente,
     IReadOnlyList<AplicacionALaCompraListada> Aplicaciones,
     decimal? DisponibleDelPago,
-    decimal? Redondeo = null);
+    decimal? Redondeo = null,
+    IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);
 
 /// <summary>Una aplicación viva de un pago a la compra, tal como la devuelve el pago de una compra.</summary>
 public sealed record AplicacionALaCompraListada(int IdAplicacion, int IdPago, decimal Importe, DateTimeOffset Fecha);
@@ -343,7 +390,8 @@ public sealed record ResultadoDePagoDeCompraConAplicaciones(
     decimal SaldoPendiente,
     IReadOnlyList<AplicacionALaCompraListada> Aplicaciones,
     decimal? DisponibleDelPago,
-    decimal? Redondeo = null);
+    decimal? Redondeo = null,
+    IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);
 
 /// <summary>Un pago aplicado a una compra, como lo muestra <c>GET /api/compras/{id}/pagos</c>. <c>idAplicacion</c> + <c>idPago</c>
 /// alcanzan para desaplicar (<c>DELETE /api/pagos/{idPago}/aplicaciones/{idAplicacion}</c>). <c>origen</c> es «Tesorería»,

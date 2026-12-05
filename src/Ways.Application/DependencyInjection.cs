@@ -49,6 +49,7 @@ public static class DependencyInjection
 
         services.AddScoped<ServicioDeAutenticacion>();
         services.AddScoped<ServicioDeUsuarios>();
+        services.AddScoped<ServicioDePerfil>();
 
         // stage-desktop-pos: pairing/resolución de dispositivos de escritorio.
         services.AddScoped<ServicioDeDispositivos>();
@@ -135,6 +136,7 @@ public static class DependencyInjection
         services.AddScoped<ServicioDeRetiros>();
         services.AddScoped<ServicioDeResumenDeTurno>();
         services.AddScoped<VisibilidadDeTurnos>();
+        services.AddScoped<ServicioDeAplicacionesDeNotasDeCredito>();
         services.AddScoped<ServicioDePagos>();
 
         // stage-7-cuenta-corriente (Slice 2): pago a cuenta (RC) — reusa

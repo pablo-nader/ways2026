@@ -5,8 +5,10 @@ using Ways.Domain.CuentaCorriente;
 namespace Ways.Application.Compras;
 
 /// <summary>
-/// Lo pagado de cada compra: la suma de sus aplicaciones vivas (<c>aplicaciones_pago</c>, doc 10 §5). Una aplicación
-/// liberada (baja del pago o anulación de la compra) tiene <c>deleted_at</c> y el filtro global de baja lógica la excluye.
+/// Lo pagado de cada compra: la suma de sus aplicaciones vivas (<c>aplicaciones_pago</c>, doc 10 §5) más lo que le aplicaron
+/// las notas de crédito (<c>aplicaciones_nota_credito_compra</c>: una nota baja el saldo pendiente de una factura igual que
+/// un pago, sin mover plata). Una aplicación liberada (baja del pago, desaplicación o anulación de la compra o de la nota)
+/// tiene <c>deleted_at</c> y el filtro global de baja lógica la excluye.
 /// Ya no suma <c>pagos.id_comprobante_compra</c> ni los ajustes imputados: el único ajuste imputado a una compra es el
 /// contramovimiento de la anulación, y una anulada no se lee acá (su saldo pendiente es 0 por regla). Suma además lo
 /// perdonado por redondeo (E4): los movimientos <c>redondeo</c> con <c>id_comprobante_compra</c> llevan importe negativo,
@@ -39,7 +41,11 @@ public static class LectorDePagadoPorCompra
             .Select(grupo => new { IdComprobanteCompra = grupo.Key, Total = -grupo.Sum(m => m.Importe) })
             .ToDictionaryAsync(g => g.IdComprobanteCompra, g => g.Total, ct);
 
+        var aplicadoPorNotas = await LectorDeAplicacionesDeNotaDeCredito.LeerAplicadoALasFacturasAsync(db, idsCompras, ct);
+
         return idsCompras.Distinct().ToDictionary(
-            id => id, id => pagadoPorAplicaciones.GetValueOrDefault(id, 0m) + perdonadoPorRedondeo.GetValueOrDefault(id, 0m));
+            id => id,
+            id => pagadoPorAplicaciones.GetValueOrDefault(id, 0m) + aplicadoPorNotas.GetValueOrDefault(id, 0m)
+                + perdonadoPorRedondeo.GetValueOrDefault(id, 0m));
     }
 }
