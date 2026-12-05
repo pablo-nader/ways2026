@@ -187,7 +187,9 @@ public partial class ServicioDePagos
     ///
     /// update-404-first: el pago y la aplicación (que tiene que ser de ese pago y estar viva) responden 404 antes de
     /// cualquier otra cosa. Orden de locks: compra <c>FOR UPDATE</c> → pago <c>FOR UPDATE</c> → fila del proveedor (solo si
-    /// la compra tenía un redondeo vigente, que se revierte: perdonaba una diferencia que dependía de esta aplicación).
+    /// la compra tenía un redondeo vigente o el pago tenía uno propio). Se revierte el redondeo de la compra (perdonaba
+    /// una diferencia que dependía de esta aplicación) y todo el redondeo del lado del pago, igual que la edición y la
+    /// baja del pago: el disponible vuelve a ser importe menos lo aplicado.
     /// </summary>
     public async Task<PagoDeAdministracionListado> DesaplicarAsync(
         int idPago, int idAplicacion, CancellationToken ct = default)
