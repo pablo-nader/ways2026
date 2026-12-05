@@ -181,12 +181,25 @@ public static class PagosEndpoints
             CategoriaPago? categoria,
             OrigenFondosPago? origenFondos,
             int? idProveedor,
+            int? idPersonal,
+            int? idMedioPago,
+            string? concepto,
             int? pagina,
             int? tamanio,
+            string? orden,
+            string? direccion,
             CancellationToken ct) =>
             servicio.ListarDeAdministracionAsync(
-                idEmpresa, idPuntoVenta, desde, hasta, categoria, origenFondos, idProveedor,
-                pagina ?? 1, tamanio ?? 25, ct))
-        .WithSummary("Historial de gestión de pagos, con filtros amplios, nombres resueltos y líneas por medio.");
+                new FiltrosDePagosDeAdministracion(
+                    idEmpresa, idPuntoVenta, desde, hasta, categoria, origenFondos, idProveedor, idPersonal, idMedioPago,
+                    concepto),
+                pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
+        .WithSummary(
+            "Historial de gestión de pagos, con filtros amplios, nombres resueltos, líneas por medio y resumen de aplicaciones. " +
+            "idProveedor e idPersonal (el empleado de un pago de personal) filtran por destinatario, idMedioPago por una línea " +
+            "viva de ese medio y concepto por texto contenido, sin distinguir mayúsculas. orden (fecha, destinatario, categoria, " +
+            "concepto, medio, origen, puntoVenta, importe, sinAplicar) y direccion (ascendente, descendente) ordenan todo el " +
+            "conjunto filtrado antes de paginar (sin orden: fecha descendente); 400 si no son válidos. totalImporte y " +
+            "totalSinAplicar suman todo el conjunto filtrado, no la página; sinAplicar es el disponible de cada pago de proveedor.");
     }
 }

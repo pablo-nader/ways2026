@@ -1998,6 +1998,15 @@ export type PagoDeAdministracionListado = {
   /** Crédito del pago: lo que queda sin aplicar. `null` si no es un pago de proveedor (no se aplica a compras). */
   disponible?: number | null
   aplicaciones?: AplicacionDePagoListada[]
+  /** Empleado de un pago nacido de personal (`idMovimientoPersonal` no nulo); `null` en el resto. */
+  idPersonal?: number | null
+  nombrePersonal?: string | null
+  /** Compras distintas con una aplicación viva. */
+  cantidadDeCompras?: number
+  /** Número externo de la compra aplicada, solo cuando es una única y lo tiene. */
+  numeroDeCompraAplicada?: string | null
+  /** La marca de conciliación de la empresa cubre la fecha con la que el pago cuenta para el libro: no se edita, ni se da de baja, ni se desaplica. */
+  conciliado?: boolean
 }
 
 /** Una aplicación viva de un pago a una compra. `numeroCompra` es el número externo de la compra, si lo tiene. */
@@ -2046,6 +2055,10 @@ export type PaginaDePagosDeAdministracion = {
   total: number
   pagina: number
   tamanio: number
+  /** Suma del importe de TODO el conjunto filtrado, no solo de la página. */
+  totalImporte?: number
+  /** Suma de `disponible` ("sin aplicar") de todo el conjunto filtrado. */
+  totalSinAplicar?: number
 }
 
 // --- Cuentas de tesorería (lectura) — espejo de `Ways.Application.Caja.ContratosDeCuentasTesoreria`.

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
+using Ways.Application.Caja;
 using Ways.Domain.Caja;
 using Ways.Domain.Pagos;
 
@@ -61,14 +62,25 @@ internal static class ProyeccionesDePago
         var porPago = await LineasPorPagoAsync(db, ids, ct);
         var aplicaciones = await AplicacionesPorPagoAsync(db, ids, ct);
         var redondeos = await LectorDeDisponiblePorPago.LeerRedondeoAsync(db, ids, ct);
+        var personal = await PersonalPorPagoAsync(db, pagos, ct);
+        var conciliados = await ConciliadosAsync(db, pagos, ct);
 
         return pagos
             .Select(p =>
             {
                 var delPago = aplicaciones[p.Id].ToList();
                 var aplicado = delPago.Sum(a => a.Importe);
+                var compras = delPago.Select(a => a.IdComprobanteCompra).Distinct().ToList();
+                var tieneEmpleado = personal.TryGetValue(p.Id, out var delEmpleado);
                 return p with
                 {
+                    IdPersonal = tieneEmpleado ? delEmpleado.IdPersonal : null,
+                    NombrePersonal = tieneEmpleado ? delEmpleado.Nombre : null,
+                    CantidadDeCompras = compras.Count,
+                    NumeroDeCompraAplicada = compras.Count == 1
+                        ? delPago.First(a => a.IdComprobanteCompra == compras[0]).NumeroCompra
+                        : null,
+                    Conciliado = conciliados.Contains(p.Id),
                     Lineas = porPago[p.Id].ToList(),
                     Aplicado = aplicado,
                     // Solo un pago de proveedor tiene crédito; el resto (caja, personal) no se aplica a compras.
@@ -79,6 +91,65 @@ internal static class ProyeccionesDePago
                 };
             })
             .ToList();
+    }
+
+    /// <summary>El empleado de cada pago nacido de un pago de personal, en UNA lectura de los movimientos de la página; el nombre sale de
+    /// una subconsulta correlacionada, así que un empleado no visible deja el nombre en <c>null</c> sin tirar la fila.</summary>
+    private static async Task<Dictionary<int, (int IdPersonal, string? Nombre)>> PersonalPorPagoAsync(
+        IWaysDbContext db, IReadOnlyList<PagoDeAdministracionListado> pagos, CancellationToken ct)
+    {
+        var idsDeMovimientos = pagos.Where(p => p.IdMovimientoPersonal != null).Select(p => p.IdMovimientoPersonal!.Value).Distinct().ToList();
+        if (idsDeMovimientos.Count == 0)
+        {
+            return [];
+        }
+
+        var porMovimiento = await db.MovimientosPersonal
+            .Where(m => idsDeMovimientos.Contains(m.Id))
+            .Select(m => new
+            {
+                m.Id,
+                m.IdPersonal,
+                Nombre = db.Personal.Where(e => e.Id == m.IdPersonal).Select(e => e.Nombre).FirstOrDefault()
+            })
+            .ToDictionaryAsync(m => m.Id, ct);
+
+        return pagos
+            .Where(p => p.IdMovimientoPersonal is { } id && porMovimiento.ContainsKey(id))
+            .ToDictionary(
+                p => p.Id,
+                p => (porMovimiento[p.IdMovimientoPersonal!.Value].IdPersonal, porMovimiento[p.IdMovimientoPersonal!.Value].Nombre));
+    }
+
+    /// <summary>Ids de los pagos de la página que están conciliados: la marca vigente de su empresa (una lectura por empresa) es mayor o
+    /// igual a la fecha con la que el pago cuenta para el libro (la suya o, si es menor, la del cierre de su turno).</summary>
+    private static async Task<HashSet<int>> ConciliadosAsync(
+        IWaysDbContext db, IReadOnlyList<PagoDeAdministracionListado> pagos, CancellationToken ct)
+    {
+        var marcas = new Dictionary<int, DateTimeOffset?>();
+        foreach (var idEmpresa in pagos.Select(p => p.IdEmpresa).Distinct())
+        {
+            marcas[idEmpresa] = await GuardaDeConciliacion.LeerMarcaAsync(db, idEmpresa, ct);
+        }
+
+        if (marcas.Values.All(m => m is null))
+        {
+            return [];
+        }
+
+        var idsDeTurnos = pagos.Where(p => p.IdTurnoCaja != null).Select(p => p.IdTurnoCaja!.Value).Distinct().ToList();
+        var cierres = await db.TurnosCaja
+            .Where(t => idsDeTurnos.Contains(t.Id))
+            .Select(t => new { t.Id, t.FechaCierre })
+            .ToDictionaryAsync(t => t.Id, t => t.FechaCierre, ct);
+
+        return pagos
+            .Where(p => ReglasDeConciliacion.EstaCongelado(
+                ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(
+                    p.Fecha, p.IdTurnoCaja is { } t ? cierres.GetValueOrDefault(t) : null),
+                marcas[p.IdEmpresa]))
+            .Select(p => p.Id)
+            .ToHashSet();
     }
 
     /// <summary>Aplicaciones vivas de toda la página en UNA lectura; el número de la compra sale de una subquery
