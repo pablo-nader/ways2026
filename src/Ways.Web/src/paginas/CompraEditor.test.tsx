@@ -2568,7 +2568,12 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() =>
-      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/1', expect.objectContaining({ lineas: [], aplicaciones: [{ idPago: 70, importe: 300 }] })),
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/1', {
+        fecha: expect.any(String),
+        lineas: [],
+        concepto: null,
+        aplicaciones: [{ idPago: 70, importe: 300 }],
+      }),
     )
   })
 

@@ -391,6 +391,74 @@ describe('ModalDePagoDeCompra', () => {
       expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('cerrarEnCero')
     })
 
+    it('el tilde destildado al salir de la tolerancia no reaparece tildado al volver a entrar', async () => {
+      mockearMedios(undefined, [], 10)
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await esperarMedios()
+
+      await escribirLinea(usuario, '316,5')
+      await usuario.click(await screen.findByRole('checkbox', { name: /Cerrar en cero/ }))
+      expect(tilde()).toBeChecked()
+
+      const campo = screen.getByLabelText('Importe de la línea 1')
+      await usuario.clear(campo)
+      await usuario.type(campo, '200')
+      expect(tilde()).not.toBeInTheDocument()
+      await usuario.clear(campo)
+      await usuario.type(campo, '316,5')
+
+      expect(await screen.findByRole('checkbox', { name: /Cerrar en cero/ })).not.toBeChecked()
+    })
+
+    describe('con lo aplicado cubriendo el saldo no hay dinero nuevo', () => {
+      async function aplicarYAgregarUnMedio(usuario: ReturnType<typeof userEvent.setup>, aplicado: string) {
+        await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+        await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+        const aplicar = screen.getByLabelText('Importe a aplicar del pago #70')
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, aplicado)
+        await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+        const importe = screen.getByLabelText('Importe de la línea 1')
+        await usuario.clear(importe)
+        await usuario.type(importe, '10')
+      }
+
+      const MENSAJE = 'Con lo aplicado ya se cubre el saldo: quitá los medios o bajá lo aplicado.'
+
+      it.each([
+        ['dentro de la tolerancia', '420'],
+        ['más allá de la tolerancia', '820,01'],
+        ['justo en el saldo', '320'],
+      ])('aplicado %s más un medio: lo dice, no ofrece cerrar en cero ni crédito a cuenta y no llama al servidor', async (_caso, aplicado) => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 2000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await aplicarYAgregarUnMedio(usuario, aplicado)
+
+        expect(screen.getByText(MENSAJE)).toBeInTheDocument()
+        expect(tilde()).not.toBeInTheDocument()
+        expect(screen.queryByText(/a cuenta$/)).not.toBeInTheDocument()
+
+        await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+        expect(screen.getByRole('alert')).toHaveTextContent(MENSAJE)
+        expect(screen.getByRole('alert')).not.toHaveTextContent(/Cerrar en cero/)
+        expect(apiPostMock).not.toHaveBeenCalled()
+      })
+
+      it('al quitar el medio el mensaje desaparece y el pago aplicado dentro de la tolerancia vuelve a poder cerrarse en cero', async () => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 2000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await aplicarYAgregarUnMedio(usuario, '420')
+
+        await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
+
+        expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument()
+        expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben/ })).toBeInTheDocument()
+      })
+    })
+
     describe('aplicando pagos a cuenta por encima del saldo', () => {
       it('con «Cerrar en cero» tildado deja aplicar hasta la tolerancia, sin líneas, y manda cerrarEnCero', async () => {
         mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 1000 })], 500)
@@ -454,6 +522,70 @@ describe('ModalDePagoDeCompra', () => {
         expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben \$\s500,00\)/ })).toBeInTheDocument()
       })
     })
+  })
+
+  /** Los manejadores de un mismo render, tomados antes de que cualquier evento lo reemplace por uno más nuevo. */
+  function manejadoresDelRender(elemento: HTMLElement) {
+    const clave = Object.keys(elemento).find((k) => k.startsWith('__reactProps$'))!
+    return (elemento as unknown as Record<string, { onChange: (e: unknown) => void }>)[clave]
+  }
+
+  it('dos tildes de pagos despachados con la misma foto del render persisten los dos', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 }), pagoAplicable({ idPago: 71, disponible: 100 })])
+    montar()
+    const primero = manejadoresDelRender(await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    const segundo = manejadoresDelRender(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ }))
+
+    act(() => {
+      primero.onChange({ target: { checked: true } })
+      segundo.onChange({ target: { checked: true } })
+    })
+
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ })).toBeChecked()
+  })
+
+  it('dos ediciones de «A aplicar» con la misma foto del render persisten las dos', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 }), pagoAplicable({ idPago: 71, disponible: 100 })])
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    montar()
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ }))
+    const primero = manejadoresDelRender(screen.getByLabelText('Importe a aplicar del pago #70'))
+    const segundo = manejadoresDelRender(screen.getByLabelText('Importe a aplicar del pago #71'))
+
+    act(() => {
+      primero.onChange({ target: { value: '30' }, currentTarget: { value: '30' } })
+      segundo.onChange({ target: { value: '40' }, currentTarget: { value: '40' } })
+    })
+
+    expect(screen.getByLabelText('Importe a aplicar del pago #70')).toHaveValue('30,00')
+    expect(screen.getByLabelText('Importe a aplicar del pago #71')).toHaveValue('40,00')
+  })
+
+  it('el error se muestra abajo, pegado al pie con «Registrar pago», y se acerca a la vista', async () => {
+    mockearMedios()
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    montar()
+    await esperarMedios()
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    const alerta = await screen.findByRole('alert')
+    expect(screen.getByRole('status').compareDocumentPosition(alerta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(scrollIntoView).toHaveBeenCalled()
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it('la referencia sugiere «N.º de transferencia, cheque…»', async () => {
+    mockearMedios()
+    montar()
+    await esperarMedios()
+
+    expect(screen.getByLabelText('Referencia de la línea 1')).toHaveAttribute('placeholder', 'N.º de transferencia, cheque…')
   })
 
   it('una línea sin medio de pago se rechaza sin llamar al servidor', async () => {

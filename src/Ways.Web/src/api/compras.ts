@@ -665,6 +665,13 @@ export function sePuedeAjustarElRedondeo(
   return compra.estado === 'Confirmada' && compra.saldoPendiente > 0 && tolerancia !== null && compra.saldoPendiente <= tolerancia
 }
 
+export const MENSAJE_APLICADO_CUBRE_EL_SALDO = 'Con lo aplicado ya se cubre el saldo: quitá los medios o bajá lo aplicado.'
+
+/** El servidor no admite dinero nuevo cuando lo aplicado de pagos ya realizados llega o pasa el saldo. */
+export function aplicadoCubreElSaldo(saldoPendiente: number, totalAplicado: number): boolean {
+  return totalAplicado > 0 && redondearImporte(totalAplicado - saldoPendiente) >= 0
+}
+
 /** Valida el formulario con lo mismo que el servidor rechaza antes de escribir y, si pasa, arma la
  * `SolicitudDePagoDeCompra`: feedback instantáneo, nunca autoritativo. Las líneas pueden sumar más que el saldo (el
  * excedente queda a favor). Si hay pagos a aplicar, solo se descartan las líneas vacías (sin medio y sin importe): un
@@ -691,6 +698,7 @@ export function prepararPagoDeCompra(
   }
   if (aplicaciones.some((a) => !(a.importe > 0))) return { error: 'El importe de cada pago a aplicar tiene que ser mayor a 0.' }
   const totalAplicado = redondearImporte(aplicaciones.reduce((suma, a) => suma + a.importe, 0))
+  if (hayDineroNuevo && aplicadoCubreElSaldo(saldoPendiente, totalAplicado)) return { error: MENSAJE_APLICADO_CUBRE_EL_SALDO }
   const excede = redondearImporte(totalAplicado - saldoPendiente)
   if (excede > 0) {
     if (tolerancia === null) return { error: 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.' }

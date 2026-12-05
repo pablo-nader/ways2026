@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { clienteDeCatalogo } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import {
+  aplicadoCubreElSaldo,
   clienteDeCompras,
   diferenciaDelPago,
   fechaDeHoyParaPago,
+  MENSAJE_APLICADO_CUBRE_EL_SALDO,
   pagosAplicablesVisibles,
   prepararPagoDeCompra,
   sePuedeCerrarEnCero,
@@ -29,6 +31,8 @@ import {
 } from './reglasDelPagoDeCompra'
 
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
+
+const PLACEHOLDER_DE_LA_REFERENCIA = 'N.º de transferencia, cheque…'
 
 const ROTULOS_DE_LAS_LINEAS = { medio: 'Medio', importe: 'Importe', referencia: 'Referencia' }
 
@@ -106,6 +110,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const pagandoRef = useRef(false)
   const [error, setError] = useState('')
   const vigenteRef = useRef(true)
+  const alertaRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     vigenteRef.current = true
@@ -175,8 +180,28 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const ingresado = totalDeLineasDePago(lineasNuevas)
   const excedente = lineasNuevas.some((l) => l.idMedioPago !== '') ? Math.max(0, ingresado - restante) : 0
   const diferencia = diferenciaDelPago(saldoPendiente, totalAplicado, ingresado)
-  const puedeCerrarEnCero = sePuedeCerrarEnCero(diferencia, tolerancia)
+  // El servidor rechaza dinero nuevo cuando lo aplicado ya llega al saldo: no se ofrece cerrar en cero ni crédito a cuenta.
+  const dineroNuevoSinSaldo =
+    aplicadoCubreElSaldo(saldoPendiente, totalAplicado) && lineasNuevas.some((l) => l.idMedioPago !== '' && (l.importe ?? 0) > 0)
+  const puedeCerrarEnCero = !dineroNuevoSinSaldo && sePuedeCerrarEnCero(diferencia, tolerancia)
   const cierraEnCero = cerrarEnCero && puedeCerrarEnCero
+
+  // Si el tilde se oculta, se destilda: no reaparece tildado cuando la diferencia vuelve a entrar en la tolerancia.
+  useEffect(() => {
+    if (!puedeCerrarEnCero) setCerrarEnCero(false)
+  }, [puedeCerrarEnCero])
+
+  // Con la compra sin nada aplicado el pago necesita al menos un medio: si se habían quitado todos, vuelve la línea precargada.
+  const necesitaLineaPrecargada = totalAplicado === 0 && lineas.length === 0
+  useEffect(() => {
+    if (!necesitaLineaPrecargada) return
+    setLineas([lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, null)])
+    setImporteTocado(false)
+  }, [necesitaLineaPrecargada])
+
+  useEffect(() => {
+    if (error) alertaRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   function cambiarLineas(reductor: (prev: LineaDePagoEditable[]) => LineaDePagoEditable[]) {
     const despues = reductor(lineasVigentes)
@@ -186,23 +211,13 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     setLineas(despues)
   }
 
-  function cambiarSeleccion(nueva: SeleccionDePagos) {
-    setSeleccion(nueva)
-    // Sin nada aplicado el pago necesita al menos un medio: si se habían quitado todos, vuelve la línea precargada.
-    if (totalAplicadoDe(nueva) === 0 && lineas.length === 0) {
-      setLineas([lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, null)])
-      setImporteTocado(false)
-    }
-  }
-
   function alternarPago(pago: PagoAplicable, marcado: boolean) {
-    const resto = { ...seleccion }
-    delete resto[pago.idPago]
-    if (!marcado) {
-      cambiarSeleccion(resto)
-      return
-    }
-    cambiarSeleccion({ ...resto, [pago.idPago]: importeSugeridoAAplicar(pago.disponible, saldoPendiente, totalAplicadoDe(resto)) })
+    setSeleccion((prev) => {
+      const resto = { ...prev }
+      delete resto[pago.idPago]
+      if (!marcado) return resto
+      return { ...resto, [pago.idPago]: importeSugeridoAAplicar(pago.disponible, saldoPendiente, totalAplicadoDe(resto)) }
+    })
   }
 
   async function pagar() {
@@ -259,11 +274,6 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   return (
     <Modal titulo={`Pagar compra ${etiquetaDeLaCompra}`} tamano="xl" desplazable ocupado={pagando} pie={pie} onCerrar={onCerrar}>
       <fieldset disabled={pagando} className="border-0 p-0 m-0 d-flex flex-column gap-3">
-        {(error || errorMedios) && (
-          <div role="alert" className="alert alert-danger py-2 px-3 m-0 fw-semibold">
-            {error || errorMedios}
-          </div>
-        )}
         <div className="row g-2 m-0">
           <Dato rotulo="Total" valor={importeOGuion(totalDeLaCompra)} />
           <Dato rotulo="Ya pagado" valor={importeOGuion(yaPagado)} />
@@ -367,7 +377,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
                             className="form-control form-control-sm"
                             valor={marcado ? seleccion[pago.idPago] : null}
                             disabled={!marcado}
-                            onChange={(importe) => cambiarSeleccion({ ...seleccion, [pago.idPago]: importe })}
+                            onChange={(importe) => setSeleccion((prev) => ({ ...prev, [pago.idPago]: importe }))}
                           />
                         </td>
                       </tr>
@@ -395,6 +405,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
             motivoDelMinimo="Sin pagos aplicados, tiene que quedar al menos un medio"
             rotulos={ROTULOS_DE_LAS_LINEAS}
             sinResumen
+            placeholderDeReferencia={PLACEHOLDER_DE_LA_REFERENCIA}
           />
         </section>
 
@@ -412,7 +423,9 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
           </span>
         </div>
 
-        {excedente > 0 && !cierraEnCero && (
+        {dineroNuevoSinSaldo && <div className="small text-danger">{MENSAJE_APLICADO_CUBRE_EL_SALDO}</div>}
+
+        {excedente > 0 && !cierraEnCero && !dineroNuevoSinSaldo && (
           <div className="small text-info">Quedan {formatearImporte(excedente, { simbolo: true })} a cuenta</div>
         )}
 
@@ -431,6 +444,11 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
           </div>
         )}
 
+        {(error || errorMedios) && (
+          <div ref={alertaRef} role="alert" className="alert alert-danger py-2 px-3 m-0 fw-semibold">
+            {error || errorMedios}
+          </div>
+        )}
       </fieldset>
     </Modal>
   )

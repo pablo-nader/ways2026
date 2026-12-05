@@ -33,6 +33,8 @@ type Props = {
   rotulos?: { medio: string; importe: string; referencia: string }
   /** Oculta el «Total» y lo que falta o sobra: lo muestra quien monta el editor en su propio resumen. */
   sinResumen?: boolean
+  /** Texto de ayuda del campo de referencia; sin él el campo no lleva placeholder. */
+  placeholderDeReferencia?: string
 }
 
 const ROTULOS_POR_DEFECTO = { medio: 'Medio de pago', importe: 'Importe', referencia: 'Referencia (opcional)' }
@@ -58,6 +60,7 @@ export function EditorDeLineasDePago({
   motivoDelMinimo,
   rotulos = ROTULOS_POR_DEFECTO,
   sinResumen = false,
+  placeholderDeReferencia,
 }: Props) {
   const total = totalDeLineasDePago(lineas)
   const diferencia = objetivo === null ? null : diferenciaContraObjetivo(objetivo, lineas)
@@ -144,6 +147,7 @@ export function EditorDeLineasDePago({
                   aria-label={`Referencia de la línea ${numero}`}
                   className="form-control"
                   maxLength={MAXIMO_DE_REFERENCIA_DE_LINEA}
+                  placeholder={placeholderDeReferencia}
                   value={linea.referencia}
                   onChange={(e) => onCambio((prev) => cambiarLineaDePago(prev, linea.clave, { referencia: e.target.value }))}
                 />
