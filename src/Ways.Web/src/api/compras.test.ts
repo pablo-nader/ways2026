@@ -12,6 +12,8 @@ import {
   filtrosDeComprasVacios,
   lineaDeCompraVacia,
   lineaFormularioACalculo,
+  ORDEN_POR_DEFECTO_DE_COMPRAS,
+  siguienteOrdenDeCompras,
   type LineaDeCalculo,
   type LineaDeCompraFormulario,
 } from './compras'
@@ -318,8 +320,8 @@ describe('construirQueryDeCompras — filtros de la grilla', () => {
 })
 
 describe('etiquetas del estado de pago de la lista', () => {
-  it('Pagada se muestra Pagado en verde y Pendiente en ámbar, con textos distintos', () => {
-    expect(etiquetaDeEstadoPagoDeLista('Pagada')).toBe('Pagado')
+  it('Pagada se muestra Pagada en verde y Pendiente en ámbar, con textos distintos', () => {
+    expect(etiquetaDeEstadoPagoDeLista('Pagada')).toBe('Pagada')
     expect(etiquetaDeEstadoPagoDeLista('Pendiente')).toBe('Pendiente')
     expect(claseDeBadgeDeEstadoPagoDeLista('Pagada')).toBe('text-bg-success')
     expect(claseDeBadgeDeEstadoPagoDeLista('Pendiente')).toBe('text-bg-warning')
@@ -361,5 +363,34 @@ describe('construirQueryDeDuplicados', () => {
 
     expect(query.startsWith('?')).toBe(true)
     expect(new URLSearchParams(query).get('numeroExterno')).toBe('Rem 3/12&5')
+  })
+})
+
+describe('orden de la lista de compras', () => {
+  it('el orden por defecto es Fecha descendente y viaja explícito en el query', () => {
+    expect(ORDEN_POR_DEFECTO_DE_COMPRAS).toEqual({ columna: 'fechaComprobante', direccion: 'descendente' })
+
+    const params = new URLSearchParams(construirQueryDeCompras(filtrosDeComprasVacios(), ORDEN_POR_DEFECTO_DE_COMPRAS))
+
+    expect(params.get('orden')).toBe('fechaComprobante')
+    expect(params.get('direccion')).toBe('descendente')
+  })
+
+  it('una columna nueva parte ascendente, pasa a descendente y vuelve a Fecha descendente', () => {
+    const asc = siguienteOrdenDeCompras(ORDEN_POR_DEFECTO_DE_COMPRAS, 'pendiente')
+    expect(asc).toEqual({ columna: 'pendiente', direccion: 'ascendente' })
+    const desc = siguienteOrdenDeCompras(asc, 'pendiente')
+    expect(desc).toEqual({ columna: 'pendiente', direccion: 'descendente' })
+    expect(siguienteOrdenDeCompras(desc, 'pendiente')).toEqual(ORDEN_POR_DEFECTO_DE_COMPRAS)
+  })
+
+  it('Fecha, que ya parte descendente, alterna entre las dos direcciones', () => {
+    const asc = siguienteOrdenDeCompras(ORDEN_POR_DEFECTO_DE_COMPRAS, 'fechaComprobante')
+    expect(asc).toEqual({ columna: 'fechaComprobante', direccion: 'ascendente' })
+    expect(siguienteOrdenDeCompras(asc, 'fechaComprobante')).toEqual(ORDEN_POR_DEFECTO_DE_COMPRAS)
+  })
+
+  it('sin orden previo cualquier columna parte ascendente', () => {
+    expect(siguienteOrdenDeCompras(null, 'total')).toEqual({ columna: 'total', direccion: 'ascendente' })
   })
 })

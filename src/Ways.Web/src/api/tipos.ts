@@ -2851,6 +2851,11 @@ export type CompraListada = {
   fechaComprobante: string | null
   /** `null` si la compra no está confirmada; una parcial cuenta como `Pendiente`. */
   estadoPago: 'Pagada' | 'Pendiente' | null
+  /** Aplicaciones vivas de pagos a la compra (las que lista `GET /api/compras/{id}/pagos`); no cuenta lo perdonado por redondeo. */
+  cantidadDePagos: number
+  importePagado: number
+  /** `true` si alguna línea es de artículo (las de concepto no mueven stock). */
+  tieneArticulos: boolean
 }
 
 /** Fila de `GET /api/compras/duplicados` (espejo de `CompraDuplicada`): una compra no anulada del mismo

@@ -37,8 +37,6 @@ public class ServicioDeUsuarios(
     ServicioDeAuditoria auditoria,
     InspectorDeUso inspector)
 {
-    private const int LargoMinimoPassword = 8;
-
     /// <summary>
     /// Primera clave del <c>pg_advisory_xact_lock</c> cuando el SUJETO es una cuenta de plataforma
     /// (<c>IdTenant</c> en <c>null</c>): <c>pg_advisory_xact_lock</c> no admite <c>NULL</c>, así que
@@ -731,68 +729,12 @@ public class ServicioDeUsuarios(
         }
     }
 
-    private async Task ExigirDisponibilidadAsync(
-        string usuario, string mail, int? idTenantScope, int? excluirId, CancellationToken ct)
-    {
-        // `usuario` es único por tenant, no global (doc 09, ADR-7): dos tenants pueden
-        // tener cada uno un "admin" sin choque. La agrupación de plataforma
-        // (`id_tenant IS NULL`) es un tenant más a este efecto — `NULLS NOT DISTINCT` en el
-        // índice hace que este `== idTenantScope` con `idTenantScope: null` también
-        // funcione una vez que exista la columna (gate #2 pendiente).
-        // citext: la comparación ya es case-insensitive en el motor.
-        var tomadoUsuario = await db.Usuarios.AnyAsync(
-            u => u.NombreUsuario == usuario && u.IdTenant == idTenantScope && u.Id != excluirId, ct);
+    private Task ExigirDisponibilidadAsync(
+        string usuario, string mail, int? idTenantScope, int? excluirId, CancellationToken ct) =>
+        ReglasDeCuenta.ExigirDisponibilidadAsync(db, dbPlataforma, usuario, mail, idTenantScope, excluirId, ct);
 
-        if (tomadoUsuario)
-        {
-            throw ErrorDominio.Conflicto("usuario_duplicado", $"El usuario '{usuario}' ya existe.");
-        }
+    private static string Normalizar(string? valor, string campo, int largoMaximo) =>
+        ReglasDeCuenta.Normalizar(valor, campo, largoMaximo);
 
-        // A diferencia de `usuario`, el mail es único GLOBAL, no por tenant (`ux_usuarios_mail`
-        // no lleva id_tenant). `IgnoreQueryFilters(["Tenant"])` NO alcanza acá: solo apaga el
-        // filtro de EF, pero la policy `usuarios_tenant` de RLS sigue activa por debajo bajo
-        // `app.acceso='tenant'` y le sigue ocultando a un actor de tenant las filas de otro
-        // tenant (judgment-day, batch 9, ronda 2) — con eso, la colisión cross-tenant nunca la
-        // atrapaba este chequeo, siempre reventaba recién en el `SaveChangesAsync` (23505),
-        // que el backstop de `ManejadorDeErrores` traduce igual, pero sin pasar por acá. Por
-        // eso el chequeo de mail corre contra `dbPlataforma` (el mismo patrón que el chequeo
-        // de suspensión de tenant en `ServicioDeAutenticacion`): esa conexión abre en modo
-        // plataforma, así que RLS la deja ver cualquier tenant.
-        var tomadoMail = await dbPlataforma.Usuarios.AnyAsync(
-            u => u.Mail == mail && u.Id != excluirId, ct);
-
-        if (tomadoMail)
-        {
-            throw ErrorDominio.Conflicto("mail_duplicado", $"El mail '{mail}' ya está en uso.");
-        }
-    }
-
-    private static string Normalizar(string? valor, string campo, int largoMaximo)
-    {
-        var limpio = valor?.Trim() ?? string.Empty;
-
-        if (limpio.Length == 0)
-        {
-            throw new ErrorDominio($"{campo}_requerido", $"El campo {campo} es obligatorio.", 400);
-        }
-
-        if (limpio.Length > largoMaximo)
-        {
-            throw new ErrorDominio(
-                $"{campo}_muy_largo",
-                $"El campo {campo} no puede superar los {largoMaximo} caracteres.", 400);
-        }
-
-        return limpio;
-    }
-
-    private static void ValidarPassword(string? password)
-    {
-        if (string.IsNullOrWhiteSpace(password) || password.Length < LargoMinimoPassword)
-        {
-            throw new ErrorDominio(
-                "password_debil",
-                $"La contraseña debe tener al menos {LargoMinimoPassword} caracteres.", 400);
-        }
-    }
+    private static void ValidarPassword(string? password) => ReglasDeCuenta.ValidarPassword(password);
 }
