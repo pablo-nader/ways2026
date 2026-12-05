@@ -63,6 +63,11 @@ describe('agregar / quitar / cambiar líneas', () => {
     expect(quitarLineaDePago([linea()], 1)).toHaveLength(1)
   })
 
+  it('con minimo 0 se quita hasta la última, pero no más allá del mínimo pedido', () => {
+    expect(quitarLineaDePago([linea()], 1, 0)).toEqual([])
+    expect(quitarLineaDePago([linea({ clave: 1 }), linea({ clave: 2 })], 1, 2)).toHaveLength(2)
+  })
+
   it('cambiar toca solo la línea de la clave y no muta la original', () => {
     const original = [linea({ clave: 1 }), linea({ clave: 2, importe: 5 })]
     const cambiadas = cambiarLineaDePago(original, 2, { importe: 80, referencia: 'R' })

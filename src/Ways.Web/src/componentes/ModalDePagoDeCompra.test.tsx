@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ModalDePagoDeCompra } from './ModalDePagoDeCompra'
@@ -81,11 +81,14 @@ function mockearMedios(
   medios: MedioPagoListado[] = [efectivo, cuentaCorriente, transferencia],
   aplicables: PagoAplicable[] = [],
   toleranciaRedondeo?: number,
+  extra: { total?: number; pagado?: number; conceptoPorDefecto?: string } = {},
 ) {
   apiGetMock.mockImplementation((ruta: string) => {
     if (ruta === '/catalogos/medios-pago') return Promise.resolve(medios)
     if (ruta === '/compras/9/pagos-aplicables') {
-      return Promise.resolve(toleranciaRedondeo === undefined ? { pagos: aplicables } : { pagos: aplicables, toleranciaRedondeo })
+      return Promise.resolve(
+        toleranciaRedondeo === undefined ? { pagos: aplicables, ...extra } : { pagos: aplicables, toleranciaRedondeo, ...extra },
+      )
     }
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
@@ -134,7 +137,72 @@ describe('ModalDePagoDeCompra', () => {
     expect(screen.getByLabelText('Fecha').closest('.position-relative')!.querySelector('input[type="date"]')).toHaveAttribute('max', '2026-10-03')
     expect(screen.getByRole('option', { name: 'Transferencia' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Cuenta corriente' })).not.toBeInTheDocument()
-    expect(screen.getByText(/Saldo pendiente de la compra: \$\s320,00/)).toBeInTheDocument()
+    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent(/\$\s320,00/)
+  })
+
+  it('resume Total, Ya pagado y Saldo pendiente, y usa el concepto por defecto como placeholder sin leyenda', async () => {
+    mockearMedios(undefined, [], undefined, { total: 1000, pagado: 680, conceptoPorDefecto: 'Pago Factura A 0001-00000009' })
+    montar()
+    await esperarMedios()
+
+    await waitFor(() => expect(screen.getByText('Total').nextElementSibling).toHaveTextContent(/\$\s1\.000,00/))
+    expect(screen.getByText('Ya pagado').nextElementSibling).toHaveTextContent(/\$\s680,00/)
+    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent(/\$\s320,00/)
+    expect(screen.getByLabelText('Concepto (opcional)')).toHaveAttribute('placeholder', 'Pago Factura A 0001-00000009')
+    expect(screen.queryByText(/Si queda vacío/)).not.toBeInTheDocument()
+  })
+
+  it('sin lectura del total y lo pagado los muestra con un guion', async () => {
+    mockearMedios()
+    montar()
+    await esperarMedios()
+
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByText('Ya pagado').nextElementSibling).toHaveTextContent('—')
+  })
+
+  it('rotula las columnas de las líneas Medio, Importe y Referencia, sin «(opcional)»', async () => {
+    mockearMedios()
+    montar()
+    await esperarMedios()
+
+    const linea = screen.getByRole('group', { name: 'Línea 1' })
+    expect(within(linea).getByText('Medio')).toBeInTheDocument()
+    expect(within(linea).getByText('Importe')).toBeInTheDocument()
+    expect(within(linea).getByText('Referencia')).toBeInTheDocument()
+    expect(screen.queryByText(/\(opcional\)/, { selector: 'div' })).not.toBeInTheDocument()
+  })
+
+  it('la sección de pagos ya realizados está siempre y, sin pagos a cuenta, dice que no hay', async () => {
+    mockearMedios()
+    montar()
+    await esperarMedios()
+
+    expect(screen.getByRole('heading', { name: 'Pagos ya realizados para aplicar' })).toBeInTheDocument()
+    expect(await screen.findByText('No hay pagos a cuenta de este proveedor.')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Incluir pagos sin proveedor' })).not.toBeInTheDocument()
+  })
+
+  it('la tabla de pagos a cuenta tiene las columnas Usar, Pago, Fecha, Concepto, Disponible y A aplicar', async () => {
+    mockearMedios(undefined, [pagoAplicable()])
+    montar()
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+    const nombres = screen.getAllByRole('columnheader').map((c) => c.textContent)
+    expect(nombres).toEqual(['Usar', 'Pago', 'Fecha', 'Concepto', 'Disponible', 'A aplicar'])
+    expect(screen.queryByText('No hay pagos a cuenta de este proveedor.')).not.toBeInTheDocument()
+  })
+
+  it('con pagos solo sin proveedor oculta la tabla, dice que no hay y ofrece incluirlos', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 71, idProveedor: null, concepto: 'Gasto del turno' })])
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    montar()
+
+    expect(await screen.findByText('No hay pagos a cuenta de este proveedor.')).toBeInTheDocument()
+    await usuario.click(screen.getByRole('checkbox', { name: 'Incluir pagos sin proveedor' }))
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ })).toBeInTheDocument()
+    expect(screen.getByText('sin proveedor')).toBeInTheDocument()
+    expect(screen.queryByText('No hay pagos a cuenta de este proveedor.')).not.toBeInTheDocument()
   })
 
   it('registra el pago con los datos del formulario y avisa una sola vez', async () => {
@@ -201,7 +269,7 @@ describe('ModalDePagoDeCompra', () => {
     await usuario.selectOptions(screen.getByLabelText('Medio de la línea 2'), 'Transferencia')
     await usuario.type(screen.getByLabelText('Importe de la línea 2'), '10')
     expect(screen.getByText(/Quedan \$\s10,00 a cuenta/)).toBeInTheDocument()
-    expect(screen.queryByText(/Sobra/)).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Sobra \$\s10,00$/)
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
@@ -223,25 +291,28 @@ describe('ModalDePagoDeCompra', () => {
       await usuario.type(campo, importe)
     }
 
+    const tilde = () => screen.queryByRole('checkbox', { name: /Cerrar en cero/ })
+
     it('no ofrece el tilde si el servidor no informó la tolerancia', async () => {
       mockearMedios()
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       montar()
       await esperarMedios()
+      await escribirLinea(usuario, '316,5')
 
-      expect(screen.queryByLabelText('Cerrar en cero')).not.toBeInTheDocument()
+      expect(tilde()).not.toBeInTheDocument()
     })
 
-    it('el tilde arranca deshabilitado mientras no haya diferencia', async () => {
+    it('no se ofrece mientras no haya diferencia', async () => {
       mockearMedios(undefined, [], 500)
       montar()
       await esperarMedios()
 
-      const tilde = await screen.findByLabelText('Cerrar en cero')
-      expect(tilde).toBeDisabled()
-      expect(screen.getByText(/Disponible cuando falta o sobra hasta \$\s500,00/)).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sin diferencia'))
+      expect(tilde()).not.toBeInTheDocument()
     })
 
-    it('pagando de menos dentro de la tolerancia se habilita y manda cerrarEnCero', async () => {
+    it('pagando de menos dentro de la tolerancia se ofrece en una línea, con «Se perdonan», y manda cerrarEnCero', async () => {
       mockearMedios(undefined, [], 500)
       apiPostMock.mockResolvedValue(resultado({ redondeo: 3.5 }))
       const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -249,10 +320,9 @@ describe('ModalDePagoDeCompra', () => {
       await esperarMedios()
 
       await escribirLinea(usuario, '316,5')
-      const tilde = await screen.findByLabelText('Cerrar en cero')
-      expect(tilde).toBeEnabled()
-      expect(screen.getByText(/Se perdonan \$\s3,50 y la compra queda paga/)).toBeInTheDocument()
-      await usuario.click(tilde)
+      const casilla = await screen.findByRole('checkbox', { name: /Cerrar en cero/ })
+      expect(casilla).toHaveAccessibleName(/^Cerrar en cero \(Se perdonan \$\s3,50\)$/)
+      await usuario.click(casilla)
       await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
       await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
@@ -264,20 +334,43 @@ describe('ModalDePagoDeCompra', () => {
       })
     })
 
-    it('pagando de más dentro de la tolerancia dice que se absorbe y no anuncia crédito a favor', async () => {
+    it('pagando de más dentro de la tolerancia dice «Se absorben» y no anuncia crédito a favor', async () => {
       mockearMedios(undefined, [], 500)
       const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       montar()
       await esperarMedios()
 
       await escribirLinea(usuario, '389,75')
-      await usuario.click(await screen.findByLabelText('Cerrar en cero'))
+      const casilla = await screen.findByRole('checkbox', { name: /Cerrar en cero/ })
+      expect(casilla).toHaveAccessibleName(/\(Se absorben \$\s69,75\)$/)
+      await usuario.click(casilla)
 
-      expect(screen.getByText(/Se absorben \$\s69,75 del pago: no queda nada a favor/)).toBeInTheDocument()
       expect(screen.queryByText(/a cuenta$/)).not.toBeInTheDocument()
     })
 
-    it('pasada la tolerancia el tilde se deshabilita aunque estuviera marcado y no viaja', async () => {
+    it('se ofrece justo en la tolerancia y deja de ofrecerse un centavo más allá', async () => {
+      mockearMedios(undefined, [], 10)
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await esperarMedios()
+
+      await escribirLinea(usuario, '310')
+      expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se perdonan \$\s10,00\)/ })).toBeInTheDocument()
+
+      const campo = screen.getByLabelText('Importe de la línea 1')
+      await usuario.clear(campo)
+      await usuario.type(campo, '309,99')
+      expect(tilde()).not.toBeInTheDocument()
+
+      await usuario.clear(campo)
+      await usuario.type(campo, '330')
+      expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben \$\s10,00\)/ })).toBeInTheDocument()
+      await usuario.clear(campo)
+      await usuario.type(campo, '330,01')
+      expect(tilde()).not.toBeInTheDocument()
+    })
+
+    it('pasada la tolerancia el tilde desaparece aunque estuviera marcado y no viaja', async () => {
       mockearMedios(undefined, [], 10)
       apiPostMock.mockResolvedValue(resultado())
       const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -285,19 +378,214 @@ describe('ModalDePagoDeCompra', () => {
       await esperarMedios()
 
       await escribirLinea(usuario, '316,5')
-      await usuario.click(await screen.findByLabelText('Cerrar en cero'))
-      expect(screen.getByLabelText('Cerrar en cero')).toBeChecked()
+      await usuario.click(await screen.findByRole('checkbox', { name: /Cerrar en cero/ }))
+      expect(tilde()).toBeChecked()
 
       const campo = screen.getByLabelText('Importe de la línea 1')
       await usuario.clear(campo)
       await usuario.type(campo, '200')
-      expect(screen.getByLabelText('Cerrar en cero')).toBeDisabled()
-      expect(screen.getByLabelText('Cerrar en cero')).not.toBeChecked()
+      expect(tilde()).not.toBeInTheDocument()
 
       await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
       await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
       expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('cerrarEnCero')
     })
+
+    it('el tilde destildado al salir de la tolerancia no reaparece tildado al volver a entrar', async () => {
+      mockearMedios(undefined, [], 10)
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await esperarMedios()
+
+      await escribirLinea(usuario, '316,5')
+      await usuario.click(await screen.findByRole('checkbox', { name: /Cerrar en cero/ }))
+      expect(tilde()).toBeChecked()
+
+      const campo = screen.getByLabelText('Importe de la línea 1')
+      await usuario.clear(campo)
+      await usuario.type(campo, '200')
+      expect(tilde()).not.toBeInTheDocument()
+      await usuario.clear(campo)
+      await usuario.type(campo, '316,5')
+
+      expect(await screen.findByRole('checkbox', { name: /Cerrar en cero/ })).not.toBeChecked()
+    })
+
+    describe('con lo aplicado cubriendo el saldo no hay dinero nuevo', () => {
+      async function aplicarYAgregarUnMedio(usuario: ReturnType<typeof userEvent.setup>, aplicado: string) {
+        await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+        await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+        const aplicar = screen.getByLabelText('Importe a aplicar del pago #70')
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, aplicado)
+        await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+        const importe = screen.getByLabelText('Importe de la línea 1')
+        await usuario.clear(importe)
+        await usuario.type(importe, '10')
+      }
+
+      const MENSAJE = 'Con lo aplicado ya se cubre el saldo: quitá los medios o bajá lo aplicado.'
+
+      it.each([
+        ['dentro de la tolerancia', '420'],
+        ['más allá de la tolerancia', '820,01'],
+        ['justo en el saldo', '320'],
+      ])('aplicado %s más un medio: lo dice, no ofrece cerrar en cero ni crédito a cuenta y no llama al servidor', async (_caso, aplicado) => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 2000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await aplicarYAgregarUnMedio(usuario, aplicado)
+
+        expect(screen.getByText(MENSAJE)).toBeInTheDocument()
+        expect(tilde()).not.toBeInTheDocument()
+        expect(screen.queryByText(/a cuenta$/)).not.toBeInTheDocument()
+
+        await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+        expect(screen.getByRole('alert')).toHaveTextContent(MENSAJE)
+        expect(screen.getByRole('alert')).not.toHaveTextContent(/Cerrar en cero/)
+        expect(apiPostMock).not.toHaveBeenCalled()
+      })
+
+      it('al quitar el medio el mensaje desaparece y el pago aplicado dentro de la tolerancia vuelve a poder cerrarse en cero', async () => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 2000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await aplicarYAgregarUnMedio(usuario, '420')
+
+        await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
+
+        expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument()
+        expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben/ })).toBeInTheDocument()
+      })
+    })
+
+    describe('aplicando pagos a cuenta por encima del saldo', () => {
+      it('con «Cerrar en cero» tildado deja aplicar hasta la tolerancia, sin líneas, y manda cerrarEnCero', async () => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 1000 })], 500)
+        apiPostMock.mockResolvedValue(resultado({ pago: null, disponibleDelPago: null, redondeo: -100 }))
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        const { onPagado } = montar()
+        await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+        await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+        const aplicar = screen.getByLabelText('Importe a aplicar del pago #70')
+        expect(aplicar).toHaveValue('320,00')
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, '420')
+        await usuario.click(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben \$\s100,00\)/ }))
+        await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+        await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
+        expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/9', {
+          fecha: '2026-10-03',
+          lineas: [],
+          concepto: null,
+          aplicaciones: [{ idPago: 70, importe: 420 }],
+          cerrarEnCero: true,
+        })
+      })
+
+      it('sin el tilde lo rechaza sin llamar al servidor y dice cómo seguir', async () => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 1000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+        await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+        const aplicar = screen.getByLabelText('Importe a aplicar del pago #70')
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, '420')
+        await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Lo aplicado supera el saldo pendiente: tildá "Cerrar en cero" o bajá el importe a aplicar.')
+        expect(apiPostMock).not.toHaveBeenCalled()
+      })
+
+      it('un centavo más allá de la tolerancia lo rechaza aunque esté tildado', async () => {
+        mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 2000 })], 500)
+        const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+        montar()
+        await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+        await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+        const aplicar = screen.getByLabelText('Importe a aplicar del pago #70')
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, '820,01')
+        expect(tilde()).not.toBeInTheDocument()
+        await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+        expect(screen.getByRole('alert')).toHaveTextContent(/supera el saldo pendiente en más de \$\s500,00 de tolerancia/)
+        expect(apiPostMock).not.toHaveBeenCalled()
+
+        await usuario.clear(aplicar)
+        await usuario.type(aplicar, '820')
+        expect(await screen.findByRole('checkbox', { name: /Cerrar en cero \(Se absorben \$\s500,00\)/ })).toBeInTheDocument()
+      })
+    })
+  })
+
+  /** Los manejadores de un mismo render, tomados antes de que cualquier evento lo reemplace por uno más nuevo. */
+  function manejadoresDelRender(elemento: HTMLElement) {
+    const clave = Object.keys(elemento).find((k) => k.startsWith('__reactProps$'))!
+    return (elemento as unknown as Record<string, { onChange: (e: unknown) => void }>)[clave]
+  }
+
+  it('dos tildes de pagos despachados con la misma foto del render persisten los dos', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 }), pagoAplicable({ idPago: 71, disponible: 100 })])
+    montar()
+    const primero = manejadoresDelRender(await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    const segundo = manejadoresDelRender(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ }))
+
+    act(() => {
+      primero.onChange({ target: { checked: true } })
+      segundo.onChange({ target: { checked: true } })
+    })
+
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ })).toBeChecked()
+  })
+
+  it('dos ediciones de «A aplicar» con la misma foto del render persisten las dos', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 }), pagoAplicable({ idPago: 71, disponible: 100 })])
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    montar()
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ }))
+    const primero = manejadoresDelRender(screen.getByLabelText('Importe a aplicar del pago #70'))
+    const segundo = manejadoresDelRender(screen.getByLabelText('Importe a aplicar del pago #71'))
+
+    act(() => {
+      primero.onChange({ target: { value: '30' }, currentTarget: { value: '30' } })
+      segundo.onChange({ target: { value: '40' }, currentTarget: { value: '40' } })
+    })
+
+    expect(screen.getByLabelText('Importe a aplicar del pago #70')).toHaveValue('30,00')
+    expect(screen.getByLabelText('Importe a aplicar del pago #71')).toHaveValue('40,00')
+  })
+
+  it('el error se muestra abajo, pegado al pie con «Registrar pago», y se acerca a la vista', async () => {
+    mockearMedios()
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    montar()
+    await esperarMedios()
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    const alerta = await screen.findByRole('alert')
+    expect(screen.getByRole('status').compareDocumentPosition(alerta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(scrollIntoView).toHaveBeenCalled()
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it('la referencia sugiere «N.º de transferencia, cheque…»', async () => {
+    mockearMedios()
+    montar()
+    await esperarMedios()
+
+    expect(screen.getByLabelText('Referencia de la línea 1')).toHaveAttribute('placeholder', 'N.º de transferencia, cheque…')
   })
 
   it('una línea sin medio de pago se rechaza sin llamar al servidor', async () => {
@@ -316,14 +604,14 @@ describe('ModalDePagoDeCompra', () => {
     mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 500 }), pagoAplicable({ idPago: 71, disponible: 200 })])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    expect(screen.getByLabelText('Importe a aplicar del pago 70')).toBeDisabled()
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
-    expect(screen.getByLabelText('Importe a aplicar del pago 70')).toHaveValue('320,00')
+    expect(screen.getByLabelText('Importe a aplicar del pago #70')).toBeDisabled()
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    expect(screen.getByLabelText('Importe a aplicar del pago #70')).toHaveValue('320,00')
 
-    expect(screen.getByRole('checkbox', { name: /Usar el pago #71/ })).toBeDisabled()
-    expect(screen.getByLabelText('Importe a aplicar del pago 71')).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ })).toBeDisabled()
+    expect(screen.getByLabelText('Importe a aplicar del pago #71')).toBeDisabled()
   })
 
   it('muestra la fecha de cada pago y oculta los sin proveedor hasta tildar «Incluir pagos sin proveedor»', async () => {
@@ -333,13 +621,13 @@ describe('ModalDePagoDeCompra', () => {
     ])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
     expect(screen.getByText(new Date('2026-09-01T15:00:00Z').toLocaleDateString('es-AR'))).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: /Usar el pago #71/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Aplicar el pago #71/ })).not.toBeInTheDocument()
 
     await usuario.click(screen.getByRole('checkbox', { name: 'Incluir pagos sin proveedor' }))
-    expect(screen.getByRole('checkbox', { name: /Usar el pago #71/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Aplicar el pago #71/ })).toBeInTheDocument()
     expect(screen.getByText('Gasto del turno')).toBeInTheDocument()
   })
 
@@ -347,12 +635,12 @@ describe('ModalDePagoDeCompra', () => {
     mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
     expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('220,00')
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
     expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('320,00')
   })
 
@@ -360,12 +648,12 @@ describe('ModalDePagoDeCompra', () => {
     mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
     const importe = screen.getByLabelText('Importe de la línea 1')
     await usuario.clear(importe)
     await usuario.type(importe, '150')
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
 
     expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('150,00')
   })
@@ -375,10 +663,10 @@ describe('ModalDePagoDeCompra', () => {
     apiPostMock.mockResolvedValue(resultado({ pago: null, disponibleDelPago: null }))
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { onPagado } = montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
     await usuario.type(screen.getByLabelText('Concepto (opcional)'), 'No debería viajar')
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
     expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('')
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
@@ -391,17 +679,97 @@ describe('ModalDePagoDeCompra', () => {
     })
   })
 
-  it('un importe en una línea sin medio no se descarta: lo avisa y no llama al servidor', async () => {
+  it('un importe tipeado en una línea sin medio no se descarta: lo avisa y no llama al servidor', async () => {
     mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    const importe = screen.getByLabelText('Importe de la línea 1')
+    await usuario.clear(importe)
+    await usuario.type(importe, '220')
+    expect(screen.getByRole('status')).toHaveTextContent('Sin diferencia')
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     expect(screen.getByText('Elegí el medio de la línea 1.')).toBeInTheDocument()
     expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('un pago parcial solo con pagos aplicados es válido: la línea precargada sin tocar no cuenta y el chip dice cuánto falta', async () => {
+    mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
+    apiPostMock.mockResolvedValue(resultado({ pago: null, disponibleDelPago: null }))
+    const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const { onPagado } = montar()
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Falta \$\s220,00$/)
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
+    expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/9', {
+      fecha: '2026-10-03',
+      lineas: [],
+      concepto: null,
+      aplicaciones: [{ idPago: 70, importe: 100 }],
+    })
+  })
+
+  describe('líneas de pago con pagos aplicados', () => {
+    it('sin nada aplicado no deja quitar la última línea; con algo aplicado sí, hasta cero', async () => {
+      mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+      expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toHaveAttribute(
+        'title',
+        'Sin pagos aplicados, tiene que quedar al menos un medio',
+      )
+
+      await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+      expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toBeEnabled()
+      await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
+
+      expect(screen.queryByLabelText('Importe de la línea 1')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Agregar medio' })).toBeInTheDocument()
+    })
+
+    it('al destildar el único pago aplicado, sin líneas, vuelve una línea para pagar', async () => {
+      mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+      await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+      await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
+      await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+
+      expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('320,00')
+      expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toBeDisabled()
+    })
+
+    it('el resumen muestra A pagar e Ingresado y el chip solo dice Falta, Sobra o Sin diferencia', async () => {
+      mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+      const chip = screen.getByRole('status')
+
+      expect(chip.textContent).toBe('Sin diferencia')
+      expect(screen.getByText('A pagar').parentElement).toHaveTextContent(/A pagar\s\$\s320,00/)
+      expect(screen.getByText('Ingresado').parentElement).toHaveTextContent(/Ingresado\s\$\s320,00/)
+
+      await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+      expect(chip).toHaveTextContent(/^Falta \$\s220,00$/)
+      expect(screen.getByText('A pagar').parentElement).toHaveTextContent(/A pagar\s\$\s220,00/)
+      expect(screen.getByText('Ingresado').parentElement).toHaveTextContent(/Ingresado\s\$\s0,00/)
+
+      await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+      expect(chip.textContent).toBe('Sin diferencia')
+    })
   })
 
   it('con pagos a cuenta y sin medio en las líneas no paga dinero nuevo: manda solo las aplicaciones', async () => {
@@ -409,9 +777,9 @@ describe('ModalDePagoDeCompra', () => {
     apiPostMock.mockResolvedValue(resultado({ pago: null, disponibleDelPago: null }))
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { onPagado } = montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
@@ -428,9 +796,9 @@ describe('ModalDePagoDeCompra', () => {
     apiPostMock.mockResolvedValue(resultado())
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { onPagado } = montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
     await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     const importe = screen.getByLabelText('Importe de la línea 1')
     await usuario.clear(importe)
@@ -450,10 +818,10 @@ describe('ModalDePagoDeCompra', () => {
     mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })])
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     montar()
-    await screen.findByRole('checkbox', { name: /Usar el pago #70/ })
+    await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
 
-    await usuario.click(screen.getByRole('checkbox', { name: /Usar el pago #70/ }))
-    const importe = screen.getByLabelText('Importe a aplicar del pago 70')
+    await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+    const importe = screen.getByLabelText('Importe a aplicar del pago #70')
     await usuario.clear(importe)
     await usuario.type(importe, '150')
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))

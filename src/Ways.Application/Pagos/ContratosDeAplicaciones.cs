@@ -33,5 +33,12 @@ public sealed record PagoAplicable(
 
 /// <summary>Respuesta de <c>GET /api/compras/{id}/pagos-aplicables</c> y <c>GET /api/proveedores/{id}/pagos-disponibles</c>.
 /// <c>toleranciaRedondeo</c> es la tolerancia de redondeo vigente para el punto de venta de la compra (para saber si se puede
-/// cerrar en cero); la lista de un proveedor no tiene una compra de referencia y la deja en <c>null</c>.</summary>
-public sealed record PagosAplicables(IReadOnlyList<PagoAplicable> Pagos, decimal? ToleranciaRedondeo = null);
+/// cerrar en cero). <c>total</c>, <c>pagado</c> (lo aplicado, la misma cuenta que <c>GET /api/compras/{id}/pagos</c>) y
+/// <c>conceptoPorDefecto</c> (el que se registra si el pago no trae concepto) también son de esa compra; la lista de un
+/// proveedor no tiene una compra de referencia y deja los cuatro en <c>null</c>.</summary>
+public sealed record PagosAplicables(
+    IReadOnlyList<PagoAplicable> Pagos,
+    decimal? ToleranciaRedondeo = null,
+    decimal? Total = null,
+    decimal? Pagado = null,
+    string? ConceptoPorDefecto = null);

@@ -28,9 +28,10 @@ export function agregarLineaDePago(lineas: readonly LineaDePagoEditable[], impor
   return [...lineas, lineaDePagoVacia(siguienteClave(lineas), importe)]
 }
 
-/** Quita una línea por clave; la última que queda no se quita (un pago siempre lleva al menos una). */
-export function quitarLineaDePago(lineas: readonly LineaDePagoEditable[], clave: number): LineaDePagoEditable[] {
-  if (lineas.length <= 1) return [...lineas]
+/** Quita una línea por clave; por defecto la última que queda no se quita (un pago siempre lleva al menos una). Con
+ * `minimo` en 0 se puede llegar a cero líneas (un pago que solo aplica pagos ya realizados). */
+export function quitarLineaDePago(lineas: readonly LineaDePagoEditable[], clave: number, minimo = 1): LineaDePagoEditable[] {
+  if (lineas.length <= minimo) return [...lineas]
   return lineas.filter((l) => l.clave !== clave)
 }
 
