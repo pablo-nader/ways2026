@@ -1216,61 +1216,6 @@ public partial class ServicioDePagos(
         return (await ProyeccionesDePago.ConLineasAsync(db, [fila], ct))[0];
     }
 
-    /// <summary>Historial de gestión (design: API Surface, <c>GET /api/pagos/administracion</c>)
-    /// — filtros amplios (empresa, punto de venta, categoría, origen de fondos, proveedor) y
-    /// proyección con nombres resueltos. <c>desde</c>/<c>hasta</c> viajan como <see
-    /// cref="DateTimeOffset"/> (mismo shape que <see cref="ListarAsync"/>, el filtro sobre
-    /// <c>Fecha</c> es directo) — el picker de fecha de negocio es cosa del formulario de alta,
-    /// no de este filtro de rango.
-    ///
-    /// dangling-fk-read-models: proveedor/área/medio de pago se resuelven con una subquery
-    /// correlacionada equivalente a un LEFT JOIN (nunca un <c>Include</c>/join que dependa de que
-    /// la fila exista) — un catálogo dado de baja lógica nunca hace desaparecer el pago de
-    /// <c>items</c> ni desalinea <c>total</c>; el nombre sale <c>null</c> y el filtro
-    /// <c>idProveedor</c> exige la fila VISIBLE (regla 2) para no matchear un id ya invisible por
-    /// baja lógica.</summary>
-    public async Task<PaginaDePagosDeAdministracion> ListarDeAdministracionAsync(
-        int? idEmpresa = null,
-        int? idPuntoVenta = null,
-        DateTimeOffset? desde = null,
-        DateTimeOffset? hasta = null,
-        CategoriaPago? categoria = null,
-        OrigenFondosPago? origenFondos = null,
-        int? idProveedor = null,
-        int pagina = 1,
-        int tamanio = 25,
-        CancellationToken ct = default)
-    {
-        pagina = Math.Max(pagina, 1);
-        tamanio = Math.Clamp(tamanio, 1, 200);
-
-        var query = db.Pagos.AsQueryable();
-
-        if (idEmpresa is { } e) query = query.Where(g => g.IdEmpresa == e);
-        if (idPuntoVenta is { } pv) query = query.Where(g => g.IdPuntoVenta == pv);
-        if (desde is { } d) query = query.Where(g => g.Fecha >= d);
-        if (hasta is { } h) query = query.Where(g => g.Fecha <= h);
-        if (categoria is { } c) query = query.Where(g => g.Categoria == c);
-        if (origenFondos is { } o) query = query.Where(g => g.OrigenFondos == o);
-        if (idProveedor is { } idp)
-        {
-            // regla 2 (dangling-fk-read-models): matchea solo si el proveedor sigue VISIBLE — un
-            // id de un proveedor ya dado de baja no puede matchear nada.
-            query = query.Where(g => g.IdProveedor == idp && db.Proveedores.Any(p => p.Id == idp));
-        }
-
-        var total = await query.CountAsync(ct);
-
-        var items = await query
-            .OrderByDescending(g => g.Fecha).ThenByDescending(g => g.Id)
-            .Skip((pagina - 1) * tamanio)
-            .Take(tamanio)
-            .Select(ProyeccionDeAdministracion())
-            .ToListAsync(ct);
-
-        return new PaginaDePagosDeAdministracion(await ProyeccionesDePago.ConLineasAsync(db, items, ct), total, pagina, tamanio);
-    }
-
     /// <summary>stage-gasto-a-compra (PR4), judgment follow-up: <c>GET
     /// /api/pagos/administracion/{id}</c> — mismo shape/joins que <see
     /// cref="ListarDeAdministracionAsync"/> (dangling-fk-read-models), pero de una sola fila. Nace

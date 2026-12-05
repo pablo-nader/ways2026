@@ -83,7 +83,12 @@ public sealed record PaginaDePagos(IReadOnlyList<PagoListado> Items, int Total, 
 /// sigue abierto (la edición de un pago de caja de un turno cerrado recalcula su arqueo).
 /// <see cref="IdMovimientoPersonal"/> no nulo: el pago nació de un pago de personal y su edición, su baja y su
 /// vinculación a una compra responden 409 <c>gasto_de_pago_de_personal</c>.
-/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.</summary>
+/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.
+/// <see cref="Disponible"/> es lo que la pantalla rotula «Sin aplicar». <see cref="IdPersonal"/>/<see cref="NombrePersonal"/>: el
+/// empleado de un pago nacido de personal. <see cref="CantidadDeCompras"/> cuenta las compras distintas con una aplicación viva;
+/// <see cref="NumeroDeCompraAplicada"/> es el número externo de esa compra solo cuando es una única y lo tiene.
+/// <see cref="Conciliado"/>: la marca vigente de la empresa cubre la fecha con la que el pago cuenta para el libro, la misma
+/// regla que decide la edición, la baja y la desaplicación.</summary>
 public sealed record PagoDeAdministracionListado(
     int Id,
     DateTimeOffset Fecha,
@@ -108,7 +113,12 @@ public sealed record PagoDeAdministracionListado(
     IReadOnlyList<LineaDePagoListada> Lineas,
     decimal Aplicado = 0m,
     decimal? Disponible = null,
-    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null);
+    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
+    int? IdPersonal = null,
+    string? NombrePersonal = null,
+    int CantidadDeCompras = 0,
+    string? NumeroDeCompraAplicada = null,
+    bool Conciliado = false);
 
 /// <summary>Una aplicación viva de un pago a una compra, tal como la ve el historial de administración. El número es el
 /// externo de la compra (<c>null</c> si no lo tiene).</summary>
@@ -118,7 +128,37 @@ public sealed record AplicacionDePagoListada(
 /// <summary>Página de resultados de <c>GET /api/pagos/administracion</c> — mismo shape que
 /// <see cref="PaginaDePagos"/>.</summary>
 public sealed record PaginaDePagosDeAdministracion(
-    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio);
+    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio,
+    decimal TotalImporte = 0m, decimal TotalSinAplicar = 0m);
+
+/// <summary>Filtros de <c>GET /api/pagos/administracion</c>. <see cref="Concepto"/> es "contiene", sin distinguir mayúsculas.
+/// <see cref="IdPersonal"/> matchea el pago nacido de un movimiento de ese empleado; <see cref="IdMedioPago"/>, el pago con una
+/// línea viva de ese medio.</summary>
+public sealed record FiltrosDePagosDeAdministracion(
+    int? IdEmpresa = null,
+    int? IdPuntoVenta = null,
+    DateTimeOffset? Desde = null,
+    DateTimeOffset? Hasta = null,
+    CategoriaPago? Categoria = null,
+    OrigenFondosPago? OrigenFondos = null,
+    int? IdProveedor = null,
+    int? IdPersonal = null,
+    int? IdMedioPago = null,
+    string? Concepto = null);
+
+/// <summary>Columnas por las que <c>GET /api/pagos/administracion</c> acepta <c>orden</c>.</summary>
+public enum ColumnaDeOrdenDePagos
+{
+    Fecha,
+    Destinatario,
+    Categoria,
+    Concepto,
+    Medio,
+    Origen,
+    PuntoVenta,
+    Importe,
+    SinAplicar,
+}
 
 // ---- Vinculación posterior a una compra (stage-gasto-a-compra, PR4) ------------------------
 //
