@@ -91,7 +91,7 @@ export function ModalMiPerfil({ focoDeReserva, alCerrar, alCambiarContrasena }: 
     try {
       const guardado = await clienteDePerfil.actualizar(datos)
       if (!montado.current) return
-      actualizarDatosDePerfil({ usuario: guardado.usuario, mail: guardado.mail })
+      actualizarDatosDePerfil?.({ usuario: guardado.usuario, mail: guardado.mail })
       toast.exito('Perfil actualizado')
       alCerrar()
     } catch (e) {

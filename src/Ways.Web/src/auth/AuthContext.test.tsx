@@ -57,7 +57,7 @@ function Sonda() {
       <button type="button" onClick={() => void cerrarSesion().catch(() => undefined)}>
         Salir
       </button>
-      <button type="button" onClick={() => actualizarDatosDePerfil({ usuario: 'ana2', mail: 'ana2@ways.test' })}>
+      <button type="button" onClick={() => actualizarDatosDePerfil?.({ usuario: 'ana2', mail: 'ana2@ways.test' })}>
         Guardar perfil
       </button>
     </div>

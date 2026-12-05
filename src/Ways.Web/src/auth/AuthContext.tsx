@@ -11,7 +11,7 @@ type EstadoAuth = {
   iniciarSesion: (credencial: CredencialDeLogin, password: string) => Promise<void>
   cerrarSesion: () => Promise<void>
   /** Refleja en la sesión los datos del perfil que el propio usuario acaba de guardar. */
-  actualizarDatosDePerfil: (datos: { usuario: string; mail: string }) => void
+  actualizarDatosDePerfil?: (datos: { usuario: string; mail: string }) => void
 }
 
 export const AuthContext = createContext<EstadoAuth | null>(null)
