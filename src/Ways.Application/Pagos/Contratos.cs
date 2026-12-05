@@ -277,8 +277,9 @@ public sealed record SolicitudDePagoConLineas(
 /// El importe es la suma de las <see cref="Lineas"/>. <see cref="Aplicaciones"/> (0 a 20 compras con su importe) se aplican en la
 /// MISMA transacción que el alta: solo valen con categoría proveedor y un <see cref="IdProveedor"/> explícito (<c>400
 /// aplicaciones_requieren_proveedor</c>) y no se combinan con <see cref="IdComprobanteCompra"/> (<c>400
-/// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las mismas reglas que
-/// <c>POST /api/pagos/{id}/aplicaciones</c> y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
+/// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las reglas de
+/// <c>POST /api/pagos/{id}/aplicaciones</c>, salvo que lo que excede el saldo de una compra se absorbe como redondeo si
+/// entra en la tolerancia de esa compra (se evalúa compra por compra), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,
     int IdEmpresa,
