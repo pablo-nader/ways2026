@@ -76,3 +76,17 @@ public record CambiarPassword(string PasswordNueva);
 public record RolListado(int Id, string Nombre, string? Descripcion);
 
 public record PaginaDe<T>(IReadOnlyList<T> Items, int Total, int Pagina, int Tamanio);
+
+/// <summary>El perfil de la cuenta en sesión (<c>GET/PUT /api/auth/perfil</c>). No lleva id ni
+/// tenant: el perfil es siempre el del usuario autenticado, nunca el de un id que llegue por
+/// parámetro.</summary>
+public record PerfilDeUsuario(
+    string Usuario,
+    string Mail,
+    string Rol,
+    DateTimeOffset? UltimaConexion,
+    DateTimeOffset PasswordActualizadaEl);
+
+public record ActualizarPerfil(string Usuario, string Mail);
+
+public record CambiarPasswordPropia(string PasswordActual, string PasswordNueva);
