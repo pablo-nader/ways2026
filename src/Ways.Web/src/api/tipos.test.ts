@@ -19,6 +19,8 @@ describe('etiquetas que el servidor replica para ordenar', () => {
       ['pago.reasignacion', 'Reasignación de pago de sueldo'],
       ['cobro.aplicacion', 'Aplicación de cobro a ventas'],
       ['cobro.desaplicacion', 'Desaplicación de cobro de una venta'],
+      ['compra.notaaplicacion', 'Aplicación de nota de crédito a facturas'],
+      ['compra.notadesaplicacion', 'Desaplicación de nota de crédito de una factura'],
       ['stock.ajuste', 'Ajuste de stock'],
       ['stock.decomiso', 'Decomiso de stock'],
       ['stock.conteo', 'Conteo de inventario'],

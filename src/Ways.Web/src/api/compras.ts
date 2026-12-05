@@ -19,7 +19,7 @@ import {
   type LineaDeCompraFormulario,
   type ModoDePreciosDeCompra,
 } from './lineaDeCompra'
-import { redondearImporte } from '../formato/importes'
+import { formatearImporte, redondearImporte } from '../formato/importes'
 import type {
   CompraDetalle,
   CompraListada,
@@ -37,6 +37,11 @@ import type {
   ResultadoDePagoDeCompra,
   SaldoDeProveedor,
   AplicacionDePagoSolicitada,
+  AplicacionDeNotaDeCreditoSolicitada,
+  EstadoDeNotaDeCreditoDeCompra,
+  NotasDeCreditoAplicadas,
+  NotasDeCreditoDisponibles,
+  SolicitudDeAplicarNotaDeCredito,
   SolicitudDeAplicarPrecios,
   SolicitudDeCompra,
   SolicitudDePagoDeCompra,
@@ -196,6 +201,26 @@ export const clienteDeCompras = {
   /** `GET /api/proveedores/{id}/saldo` — top-level, no dentro de `/api/proveedores` (design: API
    * Surface). Alimenta el resumen de saldo de `Compras.tsx` (listado filtrado por un proveedor) y el panel de `Proveedores.tsx`. */
   obtenerSaldoDeProveedor: (idProveedor: number) => api.get<SaldoDeProveedor>(`/proveedores/${idProveedor}/saldo`),
+  /** `GET /api/compras/{id}/notas-de-credito-aplicables` — `GestionDeCatalogo`: notas de crédito confirmadas del proveedor de la
+   * factura con crédito disponible. */
+  obtenerNotasDeCreditoAplicables: (id: number) =>
+    api.get<NotasDeCreditoDisponibles>(`/compras/${id}/notas-de-credito-aplicables`),
+  /** `GET /api/compras/{id}/notas-de-credito-aplicadas` — aplicaciones vivas de notas de crédito a una factura. */
+  obtenerNotasDeCreditoAplicadas: (id: number) =>
+    api.get<NotasDeCreditoAplicadas>(`/compras/${id}/notas-de-credito-aplicadas`),
+  /** `GET /api/compras/{idNota}/aplicaciones-de-nota-de-credito` — total, aplicado, disponible y aplicaciones de una nota
+   * (400 `compra_no_es_nota_de_credito` si la compra no lo es). */
+  obtenerEstadoDeNotaDeCreditoDeCompra: (idNota: number) =>
+    api.get<EstadoDeNotaDeCreditoDeCompra>(`/compras/${idNota}/aplicaciones-de-nota-de-credito`),
+  /** `POST /api/compras/{idNota}/aplicaciones-de-nota-de-credito` — aplica crédito a facturas del mismo proveedor; responde el estado de la nota. */
+  aplicarNotaDeCredito: (idNota: number, solicitud: SolicitudDeAplicarNotaDeCredito) =>
+    api.post<EstadoDeNotaDeCreditoDeCompra>(`/compras/${idNota}/aplicaciones-de-nota-de-credito`, solicitud),
+  /** `DELETE /api/compras/{idNota}/aplicaciones-de-nota-de-credito/{idAplicacion}` — libera la aplicación; responde el estado de la nota. */
+  desaplicarNotaDeCredito: (idNota: number, idAplicacion: number) =>
+    api.delete<EstadoDeNotaDeCreditoDeCompra>(`/compras/${idNota}/aplicaciones-de-nota-de-credito/${idAplicacion}`),
+  /** `GET /api/proveedores/{id}/notas-de-credito-disponibles` — crédito de notas confirmadas que el proveedor le debe a la empresa. */
+  obtenerNotasDeCreditoDisponiblesDeProveedor: (idProveedor: number) =>
+    api.get<NotasDeCreditoDisponibles>(`/proveedores/${idProveedor}/notas-de-credito-disponibles`),
 }
 
 /** Aviso del editor: un borrador que cargó el asistente se confirma recién después de revisarlo contra la factura. */
@@ -590,10 +615,72 @@ export type PagoDeCompraFormulario = {
   concepto: string
   /** Pagos existentes tildados con el importe a aplicar de cada uno. */
   aplicaciones?: AplicacionDePagoSolicitada[]
+  /** Notas de crédito tildadas con el importe a aplicar de cada una. */
+  notasDeCredito?: AplicacionDeNotaDeCreditoSolicitada[]
   /** Cerrar en cero la diferencia con el saldo (dentro de la tolerancia de redondeo). */
   cerrarEnCero?: boolean
 }
 
+/** Lo que se le propone aplicar a un crédito recién tildado (pago a cuenta o nota de crédito): el menor entre su disponible y lo que
+ * todavía falta del saldo una vez descontado lo ya aplicado de los otros créditos. */
+export function importeInicialDeAplicacion(disponible: number, saldoPendiente: number, yaAplicado: number): number {
+  return Math.min(disponible, Math.max(0, redondearImporte(saldoPendiente - yaAplicado)))
+}
+
+/** Cómo se nombra una nota de crédito en pantalla: su número externo o `#id`. */
+export function etiquetaDeNotaDeCredito(nota: { idNotaDeCredito: number; numeroExterno: string | null }): string {
+  return nota.numeroExterno ?? `#${nota.idNotaDeCredito}`
+}
+
+/** Máximo de facturas que admite una sola aplicación de una nota de crédito (tope del servidor). */
+export const MAXIMO_DE_FACTURAS_POR_APLICACION = 20
+
+/** Valida lo tildado para aplicar una nota de crédito con lo mismo que el servidor rechaza antes de escribir y arma la solicitud:
+ * feedback instantáneo, nunca autoritativo. Un importe en blanco o en cero no se envía; cada importe no puede superar el saldo de su
+ * factura y el total no puede superar el crédito disponible de la nota. */
+export function prepararAplicacionDeNotaDeCredito(
+  seleccion: Record<number, number | null>,
+  facturas: { id: number; saldoPendiente: number }[],
+  disponible: number,
+): { solicitud: SolicitudDeAplicarNotaDeCredito } | { error: string } {
+  const aplicaciones = Object.entries(seleccion)
+    .map(([id, importe]) => ({ idComprobanteCompra: Number(id), importe: importe ?? 0 }))
+    .filter((a) => a.importe !== 0)
+  if (aplicaciones.length === 0) return { error: 'Elegí al menos una factura y el importe a aplicar.' }
+  if (aplicaciones.some((a) => a.importe < 0)) return { error: 'El importe a aplicar de cada factura tiene que ser mayor a 0.' }
+  if (aplicaciones.length > MAXIMO_DE_FACTURAS_POR_APLICACION) {
+    return { error: `Se pueden aplicar hasta ${MAXIMO_DE_FACTURAS_POR_APLICACION} facturas por vez.` }
+  }
+  for (const a of aplicaciones) {
+    const factura = facturas.find((f) => f.id === a.idComprobanteCompra)
+    if (factura && a.importe > factura.saldoPendiente) {
+      return { error: `La factura #${factura.id} tiene un saldo pendiente de ${formatearImporte(factura.saldoPendiente, { simbolo: true })}.` }
+    }
+  }
+  if (totalDeSeleccion(seleccion) > disponible) {
+    return { error: `La nota de crédito tiene disponible ${formatearImporte(disponible, { simbolo: true })}.` }
+  }
+  return { solicitud: { aplicaciones } }
+}
+
+/** Suma redondeada de los importes de una selección `id -> importe` (un importe en blanco cuenta cero). */
+export function totalDeSeleccion(seleccion: Record<number, number | null>): number {
+  return redondearImporte(Object.values(seleccion).reduce<number>((suma, importe) => suma + (importe ?? 0), 0))
+}
+
+/** Primer crédito de la selección cuyo importe supera su disponible, o `null` si todos entran. */
+export function primerCreditoExcedido<T extends { disponible: number }>(
+  creditos: T[],
+  seleccion: Record<number, number | null>,
+  idDe: (credito: T) => number,
+): T | null {
+  return creditos.find((c) => (seleccion[idDe(c)] ?? 0) > c.disponible) ?? null
+}
+
+/** Notas de crédito del pago: las de importe en blanco o cero se descartan en el envío. */
+export function notasDeCreditoSolicitadas(seleccion: Record<number, number | null>): AplicacionDeNotaDeCreditoSolicitada[] {
+  return Object.entries(seleccion).map(([idNotaDeCredito, importe]) => ({ idNotaDeCredito: Number(idNotaDeCredito), importe: importe ?? 0 }))
+}
 /** Pagos a cuenta que muestra la grilla del pago de una compra: por defecto solo los del proveedor; los sin proveedor
  * aparecen al pedirlos o si ya están tildados, para que nunca quede aplicado un pago que no se ve. */
 export function pagosAplicablesVisibles(
@@ -612,7 +699,7 @@ export function textoDePagoRegistrado(
   formatear: (importe: number) => string,
 ): string {
   const redondeo = textoDeRedondeo(resultado.redondeo ?? null, formatear)
-  if (resultado.pago === null) return `Pagos a cuenta aplicados a la compra.${redondeo}`
+  if (resultado.pago === null) return `Crédito aplicado a la compra.${redondeo}`
   const base = `Pago registrado: ${formatear(resultado.pago.importe)}.`
   const aFavor = resultado.disponibleDelPago ?? 0
   return `${aFavor > 0 ? `${base} Quedaron ${formatear(aFavor)} a favor.` : base}${redondeo}`
@@ -657,22 +744,27 @@ export function prepararPagoDeCompra(
   hoy: string,
 ): { solicitud: SolicitudDePagoDeCompra } | { error: string } {
   const aplicaciones = formulario.aplicaciones ?? []
+  const notasDeCredito = formulario.notasDeCredito ?? []
+  const hayCreditos = aplicaciones.length > 0 || notasDeCredito.length > 0
 
-  if (aplicaciones.length > 0) {
+  if (hayCreditos) {
     const sinMedio = formulario.lineas.findIndex((l) => l.idMedioPago === '' && (l.importe ?? 0) !== 0)
     if (sinMedio >= 0) return { error: `Elegí el medio de la línea ${sinMedio + 1}.` }
   }
-  const lineas = aplicaciones.length > 0 ? formulario.lineas.filter((l) => l.idMedioPago !== '') : formulario.lineas
+  const lineas = hayCreditos ? formulario.lineas.filter((l) => l.idMedioPago !== '') : formulario.lineas
   const hayDineroNuevo = lineas.length > 0
 
-  if (aplicaciones.length === 0 || hayDineroNuevo) {
+  if (!hayCreditos || hayDineroNuevo) {
     const errorDeLineas = errorDeLineasDePago(lineas)
     if (errorDeLineas !== null) return { error: errorDeLineas }
   }
   if (aplicaciones.some((a) => !(a.importe > 0))) return { error: 'El importe de cada pago a aplicar tiene que ser mayor a 0.' }
-  const totalAplicado = redondearImporte(aplicaciones.reduce((suma, a) => suma + a.importe, 0))
+  if (notasDeCredito.some((n) => !(n.importe > 0))) return { error: 'El importe de cada nota de crédito a aplicar tiene que ser mayor a 0.' }
+  const totalAplicado = redondearImporte(
+    aplicaciones.reduce((suma, a) => suma + a.importe, 0) + notasDeCredito.reduce((suma, n) => suma + n.importe, 0),
+  )
   if (totalAplicado > saldoPendiente) {
-    return { error: 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.' }
+    return { error: 'Lo aplicado de pagos a cuenta y notas de crédito no puede superar el saldo pendiente de la compra.' }
   }
   if (!formulario.fecha) return { error: 'Elegí la fecha del pago.' }
   if (formulario.fecha > hoy) return { error: 'La fecha del pago no puede ser futura.' }
@@ -684,6 +776,7 @@ export function prepararPagoDeCompra(
       lineas: hayDineroNuevo ? aLineasDeSolicitud(lineas) : [],
       concepto: !hayDineroNuevo || concepto === '' ? null : concepto,
       ...(aplicaciones.length > 0 ? { aplicaciones } : {}),
+      ...(notasDeCredito.length > 0 ? { notasDeCredito } : {}),
       ...(formulario.cerrarEnCero ? { cerrarEnCero: true } : {}),
     },
   }

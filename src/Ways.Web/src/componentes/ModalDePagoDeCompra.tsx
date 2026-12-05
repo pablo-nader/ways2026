@@ -4,13 +4,24 @@ import { ErrorApi } from '../api/cliente'
 import {
   clienteDeCompras,
   diferenciaDelPago,
+  etiquetaDeNotaDeCredito,
   fechaDeHoyParaPago,
+  importeInicialDeAplicacion,
+  notasDeCreditoSolicitadas,
   pagosAplicablesVisibles,
   prepararPagoDeCompra,
+  primerCreditoExcedido,
   sePuedeCerrarEnCero,
+  totalDeSeleccion,
 } from '../api/compras'
 import { lineaDePagoVacia, totalDeLineasDePago, type LineaDePagoEditable } from '../api/lineasDePago'
-import type { MedioPagoAlta, MedioPagoListado, PagoAplicable, ResultadoDePagoDeCompra } from '../api/tipos'
+import type {
+  MedioPagoAlta,
+  MedioPagoListado,
+  NotaDeCreditoDisponible,
+  PagoAplicable,
+  ResultadoDePagoDeCompra,
+} from '../api/tipos'
 import { formatearImporte, redondearImporte } from '../formato/importes'
 import { CampoImporte } from './CampoImporte'
 import { EditorDeLineasDePago } from './EditorDeLineasDePago'
@@ -20,6 +31,12 @@ import { CampoFecha } from './CampoFecha'
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
 
 const CLAVE_DE_LA_LINEA_PRECARGADA = 1
+
+/** La fecha del comprobante es una fecha de calendario (`yyyy-MM-dd`): se reordena sin pasar por `Date`, que la correría por la zona horaria. */
+function fechaDeCalendario(iso: string): string {
+  const [anio, mes, dia] = iso.split('-')
+  return `${dia}/${mes}/${anio}`
+}
 
 type Props = {
   idCompra: number
@@ -49,6 +66,11 @@ type Props = {
  * quien paga no lo edite; si lo aplicado cubre el saldo queda vacía y no se pueden tildar más pagos. La lista de pagos aplicables es una lectura
  * con flag de vigencia; si falla, el modal sigue sirviendo para pagar solo con líneas.
  *
+ * Las notas de crédito confirmadas del proveedor con crédito disponible se tildan igual que los pagos a cuenta y comparten con
+ * ellos el tope del saldo: cada importe propuesto es el menor entre el disponible de la nota y lo que falta una vez descontado todo lo
+ * ya tildado. Un pedido solo con crédito (sin líneas) es válido y responde `pago: null`. La lectura de las notas es igual de
+ * tolerante a fallas que la de los pagos: si falla, se avisa y el modal sigue sirviendo para pagar sin ellas.
+ *
  * «Cerrar en cero»: la tolerancia de redondeo llega con esa misma lectura (sin ella no se ofrece). El tilde solo se puede
  * usar mientras la diferencia (saldo − pagos a cuenta − dinero nuevo) no sea cero y no supere la tolerancia; si el usuario
  * cambia los importes y deja de entrar, el tilde queda sin efecto y no se envía. Es del servidor la última palabra.
@@ -64,6 +86,10 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const [cerrarEnCero, setCerrarEnCero] = useState(false)
   // idPago -> importe a aplicar; la presencia de la clave es el tilde.
   const [seleccion, setSeleccion] = useState<Record<number, number | null>>({})
+  const [notas, setNotas] = useState<NotaDeCreditoDisponible[] | null>(null)
+  const [errorNotas, setErrorNotas] = useState('')
+  // idNotaDeCredito -> importe a aplicar; la presencia de la clave es el tilde.
+  const [seleccionNotas, setSeleccionNotas] = useState<Record<number, number | null>>({})
   const [incluirSinProveedor, setIncluirSinProveedor] = useState(false)
 
   const [lineas, setLineas] = useState<LineaDePagoEditable[]>(() => [lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, saldoPendiente)])
@@ -126,10 +152,32 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     }
   }, [idCompra])
 
+  useEffect(() => {
+    let vigente = true
+
+    clienteDeCompras
+      .obtenerNotasDeCreditoAplicables(idCompra)
+      .then((respuesta) => {
+        if (!vigente) return
+        setNotas(respuesta.notas)
+      })
+      .catch((e) => {
+        if (!vigente) return
+        setNotas([])
+        setErrorNotas(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las notas de crédito.')
+      })
+
+    return () => {
+      vigente = false
+    }
+  }, [idCompra])
+
   const hayPagosSinProveedor = (aplicables ?? []).some((p) => p.idProveedor === null)
   const visibles = pagosAplicablesVisibles(aplicables ?? [], incluirSinProveedor, seleccion)
 
-  const totalAplicado = redondearImporte(Object.values(seleccion).reduce<number>((suma, importe) => suma + (importe ?? 0), 0))
+  const totalPagosAplicado = totalDeSeleccion(seleccion)
+  const totalNotasAplicado = totalDeSeleccion(seleccionNotas)
+  const totalAplicado = redondearImporte(totalPagosAplicado + totalNotasAplicado)
   const restante = Math.max(0, redondearImporte(saldoPendiente - totalAplicado))
   const lineasVigentes = importeTocado
     ? lineas
@@ -138,13 +186,13 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
       )
   const hayDineroNuevo = lineasVigentes.some((l) => l.idMedioPago !== '')
   const excedente = hayDineroNuevo ? redondearImporte(totalDeLineasDePago(lineasVigentes) - restante) : 0
-  // Sin pagos a cuenta tildados todas las líneas cuentan (la precargada también, aunque falte elegir el medio); con ellos, las
-  // líneas sin medio se descartan y no son dinero nuevo.
-  const hayPagosATildados = Object.keys(seleccion).length > 0
+  // Sin créditos tildados (pagos a cuenta o notas) todas las líneas cuentan (la precargada también, aunque falte elegir el medio);
+  // con ellos, las líneas sin medio se descartan y no son dinero nuevo.
+  const hayCreditosTildados = Object.keys(seleccion).length > 0 || Object.keys(seleccionNotas).length > 0
   const diferencia = diferenciaDelPago(
     saldoPendiente,
     totalAplicado,
-    hayPagosATildados && !hayDineroNuevo ? 0 : totalDeLineasDePago(lineasVigentes),
+    hayCreditosTildados && !hayDineroNuevo ? 0 : totalDeLineasDePago(lineasVigentes),
   )
   const puedeCerrarEnCero = sePuedeCerrarEnCero(diferencia, tolerancia)
   const cierraEnCero = cerrarEnCero && puedeCerrarEnCero
@@ -162,9 +210,16 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
       const resto = { ...prev }
       delete resto[pago.idPago]
       if (!marcado) return resto
-      const yaAplicado = Object.values(resto).reduce<number>((suma, importe) => suma + (importe ?? 0), 0)
-      const libre = Math.max(0, redondearImporte(saldoPendiente - yaAplicado))
-      return { ...resto, [pago.idPago]: Math.min(pago.disponible, libre) }
+      return { ...resto, [pago.idPago]: importeInicialDeAplicacion(pago.disponible, saldoPendiente, totalDeSeleccion(resto) + totalNotasAplicado) }
+    })
+  }
+
+  function alternarNota(nota: NotaDeCreditoDisponible, marcada: boolean) {
+    setSeleccionNotas((prev) => {
+      const resto = { ...prev }
+      delete resto[nota.idNotaDeCredito]
+      if (!marcada) return resto
+      return { ...resto, [nota.idNotaDeCredito]: importeInicialDeAplicacion(nota.disponible, saldoPendiente, totalDeSeleccion(resto) + totalPagosAplicado) }
     })
   }
 
@@ -172,14 +227,21 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     if (pagandoRef.current) return
 
     const aplicaciones = Object.entries(seleccion).map(([idPago, importe]) => ({ idPago: Number(idPago), importe: importe ?? 0 }))
-    const excedido = (aplicables ?? []).find((p) => (seleccion[p.idPago] ?? 0) > p.disponible)
+    const excedido = primerCreditoExcedido(aplicables ?? [], seleccion, (p) => p.idPago)
     if (excedido) {
       setError(`El pago #${excedido.idPago} tiene disponible ${formatearImporte(excedido.disponible, { simbolo: true })}.`)
       return
     }
+    const notaExcedida = primerCreditoExcedido(notas ?? [], seleccionNotas, (n) => n.idNotaDeCredito)
+    if (notaExcedida) {
+      setError(
+        `La nota de crédito ${etiquetaDeNotaDeCredito(notaExcedida)} tiene disponible ${formatearImporte(notaExcedida.disponible, { simbolo: true })}.`,
+      )
+      return
+    }
 
     const preparado = prepararPagoDeCompra(
-      { lineas: lineasVigentes, fecha, concepto, aplicaciones, cerrarEnCero: cierraEnCero },
+      { lineas: lineasVigentes, fecha, concepto, aplicaciones, notasDeCredito: notasDeCreditoSolicitadas(seleccionNotas), cerrarEnCero: cierraEnCero },
       saldoPendiente,
       hoy,
     )
@@ -203,7 +265,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     }
   }
 
-  const mediosCargando = medios === null || aplicables === null
+  const mediosCargando = medios === null || aplicables === null || notas === null
   const pie = (
     <>
       <button type="button" className="btn btn-outline-secondary" onClick={onCerrar} disabled={pagando}>
@@ -252,6 +314,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
         </div>
 
         {errorAplicables && <div className="col-12 small text-warning">{errorAplicables}</div>}
+        {errorNotas && <div className="col-12 small text-warning">{errorNotas}</div>}
 
         {aplicables !== null && aplicables.length > 0 && (
           <div className="col-12">
@@ -338,6 +401,69 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
               <div className="form-text">
                 Se aplican {formatearImporte(totalAplicado, { simbolo: true })} de pagos a cuenta. Una línea sin medio ni
                 importe no paga dinero nuevo.
+              </div>
+            )}
+          </div>
+        )}
+
+        {notas !== null && notas.length > 0 && (
+          <div className="col-12">
+            <div className="fw-semibold mb-1">Usar notas de crédito</div>
+            <div className="table-responsive border rounded" style={{ maxHeight: 'min(14rem, 30vh)', overflowY: 'auto' }}>
+              <table className="table table-sm table-hover align-middle mb-0">
+                <thead className="sticky-top">
+                  <tr>
+                    <th scope="col" style={{ width: '2.5rem' }}>
+                      <span className="visually-hidden">Usar</span>
+                    </th>
+                    <th scope="col">Nota de crédito</th>
+                    <th scope="col">Fecha</th>
+                    <th scope="col" className="text-end">
+                      Disponible
+                    </th>
+                    <th scope="col" style={{ width: '11rem' }}>
+                      A aplicar
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {notas.map((nota) => {
+                    const marcada = nota.idNotaDeCredito in seleccionNotas
+                    const etiqueta = etiquetaDeNotaDeCredito(nota)
+                    return (
+                      <tr key={nota.idNotaDeCredito}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            aria-label={`Usar la nota de crédito ${etiqueta}`}
+                            checked={marcada}
+                            disabled={!marcada && restante === 0}
+                            onChange={(e) => alternarNota(nota, e.target.checked)}
+                          />
+                        </td>
+                        <td className="text-nowrap">{etiqueta}</td>
+                        <td className="text-nowrap">{nota.fechaComprobante ? fechaDeCalendario(nota.fechaComprobante) : '—'}</td>
+                        <td className="text-end text-nowrap">{formatearImporte(nota.disponible, { simbolo: true })}</td>
+                        <td>
+                          <CampoImporte
+                            aria-label={`Importe a aplicar de la nota de crédito ${etiqueta}`}
+                            className="form-control form-control-sm"
+                            valor={marcada ? seleccionNotas[nota.idNotaDeCredito] : null}
+                            disabled={!marcada}
+                            onChange={(importe) => setSeleccionNotas((prev) => ({ ...prev, [nota.idNotaDeCredito]: importe }))}
+                          />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {totalNotasAplicado > 0 && (
+              <div className="form-text">
+                Se aplican {formatearImporte(totalNotasAplicado, { simbolo: true })} de notas de crédito: bajan el saldo de la compra sin
+                mover dinero.
               </div>
             )}
           </div>

@@ -29,6 +29,7 @@ import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { EncabezadoOrdenable } from '../componentes/grilla'
+import { ModalDeAplicacionDeNotaDeCredito } from '../componentes/ModalDeAplicacionDeNotaDeCredito'
 import { siguienteOrden } from '../componentes/grilla/ordenamiento'
 import { ResumenSaldoDeProveedor } from '../componentes/ResumenSaldoDeProveedor'
 import { formatearImporte } from '../formato/importes'
@@ -119,6 +120,8 @@ export function Compras() {
   const [numeroBorrador, setNumeroBorrador] = useState('')
   const demoraNumeroRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saldoProveedor, setSaldoProveedor] = useState<SaldoDeProveedor | null>(null)
+  // La nota de crédito cuyo crédito se está aplicando a facturas; el modal es dueño de sus escrituras y avisa cada cambio.
+  const [notaAAplicar, setNotaAAplicar] = useState<CompraListada | null>(null)
 
   useEffect(() => {
     let vigente = true
@@ -315,6 +318,11 @@ export function Compras() {
                   <EncabezadoOrdenable columna="total" orden={orden} onAlternar={alternarOrden} className="text-end">
                     Total
                   </EncabezadoOrdenable>
+                  {puedeEscribir && (
+                    <th>
+                      <span className="visually-hidden">Acciones</span>
+                    </th>
+                  )}
                 </tr>
               )}
               <tr>
@@ -436,6 +444,7 @@ export function Compras() {
                     Limpiar
                   </button>
                 </td>
+                {puedeEscribir && <td />}
               </tr>
             </thead>
             {pagina && (
@@ -474,11 +483,25 @@ export function Compras() {
                         ? `−${formatearMoneda(c.total)}`
                         : formatearMoneda(c.total)}
                     </td>
+                    {puedeEscribir && (
+                      <td className="text-nowrap">
+                        {c.estado === 'Confirmada' && esNotaDeCredito(tipoPorId[c.idTipoComprobante] ?? null) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary"
+                            aria-label={`Aplicar a facturas la nota de crédito ${c.numeroExterno ?? `#${c.id}`}`}
+                            onClick={() => setNotaAAplicar(c)}
+                          >
+                            Aplicar a facturas
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {pagina.items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center text-muted py-4">
+                    <td colSpan={puedeEscribir ? 9 : 8} className="text-center text-muted py-4">
                       No hay compras que coincidan con los filtros.
                     </td>
                   </tr>
@@ -489,6 +512,16 @@ export function Compras() {
         </div>
 
         {cargando && !pagina && <Cargando />}
+
+        {notaAAplicar && (
+          <ModalDeAplicacionDeNotaDeCredito
+            idNota={notaAAplicar.id}
+            etiquetaDeLaNota={notaAAplicar.numeroExterno ?? `#${notaAAplicar.id}`}
+            idProveedor={notaAAplicar.idProveedor}
+            onCerrar={() => setNotaAAplicar(null)}
+            onCambio={cargar}
+          />
+        )}
 
         {pagina && (
           <>

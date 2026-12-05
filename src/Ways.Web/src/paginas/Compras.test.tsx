@@ -663,3 +663,65 @@ describe('Compras — filtros de la grilla', () => {
     expect(screen.getByLabelText('Estado de pago')).toBeInTheDocument()
   })
 })
+
+describe('Compras — aplicar notas de crédito a facturas', () => {
+  const nota = tipoFixture({ id: 6, codigo: 'C-NCA', nombre: 'Nota de crédito A de compra', signo: -1 })
+  // El mock base fija un solo tipo de comprobante: acá el catálogo trae también la nota de crédito.
+  function mockearConNotas(items: CompraListada[]) {
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/proveedores?')) return Promise.resolve({ items: [proveedorFixture()], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFixture(), nota])
+      if (ruta.startsWith('/compras?')) return Promise.resolve(paginaFixture(items))
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+  }
+
+  it('Admin ve la acción solo en una nota de crédito confirmada, no en facturas ni en borradores', async () => {
+    mockearConNotas([
+      compraListadaFixture({ id: 1, numeroExterno: 'FA-1' }),
+      compraListadaFixture({ id: 2, numeroExterno: 'NC-2', idTipoComprobante: 6 }),
+      compraListadaFixture({ id: 3, numeroExterno: 'NC-3', idTipoComprobante: 6, estado: 'Borrador', estadoPago: null }),
+    ])
+    renderCompras()
+
+    await screen.findByText('NC-2')
+    // La fila de la nota aparece recién cuando el catálogo de tipos ya llegó: se espera al dato, no a la fila.
+    await screen.findByRole('button', { name: 'Aplicar a facturas la nota de crédito NC-2' })
+    expect(screen.getAllByRole('button', { name: /Aplicar a facturas/ })).toHaveLength(1)
+  })
+
+  it('un rol que no es Admin no ve la acción ni la columna', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Supervisor, rol: 'Supervisor' })
+    mockearConNotas([compraListadaFixture({ id: 2, numeroExterno: 'NC-2', idTipoComprobante: 6 })])
+    renderCompras()
+
+    await screen.findByText('NC-2')
+    await screen.findByText('Nota de crédito')
+    expect(screen.queryByRole('button', { name: /Aplicar a facturas/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument()
+  })
+
+  it('abre el modal de la nota con su proveedor y vuelve a pedir el listado al aplicar', async () => {
+    const estado = { idNotaDeCredito: 2, total: 100, aplicado: 0, disponible: 100, aplicaciones: [] }
+    const facturaPendiente = compraListadaFixture({ id: 1, numeroExterno: 'FA-1', saldoPendiente: 100, estadoPago: 'Pendiente' })
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/proveedores?')) return Promise.resolve({ items: [proveedorFixture()], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFixture(), nota])
+      if (ruta === '/compras/2/aplicaciones-de-nota-de-credito') return Promise.resolve(estado)
+      if (ruta.startsWith('/compras?')) {
+        const items = [facturaPendiente, compraListadaFixture({ id: 2, numeroExterno: 'NC-2', idTipoComprobante: 6 })]
+        return Promise.resolve(paginaFixture(items))
+      }
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    const usuario = userEvent.setup()
+    renderCompras()
+
+    await usuario.click(await screen.findByRole('button', { name: 'Aplicar a facturas la nota de crédito NC-2' }))
+
+    const dialogo = await screen.findByRole('dialog', { name: /Aplicar nota de crédito NC-2 a facturas/ })
+    await within(dialogo).findByRole('checkbox', { name: 'Aplicar a la factura FA-1' })
+    const consultasDelModal = apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((r) => r.includes('estadoPago=pendiente'))
+    expect(consultasDelModal.at(-1)).toContain('idProveedor=1')
+  })
+})
