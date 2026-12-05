@@ -138,7 +138,10 @@ public partial class ServicioDePagos(
     /// aplicaciones, el pago tiene que ser de categoría proveedor con un proveedor explícito (<c>400
     /// aplicaciones_requieren_proveedor</c>), no puede traer además <c>idComprobanteCompra</c> (<c>400
     /// aplicaciones_con_compra_ligada</c>: esa compra ya recibe la aplicación del pago) y cada entrada cumple las reglas de
-    /// <c>POST /api/pagos/{id}/aplicaciones</c> (de 1 a 20, sin repetidas, importes positivos de hasta dos decimales).</summary>
+    /// <c>POST /api/pagos/{id}/aplicaciones</c> (de 1 a 20, sin repetidas, importes positivos de hasta dos decimales). A
+    /// diferencia de ese endpoint, el alta admite aplicar de más que el saldo de una compra dentro de la tolerancia de redondeo:
+    /// se aplica hasta el saldo y el resto se absorbe como redondeo del lado del pago (igual que
+    /// <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>); pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>.</summary>
     private static IReadOnlyList<AplicacionSolicitada> ExigirAplicacionesDelAlta(ComandoDePagoDeAdministracion solicitud)
     {
         if (solicitud.Aplicaciones is null || solicitud.Aplicaciones.Count == 0)
@@ -1265,6 +1268,11 @@ public partial class ServicioDePagos(
         return (await ProyeccionesDePago.ConLineasAsync(db, [fila], ct))[0];
     }
 
+    /// <summary>Lo que el pago absorbió como redondeo de su lado (positivo): lo que se pidió aplicar de más que el saldo de las compras
+    /// y entró en la tolerancia.</summary>
+    public async Task<decimal> RedondeoAbsorbidoDelPagoAsync(int idPago, CancellationToken ct = default) =>
+        (await LectorDeDisponiblePorPago.LeerRedondeoAsync(db, [idPago], ct)).GetValueOrDefault(idPago, 0m);
+
     /// <summary>Respuesta del contrato nuevo: el pago ya persistido con sus líneas vivas leídas de los ítems.</summary>
     public async Task<PagoConLineas> ConLineasAsync(PagoRegistrado pago, CancellationToken ct = default)
     {
@@ -1642,7 +1650,8 @@ public partial class ServicioDePagos(
         if (comprasAAplicar is not null)
         {
             await AplicarSobreComprasBloqueadasAsync(
-                idTenant, pago, comprasAAplicar, idProveedorDeLasCompras, aplicaciones, fechaDeNegocio, momento, idEmpleado, ct);
+                idTenant, pago, comprasAAplicar, idProveedorDeLasCompras, aplicaciones, fechaDeNegocio, momento, idEmpleado,
+                absorbeRedondeo: true, ct);
         }
 
         await transaccion.CommitAsync(ct);

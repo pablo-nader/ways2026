@@ -1986,6 +1986,8 @@ export type PagoConLineas = {
   /** Solo en el alta de administración: aplicaciones vivas con las que quedó el pago y lo que le sobra («sin aplicar»). */
   aplicaciones?: AplicacionDePagoListada[] | null
   disponible?: number | null
+  /** Solo en el alta de administración: lo pedido de más que el saldo de las compras que entró en la tolerancia (se absorbe como redondeo del pago). */
+  redondeoAbsorbido?: number | null
 }
 
 /** Fila de `GET /api/pagos/administracion` — espejo de `PagoDeAdministracionListado`, con

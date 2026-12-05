@@ -196,6 +196,22 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
         return await db.Pagos.CountAsync();
     }
 
+    private async Task<int> OtraEmpresaConPuntoDeVentaAsync(Contexto ctx, bool soloEmpresa = false)
+    {
+        await using var db = Db(ctx);
+        var ahora = DateTimeOffset.UtcNow;
+        var empresa = new Empresa { IdTenant = ctx.IdTenant, RazonSocial = "Otra empresa", CreatedAt = ahora, UpdatedAt = ahora };
+        db.Empresas.Add(empresa);
+        await db.SaveChangesAsync();
+        var puntoVenta = new PuntoVenta
+        {
+            IdTenant = ctx.IdTenant, IdEmpresa = empresa.Id, Nombre = "Otra empresa - Local", CreatedAt = ahora, UpdatedAt = ahora
+        };
+        db.PuntosVenta.Add(puntoVenta);
+        await db.SaveChangesAsync();
+        return soloEmpresa ? empresa.Id : puntoVenta.Id;
+    }
+
     private async Task ConciliarHastaMananaAsync(Contexto ctx)
     {
         await using var db = Db(ctx);
@@ -277,7 +293,7 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
         var pagosAntes = await CantidadDePagosAsync(ctx);
 
         var respuesta = await AltaAsync(ctx, SolicitudDeAlta(
-            ctx, 1000m, [new AplicacionSolicitada(buena.Id, 300m), new AplicacionSolicitada(chica.Id, 100.01m)]));
+            ctx, 1000m, [new AplicacionSolicitada(buena.Id, 300m), new AplicacionSolicitada(chica.Id, 600.01m)]));
 
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(respuesta));
@@ -347,6 +363,156 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal("aplicacion_importe_invalido", await CodigoDeErrorAsync(invalida));
         Assert.Equal(HttpStatusCode.NotFound, inexistente.StatusCode);
         Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+    }
+
+    [Fact]
+    public async Task ElAltaAplicaHastaElSaldoYAbsorbeElExcesoDentroDeLaToleranciaComoRedondeoDelPago()
+    {
+        var ctx = await PrepararAsync(nameof(ElAltaAplicaHastaElSaldoYAbsorbeElExcesoDentroDeLaToleranciaComoRedondeoDelPago));
+        var compra = await CrearCompraAsync(ctx, 100m);
+
+        var pago = await AltaOkAsync(ctx, SolicitudDeAlta(ctx, 1000m, [new AplicacionSolicitada(compra.Id, 100.01m)]));
+
+        Assert.Equal(0.01m, pago.RedondeoAbsorbido);
+        Assert.Equal(100m, Assert.Single(pago.Aplicaciones!).Importe);
+        Assert.Equal(899.99m, pago.Disponible);
+        var compraFinal = await LeerCompraAsync(ctx, compra.Id);
+        Assert.Equal((100m, 0m), (compraFinal.Pagado, compraFinal.SaldoPendiente));
+        await using var db = Db(ctx);
+        var redondeo = Assert.Single(await db.MovimientosCuentaCorrienteProveedor
+            .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo).ToListAsync());
+        Assert.Equal((pago.Id, 0.01m), (redondeo.IdPago, redondeo.Importe));
+    }
+
+    [Fact]
+    public async Task ElAltaAdmiteElLimiteExactoDeLaToleranciaYRechazaUnCentavoMasYUnaCompraSinSaldo()
+    {
+        var ctx = await PrepararAsync(nameof(ElAltaAdmiteElLimiteExactoDeLaToleranciaYRechazaUnCentavoMasYUnaCompraSinSaldo));
+        var compra = await CrearCompraAsync(ctx, 1000m);
+        var saldada = await CrearCompraAsync(ctx, 100m);
+        await AltaOkAsync(ctx, SolicitudDeAlta(ctx, 100m, [new AplicacionSolicitada(saldada.Id, 100m)]));
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+
+        var excedida = await AltaAsync(ctx, SolicitudDeAlta(ctx, 5000m, [new AplicacionSolicitada(compra.Id, 1500.01m)]));
+        var sinSaldo = await AltaAsync(ctx, SolicitudDeAlta(ctx, 5000m, [new AplicacionSolicitada(saldada.Id, 0.01m)]));
+
+        Assert.Equal(HttpStatusCode.Conflict, excedida.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(excedida));
+        Assert.Equal(HttpStatusCode.Conflict, sinSaldo.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(sinSaldo));
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+
+        var enElLimite = await AltaOkAsync(ctx, SolicitudDeAlta(ctx, 5000m, [new AplicacionSolicitada(compra.Id, 1500m)]));
+        Assert.Equal(500m, enElLimite.RedondeoAbsorbido);
+        Assert.Equal(1000m, Assert.Single(enElLimite.Aplicaciones!).Importe);
+        Assert.Equal(4000m - 500m, enElLimite.Disponible);
+    }
+
+    [Fact]
+    public async Task UnaCompraDeOtraEmpresaEnElAltaEsCompraDeOtraEmpresaYNoDejaElPago()
+    {
+        var ctx = await PrepararAsync(nameof(UnaCompraDeOtraEmpresaEnElAltaEsCompraDeOtraEmpresaYNoDejaElPago));
+        var compra = await CrearCompraAsync(ctx, 100m);
+        var idPuntoVentaAjeno = await OtraEmpresaConPuntoDeVentaAsync(ctx);
+        await using var db = Db(ctx);
+        var idEmpresaAjena = await db.PuntosVenta.Where(p => p.Id == idPuntoVentaAjeno).Select(p => p.IdEmpresa).SingleAsync();
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+        var solicitud = PagoDeUnMedio.Administracion(
+            FechaDelNegocio.Hoy(), idEmpresaAjena, idPuntoVentaAjeno, CategoriaPago.Proveedor, ctx.IdProveedor, null,
+            "Pago de otra empresa", null, ctx.IdMedioEfectivo, null, 500m, null) with
+        {
+            Aplicaciones = [new AplicacionSolicitada(compra.Id, 50m)]
+        };
+
+        var respuesta = await AltaAsync(ctx, solicitud);
+
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+        Assert.Equal("compra_de_otra_empresa", await CodigoDeErrorAsync(respuesta));
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+    }
+
+    [Fact]
+    public async Task ElAltaRechazaMasDeVeinteAplicacionesYUnImporteInvalidoSinDejarElPago()
+    {
+        var ctx = await PrepararAsync(nameof(ElAltaRechazaMasDeVeinteAplicacionesYUnImporteInvalidoSinDejarElPago));
+        var compra = await CrearCompraAsync(ctx, 100m);
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+        var veintiuna = Enumerable.Range(1, 21).Select(i => new AplicacionSolicitada(compra.Id + i, 1m)).ToList();
+
+        var demasiadas = await AltaAsync(ctx, SolicitudDeAlta(ctx, 500m, veintiuna));
+        var invalida = await AltaAsync(ctx, SolicitudDeAlta(ctx, 500m, [new AplicacionSolicitada(compra.Id, 10.005m)]));
+
+        Assert.Equal(HttpStatusCode.BadRequest, demasiadas.StatusCode);
+        Assert.Equal("aplicacion_demasiadas_compras", await CodigoDeErrorAsync(demasiadas));
+        Assert.Equal(HttpStatusCode.BadRequest, invalida.StatusCode);
+        Assert.Equal("aplicacion_importe_invalido", await CodigoDeErrorAsync(invalida));
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+    }
+
+    [Fact]
+    public async Task UnAltaConAplicacionesEnUnPeriodoConciliadoEsConflictoYNoDejaElPago()
+    {
+        var ctx = await PrepararAsync(nameof(UnAltaConAplicacionesEnUnPeriodoConciliadoEsConflictoYNoDejaElPago));
+        var compra = await CrearCompraAsync(ctx, 100m);
+        await ConciliarHastaMananaAsync(ctx);
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+
+        var respuesta = await AltaAsync(ctx, SolicitudDeAlta(ctx, 500m, [new AplicacionSolicitada(compra.Id, 50m)]));
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("periodo_conciliado", await CodigoDeErrorAsync(respuesta));
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+        Assert.Equal(0m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
+    }
+
+    [Fact]
+    public async Task UnImporteSobreElTopeEs400EnElAltaEnAplicarYEnElCambioSinDesbordarElDecimal()
+    {
+        var ctx = await PrepararAsync(nameof(UnImporteSobreElTopeEs400EnElAltaEnAplicarYEnElCambioSinDesbordarElDecimal));
+        var compra = await CrearCompraAsync(ctx, 1000m);
+        var (pago, idAplicacion) = await PagoAplicadoAsync(ctx, 800m, compra.Id, 300m);
+        const decimal enorme = 50_000_000_000_000_000_000_000_000_000m;
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+
+        var alta = await AltaAsync(ctx, SolicitudDeAlta(
+            ctx, 500m, [new AplicacionSolicitada(compra.Id, enorme), new AplicacionSolicitada(compra.Id + 1, enorme)]));
+        var aplicar = await ctx.Admin.PostAsJsonAsync(
+            $"/api/pagos/{pago.Id}/aplicaciones", new SolicitudDeAplicarPago([new AplicacionSolicitada(compra.Id, enorme)]));
+        var cambio = await ActualizarAsync(ctx, pago.Id, idAplicacion, enorme);
+        var enElTope = await ActualizarAsync(ctx, pago.Id, idAplicacion, 1_000_000_000_000m);
+
+        foreach (var respuesta in new[] { alta, aplicar, cambio, enElTope })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+            Assert.Equal("aplicacion_importe_invalido", await CodigoDeErrorAsync(respuesta));
+        }
+
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+        Assert.Equal(300m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
+    }
+
+    [Fact]
+    public async Task BajarUnaAplicacionRevierteElRedondeoDeLaCompraQueElCierreEnCeroHabiaPerdonado()
+    {
+        var ctx = await PrepararAsync(nameof(BajarUnaAplicacionRevierteElRedondeoDeLaCompraQueElCierreEnCeroHabiaPerdonado));
+        var compra = await CrearCompraAsync(ctx, 1000m);
+        var pagar = await ctx.Admin.PostAsJsonAsync(
+            $"/api/pagos/de-compra/{compra.Id}",
+            new SolicitudDePagoDeCompraConLineas(
+                FechaDelNegocio.Hoy(), [new LineaDePago(ctx.IdMedioEfectivo, 996.50m, null)], null, null, true));
+        var cuerpo = await pagar.Content.ReadAsStringAsync();
+        Assert.True(pagar.StatusCode == HttpStatusCode.Created, cuerpo);
+        var pagado = JsonSerializer.Deserialize<ResultadoDePagoDeCompraConLineas>(cuerpo, OpcionesJson)!;
+        Assert.Equal(0m, (await LeerCompraAsync(ctx, compra.Id)).SaldoPendiente);
+        var aplicacion = Assert.Single(pagado.Aplicaciones);
+
+        await ActualizarOkAsync(ctx, aplicacion.IdPago, aplicacion.IdAplicacion, 500m);
+
+        Assert.Equal(500m, (await LeerCompraAsync(ctx, compra.Id)).SaldoPendiente);
+        await using var db = Db(ctx);
+        Assert.Equal(0m, await db.MovimientosCuentaCorrienteProveedor
+            .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdComprobanteCompra == compra.Id)
+            .SumAsync(m => m.Importe));
     }
 
     // ---- cambiar el importe de una aplicación -----------------------------------------------------------------

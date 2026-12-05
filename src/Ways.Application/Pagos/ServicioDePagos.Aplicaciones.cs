@@ -74,7 +74,8 @@ public partial class ServicioDePagos
         }
 
         await AplicarSobreComprasBloqueadasAsync(
-            idTenant, pago, compras, idProveedorDeLasCompras, pedidas, momento, momento, idEmpleado, ct);
+            idTenant, pago, compras, idProveedorDeLasCompras, pedidas, momento, momento, idEmpleado,
+            absorbeRedondeo: false, ct);
 
         await transaccion.CommitAsync(ct);
 
@@ -108,11 +109,15 @@ public partial class ServicioDePagos
     /// existía, el pago), dentro de su transacción y sin comitear. Las comparten <see cref="AplicarAsync"/> y el alta de
     /// administración con aplicaciones: un solo camino para el tope del disponible, el saldo de cada compra, el proveedor y la
     /// empresa. Lo aplicado y lo pagado se leen acá, después de los locks. Si el pago no tiene proveedor, lo adopta.
+    /// <paramref name="absorbeRedondeo"/> (el alta): lo pedido de más que el saldo de una compra, si entra en la tolerancia
+    /// <c>tolerancia_redondeo_pago_proveedor</c>, se aplica solo hasta el saldo y el resto se absorbe como redondeo del lado del
+    /// pago, igual que <see cref="ActualizarAplicacionAsync"/>; pasada la tolerancia, o sin saldo, es <c>409 aplicacion_excede_saldo</c>.
+    /// Sin él (<see cref="AplicarAsync"/>) el saldo es un tope estricto.
     /// </summary>
     private async Task AplicarSobreComprasBloqueadasAsync(
         int idTenant, Pago pago, IReadOnlyDictionary<int, CompraBloqueada> compras, int idProveedorDeLasCompras,
         IReadOnlyList<AplicacionSolicitada> pedidas, DateTimeOffset fechaDeLaAplicacion, DateTimeOffset momento,
-        int idEmpleado, CancellationToken ct)
+        int idEmpleado, bool absorbeRedondeo, CancellationToken ct)
     {
         foreach (var compra in compras.Values)
         {
@@ -138,16 +143,28 @@ public partial class ServicioDePagos
         }
 
         var pagado = await LectorDePagadoPorCompra.LeerAsync(db, compras.Keys.ToList(), ct);
+        var absorbidoPorCompra = new Dictionary<int, decimal>();
         foreach (var pedida in pedidas)
         {
             var compra = compras[pedida.IdComprobanteCompra];
             var saldo = ReglaDePagoDeCompra.SaldoPendiente(
                 EstadoCompra.Confirmada, compra.Total, pagado.GetValueOrDefault(pedida.IdComprobanteCompra, 0m));
-            if (pedida.Importe > saldo)
+            if (pedida.Importe <= saldo)
+            {
+                continue;
+            }
+
+            var excedente = pedida.Importe - saldo;
+            var enTolerancia = absorbeRedondeo && saldo > 0m && ReglaDeRedondeoDePago.EstaEnTolerancia(
+                excedente,
+                await RedondeoDeProveedor.ResolverToleranciaAsync(db, pago.IdEmpresa, compra.IdPuntoVenta, ct));
+            if (!enTolerancia)
             {
                 throw new ErrorDominio(
                     "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
             }
+
+            absorbidoPorCompra[pedida.IdComprobanteCompra] = excedente;
         }
 
         var valorAnterior = PayloadDeAplicacion(pago, aplicaciones, redondeoDelPago);
@@ -155,9 +172,10 @@ public partial class ServicioDePagos
         foreach (var pedida in pedidas)
         {
             var existente = aplicaciones.FirstOrDefault(a => a.IdComprobanteCompra == pedida.IdComprobanteCompra);
+            var importeAplicado = pedida.Importe - absorbidoPorCompra.GetValueOrDefault(pedida.IdComprobanteCompra, 0m);
             if (existente is not null)
             {
-                existente.Importe += pedida.Importe;
+                existente.Importe += importeAplicado;
                 existente.UpdatedAt = momento;
                 continue;
             }
@@ -167,7 +185,7 @@ public partial class ServicioDePagos
                 IdTenant = idTenant,
                 IdPago = pago.Id,
                 IdComprobanteCompra = pedida.IdComprobanteCompra,
-                Importe = pedida.Importe,
+                Importe = importeAplicado,
                 Origen = OrigenAplicacionPago.Aplicacion,
                 IdEmpleado = idEmpleado,
                 Fecha = fechaDeLaAplicacion,
@@ -195,6 +213,15 @@ public partial class ServicioDePagos
             var puntoVenta = pago.IdPuntoVenta ?? compras[pedidas[0].IdComprobanteCompra].IdPuntoVenta;
             await EscribirPagoAProveedorAsync(
                 idTenant, idProveedorDeLasCompras, puntoVenta, pago.Importe, pago, idEmpleado, momento, ct);
+        }
+
+        // El exceso dentro de la tolerancia no se aplica a la compra (su total es un tope duro): es redondeo del lado del pago.
+        foreach (var (idCompra, absorbido) in absorbidoPorCompra.OrderBy(a => a.Key))
+        {
+            redondeoDelPago += absorbido;
+            await RedondearPagoAsync(
+                idTenant, pago, idProveedorDeLasCompras, compras[idCompra].IdPuntoVenta, absorbido, idEmpleado, momento, ct,
+                LectorDeDisponiblePorPago.Disponible(pago.Importe, aplicaciones.Sum(a => a.Importe), redondeoDelPago));
         }
 
         auditoria.Registrar(new RegistroDeAuditoria(
@@ -307,7 +334,10 @@ public partial class ServicioDePagos
     /// <c>tolerancia_redondeo_pago_proveedor</c>, se aplica solo hasta el lugar y el resto se absorbe como redondeo del lado del
     /// pago (el mismo mecanismo de <c>cerrarEnCero</c>); pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Bajar devuelve la
     /// diferencia al sin aplicar del pago y al saldo de la compra, y revierte los redondeos vigentes del pago y de la compra, igual
-    /// que <see cref="DesaplicarAsync"/>. Mismo importe: no escribe nada. Un pago de periodo conciliado es <c>409 periodo_conciliado</c>.
+    /// que <see cref="DesaplicarAsync"/>. Un pago de periodo conciliado es <c>409 periodo_conciliado</c> y uno nacido de un pago de
+    /// personal es <c>409 gasto_de_pago_de_personal</c> (esta guarda es defensiva: un pago de personal no tiene aplicaciones, así que
+    /// responde 404 antes). Mismo importe: no escribe nada ni audita, pero el atajo corre DESPUÉS de esas guardas, así que un pedido sin
+    /// cambios sobre un pago conciliado también responde 409.
     ///
     /// update-404-first: el pago y la aplicación (de ese pago y viva) responden 404 antes de validar el importe (<c>400
     /// aplicacion_importe_invalido</c>). Forma (b) de ef-retry-safe-writes: <see cref="FabricaDeEstrategiaSinReintento"/>, porque el
@@ -506,15 +536,19 @@ public partial class ServicioDePagos
         }
     }
 
+    /// <summary>Tope de un importe de aplicación: por encima, sumar varias desbordaría el decimal y respondería 500.</summary>
+    private const decimal ImporteMaximoDeAplicacion = 999_999_999_999.99m;
+
     private static void ExigirImportesDeAplicacionValidos(IEnumerable<AplicacionSolicitada> pedidas)
     {
         foreach (var pedida in pedidas)
         {
-            if (pedida.Importe <= 0m || decimal.Round(pedida.Importe, 2) != pedida.Importe)
+            if (pedida.Importe <= 0m || pedida.Importe > ImporteMaximoDeAplicacion
+                || decimal.Round(pedida.Importe, 2) != pedida.Importe)
             {
                 throw new ErrorDominio(
                     "aplicacion_importe_invalido",
-                    "El importe a aplicar tiene que ser positivo y con hasta dos decimales.", 400);
+                    "El importe a aplicar tiene que ser positivo, de hasta dos decimales y no superar 999.999.999.999,99.", 400);
             }
         }
     }

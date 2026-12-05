@@ -344,7 +344,9 @@ public sealed record SolicitudDePagoDeCompraConLineas(
 /// <summary>Pago recién persistido del contrato nuevo: sin el medio ni el nombre de la cabecera, el reparto vive en
 /// <see cref="Lineas"/>. <see cref="Aplicaciones"/> y <see cref="Disponible"/> («sin aplicar») solo los completa el alta de
 /// administración (<c>POST /api/pagos/administracion</c>): las aplicaciones vivas con las que quedó el pago y lo que le sobra;
-/// <c>disponible</c> es <c>null</c> en un pago que no es de proveedor. En el resto de las rutas son <c>null</c>.</summary>
+/// <c>disponible</c> es <c>null</c> en un pago que no es de proveedor. <see cref="RedondeoAbsorbido"/> es lo que se pidió aplicar
+/// de más que el saldo de las compras y entró en la tolerancia: no se aplica sino que se absorbe como redondeo del pago (0 si no hubo
+/// exceso). En el resto de las rutas son <c>null</c>.</summary>
 public sealed record PagoConLineas(
     int Id,
     int? IdTurnoCaja,
@@ -362,7 +364,8 @@ public sealed record PagoConLineas(
     OrigenFondosPago OrigenFondos,
     IReadOnlyList<LineaDePagoListada> Lineas,
     IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
-    decimal? Disponible = null)
+    decimal? Disponible = null,
+    decimal? RedondeoAbsorbido = null)
 {
     public static PagoConLineas Desde(PagoRegistrado p, IReadOnlyList<LineaDePagoListada> lineas) => new(
         p.Id, p.IdTurnoCaja, p.IdPuntoVenta, p.Fecha, p.Categoria, p.IdProveedor, p.IdArea, p.Concepto, p.Detalle,

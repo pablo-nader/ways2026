@@ -79,7 +79,8 @@ public static class PagosEndpoints
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary(
             "Cambia el importe de una aplicación de un pago a una compra: sube con lo que le sobra al pago o baja devolviéndolo. " +
-            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si entra en la tolerancia.");
+            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si entra en la tolerancia. " +
+            "Un pedido sin cambios en un pago conciliado también responde 409 periodo_conciliado.");
 
         grupo.MapDelete("/{id:int}/aplicaciones/{idAplicacion:int}", async (
             ServicioDePagos servicio, int id, int idAplicacion, CancellationToken ct) =>
@@ -148,13 +149,16 @@ public static class PagosEndpoints
             var pago = await servicio.RegistrarDeAdministracionAsync(solicitud.AComando(), ct);
             var conLineas = await servicio.ConLineasAsync(pago, ct);
             var estado = await servicio.ObtenerDeAdministracionAsync(pago.Id, ct);
+            var redondeo = await servicio.RedondeoAbsorbidoDelPagoAsync(pago.Id, ct);
             return Results.Created(
                 $"/api/pagos/administracion/{pago.Id}",
-                conLineas with { Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible });
+                conLineas with { Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible, RedondeoAbsorbido = redondeo });
         })
         .WithSummary(
             "Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería. Con aplicaciones " +
-            "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar.");
+            "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar. Lo pedido de más " +
+            "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si entra en la tolerancia " +
+            "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo.");
 
         administracion.MapPut("/{id:int}", async (
             ServicioDePagos servicio, int id, SolicitudDeEdicionDePagoConLineas solicitud, CancellationToken ct) =>
