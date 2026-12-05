@@ -142,3 +142,31 @@ Prototype: same artifact, board "Compras — alta y edición" (`project/Editor.d
 - Mutation (reverted, all green after): `cantidad == 0` → `<= 0` (negative-line tests fail); `total <= 0` → `< 0` (`UnTotalEnCeroConLineasEsRechazado`); negative line skipping cost (`&& !esLineaNegativa` removed → `UnaLineaNegativaNuncaActualizaElCosto...`); fiscal rule inverted (`ReglaDeProveedorFiscalTests`) and removed at confirm / at edit (3 integration tests); confirm total guard weakened (`ElConfirmarRechazaUnBorrador...`); stock check removed (`UnaLineaNegativaQueDejaria...`, lote test); OC `HAVING SUM > 0` removed and `algo_recibido` back to SUM (`UnaRecepcionQueNetaCero...`, `UnArticuloRecibidoEnNeto...`); a label in the data migration changed (`ComprasEtiquetasDeTiposTests`). The `SET LOCAL` is not mutation-testable here (no RLS on the table).
 - Results: Domain 2751 passed; Application 1736 passed (structural guards included); integration (filtered, never concurrent): `Compras` 532 + a second sweep of OrdenesCompra, Stock, LibroIva, Conector, SuperficieDeAutorizacion, AislamientoDeTenant, ManejadorDeErrores, Schema, Pago, Reportes, Saldo, CuentaCorrienteProveedor, Aplicaciones, Redondeo, Conciliacion, Lotes, Reversas, Migracion, Backfill, Exportacion (2939 tests, 2 h): green after fixing fixtures; vitest for the 5 web files that carried the old labels: green.
 - Open questions: see the writer report (zero-total remitos, MCP negative lines, descuento on negative lines, NC with negative lines, saving a draft without proveedor datos, CUIT check digit).
+
+## Third approved scope: Órdenes de compra (S11-S15) and Orden recurrente (S16-S18)
+Plan: S11 backend A (lifecycle + state migration), S12 backend B (OC lines UM/bulto/desc/IVA, concept lines, listing totals, detail, faltantes), S13 web grid, S14 web editor (keep routes /ordenes-compra/nueva with location.state {idProveedor, fechaEsperada} and /ordenes-compra/{id}; test it), S15 web detail; S16 backend lote, S17 backend edit scope + auto price update, S18 web recurrente. Rule for all slices: tooltips never say '(pestaña nueva)' (aria-label may).
+
+# OC redesign scope (slices S11-S15) — owner decisions, to copy into odd/tasks/compras-rediseno.md after S6 lands
+
+Prototype: boards "Órdenes de compra — grilla" (OCGrilla.dc.html) and "Órdenes de compra — alta y detalle" (OCEditor.dc.html), same artifact.
+
+1. Lifecycle: no drafts. OC created directly with its number ("Crear orden"). States: Pendiente (initial), Parcial, Recibida, Anulada. ONE reception (one linked compra) finishes the OC: Recibida if all arrived, Parcial otherwise; no more receptions. Anular and Editar only while Pendiente. Remove Cerrar manual and Enviar. Migrate: Borrador -> Pendiente with number (report), Enviada -> Pendiente, RecibidaParcial -> Parcial, Cerrada -> Recibida if fully covered else Parcial. Data whose meaning breaks (several receptions) is reported, not guessed: ask owner.
+2. "Volver a pedir faltantes" on Parcial: new OC, same proveedor, prefilled pedida - recibida per line.
+3. Grid: Número, Proveedor, PV, Estado, Emitida, Esperada, Total estimado, Sin recibir; all sortable; footer Totales; Pendiente + esperada vencida = danger date + clock icon tooltip "Atrasada". Header: Nuevo proveedor, Nueva orden de compra. Row icons: Editar/Ver (new tab), Registrar recepción (Pendiente) / Volver a pedir faltantes (Parcial), Ver compras (modal), Anular (Pendiente, alertdialog).
+4. Editor: same line grid as Compras (código, detalle, UM+bulto hint, cantidad, Costo estimado, desc %, IVA, total), trailing empty row, concept lines with chip and "+", cost prefilled WITHOUT IVA (convert if stored with IVA). No percepciones/impuestos internos. Header: Proveedor (alpha), PV (session), Fecha esperada (no past), Observaciones. Impuestos block + Totales "Total estimado". Buttons Cancelar / Crear orden (Guardar when editing).
+5. Detail after reception: Pedida, Recibida, Faltante, Costo estimado, Costo real, Desvío % (danger if rose, ok if fell); concept line "Convertir en artículo"; Totales: Total estimado, Recibido (costo real), Faltante, Desvío; header actions Ver compras + "Volver a pedir faltantes" (primary) if Parcial; badge next to title.
+6. Backend: UM/bulto, descuento, IVA on OC lines + concept lines (nullable article); docs/10, migrations + tests.
+
+7. Migration rule (orchestrator, 2026-12-05): OCs with 2+ linked compras are NOT aborted or queried in prod. Recibida if fully covered by all confirmed compras, else Parcial. All existing links kept; "one reception" applies only going forward. Deploy must not depend on prod data.
+
+# Orden recurrente (slices S16-S18) — after S15
+Boards: OCGrilla (header button + modal), OCEditor (toggle "recurrente" tweak -> save dialog).
+1. Header button "Orden recurrente" -> wide modal: proveedor, PV (session), desde/hasta, días L M X J V S D (preload from proveedor pedido/entrega days once the Proveedores session ships them; fallback all weekdays), SAME line grid as OC editor, footer "Se crean N órdenes / Del dd/mm al dd/mm" + per-order total, button "Crear N órdenes".
+2. Creation generates ALL OCs up front, one per selected day in range, Pendiente, own number, fecha esperada = that day; grouped in a lote (new entity ordenes_compra_recurrentes / lote id per docs/10). No background job.
+3. Grid: OCs in a lote show a recurrence icon next to número, tooltip "Recurrente · {proveedor}, {días} hasta {fecha}".
+4. Editing a lote OC: on save ask "Solo esta orden" vs "Todas las pendientes del lote (N)". Todas = every Pendiente of the lote (received/anuladas never touched). Solo esta = detach from automatic price updates (override flag per line or OC).
+5. Automatic price updates: on article cost change, update costo estimado of Pendiente lote OC lines without override, recompute totals; race-safe, tested.
+
+# Route/state contract to preserve (S14 mainly)
+Proveedores calendar opens `/ordenes-compra/nueva` with `location.state = { idProveedor, fechaEsperada }` and existing OCs at `/ordenes-compra/{id}`. Reposicion.tsx already prefills from that state. Keep both routes + the state contract (prefill proveedor and fecha esperada from state) and ship a test for it.
+
