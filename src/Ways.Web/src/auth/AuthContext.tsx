@@ -10,6 +10,8 @@ type EstadoAuth = {
   cargando: boolean
   iniciarSesion: (credencial: CredencialDeLogin, password: string) => Promise<void>
   cerrarSesion: () => Promise<void>
+  /** Refleja en la sesión los datos del perfil que el propio usuario acaba de guardar. */
+  actualizarDatosDePerfil?: (datos: { usuario: string; mail: string }) => void
 }
 
 export const AuthContext = createContext<EstadoAuth | null>(null)
@@ -60,9 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const actualizarDatosDePerfil = useCallback((datos: { usuario: string; mail: string }) => {
+    setUsuario((previo) => (previo === null ? previo : { ...previo, usuario: datos.usuario, mail: datos.mail }))
+  }, [])
+
   const valor = useMemo(
-    () => ({ usuario, cargando, iniciarSesion, cerrarSesion }),
-    [usuario, cargando, iniciarSesion, cerrarSesion],
+    () => ({ usuario, cargando, iniciarSesion, cerrarSesion, actualizarDatosDePerfil }),
+    [usuario, cargando, iniciarSesion, cerrarSesion, actualizarDatosDePerfil],
   )
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>

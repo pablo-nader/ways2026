@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DESCRIPTORES_DE_CATALOGO } from '../api/catalogos'
 import { ROL } from '../api/tipos'
 import type { UsuarioAutenticado } from '../api/tipos'
 import { construirMenu, esRutaActiva } from './menu'
@@ -61,99 +62,24 @@ function sinQuery(ruta: string): string {
   return ruta.split('?')[0]
 }
 
-const VENDER: Resumen = ['Vender', '/pos']
-const CAJA: Resumen = ['Caja', '/caja']
-const VENTAS: Resumen = {
-  grupo: 'Ventas',
+const VENTAS_DE_OPERADOR = { titulo: 'Ventas', enlaces: [['Vender', '/pos'], ['Caja', '/caja']] as [string, string][] }
+const COMPRAS_DE_OPERADOR = {
+  titulo: 'Compras',
+  enlaces: [['Compras', '/compras'], ['Órdenes de compra', '/ordenes-compra']] as [string, string][],
+}
+const COMERCIAL_DE_OPERADOR: Resumen = { grupo: 'Comercial', secciones: [VENTAS_DE_OPERADOR, COMPRAS_DE_OPERADOR] }
+const COMERCIAL_DE_ADMIN: Resumen = {
+  grupo: 'Comercial',
   secciones: [
-    {
-      enlaces: [
-        ['Presupuestos', '/presupuestos'],
-        ['Remitos', '/remitos'],
-        ['Consulta de precios', '/consulta-precios'],
-      ],
-    },
+    { ...VENTAS_DE_OPERADOR, enlaces: [...VENTAS_DE_OPERADOR.enlaces, ['Clientes', '/clientes']] },
+    { ...COMPRAS_DE_OPERADOR, enlaces: [...COMPRAS_DE_OPERADOR.enlaces, ['Pagos', '/pagos'], ['Proveedores', '/proveedores']] },
   ],
 }
-const COMPRAS: Resumen = {
-  grupo: 'Compras',
+const MERCADERIA_DE_ADMIN: Resumen = {
+  grupo: 'Mercadería',
   secciones: [
     {
-      enlaces: [
-        ['Compras', '/compras'],
-        ['Órdenes de compra', '/ordenes-compra'],
-      ],
-    },
-  ],
-}
-// stage-gastos-admin-retroactivos (PR3): "Pagos" es Admin-only (puedeGestionarCatalogos) dentro
-// del MISMO grupo "Compras" que Vendedor/Supervisor sí ven — por eso es un fixture aparte, no un
-// campo agregado a COMPRAS de arriba.
-const COMPRAS_DE_ADMIN: Resumen = {
-  grupo: 'Compras',
-  secciones: [
-    {
-      enlaces: [
-        ['Compras', '/compras'],
-        ['Órdenes de compra', '/ordenes-compra'],
-        ['Pagos', '/pagos'],
-      ],
-    },
-  ],
-}
-const REPORTES: Resumen = {
-  grupo: 'Reportes',
-  secciones: [
-    {
-      enlaces: [
-        ['Tablero', '/tablero'],
-        ['Histórico de cajas', '/caja/historico'],
-        ['Tesorería', '/caja/tesoreria'],
-        ['Listado de ventas', '/caja/ventas'],
-        ['Retiros', '/caja/retiros'],
-        ['Conciliación Mercado Pago', '/caja/conciliacion-mercadopago'],
-        ['Existencias', '/reportes/existencias'],
-        ['Vencimientos', '/reportes/stock/vencimientos'],
-        ['Reposición', '/reportes/stock/reposicion'],
-        ['Artículos', '/reportes/articulos'],
-        ['Ventas por artículo', '/reportes/ventas-por-articulo'],
-        ['Ventas por hora', '/reportes/ventas-por-hora'],
-        ['Valoración', '/reportes/valoracion'],
-        ['Libro IVA', '/reportes/libro-iva'],
-      ],
-    },
-  ],
-}
-/** Lo mismo que `REPORTES` más la configuración de cuentas de tesorería, que es solo del Admin. */
-const REPORTES_DE_ADMIN: Resumen = {
-  grupo: 'Reportes',
-  secciones: [
-    {
-      enlaces: [
-        ['Tablero', '/tablero'],
-        ['Histórico de cajas', '/caja/historico'],
-        ['Tesorería', '/caja/tesoreria'],
-        ['Listado de ventas', '/caja/ventas'],
-        ['Retiros', '/caja/retiros'],
-        ['Cuentas de tesorería', '/caja/cuentas-tesoreria'],
-        ['Conciliación Mercado Pago', '/caja/conciliacion-mercadopago'],
-        ['Existencias', '/reportes/existencias'],
-        ['Vencimientos', '/reportes/stock/vencimientos'],
-        ['Reposición', '/reportes/stock/reposicion'],
-        ['Artículos', '/reportes/articulos'],
-        ['Ventas por artículo', '/reportes/ventas-por-articulo'],
-        ['Ventas por hora', '/reportes/ventas-por-hora'],
-        ['Valoración', '/reportes/valoracion'],
-        ['Libro IVA', '/reportes/libro-iva'],
-      ],
-    },
-  ],
-}
-const ADMINISTRACION_DE_ADMIN: Resumen = {
-  grupo: 'Administración',
-  secciones: [
-    {
-      titulo: 'Catálogo',
+      titulo: 'Artículos',
       enlaces: [
         ['Artículos', '/articulos'],
         ['Familias', '/familias'],
@@ -161,34 +87,81 @@ const ADMINISTRACION_DE_ADMIN: Resumen = {
         ['Áreas', '/catalogos/areas'],
         ['Marcas', '/catalogos/marcas'],
         ['Grupos', '/catalogos/grupos'],
-        ['Medios de pago', '/catalogos/medios-pago'],
-        ['Listas de precio', '/listas-precio'],
-        ['Ofertas', '/ofertas'],
         ['Etiquetas de góndola', '/etiquetas-gondola'],
-        ['Combos', '/combos'],
-        ['Catálogos fiscales', '/catalogos-fiscales'],
       ],
     },
     {
-      titulo: 'Terceros',
+      titulo: 'Precios',
       enlaces: [
-        ['Clientes', '/clientes'],
-        ['Proveedores', '/proveedores'],
-        ['Personal', '/personal'],
-        ['Carga semanal de horas', '/personal/horas'],
+        ['Listas de precio', '/listas-precio'],
+        ['Ofertas', '/ofertas'],
+        ['Combos', '/combos'],
       ],
     },
     {
       titulo: 'Stock',
       enlaces: [
+        ['Existencias', '/reportes/existencias'],
+        ['Vencimientos', '/reportes/stock/vencimientos'],
+        ['Reposición', '/reportes/stock/reposicion'],
         ['Transferencias', '/stock/transferencias'],
         ['Conteo de inventario', '/stock/conteo'],
       ],
     },
+  ],
+}
+// El Supervisor solo ve lo que cuelga de Politicas.LecturaDeReportes: etiquetas y reportes de stock.
+const MERCADERIA_DE_SUPERVISOR: Resumen = {
+  grupo: 'Mercadería',
+  secciones: [
+    { titulo: 'Artículos', enlaces: [['Etiquetas de góndola', '/etiquetas-gondola']] },
+    {
+      titulo: 'Stock',
+      enlaces: [
+        ['Existencias', '/reportes/existencias'],
+        ['Vencimientos', '/reportes/stock/vencimientos'],
+        ['Reposición', '/reportes/stock/reposicion'],
+      ],
+    },
+  ],
+}
+const REPORTES_BASE: [string, string][] = [
+  ['Histórico de cajas', '/caja/historico'],
+  ['Tesorería', '/caja/tesoreria'],
+  ['Listado de ventas', '/caja/ventas'],
+  ['Retiros', '/caja/retiros'],
+  ['Conciliación Mercado Pago', '/caja/conciliacion-mercadopago'],
+  ['Artículos', '/reportes/articulos'],
+  ['Ventas por artículo', '/reportes/ventas-por-articulo'],
+  ['Ventas por hora', '/reportes/ventas-por-hora'],
+  ['Valoración', '/reportes/valoracion'],
+  ['Libro IVA', '/reportes/libro-iva'],
+]
+const REPORTES: Resumen = { grupo: 'Reportes', secciones: [{ enlaces: REPORTES_BASE }] }
+/** Lo mismo que `REPORTES` más la configuración de cuentas de tesorería, que es solo del Admin. */
+const REPORTES_DE_ADMIN: Resumen = {
+  grupo: 'Reportes',
+  secciones: [
+    {
+      enlaces: [
+        ...REPORTES_BASE.slice(0, 4),
+        ['Cuentas de tesorería', '/caja/cuentas-tesoreria'],
+        ...REPORTES_BASE.slice(4),
+      ],
+    },
+  ],
+}
+const PERSONAL = { titulo: 'Personal', enlaces: [['Personal', '/personal'], ['Carga semanal de horas', '/personal/horas']] as [string, string][] }
+const ADMINISTRACION_DE_ADMIN: Resumen = {
+  grupo: 'Administración',
+  secciones: [
+    PERSONAL,
     {
       titulo: 'Configuración',
       enlaces: [
         ['Parámetros', '/parametros'],
+        ['Medios de pago', '/catalogos/medios-pago'],
+        ['Catálogos fiscales', '/catalogos-fiscales'],
         ['Usuarios', '/usuarios'],
         ['Auditoría', '/auditoria'],
       ],
@@ -205,14 +178,7 @@ const ADMINISTRACION_DE_ADMIN: Resumen = {
     },
   ],
 }
-// Personal y las etiquetas de góndola son de lectura para Supervisor: es lo único de Administración que ve.
-const ADMINISTRACION_DE_SUPERVISOR: Resumen = {
-  grupo: 'Administración',
-  secciones: [
-    { titulo: 'Catálogo', enlaces: [['Etiquetas de góndola', '/etiquetas-gondola']] },
-    { titulo: 'Terceros', enlaces: [['Personal', '/personal'], ['Carga semanal de horas', '/personal/horas']] },
-  ],
-}
+const ADMINISTRACION_DE_SUPERVISOR: Resumen = { grupo: 'Administración', secciones: [PERSONAL] }
 const ADMINISTRACION_DE_ROOT: Resumen = {
   grupo: 'Administración',
   secciones: [
@@ -232,17 +198,17 @@ const ADMINISTRACION_DE_ROOT: Resumen = {
   ],
 }
 
+const PAUSADOS = ['Presupuestos', 'Remitos', 'Consulta de precios']
+
 describe('construirMenu', () => {
-  it('Vendedor: Vender, Caja, Ventas y Compras, sin Reportes ni Administración', () => {
-    expect(resumir(construirMenu(usuarioConRol(ROL.Vendedor)))).toEqual([VENDER, CAJA, VENTAS, COMPRAS])
+  it('Vendedor: solo Comercial con Vender, Caja, Compras y Órdenes de compra', () => {
+    expect(resumir(construirMenu(usuarioConRol(ROL.Vendedor)))).toEqual([COMERCIAL_DE_OPERADOR])
   })
 
-  it('Supervisor: lo mismo que Vendedor más Reportes y Personal en solo lectura', () => {
+  it('Supervisor: Comercial de operador, stock y etiquetas, Reportes y Personal en solo lectura', () => {
     expect(resumir(construirMenu(usuarioConRol(ROL.Supervisor)))).toEqual([
-      VENDER,
-      CAJA,
-      VENTAS,
-      COMPRAS,
+      COMERCIAL_DE_OPERADOR,
+      MERCADERIA_DE_SUPERVISOR,
       REPORTES,
       ADMINISTRACION_DE_SUPERVISOR,
     ])
@@ -250,10 +216,8 @@ describe('construirMenu', () => {
 
   it('Admin: todo, con Administración completa salvo Tenants, Nuevo tenant y Dominios', () => {
     expect(resumir(construirMenu(usuarioConRol(ROL.Admin)))).toEqual([
-      VENDER,
-      CAJA,
-      VENTAS,
-      COMPRAS_DE_ADMIN,
+      COMERCIAL_DE_ADMIN,
+      MERCADERIA_DE_ADMIN,
       REPORTES_DE_ADMIN,
       ADMINISTRACION_DE_ADMIN,
     ])
@@ -263,24 +227,50 @@ describe('construirMenu', () => {
     expect(resumir(construirMenu(usuarioConRol(ROL.Root)))).toEqual([ADMINISTRACION_DE_ROOT])
   })
 
-  it.each(TODOS_LOS_ROLES)('%s: ninguna entrada se llama "Inicio" (el logo lleva al inicio)', (_nombre, rolId) => {
-    expect(etiquetas(construirMenu(usuarioConRol(rolId)))).not.toContain('Inicio')
+  it.each(TODOS_LOS_ROLES)('%s: ninguna entrada se llama "Inicio" ni "Tablero" (el logo lleva al inicio)', (_nombre, rolId) => {
+    const nombres = etiquetas(construirMenu(usuarioConRol(rolId)))
+
+    expect(nombres).not.toContain('Inicio')
+    expect(nombres).not.toContain('Tablero')
   })
 
-  it.each(ROLES_OPERATIVOS)('%s: la única entrada principal es Vender → /pos', (_nombre, rolId) => {
-    const principales = construirMenu(usuarioConRol(rolId)).filter((entrada) => entrada.tipo === 'enlace' && entrada.principal)
-
-    expect(principales).toEqual([expect.objectContaining({ etiqueta: 'Vender', a: '/pos' })])
+  it.each(TODOS_LOS_ROLES)('%s: no queda ningún enlace de primer nivel, todo cuelga de un grupo', (_nombre, rolId) => {
+    expect(construirMenu(usuarioConRol(rolId)).every((entrada) => entrada.tipo === 'grupo')).toBe(true)
   })
 
-  it('Root no tiene entrada principal: no opera el POS', () => {
-    const principales = construirMenu(usuarioConRol(ROL.Root)).filter((entrada) => entrada.tipo === 'enlace' && entrada.principal)
+  it.each(TODOS_LOS_ROLES)('%s: Presupuestos, Remitos y Consulta de precios no están en el menú', (_nombre, rolId) => {
+    const menu = construirMenu(usuarioConRol(rolId))
 
-    expect(principales).toEqual([])
+    for (const pausado of PAUSADOS) expect(etiquetas(menu)).not.toContain(pausado)
+    expect(rutasHoja(menu)).not.toContain('/presupuestos')
+    expect(rutasHoja(menu)).not.toContain('/remitos')
+    expect(rutasHoja(menu)).not.toContain('/consulta-precios')
   })
 
-  it('Vendedor: no tiene Administración', () => {
-    expect(construirMenu(usuarioConRol(ROL.Vendedor)).some((entrada) => entrada.etiqueta === 'Administración')).toBe(false)
+  it.each(TODOS_LOS_ROLES)('%s: ninguna ruta aparece dos veces', (_nombre, rolId) => {
+    const rutas = rutasHoja(construirMenu(usuarioConRol(rolId)))
+
+    expect(new Set(rutas).size).toBe(rutas.length)
+  })
+
+  it('Admin: cada catálogo del registro aparece una sola vez y Medios de pago vive en Configuración', () => {
+    const menu = construirMenu(usuarioConRol(ROL.Admin))
+    const rutas = rutasHoja(menu)
+    const configuracion = menu
+      .filter((entrada) => entrada.tipo === 'grupo' && entrada.etiqueta === 'Administración')
+      .flatMap((grupo) => (grupo.tipo === 'grupo' ? grupo.secciones : []))
+      .find((seccion) => seccion.titulo === 'Configuración')
+
+    for (const descriptor of Object.values(DESCRIPTORES_DE_CATALOGO)) {
+      expect(rutas.filter((ruta) => ruta === `/catalogos/${descriptor.recurso}`), descriptor.recurso).toHaveLength(1)
+    }
+    expect(configuracion?.enlaces.map((enlace) => enlace.a)).toContain('/catalogos/medios-pago')
+  })
+
+  it.each(ROLES_OPERATIVOS)('%s: no hay enlaces sueltos en la barra: la acción principal es un ítem de Comercial', (_nombre, rolId) => {
+    const menu = construirMenu(usuarioConRol(rolId))
+
+    expect(menu.some((entrada) => entrada.tipo === 'enlace')).toBe(false)
   })
 
   it('Root no ve Personal: opera tenants, no un negocio', () => {
@@ -288,7 +278,8 @@ describe('construirMenu', () => {
   })
 
   it('Caja declara exactamente las rutas que la dejan activa', () => {
-    const caja = construirMenu(usuarioConRol(ROL.Vendedor)).find((entrada) => entrada.etiqueta === 'Caja')
+    const comercial = construirMenu(usuarioConRol(ROL.Vendedor))[0]
+    const caja = comercial.tipo === 'grupo' ? comercial.secciones[0].enlaces.find((enlace) => enlace.etiqueta === 'Caja') : undefined
 
     expect(caja).toEqual({
       tipo: 'enlace',
@@ -305,7 +296,7 @@ describe('esRutaActiva', () => {
 
   // Cláusula bajo prueba: con `rutasActivas` declaradas, la ruta propia del enlace matchea
   // exacta. Evidencia de mutación: reemplazarla por el prefijo de segmento hace fallar los dos
-  // casos de `/caja/historico` y `/caja/tesoreria` (`['Caja', 'Reportes']`) y las dos corridas
+  // casos de `/caja/historico` y `/caja/tesoreria` (`['Comercial', 'Reportes']`) y las dos corridas
   // de unicidad de Admin y Supervisor.
   const casos: [string, string[]][] = [
     ['/caja/historico', ['Reportes']],
@@ -314,18 +305,23 @@ describe('esRutaActiva', () => {
     ['/caja/retiros', ['Reportes']],
     ['/caja/cuentas-tesoreria', ['Reportes']],
     ['/caja/conciliacion-mercadopago', ['Reportes']],
-    ['/caja', ['Caja']],
-    ['/caja/cierre', ['Caja']],
-    ['/caja/turnos/7/z', ['Caja']],
-    ['/pos', ['Vender']],
-    ['/catalogos/marcas', ['Administración']],
-    ['/articulos/5', ['Administración']],
-    ['/familias/7', ['Administración']],
-    ['/familias/nueva', ['Administración']],
+    ['/caja', ['Comercial']],
+    ['/caja/cierre', ['Comercial']],
+    ['/caja/turnos/7/z', ['Comercial']],
+    ['/pos', ['Comercial']],
+    ['/clientes', ['Comercial']],
+    ['/catalogos/marcas', ['Mercadería']],
+    ['/articulos/5', ['Mercadería']],
+    ['/familias/7', ['Mercadería']],
+    ['/familias/nueva', ['Mercadería']],
+    ['/reportes/existencias', ['Mercadería']],
+    ['/reportes/articulos', ['Reportes']],
+    ['/catalogos/medios-pago', ['Administración']],
     ['/personal', ['Administración']],
     ['/personal/3/cuenta', ['Administración']],
     ['/personal/horas', ['Administración']],
     ['/', []],
+    ['/tablero', []],
     ['/cajas', []],
   ]
 
