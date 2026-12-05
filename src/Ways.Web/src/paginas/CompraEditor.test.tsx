@@ -2537,6 +2537,41 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
   })
 
+  it('el modal de pago trae el resumen, los pagos ya realizados y deja pagar parcial solo aplicando uno', async () => {
+    mockearReferencia((ruta) => {
+      if (ruta === '/compras/1') return Promise.resolve(compraFixture({ estado: 'Confirmada', pagado: 400, saldoPendiente: 749.5 }))
+      if (ruta === '/catalogos/medios-pago') return Promise.resolve([medioEfectivo])
+      if (ruta === '/compras/1/pagos-aplicables') {
+        return Promise.resolve({
+          pagos: [{ idPago: 70, fecha: '2026-09-01T03:00:00Z', concepto: 'Seña', importe: 300, disponible: 300, idProveedor: 1 }],
+          toleranciaRedondeo: 500,
+          total: 1149.5,
+          pagado: 400,
+          conceptoPorDefecto: 'Pago Factura A 0001-00000001',
+        })
+      }
+      return undefined
+    })
+    apiPostMock.mockResolvedValue({ pago: null, pagado: 700, saldoPendiente: 449.5, aplicaciones: [], disponibleDelPago: null })
+    const usuario = userEvent.setup()
+
+    renderEditor()
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    const dialogo = await screen.findByRole('dialog', { name: /Pagar compra/ })
+    await within(dialogo).findByRole('checkbox', { name: 'Aplicar el pago #70' })
+
+    expect(within(dialogo).getByText('Total').nextElementSibling).toHaveTextContent('$ 1.149,50')
+    expect(within(dialogo).getByText('Ya pagado').nextElementSibling).toHaveTextContent('$ 400,00')
+    expect(within(dialogo).getByLabelText('Concepto (opcional)')).toHaveAttribute('placeholder', 'Pago Factura A 0001-00000001')
+    await usuario.click(within(dialogo).getByRole('checkbox', { name: 'Aplicar el pago #70' }))
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Quitar línea 1' }))
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/1', expect.objectContaining({ lineas: [], aplicaciones: [{ idPago: 70, importe: 300 }] })),
+    )
+  })
+
   it('una compra anulada no ofrece pagar ni muestra el bloque de saldo', async () => {
     mockearCompra(compraFixture({ estado: 'Anulada', pagado: 0, saldoPendiente: 0 }))
     renderEditor()

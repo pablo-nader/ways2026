@@ -19,7 +19,7 @@ import {
   type LineaDeCompraFormulario,
   type ModoDePreciosDeCompra,
 } from './lineaDeCompra'
-import { redondearImporte } from '../formato/importes'
+import { formatearImporte, redondearImporte } from '../formato/importes'
 import type {
   CompraDetalle,
   CompraListada,
@@ -669,11 +669,12 @@ export function sePuedeAjustarElRedondeo(
  * `SolicitudDePagoDeCompra`: feedback instantáneo, nunca autoritativo. Las líneas pueden sumar más que el saldo (el
  * excedente queda a favor). Si hay pagos a aplicar, solo se descartan las líneas vacías (sin medio y sin importe): un
  * importe tipeado sin medio es un error, nunca se pierde en silencio. Sin líneas el pedido solo aplica pagos y no lleva
- * concepto (es del pago nuevo). Lo aplicado no puede superar el saldo. Un concepto en blanco viaja como `null`. */
+ * concepto (es del pago nuevo). Lo aplicado no puede superar el saldo, salvo hasta la `tolerancia` de redondeo si se cierra en cero. Un concepto en blanco viaja como `null`. */
 export function prepararPagoDeCompra(
   formulario: PagoDeCompraFormulario,
   saldoPendiente: number,
   hoy: string,
+  tolerancia: number | null = null,
 ): { solicitud: SolicitudDePagoDeCompra } | { error: string } {
   const aplicaciones = formulario.aplicaciones ?? []
 
@@ -690,8 +691,17 @@ export function prepararPagoDeCompra(
   }
   if (aplicaciones.some((a) => !(a.importe > 0))) return { error: 'El importe de cada pago a aplicar tiene que ser mayor a 0.' }
   const totalAplicado = redondearImporte(aplicaciones.reduce((suma, a) => suma + a.importe, 0))
-  if (totalAplicado > saldoPendiente) {
-    return { error: 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.' }
+  const excede = redondearImporte(totalAplicado - saldoPendiente)
+  if (excede > 0) {
+    if (tolerancia === null) return { error: 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.' }
+    if (excede > tolerancia) {
+      return {
+        error: `Lo aplicado de pagos ya realizados supera el saldo pendiente en más de ${formatearImporte(tolerancia, { simbolo: true })} de tolerancia.`,
+      }
+    }
+    if (!formulario.cerrarEnCero) {
+      return { error: 'Lo aplicado supera el saldo pendiente: tildá "Cerrar en cero" o bajá el importe a aplicar.' }
+    }
   }
   if (!formulario.fecha) return { error: 'Elegí la fecha del pago.' }
   if (formulario.fecha > hoy) return { error: 'La fecha del pago no puede ser futura.' }

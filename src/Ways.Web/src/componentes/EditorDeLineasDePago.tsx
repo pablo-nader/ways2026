@@ -25,7 +25,17 @@ type Props = {
   deshabilitado?: boolean
   /** Tope de líneas de este editor (1 = un solo medio, sin "Agregar medio"). */
   maximoDeLineas?: number
+  /** Cuántas líneas tienen que quedar como mínimo (1 por defecto; 0 cuando el pago puede no llevar dinero nuevo). */
+  minimoDeLineas?: number
+  /** Qué se dice en el botón de quitar cuando no se puede por el mínimo. */
+  motivoDelMinimo?: string
+  /** Rótulos de las columnas; por defecto los de siempre. */
+  rotulos?: { medio: string; importe: string; referencia: string }
+  /** Oculta el «Total» y lo que falta o sobra: lo muestra quien monta el editor en su propio resumen. */
+  sinResumen?: boolean
 }
+
+const ROTULOS_POR_DEFECTO = { medio: 'Medio de pago', importe: 'Importe', referencia: 'Referencia (opcional)' }
 
 function textoDeDiferencia(diferencia: number): string {
   if (diferencia > 0) return `Falta ${formatearImporte(diferencia, { simbolo: true })}`
@@ -44,6 +54,10 @@ export function EditorDeLineasDePago({
   objetivo = null,
   deshabilitado = false,
   maximoDeLineas = MAXIMO_DE_LINEAS_DE_PAGO,
+  minimoDeLineas = 1,
+  motivoDelMinimo,
+  rotulos = ROTULOS_POR_DEFECTO,
+  sinResumen = false,
 }: Props) {
   const total = totalDeLineasDePago(lineas)
   const diferencia = objetivo === null ? null : diferenciaContraObjetivo(objetivo, lineas)
@@ -71,7 +85,7 @@ export function EditorDeLineasDePago({
 
   function quitar(indice: number, clave: number) {
     focoPendiente.current = indice > 0 ? lineas[indice - 1].clave : 'agregar'
-    onCambio((prev) => quitarLineaDePago(prev, clave))
+    onCambio((prev) => quitarLineaDePago(prev, clave, minimoDeLineas))
   }
 
   return (
@@ -84,7 +98,7 @@ export function EditorDeLineasDePago({
           return (
             <div key={linea.clave} className="row g-2 align-items-end" role="group" aria-label={`Línea ${numero}`}>
               <div className="col-md-4">
-                {indice === 0 && <div className="form-label small mb-1">Medio de pago</div>}
+                {indice === 0 && <div className="form-label small mb-1">{rotulos.medio}</div>}
                 <select
                   aria-label={`Medio de la línea ${numero}`}
                   className="form-select"
@@ -110,7 +124,7 @@ export function EditorDeLineasDePago({
               </div>
 
               <div className="col-md-3">
-                {indice === 0 && <div className="form-label small mb-1">Importe</div>}
+                {indice === 0 && <div className="form-label small mb-1">{rotulos.importe}</div>}
                 <CampoImporte
                   ref={(el) => {
                     if (el) importesRef.current.set(linea.clave, el)
@@ -124,7 +138,7 @@ export function EditorDeLineasDePago({
               </div>
 
               <div className="col-md-4">
-                {indice === 0 && <div className="form-label small mb-1">Referencia (opcional)</div>}
+                {indice === 0 && <div className="form-label small mb-1">{rotulos.referencia}</div>}
                 <input
                   type="text"
                   aria-label={`Referencia de la línea ${numero}`}
@@ -140,8 +154,8 @@ export function EditorDeLineasDePago({
                   type="button"
                   className="btn btn-outline-secondary"
                   aria-label={`Quitar línea ${numero}`}
-                  title="Quitar línea"
-                  disabled={lineas.length <= 1}
+                  title={lineas.length <= minimoDeLineas && motivoDelMinimo ? motivoDelMinimo : 'Quitar línea'}
+                  disabled={lineas.length <= minimoDeLineas}
                   onClick={() => quitar(indice, linea.clave)}
                 >
                   ×
@@ -160,14 +174,16 @@ export function EditorDeLineasDePago({
         ) : (
           <span />
         )}
-        <div className="text-end" aria-live="polite">
-          <span className="fw-semibold">Total: {formatearImporte(total, { simbolo: true })}</span>
-          {diferencia !== null && (
-            <span className={`ms-3 ${diferencia === 0 ? 'text-muted' : diferencia > 0 ? 'text-warning-emphasis' : 'text-danger'}`}>
-              {textoDeDiferencia(diferencia)}
-            </span>
-          )}
-        </div>
+        {!sinResumen && (
+          <div className="text-end" aria-live="polite">
+            <span className="fw-semibold">Total: {formatearImporte(total, { simbolo: true })}</span>
+            {diferencia !== null && (
+              <span className={`ms-3 ${diferencia === 0 ? 'text-muted' : diferencia > 0 ? 'text-warning-emphasis' : 'text-danger'}`}>
+                {textoDeDiferencia(diferencia)}
+              </span>
+            )}
+          </div>
+        )}
       </div>
       {alTope && admiteAgregar && <div className="form-text">Un pago admite hasta {maximoDeLineas} líneas.</div>}
     </fieldset>
