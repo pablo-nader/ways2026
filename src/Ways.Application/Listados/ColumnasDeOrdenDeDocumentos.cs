@@ -7,8 +7,11 @@ public enum ColumnaDeOrdenDeCompras
     Proveedor,
     Tipo,
     Estado,
+    EstadoPago,
+    FechaComprobante,
     FechaRecepcion,
     Total,
+    Pendiente,
 }
 
 /// <summary>Columnas por las que <c>GET /api/presupuestos</c> acepta <c>orden</c>.</summary>

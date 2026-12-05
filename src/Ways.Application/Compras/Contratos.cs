@@ -219,8 +219,11 @@ public sealed record CompraDuplicada(
     OrigenCompra Origen);
 
 /// <summary>Página de resultados de <c>GET /api/compras</c> — mismo shape que
-/// <c>PaginaDeVentas</c>/<c>PaginaDePagos</c>.</summary>
-public sealed record PaginaDeCompras(IReadOnlyList<CompraListada> Items, int Total, int Pagina, int Tamanio);
+/// <c>PaginaDeVentas</c>/<c>PaginaDePagos</c>. <see cref="TotalImporte"/> y <see cref="TotalPendiente"/> suman el total
+/// (con signo: la nota de crédito resta, como lo muestra la grilla) y el saldo pendiente de TODAS las compras que
+/// cumplen los filtros, no solo las de la página, sin contar las anuladas.</summary>
+public sealed record PaginaDeCompras(
+    IReadOnlyList<CompraListada> Items, int Total, int Pagina, int Tamanio, decimal TotalImporte, decimal TotalPendiente);
 
 /// <summary>Respuesta de <c>POST /api/compras/{id}/anular</c> — <see cref="PagosLigados"/> es
 /// la regla invertida (design decisión 6): la anulación NUNCA bloquea por pagos ligados, solo

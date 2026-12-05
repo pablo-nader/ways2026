@@ -109,7 +109,7 @@ function compraListadaFixture(sobrescribir: Partial<CompraListada> = {}): Compra
 }
 
 function paginaFixture(items: CompraListada[], sobrescribir: Partial<PaginaDeCompras> = {}): PaginaDeCompras {
-  return { items, total: items.length, pagina: 1, tamanio: 25, ...sobrescribir }
+  return { items, total: items.length, pagina: 1, tamanio: 25, totalImporte: 0, totalPendiente: 0, ...sobrescribir }
 }
 
 function renderCompras() {

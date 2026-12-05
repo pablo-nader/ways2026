@@ -158,7 +158,7 @@ public class OrdenDeComprasServicioTests : OrdenDeDocumentosBase
     }
 
     [Fact]
-    public async Task SinOrdenElListadoSigueSiendoPorIdDescendente()
+    public async Task SinOrdenYSinFechaDelComprobanteElListadoDesempataPorIdDescendente()
     {
         var (servicio, ids) = await PrepararAsync("compras-defecto");
 
@@ -166,7 +166,7 @@ public class OrdenDeComprasServicioTests : OrdenDeDocumentosBase
     }
 
     [Theory]
-    [InlineData("estadoPago", null, "orden_invalido")]
+    [InlineData("pagado", null, "orden_invalido")]
     [InlineData("numero", "sube", "direccion_invalida")]
     [InlineData(null, "ascendente", "direccion_sin_orden")]
     public async Task UnOrdenODireccionInvalidosSeRechazanConCuatrocientos(string? orden, string? direccion, string codigo)
@@ -183,7 +183,7 @@ public class OrdenDeComprasServicioTests : OrdenDeDocumentosBase
     public void LasClavesAceptadasSonExactamenteLasColumnasDeDatosDeLaPantalla()
     {
         Assert.Equal(
-            ["numero", "proveedor", "tipo", "estado", "fechaRecepcion", "total"],
+            ["numero", "proveedor", "tipo", "estado", "estadoPago", "fechaComprobante", "fechaRecepcion", "total", "pendiente"],
             ServicioDeCompras.ClavesDeOrden.Keys.ToArray());
     }
 }

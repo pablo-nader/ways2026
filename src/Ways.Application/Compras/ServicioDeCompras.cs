@@ -96,55 +96,64 @@ public partial class ServicioDeCompras(
         pagina = Math.Max(pagina, 1);
         tamanio = Math.Clamp(tamanio, 1, 200);
 
-        var query = ConstruirQuery(filtros ?? new FiltrosDeListadoDeCompras());
+        var filas = await ConstruirFilasAsync(filtros ?? new FiltrosDeListadoDeCompras(), ct);
 
-        var total = await query.CountAsync(ct);
+        var total = await filas.CountAsync(ct);
 
-        var items = await Ordenar(query, ordenPedido)
+        var vigentes = filas.Where(f => f.Estado != EstadoCompra.Anulada);
+        var totalImporte = await vigentes.SumAsync(f => f.TotalConSigno, ct);
+        var totalPendiente = await vigentes.SumAsync(f => f.Saldo, ct);
+
+        var filasDePagina = await Ordenar(filas, ordenPedido)
             .Skip((pagina - 1) * tamanio)
             .Take(tamanio)
-            .Select(c => new CompraListada(c.Id, c.IdProveedor, c.IdTipoComprobante, c.NumeroExterno, c.Estado, c.FechaRecepcion, c.Total, 0m, c.Origen, null, c.FechaComprobante))
             .ToListAsync(ct);
 
-        return new PaginaDeCompras(await CompletarAsync(items, ct), total, pagina, tamanio);
+        return new PaginaDeCompras(await CompletarAsync(filasDePagina, ct), total, pagina, tamanio, totalImporte, totalPendiente);
     }
 
-    /// <summary>Sin orden pedido: <c>Id</c> descendente (el orden de siempre del listado y de su export). Con
-    /// orden: la columna pedida y SIEMPRE <c>Id</c> ascendente como desempate. El número ordena por el número
-    /// externo (una compra sin número, que la pantalla rotula con su id, va al final en las dos direcciones);
-    /// proveedor y tipo, por lo que muestra la celda (nombre de fantasía o razón social, código); un
-    /// proveedor dado de baja o con FK colgante no entra en la clave (<c>db.Proveedores</c> ya excluye las bajas) y va al final; el estado, por su
-    /// etiqueta. "Estado de pago" no es ordenable: se deriva de lo pagado, que no es una columna.</summary>
-    private IOrderedQueryable<ComprobanteCompra> Ordenar(
-        IQueryable<ComprobanteCompra> query, OrdenDeListado<ColumnaDeOrdenDeCompras>? orden)
+    /// <summary>Sin orden pedido: fecha del comprobante descendente (las compras sin fecha, al final) e <c>Id</c>
+    /// descendente. Con orden: la columna pedida y SIEMPRE <c>Id</c> ascendente como desempate. El número ordena por
+    /// el número externo (una compra sin número, que la pantalla rotula con su id, va al final en las dos
+    /// direcciones); proveedor y tipo, por lo que muestra la celda (nombre de fantasía o razón social, código); un
+    /// proveedor dado de baja o con FK colgante no entra en la clave (<c>db.Proveedores</c> ya excluye las bajas) y
+    /// va al final; el estado, por su etiqueta. El total ordena por el importe con signo que muestra la pantalla (la
+    /// nota de crédito resta); el estado de pago (pagada, pendiente, y al final lo que no lo tiene) y el pendiente,
+    /// por los valores calculados en la consulta, los mismos que devuelve la fila.</summary>
+    private IOrderedQueryable<FilaDeCompra> Ordenar(
+        IQueryable<FilaDeCompra> query, OrdenDeListado<ColumnaDeOrdenDeCompras>? orden)
     {
         if (orden is not { } pedido)
         {
-            return query.OrderByDescending(c => c.Id);
+            return OrdenarPor.ClaveConVacios(query, f => f.FechaComprobante, descendente: true)
+                .ThenByDescending(f => f.Id);
         }
 
         var desc = pedido.Descendente;
         var ordenado = pedido.Columna switch
         {
-            ColumnaDeOrdenDeCompras.Numero => OrdenarPor.ClaveConVacios(query, c => c.NumeroExterno, desc),
+            ColumnaDeOrdenDeCompras.Numero => OrdenarPor.ClaveConVacios(query, f => f.NumeroExterno, desc),
             ColumnaDeOrdenDeCompras.Proveedor => OrdenarPor.ClaveConVacios(
                 query,
-                c => db.Proveedores.Where(p => p.Id == c.IdProveedor)
+                f => db.Proveedores.Where(p => p.Id == f.IdProveedor)
                     .Select(p => p.NombreFantasia != null && p.NombreFantasia.Trim() != "" ? p.NombreFantasia.Trim() : p.RazonSocial)
                     .FirstOrDefault(),
                 desc),
             ColumnaDeOrdenDeCompras.Tipo => OrdenarPor.ClaveConVacios(
                 query,
-                c => db.TiposComprobante.Where(t => t.Id == c.IdTipoComprobante).Select(t => t.Codigo).FirstOrDefault(),
+                f => db.TiposComprobante.Where(t => t.Id == f.IdTipoComprobante).Select(t => t.Codigo).FirstOrDefault(),
                 desc),
             ColumnaDeOrdenDeCompras.Estado => OrdenarPor.Clave(
-                query, EtiquetaPorCaso.Selector((ComprobanteCompra c) => c.Estado, EtiquetasDeEstadoDeDocumento.Compra), desc),
-            ColumnaDeOrdenDeCompras.FechaRecepcion => OrdenarPor.ClaveConVacios(query, c => c.FechaRecepcion, desc),
-            ColumnaDeOrdenDeCompras.Total => OrdenarPor.Clave(query, c => c.Total, desc),
-            _ => query.OrderByDescending(c => c.Id),
+                query, EtiquetaPorCaso.Selector((FilaDeCompra f) => f.Estado, EtiquetasDeEstadoDeDocumento.Compra), desc),
+            ColumnaDeOrdenDeCompras.EstadoPago => OrdenarPor.ClaveConVacios(query, f => f.RangoDePago, desc),
+            ColumnaDeOrdenDeCompras.FechaComprobante => OrdenarPor.ClaveConVacios(query, f => f.FechaComprobante, desc),
+            ColumnaDeOrdenDeCompras.FechaRecepcion => OrdenarPor.ClaveConVacios(query, f => f.FechaRecepcion, desc),
+            ColumnaDeOrdenDeCompras.Total => OrdenarPor.Clave(query, f => f.TotalConSigno, desc),
+            ColumnaDeOrdenDeCompras.Pendiente => OrdenarPor.Clave(query, f => f.Saldo, desc),
+            _ => OrdenarPor.ClaveConVacios(query, f => f.FechaComprobante, descendente: true),
         };
 
-        return ordenado.ThenBy(c => c.Id);
+        return ordenado.ThenBy(f => f.Id);
     }
 
     public static readonly IReadOnlyDictionary<string, ColumnaDeOrdenDeCompras> ClavesDeOrden =
@@ -154,27 +163,29 @@ public partial class ServicioDeCompras(
             ["proveedor"] = ColumnaDeOrdenDeCompras.Proveedor,
             ["tipo"] = ColumnaDeOrdenDeCompras.Tipo,
             ["estado"] = ColumnaDeOrdenDeCompras.Estado,
+            ["estadoPago"] = ColumnaDeOrdenDeCompras.EstadoPago,
+            ["fechaComprobante"] = ColumnaDeOrdenDeCompras.FechaComprobante,
             ["fechaRecepcion"] = ColumnaDeOrdenDeCompras.FechaRecepcion,
             ["total"] = ColumnaDeOrdenDeCompras.Total,
+            ["pendiente"] = ColumnaDeOrdenDeCompras.Pendiente,
         };
 
     /// <summary>stage-11-exportacion-reportes (Slice 3, design decisión 7): mismo criterio que
-    /// <c>ServicioDeVentas.ListarParaExportacionAsync</c> — <see cref="ConstruirQuery"/>
+    /// <c>ServicioDeVentas.ListarParaExportacionAsync</c> — <see cref="ConstruirFilasAsync"/>
     /// compartido, <c>Contar → refuse → lectura única con <c>.Take(topeDeFilas + 1)</c></c>. El
     /// segundo <see cref="GuardaDeTope.Exigir"/> es el backstop de carrera contra un
     /// <c>COUNT(*)</c> desactualizado.</summary>
     public async Task<IReadOnlyList<CompraListada>> ListarParaExportacionAsync(
         FiltrosDeListadoDeCompras filtros, int topeDeFilas, CancellationToken ct = default)
     {
-        var query = ConstruirQuery(filtros);
+        var filas = await ConstruirFilasAsync(filtros, ct);
 
-        var cantidad = await query.CountAsync(ct);
+        var cantidad = await filas.CountAsync(ct);
         GuardaDeTope.Exigir(cantidad, topeDeFilas);
 
-        var items = await query
-            .OrderByDescending(c => c.Id)
+        var items = await filas
+            .OrderByDescending(f => f.Id)
             .Take(topeDeFilas + 1)
-            .Select(c => new CompraListada(c.Id, c.IdProveedor, c.IdTipoComprobante, c.NumeroExterno, c.Estado, c.FechaRecepcion, c.Total, 0m, c.Origen, null, c.FechaComprobante))
             .ToListAsync(ct);
 
         GuardaDeTope.Exigir(items.Count, topeDeFilas);
@@ -182,35 +193,92 @@ public partial class ServicioDeCompras(
         return await CompletarAsync(items, ct);
     }
 
-    /// <summary>Completa una página ya leída: saldo pendiente y estado de pago desde UNA consulta de pagado para
-    /// todas sus compras confirmadas (nunca una por fila), y el nombre del proveedor desde UNA consulta por página.</summary>
-    private async Task<List<CompraListada>> CompletarAsync(List<CompraListada> items, CancellationToken ct)
+    /// <summary>Una compra del listado con lo que se calcula en la consulta: el importe con signo (la nota de crédito
+    /// resta), el saldo pendiente y el rango del estado de pago (0 pagada, 1 pendiente, <c>null</c> si no es una compra
+    /// confirmada que se paga). Es la definición que usa el listado para esos tres valores: el filtro, el orden, los
+    /// totales y la fila leen de acá. La regla de dominio (<c>ReglaDePagoDeCompra</c>) sigue siendo la del detalle.</summary>
+    private sealed class FilaDeCompra
     {
-        var idsConfirmadas = items.Where(c => c.Estado == EstadoCompra.Confirmada).Select(c => c.Id).ToList();
-        var pagadoPorCompra = await LectorDePagadoPorCompra.LeerAsync(db, idsConfirmadas, ct);
-        var nombres = await NombresDeProveedorAsync(items.Select(c => c.IdProveedor).ToList(), ct);
-        var idsTipoDeCredito = await IdsDeTiposDeCreditoAsync(ct);
-
-        return items
-            .Select(c =>
-            {
-                var pagado = pagadoPorCompra.GetValueOrDefault(c.Id, 0m);
-                var esNotaDeCredito = idsTipoDeCredito.Contains(c.IdTipoComprobante);
-                return c with
-                {
-                    SaldoPendiente = ReglaDePagoDeCompra.SaldoPendiente(c.Estado, esNotaDeCredito, c.Total, pagado),
-                    EstadoPago = ReglaDePagoDeCompra.EstadoDePago(c.Estado, esNotaDeCredito, c.Total, pagado)?.ToString(),
-                    NombreProveedor = nombres.GetValueOrDefault(c.IdProveedor)
-                };
-            })
-            .ToList();
+        public int Id { get; init; }
+        public int IdProveedor { get; init; }
+        public int IdTipoComprobante { get; init; }
+        public string? NumeroExterno { get; init; }
+        public EstadoCompra Estado { get; init; }
+        public DateTimeOffset? FechaRecepcion { get; init; }
+        public DateOnly? FechaComprobante { get; init; }
+        public OrigenCompra Origen { get; init; }
+        public decimal Total { get; init; }
+        public decimal TotalConSigno { get; init; }
+        public decimal Saldo { get; init; }
+        public int? RangoDePago { get; init; }
     }
 
-    private async Task<HashSet<int>> IdsDeTiposDeCreditoAsync(CancellationToken ct) =>
-        [.. await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
+    /// <summary>Filtros de <see cref="ConstruirQuery"/> más el estado de pago, ya proyectados a
+    /// <see cref="FilaDeCompra"/>. Mismo pagado que <see cref="LectorDePagadoPorCompra"/> (aplicaciones vivas más lo
+    /// perdonado por redondeo, que se guarda con importe negativo) y la misma resta que
+    /// <see cref="ReglaDePagoDeCompra"/>; la baja lógica de las aplicaciones la filtra el modelo también dentro de la
+    /// subconsulta. Los tipos de nota de crédito se leen aparte, sin la baja lógica, para que una nota de un tipo dado de
+    /// baja siga restando: <c>IgnoreQueryFilters</c> dentro de la consulta principal desactivaría el filtro de baja de
+    /// todas sus tablas, y una aplicación liberada contaría como pagada.</summary>
+    private async Task<IQueryable<FilaDeCompra>> ConstruirFilasAsync(FiltrosDeListadoDeCompras filtros, CancellationToken ct)
+    {
+        var estadoDePago = InterpretarEstadoDePago(filtros.EstadoPago);
+        var idsTipoDeCredito = await IdsDeTiposDeCreditoAsync(ct);
+
+        var filas =
+            from c in ConstruirQuery(filtros)
+            let esNotaDeCredito = idsTipoDeCredito.Contains(c.IdTipoComprobante)
+            let sePaga = c.Estado == EstadoCompra.Confirmada && !esNotaDeCredito
+            let faltante = c.Total
+                - (db.AplicacionesPago.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m)
+                + (db.MovimientosCuentaCorrienteProveedor
+                    .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdComprobanteCompra == c.Id)
+                    .Sum(m => (decimal?)m.Importe) ?? 0m)
+            select new FilaDeCompra
+            {
+                Id = c.Id,
+                IdProveedor = c.IdProveedor,
+                IdTipoComprobante = c.IdTipoComprobante,
+                NumeroExterno = c.NumeroExterno,
+                Estado = c.Estado,
+                FechaRecepcion = c.FechaRecepcion,
+                FechaComprobante = c.FechaComprobante,
+                Origen = c.Origen,
+                Total = c.Total,
+                TotalConSigno = esNotaDeCredito ? -c.Total : c.Total,
+                Saldo = sePaga && faltante > 0m ? faltante : 0m,
+                RangoDePago = sePaga ? (faltante <= 0m ? 0 : 1) : (int?)null
+            };
+
+        return estadoDePago is { } ep
+            ? filas.Where(f => f.RangoDePago == (ep == EstadoDePagoDeCompra.Pagada ? 0 : 1))
+            : filas;
+    }
+
+    private async Task<List<int>> IdsDeTiposDeCreditoAsync(CancellationToken ct) =>
+        await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
             .Where(t => t.Clase == ClaseComprobante.Compra && t.Signo < 0)
             .Select(t => t.Id)
-            .ToListAsync(ct)];
+            .ToListAsync(ct);
+
+    /// <summary>Pasa las filas de la consulta al contrato y completa el nombre del proveedor con UNA consulta por
+    /// página: el saldo y el estado de pago ya vienen calculados en la consulta.</summary>
+    private async Task<List<CompraListada>> CompletarAsync(List<FilaDeCompra> filas, CancellationToken ct)
+    {
+        var nombres = await NombresDeProveedorAsync(filas.Select(f => f.IdProveedor).ToList(), ct);
+
+        return filas
+            .Select(f => new CompraListada(
+                f.Id, f.IdProveedor, f.IdTipoComprobante, f.NumeroExterno, f.Estado, f.FechaRecepcion, f.Total,
+                f.Saldo, f.Origen, nombres.GetValueOrDefault(f.IdProveedor), f.FechaComprobante,
+                f.RangoDePago switch
+                {
+                    0 => nameof(EstadoDePagoDeCompra.Pagada),
+                    1 => nameof(EstadoDePagoDeCompra.Pendiente),
+                    _ => null
+                }))
+            .ToList();
+    }
 
     /// <summary>Nombre de fantasía recortado si no está en blanco, si no la razón social. Igual que
     /// <see cref="ReferenciasDeListado.ProveedoresVisiblesAsync"/>, solo Admin lo recibe y un proveedor dado de baja o
@@ -235,13 +303,12 @@ public partial class ServicioDeCompras(
     }
 
     /// <summary>Filtro compartido de <see cref="ListarAsync"/> y
-    /// <see cref="ListarParaExportacionAsync"/> (design decisión 7).</summary>
+    /// <see cref="ListarParaExportacionAsync"/> (design decisión 7). El estado de pago se aplica en
+    /// <see cref="ConstruirFilasAsync"/>, donde se calcula para el listado.</summary>
     private IQueryable<ComprobanteCompra> ConstruirQuery(FiltrosDeListadoDeCompras filtros)
     {
         var (idProveedor, estado, desde, hasta, idEmpresa, origen) =
             (filtros.IdProveedor, filtros.Estado, filtros.Desde, filtros.Hasta, filtros.IdEmpresa, filtros.Origen);
-        var estadoDePago = InterpretarEstadoDePago(filtros.EstadoPago);
-
         var query = db.ComprobantesCompra.AsQueryable();
 
         if (idProveedor is { } p)
@@ -297,22 +364,6 @@ public partial class ServicioDeCompras(
         if (filtros.FechaComprobanteHasta is { } fh)
         {
             query = query.Where(c => c.FechaComprobante <= fh);
-        }
-
-        if (estadoDePago is { } ep)
-        {
-            // Mismo pagado que LectorDePagadoPorCompra (aplicaciones vivas más lo perdonado por redondeo, que se
-            // guarda con importe negativo) y la misma resta que ReglaDePagoDeCompra.EstadoDePago; la baja lógica de
-            // las aplicaciones la filtra el modelo también dentro de la subconsulta.
-            var pagadas = ep == EstadoDePagoDeCompra.Pagada;
-            query = query.Where(c => c.Estado == EstadoCompra.Confirmada
-                && !db.TiposComprobante.IgnoreQueryFilters(new[] { "BajaLogica" }).Any(t => t.Id == c.IdTipoComprobante && t.Signo < 0)
-                && (c.Total
-                    - (db.AplicacionesPago.Where(a => a.IdComprobanteCompra == c.Id).Sum(a => (decimal?)a.Importe) ?? 0m)
-                    + (db.MovimientosCuentaCorrienteProveedor
-                        .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdComprobanteCompra == c.Id)
-                        .Sum(m => (decimal?)m.Importe) ?? 0m)
-                    <= 0m) == pagadas);
         }
 
         return query;
