@@ -676,6 +676,22 @@ public class AplicacionesDeNotaDeCreditoEndpointsTests(WaysApiFixture fixture) :
         Assert.Equal(0m, (await LeerCompraAsync(ctx, factura)).SaldoPendiente);
     }
 
+    /// <summary>Una nota en borrador o anulada pedida al pagar una factura se rechaza antes de tomar locks, como al aplicarla.</summary>
+    [Fact]
+    public async Task ElCreditoDeUnaNotaNoConfirmadaAlPagarUnaFacturaEsRechazado()
+    {
+        var ctx = await PrepararAsync(nameof(ElCreditoDeUnaNotaNoConfirmadaAlPagarUnaFacturaEsRechazado));
+        var factura = await FacturaAsync(ctx, 1000m);
+        var notaBorrador = await NotaAsync(ctx, 100m, EstadoCompra.Borrador);
+        var notaAnulada = await NotaAsync(ctx, 100m, EstadoCompra.Anulada);
+
+        await AfirmarRechazoAsync(
+            await PagarAsync(ctx, factura, null, (notaBorrador, 10m)), HttpStatusCode.Conflict, "nota_de_credito_no_confirmada");
+        await AfirmarRechazoAsync(
+            await PagarAsync(ctx, factura, null, (notaAnulada, 10m)), HttpStatusCode.Conflict, "nota_de_credito_no_confirmada");
+        Assert.Equal(1000m, (await LeerCompraAsync(ctx, factura)).SaldoPendiente);
+    }
+
     [Fact]
     public async Task ElCreditoDeNotaDelPagoRespetaLosTopesDeLaNotaDeLaFacturaYDelProveedor()
     {
