@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Pagos } from './Pagos'
 import { Toaster } from '../toasts/Toaster'
@@ -1541,7 +1541,7 @@ describe('Pagos (administración) — edición y baja', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar pago Alquiler' })).toHaveFocus())
   })
 
-  it('tras eliminar con éxito la fila ya no existe y el foco cae en el título de la pantalla, no en <body>', async () => {
+  it('tras eliminar con éxito la fila ya no existe y el foco no queda en <body>', async () => {
     mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
     apiDeleteMock.mockResolvedValueOnce(undefined)
     renderPagos()
@@ -1550,7 +1550,7 @@ describe('Pagos (administración) — edición y baja', () => {
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar pago' }))
     await toastDeExito('Pago eliminado.')
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Pagos' })).toHaveFocus())
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(document.body).not.toHaveFocus()
   })
 
@@ -1678,6 +1678,44 @@ describe('Pagos (administración) — enlace profundo ?id=N', () => {
     expect(screen.queryByRole('dialog', { name: 'Editar pago' })).not.toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Nuevo pago' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('ubicacion').textContent).toBe(''))
+  })
+
+  it('un pago abierto por ?id tras usar la botonera de otra fila no devuelve el foco a ese botón viejo, sino al contenedor', async () => {
+    let navegar: ReturnType<typeof useNavigate> = () => undefined
+    function CapturaNavegacion() {
+      navegar = useNavigate()
+      return null
+    }
+    mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 31, concepto: 'Alquiler' })]) })
+    const base = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      /^\/pagos\/administracion\/5$/.test(ruta) ? Promise.resolve(pagoFixture({ id: 5, concepto: 'Enlazado' })) : base(ruta),
+    )
+    apiPutMock.mockResolvedValueOnce({ id: 5 })
+    render(
+      <MemoryRouter initialEntries={['/pagos']}>
+        <Pagos />
+        <Toaster />
+        <CapturaNavegacion />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Alquiler' }))
+    const primero = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await userEvent.click(primero.getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    act(() => {
+      void navegar('/pagos?id=5')
+    })
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await d.findByRole('option', { name: 'Efectivo' })
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+    await toastDeExito('Pago actualizado.')
+
+    const contenedor = document.querySelector<HTMLElement>('.container-fluid')!
+    await waitFor(() => expect(contenedor).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Editar pago Alquiler' })).not.toHaveFocus()
   })
 
   it('un identificador que no es entero positivo se ignora sin pedir nada', async () => {

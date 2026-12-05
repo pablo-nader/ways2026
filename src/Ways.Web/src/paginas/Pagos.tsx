@@ -443,9 +443,11 @@ export function Pagos() {
         } else if (motivoDeBloqueoDelPago(pago) !== null) {
           // Igual que la grilla: un pago conciliado se ve, no se edita.
           setErrorEdicion('')
+          disparadorDeFilaRef.current = null
           setDetalle(pago)
         } else {
           setErrorEdicion('')
+          disparadorDeFilaRef.current = null
           setEdicion(pago)
         }
       })
