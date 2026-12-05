@@ -65,7 +65,7 @@ public partial class ServicioDePagos
     ///
     /// dangling-fk-read-models: proveedor, personal, medio y punto de venta se resuelven con subconsultas correlacionadas
     /// (nunca un join que dependa de que la fila exista): un catálogo dado de baja deja el nombre en <c>null</c>, el pago no
-    /// desaparece ni desalinea <c>total</c>, y los filtros por proveedor y por personal exigen la fila VISIBLE para no matchear
+    /// desaparece ni desalinea <c>total</c>, y los filtros por proveedor, personal y medio exigen la fila VISIBLE para no matchear
     /// un id ya invisible. Orden: sin <c>orden</c>, fecha descendente e id descendente; con <c>orden</c>, la columna pedida e id
     /// ascendente como desempate; los vacíos van al final en las dos direcciones.</summary>
     public async Task<PaginaDePagosDeAdministracion> ListarDeAdministracionAsync(
@@ -127,14 +127,15 @@ public partial class ServicioDePagos
 
         if (filtros.IdMedioPago is { } idm)
         {
-            query = query.Where(g => db.ItemsPago.Any(i => i.IdPago == g.Id && i.DeletedAt == null && i.IdMedioPago == idm));
+            query = query.Where(g => db.ItemsPago.Any(i => i.IdPago == g.Id && i.DeletedAt == null && i.IdMedioPago == idm)
+                && db.MediosPago.Any(m => m.Id == idm));
         }
 
         if (!string.IsNullOrWhiteSpace(filtros.Concepto))
         {
             var patron = "%" + filtros.Concepto.Trim().ToLowerInvariant()
                 .Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            query = query.Where(g => EF.Functions.Like(g.Concepto.ToLower(), patron));
+            query = query.Where(g => EF.Functions.Like(g.Concepto.ToLower(), patron, "\\"));
         }
 
         return

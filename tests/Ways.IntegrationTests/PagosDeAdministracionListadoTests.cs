@@ -13,7 +13,9 @@ using Ways.Domain.Organizacion;
 using Ways.Domain.Pagos;
 using Ways.Domain.Plantel;
 using Ways.Domain.Proveedores;
+using Ways.Domain.CuentaCorriente;
 using Ways.Infrastructure.Multitenancy;
+using Ways.Infrastructure.Persistencia;
 
 namespace Ways.IntegrationTests;
 
@@ -38,7 +40,8 @@ public class PagosDeAdministracionListadoTests(WaysApiFixture fixture) : IClassF
         OrigenFondosPago Origen, string? PuntoVenta, decimal Importe, decimal? SinAplicar);
 
     private sealed record Contexto(HttpClient Admin, int IdTenant, int IdProveedorMmm, int IdPersonal, int IdMedioEfectivo,
-        int IdMedioTransferencia, List<Sembrado> Pagos);
+        int IdMedioTransferencia, List<Sembrado> Pagos, int IdEmpresa, int IdPuntoVentaPropio, int IdPuntoVentaZpv,
+        int IdProveedorAaa);
 
     private static readonly DateTimeOffset Marca = new(2026, 6, 3, 23, 0, 0, TimeSpan.Zero);
 
@@ -193,7 +196,39 @@ public class PagosDeAdministracionListadoTests(WaysApiFixture fixture) : IClassF
             new(6, ids[5], null, CategoriaPago.Otros, "Ff", nombreEfectivo, OrigenFondosPago.Tesoreria, null, 75m, null),
         };
 
-        return new Contexto(admin, resultado.IdTenant, mmm.Id, personal.Id, idMedioEfectivo, transferencia.Id, sembrados);
+        return new Contexto(admin, resultado.IdTenant, mmm.Id, personal.Id, idMedioEfectivo, transferencia.Id, sembrados,
+            resultado.IdEmpresa, pvPropio.Id, pvZpv.Id, aaa.Id);
+    }
+
+    private WaysDbContext AbrirBase(Contexto ctx) =>
+        fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+
+    /// <summary>Siembra un pago de Otros desde la tesorería, sin proveedor ni punto de venta, con una línea por cada medio
+    /// pedido; el importe es la suma de las líneas.</summary>
+    private async Task<int> SembrarPagoAsync(Contexto ctx, string concepto, params (int IdMedio, decimal Importe)[] lineas)
+    {
+        await using var db = AbrirBase(ctx);
+        var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        var idEmpresa = ctx.IdEmpresa;
+        var pago = new Pago
+        {
+            IdTenant = ctx.IdTenant, Fecha = Dia(7), IdEmpresa = idEmpresa, IdEmpleado = idAdmin, Categoria = CategoriaPago.Otros,
+            OrigenFondos = OrigenFondosPago.Tesoreria, Concepto = concepto, Importe = lineas.Sum(l => l.Importe),
+            CreatedAt = Dia(7), UpdatedAt = Dia(7)
+        };
+        db.Pagos.Add(pago);
+        await db.SaveChangesAsync();
+        foreach (var (idMedio, importe) in lineas)
+        {
+            db.ItemsPago.Add(new ItemPago
+            {
+                IdTenant = ctx.IdTenant, IdPago = pago.Id, IdMedioPago = idMedio, Importe = importe, CreatedAt = Dia(7),
+                UpdatedAt = Dia(7)
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return pago.Id;
     }
 
     private static List<int> Esperado(IEnumerable<Sembrado> pagos, Func<Sembrado, IComparable?> clave, bool descendente)
@@ -328,6 +363,152 @@ public class PagosDeAdministracionListadoTests(WaysApiFixture fixture) : IClassF
         var delProveedor = await Con($"idProveedor={ctx.IdProveedorMmm}");
         Assert.Equal(750m, delProveedor.TotalImporte);
         Assert.Equal(300m, delProveedor.TotalSinAplicar);
+    }
+
+    private static List<int> Posiciones(Contexto ctx, PaginaDePagosDeAdministracion pagina) =>
+        [.. pagina.Items.Select(i => ctx.Pagos.First(p => p.Id == i.Id).Posicion).Order()];
+
+    private static List<int> PosicionesEnOrden(Contexto ctx, PaginaDePagosDeAdministracion pagina) =>
+        [.. pagina.Items.Select(i => ctx.Pagos.First(p => p.Id == i.Id).Posicion)];
+
+    [Fact]
+    public async Task UnCatalogoDadoDeBajaDejaElPagoListadoConNombreNuloYLosFiltrosPorEseIdNoDevuelvenNada()
+    {
+        var ctx = await PrepararAsync(nameof(UnCatalogoDadoDeBajaDejaElPagoListadoConNombreNuloYLosFiltrosPorEseIdNoDevuelvenNada));
+        await using (var db = AbrirBase(ctx))
+        {
+            var baja = DateTimeOffset.UtcNow;
+            await db.Proveedores.Where(p => p.Id == ctx.IdProveedorMmm).ExecuteUpdateAsync(s => s.SetProperty(p => p.DeletedAt, baja));
+            await db.Personal.Where(p => p.Id == ctx.IdPersonal).ExecuteUpdateAsync(s => s.SetProperty(p => p.DeletedAt, baja));
+            await db.MediosPago.Where(m => m.Id == ctx.IdMedioTransferencia).ExecuteUpdateAsync(s => s.SetProperty(m => m.DeletedAt, baja));
+            await db.PuntosVenta.Where(p => p.Id == ctx.IdPuntoVentaZpv).ExecuteUpdateAsync(s => s.SetProperty(p => p.DeletedAt, baja));
+        }
+
+        var todos = await ListarAsync(ctx, "tamanio=50");
+        Assert.Equal(6, todos.Total);
+        Assert.Equal(6, todos.Items.Count);
+        var porPosicion = todos.Items.ToDictionary(i => ctx.Pagos.First(p => p.Id == i.Id).Posicion);
+        Assert.Null(porPosicion[1].NombreProveedor);
+        Assert.Null(porPosicion[5].NombreProveedor);
+        Assert.Equal("Aaa", porPosicion[2].NombreProveedor);
+        Assert.Null(porPosicion[3].NombrePersonal);
+        Assert.Null(porPosicion[2].NombreMedioPago);
+        Assert.Null(porPosicion[4].NombreMedioPago);
+        Assert.NotNull(porPosicion[1].NombreMedioPago);
+
+        Assert.Equal(0, (await ListarAsync(ctx, $"idProveedor={ctx.IdProveedorMmm}&tamanio=50")).Total);
+        Assert.Equal(0, (await ListarAsync(ctx, $"idPersonal={ctx.IdPersonal}&tamanio=50")).Total);
+        var medio = await ListarAsync(ctx, $"idMedioPago={ctx.IdMedioTransferencia}&tamanio=50");
+        Assert.Equal(0, medio.Total);
+        Assert.Empty(medio.Items);
+        Assert.Equal([2], Posiciones(ctx, await ListarAsync(ctx, $"idProveedor={ctx.IdProveedorAaa}&tamanio=50")));
+
+        foreach (var direccion in new[] { "ascendente", "descendente" })
+        {
+            var destinatario = await ListarAsync(ctx, $"orden=destinatario&direccion={direccion}&tamanio=50");
+            Assert.Equal([2, 1, 3, 4, 5, 6], PosicionesEnOrden(ctx, destinatario));
+            var medios = await ListarAsync(ctx, $"orden=medio&direccion={direccion}&tamanio=50");
+            Assert.Equal([1, 3, 5, 6, 2, 4], PosicionesEnOrden(ctx, medios));
+        }
+
+        var puntoVentaAsc = await ListarAsync(ctx, "orden=puntoVenta&direccion=ascendente&tamanio=50");
+        Assert.Equal([1, 4, 5, 2, 3, 6], PosicionesEnOrden(ctx, puntoVentaAsc));
+        var puntoVentaDesc = await ListarAsync(ctx, "orden=puntoVenta&direccion=descendente&tamanio=50");
+        Assert.Equal([1, 4, 5, 2, 3, 6], PosicionesEnOrden(ctx, puntoVentaDesc));
+    }
+
+    [Fact]
+    public async Task ElRedondeoAbsorbidoYUnaAplicacionDadaDeBajaCuadranEnLaFilaElTotalYElOrdenPorSinAplicar()
+    {
+        var ctx = await PrepararAsync(nameof(ElRedondeoAbsorbidoYUnaAplicacionDadaDeBajaCuadranEnLaFilaElTotalYElOrdenPorSinAplicar));
+        var idPago1 = ctx.Pagos[0].Id;
+        var idPago2 = ctx.Pagos[1].Id;
+        await using (var db = AbrirBase(ctx))
+        {
+            var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+            var idCompraB = await db.ComprobantesCompra.Where(c => c.NumeroExterno == "0001-00000002").Select(c => c.Id).SingleAsync();
+            var ahora = DateTimeOffset.UtcNow;
+            db.MovimientosCuentaCorrienteProveedor.Add(new MovimientoCuentaCorrienteProveedor
+            {
+                IdTenant = ctx.IdTenant, IdProveedor = ctx.IdProveedorAaa, Fecha = Dia(2), IdPuntoVenta = ctx.IdPuntoVentaPropio,
+                IdEmpleado = idAdmin, Tipo = TipoMovimientoCcProveedor.Redondeo, IdPago = idPago2, Importe = 20m, SaldoResultante = 0m
+            });
+            var vieja = new AplicacionPago
+            {
+                IdTenant = ctx.IdTenant, IdPago = idPago1, IdComprobanteCompra = idCompraB, Importe = 50m,
+                Origen = OrigenAplicacionPago.PagoDeCompra, IdEmpleado = idAdmin, Fecha = Dia(1), CreatedAt = Dia(1), UpdatedAt = Dia(1)
+            };
+            db.AplicacionesPago.Add(vieja);
+            await db.SaveChangesAsync();
+            await db.AplicacionesPago.Where(a => a.Id == vieja.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.DeletedAt, ahora));
+        }
+
+        var pagina = await ListarAsync(ctx, "orden=fecha&direccion=ascendente&tamanio=50");
+
+        Assert.Equal([300m, 480m, null, null, 0m, null], pagina.Items.Select(f => f.Disponible));
+        Assert.Equal(780m, pagina.TotalSinAplicar);
+        Assert.Equal([1, 0, 0, 0, 2, 0], pagina.Items.Select(f => f.CantidadDeCompras));
+        var ascendente = await ListarAsync(ctx, "orden=sinAplicar&direccion=ascendente&tamanio=50");
+        Assert.Equal([5, 1, 2, 3, 4, 6], PosicionesEnOrden(ctx, ascendente));
+        var descendente = await ListarAsync(ctx, "orden=sinAplicar&direccion=descendente&tamanio=50");
+        Assert.Equal([2, 1, 5, 3, 4, 6], PosicionesEnOrden(ctx, descendente));
+    }
+
+    [Fact]
+    public async Task LosFiltrosDeFechaEmpresaYPuntoDeVentaAcotanElConjunto()
+    {
+        var ctx = await PrepararAsync(nameof(LosFiltrosDeFechaEmpresaYPuntoDeVentaAcotanElConjunto));
+        static string Fecha(DateTimeOffset f) => Uri.EscapeDataString(f.ToString("o"));
+
+        Assert.Equal([3, 4, 5, 6], Posiciones(ctx, await ListarAsync(ctx, $"desde={Fecha(Dia(3))}&tamanio=50")));
+        Assert.Equal([1, 2], Posiciones(ctx, await ListarAsync(ctx, $"hasta={Fecha(Dia(2))}&tamanio=50")));
+        Assert.Equal([2, 3, 4], Posiciones(ctx, await ListarAsync(ctx, $"desde={Fecha(Dia(2))}&hasta={Fecha(Dia(4))}&tamanio=50")));
+        Assert.Empty((await ListarAsync(ctx, $"desde={Fecha(Dia(6).AddHours(1))}&tamanio=50")).Items);
+        Assert.Equal(6, (await ListarAsync(ctx, $"idEmpresa={ctx.IdEmpresa}&tamanio=50")).Total);
+        Assert.Equal(0, (await ListarAsync(ctx, $"idEmpresa={ctx.IdEmpresa + 100000}&tamanio=50")).Total);
+        Assert.Equal([2], Posiciones(ctx, await ListarAsync(ctx, $"idPuntoVenta={ctx.IdPuntoVentaZpv}&tamanio=50")));
+        Assert.Equal([1, 4, 5], Posiciones(ctx, await ListarAsync(ctx, $"idPuntoVenta={ctx.IdPuntoVentaPropio}&tamanio=50")));
+    }
+
+    [Fact]
+    public async Task ElFiltroDeConceptoTrataPorcentajeGuionBajoYBarraComoTextoLiteral()
+    {
+        var ctx = await PrepararAsync(nameof(ElFiltroDeConceptoTrataPorcentajeGuionBajoYBarraComoTextoLiteral));
+        var efectivo = ctx.IdMedioEfectivo;
+        foreach (var concepto in new[] { "50% off", "a_b", "axb", "x\\y" })
+        {
+            await SembrarPagoAsync(ctx, concepto, (efectivo, 10m));
+        }
+
+        async Task<List<string>> Conceptos(string filtro) =>
+            [.. (await ListarAsync(ctx, $"concepto={Uri.EscapeDataString(filtro)}&tamanio=50")).Items.Select(i => i.Concepto).Order()];
+
+        Assert.Equal(["50% off"], await Conceptos("%"));
+        Assert.Equal(["50% off"], await Conceptos("0% o"));
+        Assert.Equal(["a_b"], await Conceptos("_"));
+        Assert.Equal(["a_b"], await Conceptos("a_b"));
+        Assert.Equal(["x\\y"], await Conceptos("\\"));
+        Assert.Equal(["x\\y"], await Conceptos("x\\y"));
+        Assert.Equal(["axb"], await Conceptos("axb"));
+    }
+
+    [Fact]
+    public async Task UnPagoDeVariosMediosSeFiltraPorCualquieraDeSusMediosPeroLaFilaMuestraElDeLaPrimeraLinea()
+    {
+        var ctx = await PrepararAsync(nameof(UnPagoDeVariosMediosSeFiltraPorCualquieraDeSusMediosPeroLaFilaMuestraElDeLaPrimeraLinea));
+        var idMulti = await SembrarPagoAsync(
+            ctx, "Multi", (ctx.IdMedioEfectivo, 60m), (ctx.IdMedioTransferencia, 40m));
+        var nombreEfectivo = ctx.Pagos[0].Medio;
+
+        var porSegundoMedio = await ListarAsync(ctx, $"idMedioPago={ctx.IdMedioTransferencia}&tamanio=50");
+        var fila = Assert.Single(porSegundoMedio.Items, i => i.Id == idMulti);
+
+        Assert.Equal(3, porSegundoMedio.Total);
+        Assert.Equal(nombreEfectivo, fila.NombreMedioPago);
+        Assert.Equal(ctx.IdMedioEfectivo, fila.IdMedioPago);
+        Assert.Equal(2, fila.Lineas.Count);
+        var porPrimerMedio = await ListarAsync(ctx, $"idMedioPago={ctx.IdMedioEfectivo}&tamanio=50");
+        Assert.Contains(porPrimerMedio.Items, i => i.Id == idMulti);
     }
 
     [Fact]
