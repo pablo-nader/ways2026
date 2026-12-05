@@ -370,6 +370,14 @@
   font-weight: 500;
 }
 
+@media (min-width: 992px) {
+  /* El último menú se ancla a su borde derecho: con tres columnas no cabe hacia la derecha. */
+  .ways-navbar-admin .navbar-nav > .dropdown:last-child > .dropdown-menu.ways-menu {
+    right: 0;
+    left: auto;
+  }
+}
+
 @media (max-width: 991.98px) {
   .ways-navbar-admin .dropdown-menu.ways-menu.show {
     grid-template-columns: 1fr;
