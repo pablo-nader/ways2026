@@ -126,6 +126,7 @@ public class EscriturasSinReintentoEstructuralesTests
         // duplicaría la adopción o releería aplicaciones ya liberadas.
         { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "AplicarAsync" },
         { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "DesaplicarAsync" },
+        { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "ActualizarAplicacionAsync" },
 
         // Pagar una compra con aplicaciones y con exceso: crea el pago, adopta pagos sin proveedor y escribe cuenta
         // corriente y tesorería sin clave de idempotencia; un reintento sobre un commit ambiguo pagaría dos veces.
