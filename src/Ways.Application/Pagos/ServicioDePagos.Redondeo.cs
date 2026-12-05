@@ -171,7 +171,7 @@ public partial class ServicioDePagos
     /// el pago bloqueado, ya validó la tolerancia y escribe sobre un proveedor cuya fila toma este mismo método.</summary>
     private async Task RedondearPagoAsync(
         int idTenant, Pago pago, int idProveedor, int idPuntoVentaDeRespaldo, decimal absorbido, int idEmpleado,
-        DateTimeOffset momento, CancellationToken ct)
+        DateTimeOffset momento, CancellationToken ct, decimal disponibleResultante = 0m)
     {
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
@@ -184,7 +184,7 @@ public partial class ServicioDePagos
         auditoria.Registrar(new RegistroDeAuditoria(
             idTenant, pago.IdPuntoVenta, AccionAuditada.PagoRedondeo, pago.Id,
             new Dictionary<string, object?> { ["redondeo"] = 0m },
-            new Dictionary<string, object?> { ["redondeo"] = absorbido, ["disponible"] = 0m }));
+            new Dictionary<string, object?> { ["redondeo"] = absorbido, ["disponible"] = disponibleResultante }));
         await db.SaveChangesAsync(ct);
     }
 
