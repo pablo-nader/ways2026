@@ -310,7 +310,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 var totalEfectivo = g.Sum(x =>
                     CalculadorDeCompra.CalcularCostoEfectivoDesdeItem(
                         x.Total, x.Cantidad, x.PorcentajeIva, x.DiscriminaIva, x.PreciosIncluyenIva, x.ImpuestoInterno) * x.Cantidad);
-                return (Cantidad: cantidad, CostoReal: cantidad > 0m ? (decimal?)(totalEfectivo / cantidad) : null);
+                // Líneas negativas pueden dejar el neto del artículo por debajo de cero: no cuenta como recibido
+                // (mismo criterio que la derivación del estado) y nunca agranda lo pendiente más allá de lo pedido.
+                return (Cantidad: Math.Max(cantidad, 0m), CostoReal: cantidad > 0m ? (decimal?)(totalEfectivo / cantidad) : null);
             });
 
         var idsArticulo = pedidaPorArticulo.Keys.Union(recibidoPorArticulo.Keys).OrderBy(x => x);

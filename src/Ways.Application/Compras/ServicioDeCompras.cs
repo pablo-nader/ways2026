@@ -923,14 +923,6 @@ public partial class ServicioDeCompras(
                 400);
         }
 
-        // Un comprobante fiscal exige razón social y CUIT del proveedor al confirmar. Lectura sin lock: el proveedor
-        // se bloquea recién en el último paso, y una baja lógica no lo saca de una compra que ya lo referencia.
-        var proveedorDelLock = await db.Proveedores.IgnoreQueryFilters(["BajaLogica"])
-            .Where(p => p.Id == encabezado.IdProveedor)
-            .Select(p => new { p.RazonSocial, p.Cuit })
-            .FirstAsync(ct);
-        ReglaDeProveedorFiscal.Exigir(tipoDelLock.RegistraLibroIva, proveedorDelLock.RazonSocial, proveedorDelLock.Cuit);
-
         // Las líneas por concepto (sin artículo) ya cuentan en el total del header y de la cuenta
         // corriente, pero no tienen stock, lote ni costo que mover: todo lo que sigue opera solo
         // sobre las líneas con artículo.
@@ -1090,6 +1082,11 @@ public partial class ServicioDeCompras(
         var importeDelAsiento = esNotaDeCredito ? -encabezado.Total : encabezado.Total;
         var nuevoSaldoProveedor = await EscriturasDeCuentaCorrienteProveedor.ActualizarSaldoProveedorAsync(
             conexion, transaccionCruda, idTenant, encabezado.IdProveedor, importeDelAsiento, ct);
+
+        // Un comprobante fiscal exige razón social y CUIT del proveedor: se evalúa sobre la fila leída ahora, con el
+        // lock del proveedor ya tomado, así una edición concurrente que borra el CUIT no deja pasar la confirmación.
+        await ExigirProveedorFiscalBajoLockAsync(
+            conexion, transaccionCruda, idTenant, encabezado.IdProveedor, tipoDelLock.RegistraLibroIva, ct);
 
         // 6. El ÚNICO movimiento `compra` de esta confirmación — importe = total, positivo,
         // origen = esta compra (design decisión 5). saldo_resultante viene del RETURNING del
@@ -1482,7 +1479,7 @@ public partial class ServicioDeCompras(
 
         // El saldo que importa es el final de cada clave: dos líneas del mismo artículo (una que saca y otra que ingresa)
         // pasan por un saldo intermedio que no es el que queda. Se mira el último asiento de cada clave, y solo si en
-        // neto esa clave saca stock.
+        // neto esa clave saca stock. Depende de que AsentarAsync devuelva los asientos en el orden en que los aplicó.
         foreach (var porArticulo in asentados.GroupBy(a => (a.Asiento.IdSucursal, a.Asiento.IdArticulo)))
         {
             if (porArticulo.Sum(a => a.Asiento.Cantidad) < 0m && porArticulo.Last().CantidadAgregada < 0m)
@@ -1505,6 +1502,31 @@ public partial class ServicioDeCompras(
                 }
             }
         }
+    }
+
+    /// <summary>Lee razón social y CUIT del proveedor <c>FOR SHARE</c> (sin filtro de baja lógica: una baja no lo saca de
+    /// una compra que ya lo referencia) y aplica <see cref="ReglaDeProveedorFiscal"/> sobre esa única lectura. Va en el
+    /// recorrido de proveedores, el último de los locks de fila: una edición concurrente del proveedor espera a esta
+    /// transacción o ya está comiteada y se la ve.</summary>
+    private static async Task ExigirProveedorFiscalBajoLockAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idProveedor, bool registraLibroIva,
+        CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "SELECT razon_social::text, cuit FROM proveedores WHERE id_proveedor = $1 AND id_tenant = $2 FOR SHARE";
+        ParametrosDeComando.Agregar(comando, idProveedor);
+        ParametrosDeComando.Agregar(comando, idTenant);
+
+        await using var lector = await comando.ExecuteReaderAsync(ct);
+        if (!await lector.ReadAsync(ct))
+        {
+            throw new InvalidOperationException($"No existe el proveedor {idProveedor} de la compra.");
+        }
+
+        ReglaDeProveedorFiscal.Exigir(
+            registraLibroIva, lector.GetString(0), lector.IsDBNull(1) ? null : lector.GetString(1));
     }
 
     /// <summary>Las notas de crédito confirmadas que corrigen a esta factura. Se lee bajo el lock exclusivo del header de

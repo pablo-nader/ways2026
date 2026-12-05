@@ -496,4 +496,128 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         Assert.Equal("proveedor_sin_datos_fiscales", await CodigoDeRechazoAsync(respuesta, HttpStatusCode.Conflict));
         Assert.Equal(10m, (await EstadoAsync(ctx)).Stock);
     }
+
+    /// <summary>Deja una transacción abierta que borra el CUIT del proveedor, lanza la operación, espera a que quede
+    /// bloqueada contra esa fila y recién entonces comitea: la operación solo ve el CUIT borrado si lo lee bajo su lock.</summary>
+    private async Task<HttpResponseMessage> EjecutarConElCuitBorradoPorUnaEdicionConcurrenteAsync(
+        Contexto ctx, Func<Task<HttpResponseMessage>> operacion)
+    {
+        await using var edicion = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant);
+        await using var transaccion = await edicion.BeginTransactionAsync();
+        await using (var comando = edicion.CreateCommand())
+        {
+            comando.Transaction = transaccion;
+            comando.CommandText = "UPDATE proveedores SET cuit = NULL WHERE id_proveedor = $1";
+            comando.Parameters.Add(new Npgsql.NpgsqlParameter { Value = ctx.IdProveedor });
+            Assert.Equal(1, await comando.ExecuteNonQueryAsync());
+        }
+
+        var pendiente = Task.Run(operacion);
+
+        await using var observador = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant);
+        var limite = DateTime.UtcNow.AddSeconds(20);
+        var bloqueada = false;
+        while (!bloqueada && DateTime.UtcNow < limite)
+        {
+            await using var consulta = observador.CreateCommand();
+            consulta.CommandText = "SELECT count(*) FROM pg_locks WHERE NOT granted";
+            bloqueada = Convert.ToInt64(await consulta.ExecuteScalarAsync()) > 0;
+            if (!bloqueada)
+            {
+                await Task.Delay(100);
+            }
+        }
+
+        Assert.True(bloqueada, "La operación no llegó a esperar el lock del proveedor.");
+        await transaccion.CommitAsync();
+        return await pendiente;
+    }
+
+    [Fact]
+    public async Task ElConfirmarEvaluaLosDatosFiscalesSobreLaFilaDelProveedorLeidaBajoSuLock()
+    {
+        // Cláusula bajo prueba: ExigirProveedorFiscalBajoLockAsync de EjecutarConfirmarAsync. Evaluar la regla sobre una
+        // lectura previa al lock dejaría pasar este confirmar (el CUIT se borra mientras espera).
+        var ctx = await PrepararAsync(nameof(ElConfirmarEvaluaLosDatosFiscalesSobreLaFilaDelProveedorLeidaBajoSuLock));
+        var borrador = await CrearAsync(ctx, Compra(ctx, "0001-00000001", null, null, Articulo(ctx, 1m)));
+
+        var respuesta = await EjecutarConElCuitBorradoPorUnaEdicionConcurrenteAsync(ctx, () => ConfirmarHttpAsync(ctx, borrador.Id));
+
+        Assert.Equal("proveedor_sin_datos_fiscales", await CodigoDeRechazoAsync(respuesta, HttpStatusCode.Conflict));
+        Assert.Equal(0m, (await EstadoAsync(ctx)).Stock);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(EstadoCompra.Borrador, await db.ComprobantesCompra.Where(c => c.Id == borrador.Id).Select(c => c.Estado).SingleAsync());
+    }
+
+    [Fact]
+    public async Task ElEditarUnaConfirmadaEvaluaLosDatosFiscalesSobreLaFilaDelProveedorLeidaBajoSuLock()
+    {
+        var ctx = await PrepararAsync(nameof(ElEditarUnaConfirmadaEvaluaLosDatosFiscalesSobreLaFilaDelProveedorLeidaBajoSuLock));
+        var compra = await CrearYConfirmarAsync(ctx, Compra(ctx, "0001-00000001", null, null, Articulo(ctx, 10m)));
+
+        var respuesta = await EjecutarConElCuitBorradoPorUnaEdicionConcurrenteAsync(
+            ctx, () => ctx.Admin.PutAsJsonAsync($"/api/compras/{compra.Id}", Compra(ctx, "0001-00000001", null, null, Articulo(ctx, 8m))));
+
+        Assert.Equal("proveedor_sin_datos_fiscales", await CodigoDeRechazoAsync(respuesta, HttpStatusCode.Conflict));
+        Assert.Equal(10m, (await EstadoAsync(ctx)).Stock);
+    }
+
+    // ---- stock por lote: saldo final de cada clave ---------------------------------------------------
+
+    [Fact]
+    public async Task UnLoteQueQuedaEnNegativoEnNetoRechazaYNetearLineasDeLaMismaClaveNoRechazaDeMas()
+    {
+        // Cláusula bajo prueba: ExigirStockSuficienteParaLosAsientosQueSacan mira el saldo final de cada (artículo, lote).
+        var ctx = await PrepararAsync(nameof(UnLoteQueQuedaEnNegativoEnNetoRechazaYNetearLineasDeLaMismaClaveNoRechazaDeMas));
+        var vencimiento = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(90));
+        LineaDeCompraSolicitada Lote(decimal unidades, string codigo) =>
+            Articulo(ctx, unidades, idArticulo: ctx.IdArticuloConLote, codigoLote: codigo, vencimiento: vencimiento);
+
+        await CrearYConfirmarAsync(ctx, Compra(ctx, "0001-00000001", null, null, Lote(10m, "L-1")));
+
+        // L-2 netea -1 (dos líneas: +2 y -3, el saldo intermedio es positivo) aunque el artículo en total sube; el lote se nombra en el rechazo.
+        var rechazada = await CrearAsync(
+            ctx, Compra(ctx, "0001-00000002", null, null, Lote(5m, "L-1"), Lote(2m, "L-2"), Lote(-3m, "L-2"), Articulo(ctx, 1m)));
+        var respuesta = await ConfirmarHttpAsync(ctx, rechazada.Id);
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        var documento = JsonDocument.Parse(cuerpo).RootElement;
+        Assert.Equal("compra_stock_negativo", documento.GetProperty("codigo").GetString());
+        Assert.Contains("lote", documento.GetProperty("title").GetString()!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(10m, await StockDelLoteAsync(ctx, ctx.IdArticuloConLote));
+
+        // L-3 nace con -2 y +5 (un saldo intermedio negativo que no es el final) y L-1 saca 2 de sus 10: netear dentro
+        // de la misma clave no rechaza de más.
+        var aceptada = await CrearYConfirmarAsync(
+            ctx, Compra(ctx, "0001-00000003", null, null, Lote(-2m, "L-3"), Lote(5m, "L-3"), Lote(-2m, "L-1"), Articulo(ctx, 1m)));
+        Assert.Equal(EstadoCompra.Confirmada, aceptada.Estado);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(11m, await db.StockLotes.Where(s => s.IdArticulo == ctx.IdArticuloConLote).SumAsync(s => s.Cantidad));
+    }
+
+    // ---- cobertura de una orden con neto negativo ----------------------------------------------------
+
+    [Fact]
+    public async Task LaCoberturaDeUnaOrdenConRecepcionNetaNegativaMuestraRecibidaCeroYPendienteLoPedido()
+    {
+        var ctx = await PrepararAsync(nameof(LaCoberturaDeUnaOrdenConRecepcionNetaNegativaMuestraRecibidaCeroYPendienteLoPedido));
+        await CrearYConfirmarAsync(ctx, Compra(ctx, "0001-00000001", null, null, Articulo(ctx, 10m)));
+
+        var respuestaOrden = await ctx.Admin.PostAsJsonAsync(
+            "/api/ordenes-compra",
+            new SolicitudDeOrdenDeCompra(ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Pedido", 10m, 100m)]));
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+
+        await CrearYConfirmarAsync(
+            ctx, Compra(ctx, "0001-00000002", null, null, Articulo(ctx, -3m), Concepto(ctx, 1m, 5000m)) with { IdOrdenCompra = orden.Id });
+
+        var leida = await ctx.Admin.GetAsync($"/api/ordenes-compra/{orden.Id}");
+        var cuerpo = await leida.Content.ReadAsStringAsync();
+        Assert.True(leida.StatusCode == HttpStatusCode.OK, cuerpo);
+        var cobertura = JsonSerializer.Deserialize<OrdenDeCompraDetalle>(cuerpo, OpcionesJson)!.Cobertura.Single();
+        Assert.Equal(10m, cobertura.Pedida);
+        Assert.Equal(0m, cobertura.Recibida);
+        Assert.Equal(10m, cobertura.Pendiente);
+    }
 }

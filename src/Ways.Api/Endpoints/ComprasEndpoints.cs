@@ -133,7 +133,9 @@ public static class ComprasEndpoints
             "409 compra_edicion_stock_negativo si el stock no alcanza). Si el total baja por debajo de lo aplicado se " +
             "recortan las aplicaciones, la más nueva primero, y si cambia el proveedor o el punto de venta se liberan " +
             "todas y se cortan los vínculos de los pagos; el redondeo de la compra se revierte. Una anulada responde " +
-            "409 compra_no_editable. Una nota de crédito confirmada no se edita (409 nota_de_credito_no_editable).");
+            "409 compra_no_editable. Una nota de crédito confirmada no se edita (409 nota_de_credito_no_editable). Un " +
+            "total que no es mayor a cero responde 400 total_de_compra_no_positivo, y una confirmada con comprobante " +
+            "fiscal exige razón social y CUIT válido del proveedor (409 proveedor_sin_datos_fiscales).");
 
         grupo.MapDelete("/{id:int}", async (ServicioDeCompras servicio, int id, CancellationToken ct) =>
         {
@@ -154,7 +156,10 @@ public static class ComprasEndpoints
         .WithSummary(
             "Confirma un borrador: entra el stock, se actualiza costo_nominal (en todos los miembros vivos de la "
                 + "familia del artículo, si la tiene), se congela precio_sugerido. Una nota de crédito saca el stock "
-                + "(409 nota_de_credito_stock_negativo si no alcanza) y baja el saldo del proveedor; nunca toca costos.");
+                + "(409 nota_de_credito_stock_negativo si no alcanza) y baja el saldo del proveedor; nunca toca costos. "
+                + "Una línea de cantidad negativa saca stock (409 compra_stock_negativo si el artículo o el lote quedarían "
+                + "en negativo), un total que no es mayor a cero responde 400 total_de_compra_no_positivo, y un "
+                + "comprobante fiscal exige razón social y CUIT válido del proveedor (409 proveedor_sin_datos_fiscales).");
 
         grupo.MapPost("/{id:int}/anular", async (ServicioDeCompras servicio, int id, CancellationToken ct) =>
         {
