@@ -16,7 +16,11 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 ## Tasks
 - [x] S1 Backend list: sort keys (numero, proveedor, tipo, estado, estadoPago, fechaComprobante, total, pendiente), default Fecha desc, pendiente/estadoPago in the query, totales (excl. Anuladas) in the response.
 - [x] S2 Backend payments: `GET /api/compras/{id}/pagos`, desaplicar endpoint (soft-delete aplicación), tolerance on applications (`aplicacion_excede_saldo`).
+<<<<<<< HEAD
 - [x] S3 Web grid: columns, Pendiente, Totales row, sparkle, actions column, BotonIcono icons, Nuevo proveedor modal, Anular modal.
+=======
+- [ ] S3 Web grid: columns, Pendiente, Totales row, sparkle, actions column, BotonIcono icons, Nuevo proveedor modal, Anular modal.
+>>>>>>> origin/main
 - [ ] S4 Web Pagar modal.
 - [ ] S5 Web Ver pagos modal + repo rule (grids sortable) in CLAUDE.md.
 
@@ -53,6 +57,7 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 - Mutation (reverted): `totalExistente >= saldo` -> `==` fails the 409 test; removing the fully-ceded guard fails the sin-proveedor test; removing the pago-side revert on un-apply fails the un-apply test; FechaQueCuentaParaElLibro returning pago.Fecha fails the Caja del turno boundary case.
 
 - S2 judgment-day: JUDGMENT APPROVED after fix round 1 (F1-F5 resolved, both re-judges, no CRITICAL). Info follow-ups: (a) for a fully-ceded sin-proveedor pago the response still reports `redondeo` = diferencia though nothing was written (money state correct); (b) un-apply reverts the whole pago-side redondeo even if the pago keeps other applications (same convention as edit/baja); (c) un-apply guard uses the pago date, not the application date. S3 note: no web route /pagos/:id exists — S5 must decide how "Editar/Ver pago" opens.
+<<<<<<< HEAD
 
 ### S3 evidence (writer, 2026-12-05)
 - Route: one writer (writer trigger), prototype `project/Main.dc.html` read in full; backend rules win over the mock.
@@ -69,3 +74,5 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 - F1 stock line conditional again (`revierteStock`; list uses new `CompraListada.TieneArticulos`, detail uses its items; no-article wording drops stock and cost lines). F2 detail line no longer shows an amount. F3 status region always mounted, cleared on filter/sort/page change. F4 "Ver pagos" is `aria-disabled` ("Disponible próximamente") without `onVerPagos`. F5 the Anular modal closes after the reload (`flushSync` so the fallback focus target is operable). F6 created proveedor merged into the filter options and kept across refetches. Mutation-proved F1 (web list, detail, backend) and F4; reverted.
 
 - S3 judgment-day: JUDGMENT APPROVED after fix round 1 (F1-F6 resolved by both re-judges, no CRITICAL/WARNING new). Info: modal stays "Anulando…" until the list refresh settles; extra EXISTS/COUNT subqueries in the list projection (unmeasured, page rows only); every row shows "Ver pagos: Disponible próximamente" until S5 wires onVerPagos; detail wording "Los pagos aplicados no se revierten" can show for a compra whose only pagado is forgiven redondeo.
+=======
+>>>>>>> origin/main
