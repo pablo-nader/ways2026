@@ -18,6 +18,9 @@ describe('BotonIcono', () => {
     ['detalle', 'Detalle', 'btn-outline-secondary'],
     ['imprimir', 'Imprimir', 'btn-outline-secondary'],
     ['limpiar', 'Limpiar filtros', 'btn-outline-secondary'],
+    ['pagar', 'Pagar', 'btn-outline-secondary'],
+    ['verPagos', 'Ver pagos', 'btn-outline-secondary'],
+    ['asistente', 'Cargada por el asistente', 'btn-outline-secondary'],
   ] as const)('el ícono %s expone nombre accesible, tooltip y variante', (icono, etiqueta, variante) => {
     render(<BotonIcono icono={icono} />)
 
