@@ -55,7 +55,7 @@ let estadoDePuntoVenta = estadoConPuntosVenta([centro, norte], centro)
 const cerrarSesionMock = vi.fn(async () => {})
 
 vi.mock('../auth/useAuth', () => ({
-  useAuth: () => ({ usuario: usuarioActual, cargando: false, iniciarSesion: vi.fn(), cerrarSesion: cerrarSesionMock }),
+  useAuth: () => ({ usuario: usuarioActual, cargando: false, iniciarSesion: vi.fn(), cerrarSesion: cerrarSesionMock, actualizarDatosDePerfil: vi.fn() }),
 }))
 
 vi.mock('../puntoVenta/usePuntoVenta', () => ({ usePuntoVenta: () => estadoDePuntoVenta }))
@@ -299,7 +299,8 @@ describe('Layout — barra de navegación agrupada', () => {
     const usuario = userEvent.setup()
     renderLayout('/pos')
 
-    await usuario.click(screen.getByRole('button', { name: 'Salir' }))
+    await usuario.click(screen.getByRole('button', { name: 'Menú de admin' }))
+    await usuario.click(screen.getByRole('menuitem', { name: 'Salir' }))
 
     expect(cerrarSesionMock).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Pantalla de login')).toBeInTheDocument()
@@ -308,8 +309,10 @@ describe('Layout — barra de navegación agrupada', () => {
   // Cláusula bajo prueba: la guarda de reentrancia por ref de `salir` (react-async-state, regla 11).
   // Evidencia de mutación: sin el `if (saliendoRef.current) return` este caso falla con dos llamadas.
   it('dos clics en Salir en el mismo tick disparan un solo cierre de sesión', async () => {
+    const usuario = userEvent.setup()
     renderLayout('/pos')
-    const salir = screen.getByRole('button', { name: 'Salir' })
+    await usuario.click(screen.getByRole('button', { name: 'Menú de admin' }))
+    const salir = screen.getByRole('menuitem', { name: 'Salir' })
 
     await act(async () => {
       salir.click()
@@ -318,6 +321,32 @@ describe('Layout — barra de navegación agrupada', () => {
 
     expect(cerrarSesionMock).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Pantalla de login')).toBeInTheDocument()
+  })
+})
+
+describe('Layout — lado derecho de la barra', () => {
+  it('muestra el menú del usuario y ya no el texto usuario · rol, el botón de tema ni Salir sueltos', () => {
+    renderLayout()
+
+    expect(screen.getByRole('button', { name: 'Menú de admin' })).toHaveTextContent('admin')
+    expect(screen.queryByText(/· Admin/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Cambiar a tema/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Salir' })).not.toBeInTheDocument()
+  })
+
+  it('el selector de punto de venta queda a la izquierda del menú del usuario', () => {
+    renderLayout()
+
+    const pastilla = screen.getByRole('button', { name: /Punto de venta actual/ })
+    const menu = screen.getByRole('button', { name: 'Menú de admin' })
+    expect(pastilla.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('sin sesión no hay menú del usuario', () => {
+    usuarioActual = null
+    renderLayout()
+
+    expect(screen.queryByRole('button', { name: /Menú de/ })).not.toBeInTheDocument()
   })
 })
 
