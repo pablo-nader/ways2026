@@ -81,7 +81,7 @@ public partial class ServicioDeCompras
         ValidarLineasDeConcepto(solicitud.Items);
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
-        var (tipo, proveedor, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
+        var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
         // Una compra confirmada no pasa a ser nota de crédito (ya movió stock y cuenta como compra) ni lleva factura
         // asociada: la asociación solo existe en una nota.
         if (ReglaDeNotaDeCredito.EsNotaDeCredito(tipo.Signo))
