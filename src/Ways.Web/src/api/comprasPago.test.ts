@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   diferenciaDelPago,
+  importeInicialDeAplicacion,
+  notasDeCreditoSolicitadas,
+  prepararAplicacionDeNotaDeCredito,
+  primerCreditoExcedido,
+  totalDeSeleccion,
   fechaDeHoyParaPago,
   pagosAplicablesVisibles,
   prepararPagoDeCompra,
@@ -130,7 +135,7 @@ describe('prepararPagoDeCompra', () => {
   it('rechaza aplicar más que el saldo pendiente o un importe a aplicar que no es positivo', () => {
     const sinMedio = linea({ idMedioPago: '', importe: null })
     expect(error(formulario({ lineas: [sinMedio], aplicaciones: [{ idPago: 5, importe: 1000.01 }] }))).toBe(
-      'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.',
+      'Lo aplicado de pagos a cuenta y notas de crédito no puede superar el saldo pendiente de la compra.',
     )
     expect(error(formulario({ lineas: [sinMedio], aplicaciones: [{ idPago: 5, importe: 0 }] }))).toBe(
       'El importe de cada pago a aplicar tiene que ser mayor a 0.',
@@ -224,7 +229,7 @@ describe('textoDePagoRegistrado', () => {
       'Pago registrado: $1500. Se absorbieron $69.75 de redondeo.',
     )
     expect(textoDePagoRegistrado({ pago: null, disponibleDelPago: null, redondeo: 3.5 }, formatear)).toBe(
-      'Pagos a cuenta aplicados a la compra. Se perdonaron $3.5 de redondeo.',
+      'Crédito aplicado a la compra. Se perdonaron $3.5 de redondeo.',
     )
   })
 
@@ -235,7 +240,7 @@ describe('textoDePagoRegistrado', () => {
   })
 
   it('sin pago nuevo solo se aplicaron pagos a cuenta', () => {
-    expect(textoDePagoRegistrado({ pago: null, disponibleDelPago: null }, formatear)).toBe('Pagos a cuenta aplicados a la compra.')
+    expect(textoDePagoRegistrado({ pago: null, disponibleDelPago: null }, formatear)).toBe('Crédito aplicado a la compra.')
   })
 })
 
@@ -269,5 +274,126 @@ describe('pagosAplicablesVisibles', () => {
 
   it('un pago sin proveedor ya tildado sigue visible aunque se oculten los demás', () => {
     expect(pagosAplicablesVisibles([delProveedor, sinProveedor], false, { 2: 5 })).toEqual([delProveedor, sinProveedor])
+  })
+})
+
+describe('créditos de notas de crédito en el pago de una compra', () => {
+  it('importeInicialDeAplicacion propone el menor entre el disponible y lo que falta del saldo', () => {
+    expect(importeInicialDeAplicacion(500, 320, 0)).toBe(320)
+    expect(importeInicialDeAplicacion(100, 320, 0)).toBe(100)
+    expect(importeInicialDeAplicacion(500, 320, 300)).toBe(20)
+    expect(importeInicialDeAplicacion(500, 320, 320)).toBe(0)
+    expect(importeInicialDeAplicacion(500, 320, 400)).toBe(0)
+  })
+
+  it('totalDeSeleccion suma sin arrastrar error de coma flotante y cuenta un importe en blanco como cero', () => {
+    expect(totalDeSeleccion({ 1: 0.1, 2: 0.2, 3: null })).toBe(0.3)
+    expect(totalDeSeleccion({})).toBe(0)
+  })
+
+  it('primerCreditoExcedido encuentra el crédito cuyo importe supera su disponible', () => {
+    const notas = [
+      { idNotaDeCredito: 1, disponible: 100 },
+      { idNotaDeCredito: 2, disponible: 50 },
+    ]
+    expect(primerCreditoExcedido(notas, { 1: 100, 2: 50 }, (n) => n.idNotaDeCredito)).toBeNull()
+    expect(primerCreditoExcedido(notas, { 1: 100, 2: 50.01 }, (n) => n.idNotaDeCredito)).toBe(notas[1])
+  })
+
+  it('notasDeCreditoSolicitadas arma la lista del pedido y cuenta cero un importe en blanco', () => {
+    expect(notasDeCreditoSolicitadas({ 7: 120, 9: null })).toEqual([
+      { idNotaDeCredito: 7, importe: 120 },
+      { idNotaDeCredito: 9, importe: 0 },
+    ])
+  })
+
+  const sinMedio = linea({ idMedioPago: '', importe: null })
+
+  it('un pedido solo con crédito de notas es válido: sin líneas ni concepto', () => {
+    const f = formulario({ lineas: [sinMedio], concepto: 'No viaja', notasDeCredito: [{ idNotaDeCredito: 7, importe: 600 }] })
+    expect(prepararPagoDeCompra(f, 1000, HOY)).toEqual({
+      solicitud: { fecha: HOY, lineas: [], concepto: null, notasDeCredito: [{ idNotaDeCredito: 7, importe: 600 }] },
+    })
+  })
+
+  it('con notas de crédito, un importe tipeado sin medio es un error y no se descarta', () => {
+    const f = formulario({
+      lineas: [linea({ idMedioPago: '', importe: 50 })],
+      notasDeCredito: [{ idNotaDeCredito: 7, importe: 600 }],
+    })
+    expect(error(f)).toBe('Elegí el medio de la línea 1.')
+  })
+
+  it('combina pagos a cuenta, notas y dinero nuevo en la misma solicitud', () => {
+    const f = formulario({
+      lineas: [linea({ importe: 100 })],
+      aplicaciones: [{ idPago: 5, importe: 300 }],
+      notasDeCredito: [{ idNotaDeCredito: 7, importe: 600 }],
+    })
+    expect(prepararPagoDeCompra(f, 1000, HOY)).toEqual({
+      solicitud: {
+        fecha: HOY,
+        lineas: [{ idMedioPago: 7, importe: 100, referencia: null }],
+        concepto: null,
+        aplicaciones: [{ idPago: 5, importe: 300 }],
+        notasDeCredito: [{ idNotaDeCredito: 7, importe: 600 }],
+      },
+    })
+  })
+
+  it('lo aplicado entre pagos y notas no puede superar el saldo, y cada nota debe ser positiva', () => {
+    expect(
+      error(
+        formulario({
+          lineas: [sinMedio],
+          aplicaciones: [{ idPago: 5, importe: 600 }],
+          notasDeCredito: [{ idNotaDeCredito: 7, importe: 400.01 }],
+        }),
+      ),
+    ).toBe('Lo aplicado de pagos a cuenta y notas de crédito no puede superar el saldo pendiente de la compra.')
+    expect(error(formulario({ lineas: [sinMedio], notasDeCredito: [{ idNotaDeCredito: 7, importe: 0 }] }))).toBe(
+      'El importe de cada nota de crédito a aplicar tiene que ser mayor a 0.',
+    )
+  })
+
+  it('un pedido sin notas no lleva la clave notasDeCredito', () => {
+    const resultado = prepararPagoDeCompra(formulario({ notasDeCredito: [] }), 1000, HOY)
+    expect(resultado).not.toHaveProperty('solicitud.notasDeCredito')
+  })
+})
+
+describe('prepararAplicacionDeNotaDeCredito', () => {
+  const facturas = [
+    { id: 10, saldoPendiente: 500 },
+    { id: 11, saldoPendiente: 200 },
+  ]
+
+  it('arma la solicitud descartando los importes en blanco o cero', () => {
+    expect(prepararAplicacionDeNotaDeCredito({ 10: 300, 11: null }, facturas, 400)).toEqual({
+      solicitud: { aplicaciones: [{ idComprobanteCompra: 10, importe: 300 }] },
+    })
+  })
+
+  it('sin ningún importe pide elegir una factura', () => {
+    expect(prepararAplicacionDeNotaDeCredito({ 10: null }, facturas, 400)).toEqual({
+      error: 'Elegí al menos una factura y el importe a aplicar.',
+    })
+  })
+
+  it('rechaza un importe que supera el saldo de su factura', () => {
+    const resultado = prepararAplicacionDeNotaDeCredito({ 11: 200.01 }, facturas, 1000)
+    expect('error' in resultado && resultado.error).toMatch(/La factura #11 tiene un saldo pendiente de \$\s200,00/)
+  })
+
+  it('rechaza un total que supera el disponible de la nota y acepta el justo', () => {
+    const excede = prepararAplicacionDeNotaDeCredito({ 10: 300, 11: 100.01 }, facturas, 400)
+    expect('error' in excede && excede.error).toMatch(/La nota de crédito tiene disponible \$\s400,00/)
+    expect(prepararAplicacionDeNotaDeCredito({ 10: 300, 11: 100 }, facturas, 400)).toHaveProperty('solicitud')
+  })
+
+  it('rechaza más facturas que el tope del servidor', () => {
+    const muchas = Array.from({ length: 21 }, (_, i) => ({ id: i + 1, saldoPendiente: 10 }))
+    const seleccion = Object.fromEntries(muchas.map((f) => [f.id, 1]))
+    expect(prepararAplicacionDeNotaDeCredito(seleccion, muchas, 1000)).toEqual({ error: 'Se pueden aplicar hasta 20 facturas por vez.' })
   })
 })
