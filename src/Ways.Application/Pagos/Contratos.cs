@@ -225,7 +225,8 @@ public sealed record ComandoDePagoDeAdministracion(
     string? Detalle,
     IReadOnlyList<LineaDePago> Lineas,
     string? NumeroFactura,
-    int? IdComprobanteCompra = null);
+    int? IdComprobanteCompra = null,
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null);
 
 /// <summary>Edición con líneas por medio: reemplaza el conjunto de líneas del pago.</summary>
 public sealed record ComandoDeEdicionDePago(
@@ -273,7 +274,11 @@ public sealed record SolicitudDePagoConLineas(
 
 /// <summary>Cuerpo de <c>POST /api/pagos/administracion</c>. <see cref="Fecha"/> es la fecha de NEGOCIO elegida por el admin
 /// (puede ser retroactiva, nunca futura); <see cref="IdPuntoVenta"/> es opcional y solo da trazabilidad, nunca resuelve un turno.
-/// El importe es la suma de las <see cref="Lineas"/>.</summary>
+/// El importe es la suma de las <see cref="Lineas"/>. <see cref="Aplicaciones"/> (0 a 20 compras con su importe) se aplican en la
+/// MISMA transacción que el alta: solo valen con categoría proveedor y un <see cref="IdProveedor"/> explícito (<c>400
+/// aplicaciones_requieren_proveedor</c>) y no se combinan con <see cref="IdComprobanteCompra"/> (<c>400
+/// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las mismas reglas que
+/// <c>POST /api/pagos/{id}/aplicaciones</c> y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,
     int IdEmpresa,
@@ -285,11 +290,12 @@ public sealed record SolicitudDePagoDeAdministracionConLineas(
     string? Detalle,
     string? NumeroFactura,
     IReadOnlyList<LineaDePago> Lineas,
-    int? IdComprobanteCompra = null)
+    int? IdComprobanteCompra = null,
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null)
 {
     public ComandoDePagoDeAdministracion AComando() => new(
         Fecha, IdEmpresa, IdPuntoVenta, Categoria, IdProveedor, IdArea, Concepto, Detalle, Lineas, NumeroFactura,
-        IdComprobanteCompra);
+        IdComprobanteCompra, Aplicaciones);
 }
 
 /// <summary>Cuerpo de <c>PUT /api/pagos/{id}</c> y <c>PUT /api/pagos/administracion/{id}</c>: reemplaza el conjunto de líneas
@@ -336,7 +342,9 @@ public sealed record SolicitudDePagoDeCompraConLineas(
 }
 
 /// <summary>Pago recién persistido del contrato nuevo: sin el medio ni el nombre de la cabecera, el reparto vive en
-/// <see cref="Lineas"/>.</summary>
+/// <see cref="Lineas"/>. <see cref="Aplicaciones"/> y <see cref="Disponible"/> («sin aplicar») solo los completa el alta de
+/// administración (<c>POST /api/pagos/administracion</c>): las aplicaciones vivas con las que quedó el pago y lo que le sobra;
+/// <c>disponible</c> es <c>null</c> en un pago que no es de proveedor. En el resto de las rutas son <c>null</c>.</summary>
 public sealed record PagoConLineas(
     int Id,
     int? IdTurnoCaja,
@@ -352,7 +360,9 @@ public sealed record PagoConLineas(
     int IdEmpleado,
     int? IdComprobanteCompra,
     OrigenFondosPago OrigenFondos,
-    IReadOnlyList<LineaDePagoListada> Lineas)
+    IReadOnlyList<LineaDePagoListada> Lineas,
+    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
+    decimal? Disponible = null)
 {
     public static PagoConLineas Desde(PagoRegistrado p, IReadOnlyList<LineaDePagoListada> lineas) => new(
         p.Id, p.IdTurnoCaja, p.IdPuntoVenta, p.Fecha, p.Categoria, p.IdProveedor, p.IdArea, p.Concepto, p.Detalle,

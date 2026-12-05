@@ -103,6 +103,7 @@ public partial class ServicioDePagos(
         ExigirConceptoValido(solicitud.Concepto);
         ExigirCategoriaCoherenteConLaCompra(solicitud.Categoria, solicitud.IdComprobanteCompra is not null);
         ExigirPuntoVentaParaElPagoAProveedor(solicitud.Categoria, solicitud.IdPuntoVenta);
+        var aplicaciones = ExigirAplicacionesDelAlta(solicitud);
 
         // judgment-day PR3 follow-up: mismo guard 404 que RegistrarAsync arriba — ver ese
         // doc-comment para el análisis completo.
@@ -110,6 +111,8 @@ public partial class ServicioDePagos(
         {
             await ResolverProveedorAsync(idProveedorSolicitado, ct);
         }
+
+        await ExigirComprasExistentesAsync(aplicaciones.Select(a => a.IdComprobanteCompra), ct);
 
         var empresa = await ResolverEmpresaAsync(solicitud.IdEmpresa, ct);
         if (solicitud.IdPuntoVenta is { } idPuntoVenta)
@@ -126,9 +129,40 @@ public partial class ServicioDePagos(
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         var pago = await estrategia.ExecuteAsync(async () =>
             await InsertarPagoDeAdministracionAsync(
-                idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, idEmpleado, momento, ct));
+                idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, aplicaciones, idEmpleado, momento, ct));
 
         return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
+    }
+
+    /// <summary>dto-contract-honesty: las aplicaciones del alta se usan o se rechazan. Una lista vacía equivale a ninguna; con
+    /// aplicaciones, el pago tiene que ser de categoría proveedor con un proveedor explícito (<c>400
+    /// aplicaciones_requieren_proveedor</c>), no puede traer además <c>idComprobanteCompra</c> (<c>400
+    /// aplicaciones_con_compra_ligada</c>: esa compra ya recibe la aplicación del pago) y cada entrada cumple las reglas de
+    /// <c>POST /api/pagos/{id}/aplicaciones</c> (de 1 a 20, sin repetidas, importes positivos de hasta dos decimales).</summary>
+    private static IReadOnlyList<AplicacionSolicitada> ExigirAplicacionesDelAlta(ComandoDePagoDeAdministracion solicitud)
+    {
+        if (solicitud.Aplicaciones is null || solicitud.Aplicaciones.Count == 0)
+        {
+            return [];
+        }
+
+        if (solicitud.Categoria != CategoriaPago.Proveedor || solicitud.IdProveedor is null)
+        {
+            throw new ErrorDominio(
+                "aplicaciones_requieren_proveedor",
+                "Solo un pago de categoría proveedor, con proveedor, se aplica a compras al darlo de alta.", 400);
+        }
+
+        if (solicitud.IdComprobanteCompra is not null)
+        {
+            throw new ErrorDominio(
+                "aplicaciones_con_compra_ligada",
+                "Un pago ligado a una compra ya se aplica a ella: indicá la compra o las aplicaciones, no las dos.", 400);
+        }
+
+        var pedidas = ExigirAplicacionesSolicitadas(new SolicitudDeAplicarPago(solicitud.Aplicaciones));
+        ExigirImportesDeAplicacionValidos(pedidas);
+        return pedidas;
     }
 
     /// <summary>Paga una compra confirmada en UNA transacción: crea el pago administrativo (categoría
@@ -1578,7 +1612,8 @@ public partial class ServicioDePagos(
     /// autoría) y por eso sí lleva la fecha real elegida por el admin.</summary>
     private async Task<Pago> InsertarPagoDeAdministracionAsync(
         int idTenant, int idEmpresa, DateTimeOffset fechaDeNegocio, ComandoDePagoDeAdministracion solicitud,
-        PlanDeLineasDePago plan, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        PlanDeLineasDePago plan, IReadOnlyList<AplicacionSolicitada> aplicaciones, int idEmpleado, DateTimeOffset momento,
+        CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -1592,8 +1627,23 @@ public partial class ServicioDePagos(
             idProveedor = compra.IdProveedor;
         }
 
+        // Con aplicaciones las compras se bloquean ANTES de insertar el pago (mismo orden que el alta ligada: compras →
+        // proveedor → tesorería) y se aplican después de persistirlo, en esta misma transacción: un fallo deshace también el pago.
+        Dictionary<int, CompraBloqueada>? comprasAAplicar = null;
+        var idProveedorDeLasCompras = 0;
+        if (aplicaciones.Count > 0)
+        {
+            (comprasAAplicar, idProveedorDeLasCompras) = await BloquearComprasDeLasAplicacionesAsync(aplicaciones, idTenant, ct);
+        }
+
         var pago = await PersistirPagoDeAdministracionAsync(
             idTenant, idEmpresa, fechaDeNegocio, solicitud, plan, idProveedor, compra, idEmpleado, momento, ct);
+
+        if (comprasAAplicar is not null)
+        {
+            await AplicarSobreComprasBloqueadasAsync(
+                idTenant, pago, comprasAAplicar, idProveedorDeLasCompras, aplicaciones, fechaDeNegocio, momento, idEmpleado, ct);
+        }
 
         await transaccion.CommitAsync(ct);
 
