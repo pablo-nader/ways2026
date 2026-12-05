@@ -195,8 +195,8 @@ public partial class ServicioDeCompras(
 
     /// <summary>Una compra del listado con lo que se calcula en la consulta: el importe con signo (la nota de crédito
     /// resta), el saldo pendiente y el rango del estado de pago (0 pagada, 1 pendiente, <c>null</c> si no es una compra
-    /// confirmada que se paga). Es la única definición de esos tres valores: el filtro, el orden, los totales y la
-    /// fila leen de acá.</summary>
+    /// confirmada que se paga). Es la definición que usa el listado para esos tres valores: el filtro, el orden, los
+    /// totales y la fila leen de acá. La regla de dominio (<c>ReglaDePagoDeCompra</c>) sigue siendo la del detalle.</summary>
     private sealed class FilaDeCompra
     {
         public int Id { get; init; }
@@ -304,7 +304,7 @@ public partial class ServicioDeCompras(
 
     /// <summary>Filtro compartido de <see cref="ListarAsync"/> y
     /// <see cref="ListarParaExportacionAsync"/> (design decisión 7). El estado de pago se aplica en
-    /// <see cref="ConstruirFilasAsync"/>, donde está su única definición.</summary>
+    /// <see cref="ConstruirFilasAsync"/>, donde se calcula para el listado.</summary>
     private IQueryable<ComprobanteCompra> ConstruirQuery(FiltrosDeListadoDeCompras filtros)
     {
         var (idProveedor, estado, desde, hasta, idEmpresa, origen) =

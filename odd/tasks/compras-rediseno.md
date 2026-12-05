@@ -34,3 +34,5 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 - Web: `PaginaDeCompras` type (+ test fixture) gets the two fields; UI unchanged; `npm ci` + `tsc -b` clean; vitest Compras/api run.
 
 - S4 constraint (orchestrating session, owner clarification): evolve the EXISTING shared `ModalDePagoDeCompra.tsx`; no second modal. Callers `paginas/CompraEditor.tsx`, `paginas/CuentaCorrienteDeProveedor.tsx` and the new Compras grid must all get the new behavior, keep working, and each be covered by tests.
+
+- S1 judgment-day: JUDGMENT APPROVED (no CRITICAL from either judge). Info only: estadoPago asc/desc same order in OrdenDeDocumentosEndpointTests (covered by the other suites), 4 round trips in list, Borrador counted in totalImporte (spec: only Anuladas excluded), default order now Fecha desc. Comment wording fixed (claims-match-code).
