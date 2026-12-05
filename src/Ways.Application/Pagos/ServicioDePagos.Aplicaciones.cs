@@ -804,6 +804,10 @@ public partial class ServicioDePagos
             {
                 c.IdProveedor,
                 c.IdPuntoVenta,
+                c.Total,
+                c.NumeroExterno,
+                NombreDelTipo = db.TiposComprobante
+                    .Where(t => t.Id == c.IdTipoComprobante).Select(t => t.Nombre).FirstOrDefault(),
                 IdEmpresa = db.PuntosVenta.Where(pv => pv.Id == c.IdPuntoVenta).Select(pv => pv.IdEmpresa).FirstOrDefault()
             })
             .FirstOrDefaultAsync(ct)
@@ -819,7 +823,15 @@ public partial class ServicioDePagos
                     || (p.IdProveedor == null && p.Categoria != CategoriaPago.Sueldos))),
             ct);
 
-        return pagos with { ToleranciaRedondeo = tolerancia };
+        var pagado = (await LectorDePagadoPorCompra.LeerAsync(db, [idCompra], ct)).GetValueOrDefault(idCompra, 0m);
+
+        return pagos with
+        {
+            ToleranciaRedondeo = tolerancia,
+            Total = compra.Total,
+            Pagado = pagado,
+            ConceptoPorDefecto = ReglaDePagoDeCompra.ConceptoPorDefecto(compra.NombreDelTipo, compra.NumeroExterno, idCompra)
+        };
     }
 
     /// <summary>

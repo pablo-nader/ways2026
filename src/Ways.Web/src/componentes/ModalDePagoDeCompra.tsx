@@ -2,24 +2,39 @@ import { useEffect, useRef, useState } from 'react'
 import { clienteDeCatalogo } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import {
+  aplicadoCubreElSaldo,
   clienteDeCompras,
   diferenciaDelPago,
   fechaDeHoyParaPago,
+  MENSAJE_APLICADO_CUBRE_EL_SALDO,
   pagosAplicablesVisibles,
   prepararPagoDeCompra,
   sePuedeCerrarEnCero,
 } from '../api/compras'
 import { lineaDePagoVacia, totalDeLineasDePago, type LineaDePagoEditable } from '../api/lineasDePago'
 import type { MedioPagoAlta, MedioPagoListado, PagoAplicable, ResultadoDePagoDeCompra } from '../api/tipos'
-import { formatearImporte, redondearImporte } from '../formato/importes'
+import { formatearImporte } from '../formato/importes'
 import { CampoImporte } from './CampoImporte'
 import { EditorDeLineasDePago } from './EditorDeLineasDePago'
 import { Modal } from './Modal'
 import { CampoFecha } from './CampoFecha'
+import {
+  CLAVE_DE_LA_LINEA_PRECARGADA,
+  importeSugeridoAAplicar,
+  lineasDeDineroNuevo,
+  minimoDeLineasDelPago,
+  restantePorPagar,
+  textoDeCerrarEnCero,
+  textoDeLaDiferencia,
+  totalAplicadoDe,
+  type SeleccionDePagos,
+} from './reglasDelPagoDeCompra'
 
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
 
-const CLAVE_DE_LA_LINEA_PRECARGADA = 1
+const PLACEHOLDER_DE_LA_REFERENCIA = 'N.º de transferencia, cheque…'
+
+const ROTULOS_DE_LAS_LINEAS = { medio: 'Medio', importe: 'Importe', referencia: 'Referencia' }
 
 type Props = {
   idCompra: number
@@ -31,27 +46,42 @@ type Props = {
   onPagado: (resultado: ResultadoDePagoDeCompra) => void
 }
 
+function Dato({ rotulo, valor, enfasis = false }: { rotulo: string; valor: string; enfasis?: boolean }) {
+  return (
+    <div className="col-4">
+      <div className={`rounded px-3 py-2 h-100 ${enfasis ? 'bg-warning-subtle text-warning-emphasis' : 'bg-body-tertiary'}`}>
+        <div className="small">{rotulo}</div>
+        <div className={enfasis ? 'fw-bold' : 'fw-semibold'}>{valor}</div>
+      </div>
+    </div>
+  )
+}
+
+function claseDelChip(diferencia: number): string {
+  if (diferencia > 0) return 'text-bg-warning'
+  if (diferencia < 0) return 'text-bg-info'
+  return 'text-bg-success'
+}
+
 /**
- * Pago de una compra confirmada, compartido por el detalle de la compra y la cuenta corriente del
- * proveedor. El modal es dueño de su escritura: los dos llamadores solo lo abren y, con el pago ya
- * registrado, lo cierran y refrescan su pantalla.
+ * Pago de una compra confirmada, compartido por el detalle de la compra, la cuenta corriente del proveedor y la grilla de
+ * Compras. El modal es dueño de su escritura: quien lo abre solo lo cierra y refresca su pantalla con el pago ya registrado.
  *
- * `react-async-state`: guard de reentrancia de primera línea (ref, cubre el doble click del mismo
- * tick) más ventana completa deshabilitada y cierre bloqueado mientras `pagando`; el medio de pago se
- * carga con un flag de vigencia y el botón queda inerte hasta que llegan los medios; un pago que
- * resuelve con el modal ya desmontado no llama a `onPagado` dos veces ni toca estado. Un pago nunca se
- * reintenta solo: ante un error (incluido el resultado incierto) el operador decide.
+ * `react-async-state`: guard de reentrancia de primera línea (ref, cubre el doble click del mismo tick) más ventana completa
+ * deshabilitada y cierre bloqueado mientras `pagando`; las lecturas (medios, pagos aplicables) llevan un flag de vigencia y
+ * el botón queda inerte hasta que llegan; un pago que resuelve con el modal ya desmontado no llama a `onPagado` ni toca
+ * estado. Un pago nunca se reintenta solo: ante un error (incluido el resultado incierto) el operador decide.
  *
- * Se puede pagar con crédito que ya existe (pagos a cuenta tildados, cada uno con el importe a aplicar) y con dinero
- * nuevo (las líneas por medio), que puede superar el saldo: el excedente queda a favor en el pago nuevo. Si hay pagos
- * tildados, las líneas vacías (sin medio ni importe) se descartan y no se paga dinero nuevo; un importe tipeado sin medio es
- * un error, nunca se descarta en silencio. El importe de la línea precargada sigue a lo que resta de pagar mientras
- * quien paga no lo edite; si lo aplicado cubre el saldo queda vacía y no se pueden tildar más pagos. La lista de pagos aplicables es una lectura
- * con flag de vigencia; si falla, el modal sigue sirviendo para pagar solo con líneas.
+ * Se paga con crédito que ya existe (pagos ya realizados tildados, cada uno con su importe a aplicar) y/o con dinero nuevo
+ * (las líneas por medio, que pueden superar el saldo: el excedente queda a favor). Con pagos tildados se pueden quitar todas
+ * las líneas, y las que no tienen medio ni un importe puesto por quien paga se descartan; un importe tipeado sin medio es un
+ * error, nunca se descarta en silencio. El importe de la línea precargada sigue a lo que resta de pagar mientras quien paga
+ * no lo edite. La lista de pagos aplicables trae también el total, lo ya pagado, el concepto por defecto y la tolerancia
+ * de redondeo; si falla, el modal sigue sirviendo para pagar solo con líneas.
  *
- * «Cerrar en cero»: la tolerancia de redondeo llega con esa misma lectura (sin ella no se ofrece). El tilde solo se puede
- * usar mientras la diferencia (saldo − pagos a cuenta − dinero nuevo) no sea cero y no supere la tolerancia; si el usuario
- * cambia los importes y deja de entrar, el tilde queda sin efecto y no se envía. Es del servidor la última palabra.
+ * «Cerrar en cero»: se ofrece solo cuando la diferencia (saldo − pagos aplicados − dinero nuevo) no es cero y no supera la
+ * tolerancia; cuando está tildado, lo aplicado puede pasar del saldo hasta esa tolerancia. Si el usuario cambia los importes
+ * y deja de entrar, el tilde queda sin efecto y no se envía. La última palabra es del servidor.
  */
 export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendiente, onCerrar, onPagado }: Props) {
   const [hoy] = useState(() => fechaDeHoyParaPago())
@@ -61,12 +91,16 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const [aplicables, setAplicables] = useState<PagoAplicable[] | null>(null)
   const [errorAplicables, setErrorAplicables] = useState('')
   const [tolerancia, setTolerancia] = useState<number | null>(null)
+  const [totalDeLaCompra, setTotalDeLaCompra] = useState<number | null>(null)
+  const [yaPagado, setYaPagado] = useState<number | null>(null)
+  const [conceptoPorDefecto, setConceptoPorDefecto] = useState('')
   const [cerrarEnCero, setCerrarEnCero] = useState(false)
-  // idPago -> importe a aplicar; la presencia de la clave es el tilde.
-  const [seleccion, setSeleccion] = useState<Record<number, number | null>>({})
+  const [seleccion, setSeleccion] = useState<SeleccionDePagos>({})
   const [incluirSinProveedor, setIncluirSinProveedor] = useState(false)
 
-  const [lineas, setLineas] = useState<LineaDePagoEditable[]>(() => [lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, saldoPendiente)])
+  const [lineas, setLineas] = useState<LineaDePagoEditable[]>(() => [
+    lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, saldoPendiente),
+  ])
   // Mientras quien paga no edite el importe de la línea precargada, ese importe sigue a lo que resta de pagar.
   const [importeTocado, setImporteTocado] = useState(false)
   const [fecha, setFecha] = useState(hoy)
@@ -76,6 +110,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const pagandoRef = useRef(false)
   const [error, setError] = useState('')
   const vigenteRef = useRef(true)
+  const alertaRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     vigenteRef.current = true
@@ -114,6 +149,9 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
         if (!vigente) return
         setAplicables(respuesta.pagos)
         setTolerancia(respuesta.toleranciaRedondeo ?? null)
+        setTotalDeLaCompra(respuesta.total ?? null)
+        setYaPagado(respuesta.pagado ?? null)
+        setConceptoPorDefecto(respuesta.conceptoPorDefecto ?? '')
       })
       .catch((e) => {
         if (!vigente) return
@@ -129,25 +167,41 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
   const hayPagosSinProveedor = (aplicables ?? []).some((p) => p.idProveedor === null)
   const visibles = pagosAplicablesVisibles(aplicables ?? [], incluirSinProveedor, seleccion)
 
-  const totalAplicado = redondearImporte(Object.values(seleccion).reduce<number>((suma, importe) => suma + (importe ?? 0), 0))
-  const restante = Math.max(0, redondearImporte(saldoPendiente - totalAplicado))
+  const totalAplicado = totalAplicadoDe(seleccion)
+  const restante = restantePorPagar(saldoPendiente, totalAplicado)
   const lineasVigentes = importeTocado
     ? lineas
     : lineas.map((l) =>
         l.clave === CLAVE_DE_LA_LINEA_PRECARGADA ? { ...l, importe: restante > 0 ? restante : null } : l,
       )
-  const hayDineroNuevo = lineasVigentes.some((l) => l.idMedioPago !== '')
-  const excedente = hayDineroNuevo ? redondearImporte(totalDeLineasDePago(lineasVigentes) - restante) : 0
-  // Sin pagos a cuenta tildados todas las líneas cuentan (la precargada también, aunque falte elegir el medio); con ellos, las
-  // líneas sin medio se descartan y no son dinero nuevo.
-  const hayPagosATildados = Object.keys(seleccion).length > 0
-  const diferencia = diferenciaDelPago(
-    saldoPendiente,
-    totalAplicado,
-    hayPagosATildados && !hayDineroNuevo ? 0 : totalDeLineasDePago(lineasVigentes),
-  )
-  const puedeCerrarEnCero = sePuedeCerrarEnCero(diferencia, tolerancia)
+  const hayPagosTildados = Object.keys(seleccion).length > 0
+  // Con pagos tildados, las líneas sin medio ni importe puesto por quien paga no son dinero nuevo.
+  const lineasNuevas = lineasDeDineroNuevo(lineasVigentes, hayPagosTildados, importeTocado)
+  const ingresado = totalDeLineasDePago(lineasNuevas)
+  const excedente = lineasNuevas.some((l) => l.idMedioPago !== '') ? Math.max(0, ingresado - restante) : 0
+  const diferencia = diferenciaDelPago(saldoPendiente, totalAplicado, ingresado)
+  // El servidor rechaza dinero nuevo cuando lo aplicado ya llega al saldo: no se ofrece cerrar en cero ni crédito a cuenta.
+  const dineroNuevoSinSaldo =
+    aplicadoCubreElSaldo(saldoPendiente, totalAplicado) && lineasNuevas.some((l) => l.idMedioPago !== '' && (l.importe ?? 0) > 0)
+  const puedeCerrarEnCero = !dineroNuevoSinSaldo && sePuedeCerrarEnCero(diferencia, tolerancia)
   const cierraEnCero = cerrarEnCero && puedeCerrarEnCero
+
+  // Si el tilde se oculta, se destilda: no reaparece tildado cuando la diferencia vuelve a entrar en la tolerancia.
+  useEffect(() => {
+    if (!puedeCerrarEnCero) setCerrarEnCero(false)
+  }, [puedeCerrarEnCero])
+
+  // Con la compra sin nada aplicado el pago necesita al menos un medio: si se habían quitado todos, vuelve la línea precargada.
+  const necesitaLineaPrecargada = totalAplicado === 0 && lineas.length === 0
+  useEffect(() => {
+    if (!necesitaLineaPrecargada) return
+    setLineas([lineaDePagoVacia(CLAVE_DE_LA_LINEA_PRECARGADA, null)])
+    setImporteTocado(false)
+  }, [necesitaLineaPrecargada])
+
+  useEffect(() => {
+    if (error) alertaRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   function cambiarLineas(reductor: (prev: LineaDePagoEditable[]) => LineaDePagoEditable[]) {
     const despues = reductor(lineasVigentes)
@@ -162,9 +216,7 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
       const resto = { ...prev }
       delete resto[pago.idPago]
       if (!marcado) return resto
-      const yaAplicado = Object.values(resto).reduce<number>((suma, importe) => suma + (importe ?? 0), 0)
-      const libre = Math.max(0, redondearImporte(saldoPendiente - yaAplicado))
-      return { ...resto, [pago.idPago]: Math.min(pago.disponible, libre) }
+      return { ...resto, [pago.idPago]: importeSugeridoAAplicar(pago.disponible, saldoPendiente, totalAplicadoDe(resto)) }
     })
   }
 
@@ -179,9 +231,10 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     }
 
     const preparado = prepararPagoDeCompra(
-      { lineas: lineasVigentes, fecha, concepto, aplicaciones, cerrarEnCero: cierraEnCero },
+      { lineas: lineasNuevas, fecha, concepto, aplicaciones, cerrarEnCero: cierraEnCero },
       saldoPendiente,
       hoy,
+      tolerancia,
     )
     if ('error' in preparado) {
       setError(preparado.error)
@@ -203,81 +256,87 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
     }
   }
 
-  const mediosCargando = medios === null || aplicables === null
+  const cargando = medios === null || aplicables === null
   const pie = (
     <>
       <button type="button" className="btn btn-outline-secondary" onClick={onCerrar} disabled={pagando}>
         Cancelar
       </button>
-      <button type="button" className="btn btn-primary" onClick={() => void pagar()} disabled={pagando || mediosCargando}>
+      <button type="button" className="btn btn-primary" onClick={() => void pagar()} disabled={pagando || cargando}>
         {pagando ? 'Registrando…' : 'Registrar pago'}
       </button>
     </>
   )
 
+  const importeOGuion = (importe: number | null) => (importe === null ? '—' : formatearImporte(importe, { simbolo: true }))
+  const mostrarVacio = aplicables !== null && !errorAplicables && visibles.length === 0
+
   return (
     <Modal titulo={`Pagar compra ${etiquetaDeLaCompra}`} tamano="xl" desplazable ocupado={pagando} pie={pie} onCerrar={onCerrar}>
-      {(error || errorMedios) && <div className="alert alert-danger py-2 px-3 small">{error || errorMedios}</div>}
-
-      <div className="small text-muted mb-3">
-        Saldo pendiente de la compra: {formatearImporte(saldoPendiente, { simbolo: true })}
-      </div>
-
-      <fieldset disabled={pagando} className="row g-2 border-0 p-0 m-0">
-        <div className="col-md-6">
-          <label className="form-label" htmlFor="pago-compra-fecha">
-            Fecha
-          </label>
-          <CampoFecha
-            id="pago-compra-fecha"
-            className="form-control"
-            value={fecha}
-            max={hoy}
-            onChange={(valor) => setFecha(valor)}
-          />
+      <fieldset disabled={pagando} className="border-0 p-0 m-0 d-flex flex-column gap-3">
+        <div className="row g-2 m-0">
+          <Dato rotulo="Total" valor={importeOGuion(totalDeLaCompra)} />
+          <Dato rotulo="Ya pagado" valor={importeOGuion(yaPagado)} />
+          <Dato rotulo="Saldo pendiente" valor={formatearImporte(saldoPendiente, { simbolo: true })} enfasis />
         </div>
 
-        <div className="col-md-6">
-          <label className="form-label" htmlFor="pago-compra-concepto">
-            Concepto (opcional)
-          </label>
-          <input
-            id="pago-compra-concepto"
-            type="text"
-            className="form-control"
-            value={concepto}
-            onChange={(e) => setConcepto(e.target.value)}
-          />
-          <div className="form-text">Si queda vacío se registra como «Pago &lt;tipo&gt; &lt;número&gt;».</div>
+        <div className="row g-2">
+          <div className="col-md-4">
+            <label className="form-label fw-semibold" htmlFor="pago-compra-fecha">
+              Fecha
+            </label>
+            <CampoFecha
+              id="pago-compra-fecha"
+              className="form-control"
+              value={fecha}
+              max={hoy}
+              onChange={(valor) => setFecha(valor)}
+            />
+          </div>
+
+          <div className="col-md-8">
+            <label className="form-label fw-semibold" htmlFor="pago-compra-concepto">
+              Concepto (opcional)
+            </label>
+            <input
+              id="pago-compra-concepto"
+              type="text"
+              className="form-control"
+              placeholder={conceptoPorDefecto}
+              value={concepto}
+              onChange={(e) => setConcepto(e.target.value)}
+            />
+          </div>
         </div>
 
-        {errorAplicables && <div className="col-12 small text-warning">{errorAplicables}</div>}
+        <section className="d-flex flex-column gap-2">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h3 className="h6 m-0">Pagos ya realizados para aplicar</h3>
+            {hayPagosSinProveedor && (
+              <div className="form-check mb-0">
+                <input
+                  id="pago-compra-incluir-sin-proveedor"
+                  type="checkbox"
+                  className="form-check-input"
+                  checked={incluirSinProveedor}
+                  onChange={(e) => setIncluirSinProveedor(e.target.checked)}
+                />
+                <label className="form-check-label small" htmlFor="pago-compra-incluir-sin-proveedor">
+                  Incluir pagos sin proveedor
+                </label>
+              </div>
+            )}
+          </div>
 
-        {aplicables !== null && aplicables.length > 0 && (
-          <div className="col-12">
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
-              <div className="fw-semibold">Usar pagos a cuenta</div>
-              {hayPagosSinProveedor && (
-                <div className="form-check mb-0">
-                  <input
-                    id="pago-compra-incluir-sin-proveedor"
-                    type="checkbox"
-                    className="form-check-input"
-                    checked={incluirSinProveedor}
-                    onChange={(e) => setIncluirSinProveedor(e.target.checked)}
-                  />
-                  <label className="form-check-label" htmlFor="pago-compra-incluir-sin-proveedor">
-                    Incluir pagos sin proveedor
-                  </label>
-                </div>
-              )}
-            </div>
+          {errorAplicables && <div className="small text-warning">{errorAplicables}</div>}
+
+          {visibles.length > 0 && (
             <div className="table-responsive border rounded" style={{ maxHeight: 'min(18rem, 35vh)', overflowY: 'auto' }}>
               <table className="table table-sm table-hover align-middle mb-0">
                 <thead className="sticky-top">
                   <tr>
-                    <th scope="col" style={{ width: '2.5rem' }}>
-                      <span className="visually-hidden">Usar</span>
+                    <th scope="col" style={{ width: '3rem' }}>
+                      Usar
                     </th>
                     <th scope="col">Pago</th>
                     <th scope="col">Fecha</th>
@@ -291,13 +350,6 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
                   </tr>
                 </thead>
                 <tbody>
-                  {visibles.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="text-muted small">
-                        No hay pagos a cuenta de este proveedor.
-                      </td>
-                    </tr>
-                  )}
                   {visibles.map((pago) => {
                     const marcado = pago.idPago in seleccion
                     return (
@@ -306,22 +358,22 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
                           <input
                             type="checkbox"
                             className="form-check-input"
-                            aria-label={`Usar el pago #${pago.idPago}`}
+                            aria-label={`Aplicar el pago #${pago.idPago}`}
                             checked={marcado}
                             disabled={!marcado && restante === 0}
                             onChange={(e) => alternarPago(pago, e.target.checked)}
                           />
                         </td>
-                        <td className="text-nowrap">#{pago.idPago}</td>
-                        <td className="text-nowrap">{new Date(pago.fecha).toLocaleDateString('es-AR')}</td>
-                        <td>
-                          {pago.concepto}
-                          {pago.idProveedor === null && <span className="badge text-bg-secondary ms-2">Sin proveedor</span>}
+                        <td className="text-nowrap fw-semibold">
+                          #{pago.idPago}
+                          {pago.idProveedor === null && <span className="small fw-normal text-muted ms-2">sin proveedor</span>}
                         </td>
+                        <td className="text-nowrap">{new Date(pago.fecha).toLocaleDateString('es-AR')}</td>
+                        <td className="text-muted">{pago.concepto}</td>
                         <td className="text-end text-nowrap">{formatearImporte(pago.disponible, { simbolo: true })}</td>
                         <td>
                           <CampoImporte
-                            aria-label={`Importe a aplicar del pago ${pago.idPago}`}
+                            aria-label={`Importe a aplicar del pago #${pago.idPago}`}
                             className="form-control form-control-sm"
                             valor={marcado ? seleccion[pago.idPago] : null}
                             disabled={!marcado}
@@ -334,49 +386,67 @@ export function ModalDePagoDeCompra({ idCompra, etiquetaDeLaCompra, saldoPendien
                 </tbody>
               </table>
             </div>
-            {totalAplicado > 0 && (
-              <div className="form-text">
-                Se aplican {formatearImporte(totalAplicado, { simbolo: true })} de pagos a cuenta. Una línea sin medio ni
-                importe no paga dinero nuevo.
-              </div>
-            )}
-          </div>
-        )}
+          )}
+          {mostrarVacio && (
+            <p className="small text-muted border rounded px-3 py-2 m-0" style={{ borderStyle: 'dashed' }}>
+              No hay pagos a cuenta de este proveedor.
+            </p>
+          )}
+        </section>
 
-        <div className="col-12">
+        <section className="d-flex flex-column gap-2">
+          <h3 className="h6 m-0">Medios de pago</h3>
           <EditorDeLineasDePago
             lineas={lineasVigentes}
             medios={medios ?? []}
             onCambio={cambiarLineas}
             objetivo={excedente > 0 ? null : restante}
+            minimoDeLineas={minimoDeLineasDelPago(totalAplicado)}
+            motivoDelMinimo="Sin pagos aplicados, tiene que quedar al menos un medio"
+            rotulos={ROTULOS_DE_LAS_LINEAS}
+            sinResumen
+            placeholderDeReferencia={PLACEHOLDER_DE_LA_REFERENCIA}
           />
-          {excedente > 0 && !cierraEnCero && (
-            <div className="small text-info mt-1">Quedan {formatearImporte(excedente, { simbolo: true })} a cuenta</div>
-          )}
+        </section>
+
+        <div className="d-flex flex-wrap gap-3 align-items-center justify-content-between rounded bg-body-tertiary p-3">
+          <div className="d-flex gap-4">
+            <span>
+              <span className="small text-muted">A pagar</span> <strong>{formatearImporte(restante, { simbolo: true })}</strong>
+            </span>
+            <span>
+              <span className="small text-muted">Ingresado</span> <strong>{formatearImporte(ingresado, { simbolo: true })}</strong>
+            </span>
+          </div>
+          <span role="status" className={`badge ${claseDelChip(diferencia)}`}>
+            {textoDeLaDiferencia(diferencia)}
+          </span>
         </div>
 
-        {tolerancia !== null && (
-          <div className="col-12">
-            <div className="form-check">
-              <input
-                id="pago-compra-cerrar-en-cero"
-                type="checkbox"
-                className="form-check-input"
-                checked={cierraEnCero}
-                disabled={!puedeCerrarEnCero}
-                onChange={(e) => setCerrarEnCero(e.target.checked)}
-              />
-              <label className="form-check-label" htmlFor="pago-compra-cerrar-en-cero">
-                Cerrar en cero
-              </label>
-            </div>
-            <div className="form-text">
-              {puedeCerrarEnCero
-                ? diferencia > 0
-                  ? `Se perdonan ${formatearImporte(diferencia, { simbolo: true })} y la compra queda paga.`
-                  : `Se absorben ${formatearImporte(-diferencia, { simbolo: true })} del pago: no queda nada a favor.`
-                : `Disponible cuando falta o sobra hasta ${formatearImporte(tolerancia, { simbolo: true })}.`}
-            </div>
+        {dineroNuevoSinSaldo && <div className="small text-danger">{MENSAJE_APLICADO_CUBRE_EL_SALDO}</div>}
+
+        {excedente > 0 && !cierraEnCero && !dineroNuevoSinSaldo && (
+          <div className="small text-info">Quedan {formatearImporte(excedente, { simbolo: true })} a cuenta</div>
+        )}
+
+        {puedeCerrarEnCero && (
+          <div className="form-check">
+            <input
+              id="pago-compra-cerrar-en-cero"
+              type="checkbox"
+              className="form-check-input"
+              checked={cerrarEnCero}
+              onChange={(e) => setCerrarEnCero(e.target.checked)}
+            />
+            <label className="form-check-label" htmlFor="pago-compra-cerrar-en-cero">
+              <strong>Cerrar en cero</strong> <span className="small text-muted">({textoDeCerrarEnCero(diferencia)})</span>
+            </label>
+          </div>
+        )}
+
+        {(error || errorMedios) && (
+          <div ref={alertaRef} role="alert" className="alert alert-danger py-2 px-3 m-0 fw-semibold">
+            {error || errorMedios}
           </div>
         )}
       </fieldset>
