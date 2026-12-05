@@ -10,6 +10,7 @@ using Ways.Application.Organizacion;
 using Ways.Application.Parametros;
 using Ways.Application.Pagos;
 using Ways.Domain.Articulos;
+using Ways.Domain.Auditoria;
 using Ways.Domain.Catalogos;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Organizacion;
@@ -213,6 +214,112 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         Assert.Equal(total - 600m, resultado.Aplicaciones.Single(a => a.IdPago == segundo.Id).Importe);
         Assert.Equal(0m, await DisponibleAsync(ctx, primero.Id));
         Assert.Equal(0m, await DisponibleAsync(ctx, segundo.Id));
+    }
+
+    private static async Task<PagoRegistrado> AltaDePagoSinProveedorAsync(Contexto ctx, decimal importe)
+    {
+        var solicitud = PagoDeUnMedio.Administracion(
+            Ayer(), ctx.IdEmpresa, ctx.IdPuntoVenta, CategoriaPago.Otros, null, null,
+            "Pago sin proveedor", null, ctx.IdEfectivo, null, importe, null);
+        var respuesta = await ctx.Admin.PostAsJsonAsync("/api/pagos/administracion", solicitud);
+        return await LeerAsync<PagoRegistrado>(respuesta, HttpStatusCode.Created);
+    }
+
+    private static async Task<HttpResponseMessage> PagarConAplicacionesYLineasAsync(
+        Contexto ctx, int idCompra, decimal lineas, params (int IdPago, decimal Importe)[] aplicaciones) =>
+        await ctx.Admin.PostAsJsonAsync(
+            $"/api/pagos/de-compra/{idCompra}",
+            new SolicitudDePagoDeCompraConLineas(
+                Ayer(), [new LineaDePago(ctx.IdEfectivo, lineas, null)], null,
+                aplicaciones.Select(a => new AplicacionDePagoExistente(a.IdPago, a.Importe)).ToList(), true));
+
+    /// <summary>Cláusula bajo prueba: <c>plan is not null &amp;&amp; totalExistente &gt;= saldo</c>. Con un exceso dentro de la
+    /// tolerancia el crédito existente ya salda la compra: no hay dónde aplicar el pago nuevo (con <c>==</c> el pedido pasaría).</summary>
+    [Fact]
+    public async Task UnExcesoDentroDeLaToleranciaMasLineasNuevasEsCompraSinSaldoPendienteYNoEscribeNada()
+    {
+        var ctx = await PrepararAsync(nameof(UnExcesoDentroDeLaToleranciaMasLineasNuevasEsCompraSinSaldoPendienteYNoEscribeNada));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, total + 100m);
+
+        var respuesta = await PagarConAplicacionesYLineasAsync(ctx, idCompra, 10m, (pago.Id, total + 100m));
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("compra_sin_saldo_pendiente", await CodigoAsync(respuesta));
+        Assert.Equal(total, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(total + 100m, await DisponibleAsync(ctx, pago.Id));
+        Assert.Empty(await RedondeosAsync(ctx));
+        await using var db = Db(ctx);
+        Assert.Empty(await db.AplicacionesPago.Where(a => a.IdPago == pago.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task UnPagoDeProveedorQueCedeTodoNoCreaAplicacionNiAuditoriaPeroAbsorbeLoCedido()
+    {
+        var ctx = await PrepararAsync(nameof(UnPagoDeProveedorQueCedeTodoNoCreaAplicacionNiAuditoriaPeroAbsorbeLoCedido));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var primero = await AltaDePagoAAplicarAsync(ctx, total);
+        var segundo = await AltaDePagoAAplicarAsync(ctx, 100m);
+
+        await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (primero.Id, total), (segundo.Id, 100m)), HttpStatusCode.OK);
+
+        Assert.Equal(0m, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(0m, await DisponibleAsync(ctx, segundo.Id));
+        var redondeo = Assert.Single(await RedondeosAsync(ctx));
+        Assert.Equal((100m, (int?)segundo.Id), (redondeo.Importe, redondeo.IdPago));
+        Assert.Equal(0m, await SaldoDelProveedorAsync(ctx));
+        await using var db = Db(ctx);
+        Assert.Empty(await db.AplicacionesPago.Where(a => a.IdPago == segundo.Id).ToListAsync());
+        Assert.Equal(0, await db.Auditoria.CountAsync(
+            a => a.Accion == AccionAuditada.PagoAplicacion.Accion && a.IdEntidad == segundo.Id));
+        Assert.Equal(1, await db.Auditoria.CountAsync(
+            a => a.Accion == AccionAuditada.PagoAplicacion.Accion && a.IdEntidad == primero.Id));
+    }
+
+    [Fact]
+    public async Task UnPagoSinProveedorQueCedeTodoNoSeAdoptaNiEscribeMovimientoNiRedondeo()
+    {
+        var ctx = await PrepararAsync(nameof(UnPagoSinProveedorQueCedeTodoNoSeAdoptaNiEscribeMovimientoNiRedondeo));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var primero = await AltaDePagoAAplicarAsync(ctx, total);
+        var sinProveedor = await AltaDePagoSinProveedorAsync(ctx, 100m);
+
+        await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (primero.Id, total), (sinProveedor.Id, 100m)),
+            HttpStatusCode.OK);
+
+        Assert.Equal(0m, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Empty(await RedondeosAsync(ctx));
+        Assert.Equal(0m, await SaldoDelProveedorAsync(ctx));
+        await using var db = Db(ctx);
+        var pago = await db.Pagos.SingleAsync(p => p.Id == sinProveedor.Id);
+        Assert.Equal((CategoriaPago.Otros, (int?)null, (int?)null), (pago.Categoria, pago.IdProveedor, pago.IdComprobanteCompra));
+        Assert.Empty(await db.AplicacionesPago.Where(a => a.IdPago == sinProveedor.Id).ToListAsync());
+        Assert.Empty(await db.MovimientosCuentaCorrienteProveedor.Where(m => m.IdPago == sinProveedor.Id).ToListAsync());
+        Assert.Equal(0, await db.Auditoria.CountAsync(a => a.IdEntidad == sinProveedor.Id
+            && (a.Accion == AccionAuditada.PagoAplicacion.Accion || a.Accion == AccionAuditada.PagoRedondeo.Accion)));
+    }
+
+    /// <summary>Desaplicar un pago cuyo redondeo del lado del pago absorbía lo cedido: el disponible vuelve a ser importe − aplicado.</summary>
+    [Fact]
+    public async Task DesaplicarUnPagoQueCedioExcesoRevierteSuRedondeoYDevuelveTodoElDisponible()
+    {
+        var ctx = await PrepararAsync(nameof(DesaplicarUnPagoQueCedioExcesoRevierteSuRedondeoYDevuelveTodoElDisponible));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, total + 300m);
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (pago.Id, total + 300m)), HttpStatusCode.OK);
+        var idAplicacion = Assert.Single(resultado.Aplicaciones).IdAplicacion;
+        Assert.Equal(0m, await DisponibleAsync(ctx, pago.Id));
+
+        var respuesta = await ctx.Admin.DeleteAsync($"/api/pagos/{pago.Id}/aplicaciones/{idAplicacion}");
+
+        Assert.Equal(HttpStatusCode.NoContent, respuesta.StatusCode);
+        Assert.Equal(total + 300m, await DisponibleAsync(ctx, pago.Id));
+        Assert.Equal(total, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(-300m, await SaldoDelProveedorAsync(ctx));
+        Assert.Equal(0m, (await RedondeosAsync(ctx)).Sum(r => r.Importe));
     }
 
     [Theory]

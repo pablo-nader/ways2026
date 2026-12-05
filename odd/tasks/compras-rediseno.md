@@ -46,3 +46,8 @@ Strategy: stacked-to-main, 5 PRs. Judgment-day per slice before each PR.
 - Mutation (reverted): tolerance `+0.01m` -> `...Rechaza UnCentavoMas(500.01)` fails; `-0.01m` -> `(500.00)` fails; conciliation guard disabled (`false &&`) -> `UnPagoDeUnaTesoreriaConciliadaSeListaComoConciliadoYNoSeDesaplica` fails.
 - Not covered by integration: origin "Caja del turno" (unit-tested only; needs a POS turn).
 
+
+### S2 fix round 1 evidence (2026-12-05)
+- F1: a pago entirely ceded as exceso no longer creates an application, audit row or adoption; a proveedor pago still absorbs the ceded part as redondeo, a sin-proveedor pago is left untouched (no movement, no redondeo). F2 (real): un-apply now reverts the pago-side redondeo (RevertirRedondeoDelPagoAsync, same rule as edit/baja) so disponible returns to importe - aplicado. F4: edit/baja call `ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro`. F5: XML doc updated.
+- Tests: Application 1733, Domain 2722 passed; filtered integration (Aplicaciones, RedondeoDePagos, PagosEdicionEndpoints, ConciliacionDeTesoreria, PagosApiConLineas, SuperficieDeAutorizacion) 150 passed. New: 4 in RedondeoDePagosTests, 1 theory (2 cases) for Caja-del-turno in AplicacionesDePagoEndpointsTests.
+- Mutation (reverted): `totalExistente >= saldo` -> `==` fails the 409 test; removing the fully-ceded guard fails the sin-proveedor test; removing the pago-side revert on un-apply fails the un-apply test; FechaQueCuentaParaElLibro returning pago.Fecha fails the Caja del turno boundary case.

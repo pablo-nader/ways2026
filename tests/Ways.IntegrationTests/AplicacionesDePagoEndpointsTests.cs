@@ -9,6 +9,7 @@ using Ways.Application.Organizacion;
 using Ways.Application.Pagos;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
+using Ways.Domain.Auditoria;
 using Ways.Domain.Caja;
 using Ways.Domain.Catalogos;
 using Ways.Domain.CuentaCorriente;
@@ -405,7 +406,7 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
         // El proveedor adoptado o propio no cambia: el pago sigue siendo suyo.
         Assert.Equal(ctx.IdProveedor, pagoDespues.IdProveedor);
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        Assert.Equal(1, await db.Auditoria.CountAsync(a => a.Accion == "pago.desaplicacion" && a.IdEntidad == pago.Id));
+        Assert.Equal(1, await db.Auditoria.CountAsync(a => a.Accion == AccionAuditada.PagoDesaplicacion.Accion && a.IdEntidad == pago.Id));
     }
 
     [Fact]
@@ -463,7 +464,7 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
 
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
         Assert.Empty(await db.AplicacionesPago.Where(a => a.IdPago == pago.Id).ToListAsync());
-        var auditoria = await db.Auditoria.SingleAsync(a => a.Accion == "pago.desaplicacion" && a.IdEntidad == pago.Id);
+        var auditoria = await db.Auditoria.SingleAsync(a => a.Accion == AccionAuditada.PagoDesaplicacion.Accion && a.IdEntidad == pago.Id);
         using var valorNuevo = JsonDocument.Parse(auditoria.ValorNuevo);
         Assert.Equal(500m, valorNuevo.RootElement.GetProperty("disponible").GetDecimal());
         Assert.Equal(0, valorNuevo.RootElement.GetProperty("aplicaciones").GetArrayLength());
@@ -678,7 +679,90 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal("periodo_conciliado", await CodigoDeErrorAsync(respuesta));
         Assert.Equal(300m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        Assert.Equal(0, await db.Auditoria.CountAsync(a => a.Accion == "pago.desaplicacion" && a.IdEntidad == pago.Id));
+        Assert.Equal(0, await db.Auditoria.CountAsync(a => a.Accion == AccionAuditada.PagoDesaplicacion.Accion && a.IdEntidad == pago.Id));
+    }
+
+    private async Task<(int IdPago, int IdAplicacion, DateTimeOffset Cierre)> SembrarPagoDeCajaDeUnTurnoCerradoAplicadoAsync(
+        Contexto ctx, int idCompra)
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        var cierre = new DateTimeOffset(ahora.AddDays(-10).UtcDateTime.Date, TimeSpan.Zero).AddHours(12);
+        var fechaDelPago = cierre.AddDays(9);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        var turno = new TurnoCaja
+        {
+            IdTenant = ctx.IdTenant, IdPuntoVenta = ctx.IdPuntoVenta, IdEmpleadoApertura = idAdmin, IdEmpleadoCierre = idAdmin,
+            FechaApertura = cierre.AddHours(-8), FechaCierre = cierre, FondoInicial = 0m, Estado = EstadoTurno.Cerrado,
+            IdMedioPagoEfectivo = ctx.IdMedioEfectivo, CreatedAt = cierre, UpdatedAt = cierre
+        };
+        db.TurnosCaja.Add(turno);
+        await db.SaveChangesAsync();
+
+        var pago = new Pago
+        {
+            IdTenant = ctx.IdTenant, Fecha = fechaDelPago, IdEmpresa = ctx.IdEmpresa, IdPuntoVenta = ctx.IdPuntoVenta,
+            IdTurnoCaja = turno.Id, IdEmpleado = idAdmin, Categoria = CategoriaPago.Proveedor, IdProveedor = ctx.IdProveedor,
+            OrigenFondos = OrigenFondosPago.CajaTurno, Concepto = "Sembrado de caja", Importe = 100m,
+            CreatedAt = fechaDelPago, UpdatedAt = fechaDelPago
+        };
+        db.Pagos.Add(pago);
+        await db.SaveChangesAsync();
+        db.ItemsPago.Add(new ItemPago
+        {
+            IdTenant = ctx.IdTenant, IdPago = pago.Id, IdMedioPago = ctx.IdMedioEfectivo, Importe = 100m,
+            CreatedAt = fechaDelPago, UpdatedAt = fechaDelPago
+        });
+        var aplicacion = new AplicacionPago
+        {
+            IdTenant = ctx.IdTenant, IdPago = pago.Id, IdComprobanteCompra = idCompra, Importe = 100m,
+            Origen = OrigenAplicacionPago.PagoDeCompra, IdEmpleado = idAdmin, Fecha = fechaDelPago,
+            CreatedAt = fechaDelPago, UpdatedAt = fechaDelPago
+        };
+        db.AplicacionesPago.Add(aplicacion);
+        await db.SaveChangesAsync();
+        return (pago.Id, aplicacion.Id, cierre);
+    }
+
+    private async Task SembrarMarcaAsync(Contexto ctx, DateTimeOffset hasta)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        db.ConciliacionesTesoreria.Add(new ConciliacionTesoreria
+        {
+            IdTenant = ctx.IdTenant, IdEmpresa = ctx.IdEmpresa, Hasta = hasta, IdUsuario = idAdmin, CreadoEl = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Cláusula bajo prueba: <c>FechaQueCuentaParaElLibro</c> usa el cierre del turno cuando es menor que la fecha del pago,
+    /// y el congelado es <c>fecha &lt;= marca</c> (la marca igual al cierre congela; un segundo menos, no). El pago es posterior a
+    /// ambas marcas: solo la fecha del cierre decide.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task UnPagoDeCajaDeUnTurnoCerradoSeConcilaPorLaFechaDeCierreEnElListadoYAlDesaplicar(int segundosDeLaMarca, bool conciliado)
+    {
+        var ctx = await PrepararAsync(
+            nameof(UnPagoDeCajaDeUnTurnoCerradoSeConcilaPorLaFechaDeCierreEnElListadoYAlDesaplicar) + (conciliado ? "Si" : "No"));
+        var compra = await CrearCompraAsync(ctx);
+        var (idPago, idAplicacion, cierre) = await SembrarPagoDeCajaDeUnTurnoCerradoAplicadoAsync(ctx, compra.Id);
+        await SembrarMarcaAsync(ctx, cierre.AddSeconds(segundosDeLaMarca));
+
+        var fila = Assert.Single((await LeerPagosDeLaCompraAsync(ctx, compra.Id)).Pagos);
+        var respuesta = await ctx.Admin.DeleteAsync($"/api/pagos/{idPago}/aplicaciones/{idAplicacion}");
+
+        Assert.Equal(("Caja del turno", conciliado), (fila.Origen, fila.Conciliado));
+        if (conciliado)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+            Assert.Equal("periodo_conciliado", await CodigoDeErrorAsync(respuesta));
+            Assert.Equal(100m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, respuesta.StatusCode);
+        Assert.Equal(0m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
     }
 
     [Fact]

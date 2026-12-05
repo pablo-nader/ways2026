@@ -252,11 +252,14 @@ public partial class ServicioDePagos
 
         pago.UpdatedAt = momento;
 
+        // El redondeo del lado del pago absorbía lo cedido (o un sobrante) con aplicaciones que dejan de valer: con menos
+        // aplicado el disponible vuelve a ser importe − aplicado, igual que en la edición y la baja del pago.
         auditoria.Registrar(new RegistroDeAuditoria(
             idTenant, pago.IdPuntoVenta, AccionAuditada.PagoDesaplicacion, pago.Id, valorAnterior,
-            PayloadDeAplicacion(pago, anteriores.Where(a => a.Id != idAplicacion).ToList(), redondeoDelPago)));
+            PayloadDeAplicacion(pago, anteriores.Where(a => a.Id != idAplicacion).ToList())));
         await db.SaveChangesAsync(ct);
 
+        await RevertirRedondeoDelPagoAsync(idTenant, pago, idEmpleado, momento, $"se desaplicó el pago #{idPago}", ct);
         await RevertirRedondeoDeLaCompraAsync(
             idTenant, idCompra, compra, idEmpleado, momento, $"se desaplicó el pago #{idPago}", ct);
 
@@ -352,6 +355,9 @@ public partial class ServicioDePagos
     /// (crédito a favor; el movimiento de cuenta corriente es el del pago completo, así que el saldo del proveedor puede
     /// quedar a favor). A diferencia de <see cref="PagarCompraAsync(int, ComandoDePagoDeCompra, CancellationToken)"/>, esta
     /// ruta nunca responde <c>pago_excede_saldo_pendiente</c>; sí exige que la compra tenga saldo pendiente.
+    /// Los pagos existentes aplicados pueden pasarse del saldo solo con <c>CerrarEnCero</c> y dentro de la tolerancia: el exceso
+    /// se absorbe como redondeo del lado de esos pagos, del último id al primero, y a la compra se le aplica solo hasta el
+    /// saldo; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Un pago sin proveedor que cede todo no se adopta.
     ///
     /// Orden de locks: 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 3) por cada
     /// pago existente que se adopta (sin proveedor), la fila del proveedor, adentro de ese mismo paso y ANTES del insert
@@ -536,6 +542,13 @@ public partial class ServicioDePagos
             var adopta = pago.Categoria != CategoriaPago.Proveedor || pago.IdProveedor is null;
             var cedido = cedidoPorPago.GetValueOrDefault(pago.Id, 0m);
             var aAplicar = pedida.Importe - cedido;
+            if (aAplicar <= 0m && adopta)
+            {
+                // Un pago sin proveedor que cede todo no aplica nada: adoptarlo escribiría su movimiento completo sin
+                // aplicación y absorber su cesión sumaría deuda a un proveedor que no es suyo. Queda intacto.
+                continue;
+            }
+
             var existente = delPago.FirstOrDefault(a => a.IdComprobanteCompra == idCompra);
             if (aAplicar > 0m && existente is not null)
             {
@@ -586,9 +599,13 @@ public partial class ServicioDePagos
                         pago.Importe, delPago.Where(a => a.DeletedAt is null).Sum(a => a.Importe), redondeoDelPagoExistente));
             }
 
-            auditoria.Registrar(new RegistroDeAuditoria(
-                idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
-                PayloadDeAplicacion(pago, delPago, redondeoDelPagoExistente)));
+            if (aAplicar > 0m)
+            {
+                auditoria.Registrar(new RegistroDeAuditoria(
+                    idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
+                    PayloadDeAplicacion(pago, delPago, redondeoDelPagoExistente)));
+            }
+
             await db.SaveChangesAsync(ct);
         }
 

@@ -785,7 +785,8 @@ public partial class ServicioDePagos(
 
         // El pago cuenta para el libro en su fecha; el cierre de su turno, en la del cierre (normalmente la fecha del pago es
         // anterior, y la menor de las dos es la que decide).
-        var fechaQueCuentaParaElLibro = turnoCerrado?.FechaCierre is { } cierre && cierre < pago.Fecha ? cierre : pago.Fecha;
+        var fechaQueCuentaParaElLibro =
+            ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(pago.Fecha, turnoCerrado?.FechaCierre);
         await GuardaDeConciliacion.ExigirNoConciliadoAsync(db, idTenant, pago.IdEmpresa, fechaQueCuentaParaElLibro, ct);
 
         // Los ítems vivos se leen UNA vez, después del lock del pago (single-read-under-lock): la edición los reutiliza
