@@ -11,10 +11,13 @@ Alcance: solo web back-office. El shell del POS (`pos/ShellPos.tsx`, `CabeceraPo
 - Colores de PV (naranja local 1, violeta local 2) sin cambios.
 
 ## Slices (stacked-to-main)
-- [ ] S1 Backend autoservicio: GET/PUT /api/auth/perfil (usuario, mail), POST /api/auth/cambiar-password; unicidad (usuario por tenant, mail global), bloqueo por intentos fallidos al fallar la contraseña actual; unit + integración.
+- [x] S1 Backend autoservicio: GET/PUT /api/auth/perfil (usuario, mail), POST /api/auth/cambiar-password; unicidad (usuario por tenant, mail global), bloqueo por intentos fallidos al fallar la contraseña actual; unit + integración.
 - [ ] S2 Menú reestructurado + home (Tablero para Supervisor/Admin, Vendedor → Vender) + docs/01 en pausa + barra full-width.
 - [ ] S3 Selector de PV (píldora + dropdown + toast), sin pantalla intermedia; default al entrar (último usado válido, si no el primero); retirar `/punto-de-venta` del flujo.
 - [ ] S4 Menú de usuario + modales Mi perfil y Cambiar contraseña + Tema segmentado.
 
 ## Evidencia
-(se completa por slice)
+### S1 (commit df86749a)
+- Tests: Ways.Application.Tests 1754 OK; integración Perfil/Superficie/UsuariosYLogin 46 OK; guards 307 OK; web perfil.test + tsc OK.
+- Desvío: contraseña actual incorrecta responde 422 credenciales_invalidas (un 401 desloguea la UI por api/cliente.ts); cuenta bloqueada a los 5 intentos.
+- judgment-day: JUDGMENT: APPROVED (0 CRITICAL confirmados por ambos). Info/seguimientos (WARNING): carrera de lectura-modificación-escritura del contador de intentos (patrón heredado del login); oráculo de existencia de mail abierto a todos los roles; cambio de contraseña no revoca otras sesiones; claim Name viejo tras renombrar; los tests de carrera no prueban el 23505 de forma determinista; PUT sin re-autenticación.
