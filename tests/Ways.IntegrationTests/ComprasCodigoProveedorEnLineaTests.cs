@@ -72,7 +72,7 @@ public class ComprasCodigoProveedorEnLineaTests(WaysApiFixture fixture) : IClass
 
         Proveedor NuevoProveedor(string razon) => new()
         {
-            IdTenant = resultado.IdTenant, RazonSocial = razon, IdCondicionFiscal = condicionFiscal.Id,
+            IdTenant = resultado.IdTenant, RazonSocial = razon, Cuit = CuitsDePrueba.Siguiente(), IdCondicionFiscal = condicionFiscal.Id,
             Margen = 50m, CreatedAt = ahora, UpdatedAt = ahora
         };
 

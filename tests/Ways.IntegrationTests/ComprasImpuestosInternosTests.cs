@@ -74,6 +74,7 @@ public class ComprasImpuestosInternosTests(WaysApiFixture fixture) : IClassFixtu
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

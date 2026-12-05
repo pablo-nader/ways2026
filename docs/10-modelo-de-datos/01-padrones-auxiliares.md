@@ -323,7 +323,7 @@ reversión de una compra confirmada (proposal decisión 10). Mismo mecanismo de 
 que `RC`: en la lista de arriba para una base nueva y, de forma idempotente, dentro de la
 migración `ComprasYTransferenciasEtapa8` para una base ya migrada.
 
-**`C-RM` (remito / comprobante no fiscal de compra, doc 10 §5):** `clase compra`, `letra X`,
+**`C-RM` (remito de compra, doc 10 §5; antes «Remito / comprobante no fiscal»):** `clase compra`, `letra X`,
 `signo +1`, `discrimina_iva false`, `es_fiscal false`, `afecta_stock true`,
 `registra_libro_iva false`. Es el documento de un proveedor que no emite factura (un remito, un
 comprobante informal): vive en `comprobantes_compra` como cualquier otro, con o sin artículos.
@@ -443,3 +443,9 @@ decisión de qué tickets se facturan es de una etapa posterior.
 > `ck_medios_pago_proveedor_solo_electronico`, traducidas a los mismos códigos. La instantánea del POS todavía no lo lleva.
 
 ---
+
+> **Etiquetas de los tipos de compra (migración `EtiquetasDeTiposDeCompraSinDeCompra`).** `nombre` de los tipos
+> `compra` ya no lleva " de compra": `C-FA`/`C-FB`/`C-FC` son «Factura A/B/C», `C-NCA`/`C-NCB`/`C-NCC` «Nota de crédito
+> A/B/C» y `C-RM` «Remito». La migración actualiza las filas existentes (idempotente: solo toca las que conservan el
+> nombre viejo) y el seed de una base nueva ya trae los nombres nuevos. Nada en el código matchea por el texto: se
+> identifica por `codigo`.

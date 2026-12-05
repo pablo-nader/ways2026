@@ -83,11 +83,13 @@ public class ReportesEgresosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
 
         var proveedor1 = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-Prov1", IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
         var proveedor2 = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-Prov2", IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

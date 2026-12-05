@@ -814,3 +814,17 @@ la misma empresa, con 400 `compra_asociada_no_es_factura`, `compra_asociada_no_c
 nota, 400 `asociacion_solo_en_nota_de_credito`. Se valida al guardar el borrador y se relee
 `FOR SHARE` al confirmar, antes de lotes y stock. Una factura con notas confirmadas no se anula
 (409 `compra_con_notas_de_credito`) ni cambia de proveedor, empresa o tipo.
+
+> **Cantidades negativas (rediseño del editor de compras, migración `ComprasCantidadesNegativas`).** Una línea
+> de `items_comprobante_compra` puede tener `cantidad` negativa (artículo o concepto); cero sigue siendo inválido.
+> `ck_items_comprobante_compra_cantidad_positiva` pasó a `ck_items_comprobante_compra_cantidad_no_cero`
+> (`cantidad <> 0`) y `..._importes_no_negativos` a `ck_items_comprobante_compra_descuento_no_negativo`
+> (`descuento >= 0`: el `total` de una línea negativa es negativo). `ck_comprobantes_compra_totales_no_negativos`
+> pasó a `ck_comprobantes_compra_total_no_negativo` (`descuento_total >= 0 AND total >= 0`: el subtotal y el IVA
+> pueden ser negativos cuando las líneas negativas pesan más en una alícuota) y `alicuotas_comprobante_compra`
+> perdió su CHECK de signo. Que una compra con líneas tenga total **mayor a cero** (400
+> `total_de_compra_no_positivo`; para un total negativo existe la nota de crédito) lo exige el dominio, no un CHECK:
+> un borrador vacío totaliza cero y una compra vieja totalmente bonificada también. Una línea negativa saca stock,
+> nunca actualiza el costo del artículo (`actualiza_costo` se guarda en `false`) ni sugiere precio, y no admite
+> descuento ni impuesto interno. Al confirmar un comprobante fiscal (tipo que registra libro IVA) el proveedor
+> necesita razón social y CUIT de 11 dígitos (409 `proveedor_sin_datos_fiscales`); un remito no lo exige.

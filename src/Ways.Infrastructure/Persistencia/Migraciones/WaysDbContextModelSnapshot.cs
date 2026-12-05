@@ -2372,10 +2372,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdComprobanteCompra", "IdTenant")
                         .HasDatabaseName("ix_alicuotas_comprobante_compra_comprobante");
 
-                    b.ToTable("alicuotas_comprobante_compra", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_alicuotas_comprobante_compra_importes_no_negativos", "neto >= 0 AND iva >= 0");
-                        });
+                    b.ToTable("alicuotas_comprobante_compra", (string)null);
                 });
 
             modelBuilder.Entity("Ways.Domain.Compras.ComprobanteCompra", b =>
@@ -2521,7 +2518,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         {
                             t.HasCheckConstraint("ck_comprobantes_compra_confirmada_completa", "estado = 'borrador' OR (numero_externo IS NOT NULL AND fecha_comprobante IS NOT NULL AND fecha_recepcion IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_comprobantes_compra_totales_no_negativos", "subtotal >= 0 AND descuento_total >= 0 AND total >= 0 AND (iva_total IS NULL OR iva_total >= 0)");
+                            t.HasCheckConstraint("ck_comprobantes_compra_total_no_negativo", "descuento_total >= 0 AND total >= 0");
                         });
                 });
 
@@ -2658,7 +2655,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.ToTable("items_comprobante_compra", null, t =>
                         {
-                            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_positiva", "cantidad > 0");
+                            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_no_cero", "cantidad <> 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_codigo_proveedor_normalizado", "codigo_proveedor IS NULL OR (codigo_proveedor = btrim(codigo_proveedor) AND codigo_proveedor <> '')");
 
@@ -2666,7 +2663,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_costo_no_negativo", "costo_unitario >= 0");
 
-                            t.HasCheckConstraint("ck_items_comprobante_compra_importes_no_negativos", "descuento >= 0 AND total >= 0");
+                            t.HasCheckConstraint("ck_items_comprobante_compra_descuento_no_negativo", "descuento >= 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_lote_input", "(codigo_lote IS NULL AND fecha_vencimiento IS NULL) OR fecha_vencimiento IS NOT NULL");
                         });

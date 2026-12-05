@@ -117,6 +117,21 @@ public class ComposicionDeLibroIvaTests
     }
 
     [Fact]
+    public void UnaAlicuotaConNetoEIvaNegativosPorLineasNegativasRestaDelLibroYCuadraConElTotal()
+    {
+        // Una factura con más líneas negativas que positivas al 21% (-100 neto, -21 IVA) y 500 exentos: total 379.
+        var compra = Compra(total: 379m, alicuotas: [Gravada(21m, -100m, -21m), Exento(500m)]);
+
+        var fila = Assert.Single(ComposicionDeLibroIva.DeCompras(Desde, Hasta, null, [compra]).Filas);
+
+        Assert.Equal([new AlicuotaDeLibroIva(21m, -100m, -21m)], fila.Alicuotas);
+        Assert.Equal(-21m, fila.IvaTotal);
+        Assert.Equal(500m, fila.Exento);
+        Assert.Equal(379m, fila.Total);
+        Assert.Equal(0m, fila.Diferencia);
+    }
+
+    [Fact]
     public void UnaAlicuotaDeCompraSinMapeoSeMuestraConLasOtrasAlicuotasYSeAdvierteSinTirarElLibro()
     {
         var rara = new AlicuotaDeCompraParaLibro(null, "Rara", 7m, 100m, 7m);

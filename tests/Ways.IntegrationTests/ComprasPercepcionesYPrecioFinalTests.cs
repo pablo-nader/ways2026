@@ -76,6 +76,7 @@ public class ComprasPercepcionesYPrecioFinalTests(WaysApiFixture fixture) : ICla
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

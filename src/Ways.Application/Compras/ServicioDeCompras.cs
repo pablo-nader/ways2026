@@ -885,11 +885,11 @@ public partial class ServicioDeCompras(
         // de la factura toma su header exclusivo y después mueve stock: leerla después de tomar lotes cerraría un
         // ciclo con ella. El FOR SHARE se sostiene hasta el commit, así que la factura no puede anularse entre este
         // chequeo y el asiento de la nota.
-        var esNotaDeCredito = ReglaDeNotaDeCredito.EsNotaDeCredito(
-            await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
-                .Where(t => t.Id == encabezado.IdTipoComprobante)
-                .Select(t => t.Signo)
-                .FirstAsync(ct));
+        var tipoDelLock = await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
+            .Where(t => t.Id == encabezado.IdTipoComprobante)
+            .Select(t => new { t.Signo, t.RegistraLibroIva })
+            .FirstAsync(ct);
+        var esNotaDeCredito = ReglaDeNotaDeCredito.EsNotaDeCredito(tipoDelLock.Signo);
 
         var idEmpresa = await db.PuntosVenta
             .Where(pv => pv.Id == encabezado.IdPuntoVenta)
@@ -912,6 +912,24 @@ public partial class ServicioDeCompras(
         {
             throw new ErrorDominio("compra_sin_items", "La compra no tiene items para confirmar.", 400);
         }
+
+        // Una compra nunca se confirma en cero ni en negativo (ver CalculadorDeCompra.Calcular): este chequeo cubre un
+        // borrador que llegó acá por un camino que no pasó por el cálculo.
+        if (encabezado.Total <= 0m)
+        {
+            throw new ErrorDominio(
+                CalculadorDeCompra.CodigoDeTotalNoPositivo,
+                "El total de la compra tiene que ser mayor a cero. Para un total negativo cargá una nota de crédito.",
+                400);
+        }
+
+        // Un comprobante fiscal exige razón social y CUIT del proveedor al confirmar. Lectura sin lock: el proveedor
+        // se bloquea recién en el último paso, y una baja lógica no lo saca de una compra que ya lo referencia.
+        var proveedorDelLock = await db.Proveedores.IgnoreQueryFilters(["BajaLogica"])
+            .Where(p => p.Id == encabezado.IdProveedor)
+            .Select(p => new { p.RazonSocial, p.Cuit })
+            .FirstAsync(ct);
+        ReglaDeProveedorFiscal.Exigir(tipoDelLock.RegistraLibroIva, proveedorDelLock.RazonSocial, proveedorDelLock.Cuit);
 
         // Las líneas por concepto (sin artículo) ya cuentan en el total del header y de la cuenta
         // corriente, pero no tienen stock, lote ni costo que mover: todo lo que sigue opera solo
@@ -964,8 +982,8 @@ public partial class ServicioDeCompras(
             // Rechequeo al confirmar (spec: "This check MUST fire when the line is saved or
             // edited, not only at confirm") — el guardado del borrador ya lo probó una vez, pero
             // el reloj pudo avanzar entre el último save y este confirm. Una nota de crédito devuelve mercadería:
-            // el lote vencido puede salir.
-            if (!esNotaDeCredito && ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
+            // el lote vencido puede salir, y una línea negativa también (saca stock en vez de ingresarlo).
+            if (!esNotaDeCredito && item.Cantidad > 0m && ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
             {
                 throw new ErrorDominio(
                     "lote_vencido_en_recepcion",
@@ -991,6 +1009,7 @@ public partial class ServicioDeCompras(
         // La mercadería entra al stock de la sucursal de la caja de recepción, resuelta acá, dentro de la transacción.
         // Una nota de crédito la saca: el asiento lleva la cantidad con signo negativo (las líneas se guardan en positivo) y
         // no puede dejar el stock del artículo ni el de su lote por debajo de cero, igual que la anulación de una compra.
+        // Una línea de cantidad negativa de una compra también saca stock, con la misma exigencia.
         if (items.Count > 0)
         {
             var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, encabezado.IdPuntoVenta, ct);
@@ -1006,10 +1025,7 @@ public partial class ServicioDeCompras(
                 }),
                 ct);
 
-            if (esNotaDeCredito)
-            {
-                ExigirStockSuficienteParaLaNotaDeCredito(asentados);
-            }
+            ExigirStockSuficienteParaLosAsientosQueSacan(asentados, esNotaDeCredito);
         }
 
         // 4. costo_nominal — solo las líneas que CalculadorDeCompra.ActualizaElCosto admite (actualiza_costo,
@@ -1458,25 +1474,35 @@ public partial class ServicioDeCompras(
     /// <summary>Misma negativa que la anulación de una compra: el agregado del artículo y el saldo del lote no pueden
     /// quedar por debajo de cero. Los saldos son los del <c>RETURNING</c> de cada upsert, bajo el lock que ya tiene la
     /// transacción.</summary>
-    private static void ExigirStockSuficienteParaLaNotaDeCredito(IReadOnlyList<AsientoAplicado> asentados)
+    private static void ExigirStockSuficienteParaLosAsientosQueSacan(
+        IReadOnlyList<AsientoAplicado> asentados, bool esNotaDeCredito)
     {
-        foreach (var asentado in asentados)
+        var codigo = esNotaDeCredito ? "nota_de_credito_stock_negativo" : "compra_stock_negativo";
+        var documento = esNotaDeCredito ? "esta nota de crédito" : "esta compra";
+
+        // El saldo que importa es el final de cada clave: dos líneas del mismo artículo (una que saca y otra que ingresa)
+        // pasan por un saldo intermedio que no es el que queda. Se mira el último asiento de cada clave, y solo si en
+        // neto esa clave saca stock.
+        foreach (var porArticulo in asentados.GroupBy(a => (a.Asiento.IdSucursal, a.Asiento.IdArticulo)))
         {
-            if (asentado.CantidadAgregada < 0m)
+            if (porArticulo.Sum(a => a.Asiento.Cantidad) < 0m && porArticulo.Last().CantidadAgregada < 0m)
             {
                 throw new ErrorDominio(
-                    "nota_de_credito_stock_negativo",
-                    $"El artículo {asentado.Asiento.IdArticulo} quedaría con stock negativo al confirmar esta nota de crédito.",
+                    codigo,
+                    $"El artículo {porArticulo.Key.IdArticulo} quedaría con stock negativo al confirmar {documento}.",
                     409);
             }
 
-            if (asentado.CantidadDelLote < 0m)
+            foreach (var porLote in porArticulo.Where(a => a.Asiento.IdLote is not null).GroupBy(a => a.Asiento.IdLote))
             {
-                throw new ErrorDominio(
-                    "nota_de_credito_stock_negativo",
-                    $"El lote {asentado.Asiento.IdLote} del artículo {asentado.Asiento.IdArticulo} quedaría con stock " +
-                    "negativo al confirmar esta nota de crédito.",
-                    409);
+                if (porLote.Sum(a => a.Asiento.Cantidad) < 0m && porLote.Last().CantidadDelLote < 0m)
+                {
+                    throw new ErrorDominio(
+                        codigo,
+                        $"El lote {porLote.Key} del artículo {porArticulo.Key.IdArticulo} quedaría con stock " +
+                        $"negativo al confirmar {documento}.",
+                        409);
+                }
             }
         }
     }
@@ -1981,7 +2007,7 @@ public partial class ServicioDeCompras(
                 PorcentajeIva = linea.PorcentajeIva,
                 Total = item.Total,
                 ImpuestoInterno = linea.ImpuestoInterno,
-                ActualizaCosto = linea.ActualizaCosto,
+                ActualizaCosto = item.ActualizaCosto,
                 PrecioSugerido = item.PrecioSugerido,
                 CodigoLote = NormalizarOpcional(solicitudItem.CodigoLote),
                 FechaVencimiento = solicitudItem.FechaVencimiento,
@@ -1999,6 +2025,9 @@ public partial class ServicioDeCompras(
     /// ni llega a la base.</summary>
     private static List<string?> NormalizarCodigosDeProveedor(IReadOnlyList<LineaDeCompraSolicitada> items) =>
         items.Select(i => ReglaDeCodigoProveedor.NormalizarOpcional(i.CodigoProveedor, "codigo_proveedor")).ToList();
+
+    private static bool EsLineaQueSaca(LineaDeCompraSolicitada item) =>
+        item.Unidades + (item.Bultos ?? 0m) * (item.UnidadesPorBulto ?? 0m) < 0m;
 
     /// <summary>Un concepto (sin artículo) no recibe mercadería, así que un lote no tiene dónde
     /// resolverse: <c>codigo_lote</c>/<c>fecha_vencimiento</c> se rechazan en vez de descartarse.
@@ -2045,8 +2074,9 @@ public partial class ServicioDeCompras(
             // E6: en la edición de una compra confirmada, la línea que conserva su lote ya entró al stock y no se
             // vuelve a verificar contra "hoy" (puede haber vencido desde entonces); solo el código sin fecha de arriba
             // sigue rechazándose en toda línea.
+            // Una línea de cantidad negativa saca mercadería en vez de ingresarla: un lote vencido puede salir.
             if (item.FechaVencimiento is { } fecha && ReglaDeLotes.EstaVencido(fecha, hoy)
-                && sinVerificarVencimiento?.Invoke(item) != true)
+                && !EsLineaQueSaca(item) && sinVerificarVencimiento?.Invoke(item) != true)
             {
                 throw new ErrorDominio(
                     "lote_vencido_en_recepcion",

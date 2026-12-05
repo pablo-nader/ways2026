@@ -92,7 +92,7 @@ function tipoFixture(sobrescribir: Partial<TipoComprobanteListado> = {}): TipoCo
     id: 5,
     clase: 'Compra',
     codigo: 'C-FA',
-    nombre: 'Factura A de compra',
+    nombre: 'Factura A',
     letra: 'A',
     signo: 1,
     discriminaIva: true,

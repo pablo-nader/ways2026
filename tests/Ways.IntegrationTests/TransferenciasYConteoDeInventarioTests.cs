@@ -871,6 +871,7 @@ public class TransferenciasYConteoDeInventarioTests(WaysApiFixture fixture) : IC
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = ctx.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

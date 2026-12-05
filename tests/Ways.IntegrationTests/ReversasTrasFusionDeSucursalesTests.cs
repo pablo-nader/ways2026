@@ -97,6 +97,7 @@ public class ReversasTrasFusionDeSucursalesTests(WaysApiFixture fixture) : IClas
         };
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"{nombre} proveedor", IdCondicionFiscal = idCondicionFiscal,
             CreatedAt = ahora, UpdatedAt = ahora
         };

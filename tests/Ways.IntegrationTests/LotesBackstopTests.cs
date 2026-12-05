@@ -117,6 +117,7 @@ public class LotesBackstopTests(WaysApiFixture fixture) : IClassFixture<WaysApiF
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = tenant.Id,
             RazonSocial = nombre,
             IdCondicionFiscal = condicionFiscal.Id,

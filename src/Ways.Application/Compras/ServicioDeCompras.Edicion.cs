@@ -81,7 +81,7 @@ public partial class ServicioDeCompras
         ValidarLineasDeConcepto(solicitud.Items);
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
-        var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
+        var (tipo, proveedor, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
         // Una compra confirmada no pasa a ser nota de crédito (ya movió stock y cuenta como compra) ni lleva factura
         // asociada: la asociación solo existe en una nota.
         if (ReglaDeNotaDeCredito.EsNotaDeCredito(tipo.Signo))
@@ -92,6 +92,9 @@ public partial class ServicioDeCompras
         }
 
         ReglaDeNotaDeCredito.ExigirCoherenciaConElTipo(tipo.Signo, solicitud.IdComprobanteCompraAsociado, null, []);
+
+        // Guardar una compra confirmada es confirmarla de nuevo: un comprobante fiscal exige razón social y CUIT.
+        ReglaDeProveedorFiscal.Exigir(tipo.RegistraLibroIva, proveedor.RazonSocial, proveedor.Cuit);
 
         var numeroExterno = NormalizarNumeroExterno(tipo, solicitud.NumeroExterno);
 
@@ -349,7 +352,7 @@ public partial class ServicioDeCompras
                     400);
             }
 
-            if (ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
+            if (item.Cantidad > 0m && ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
             {
                 throw new ErrorDominio(
                     "lote_vencido_en_recepcion",

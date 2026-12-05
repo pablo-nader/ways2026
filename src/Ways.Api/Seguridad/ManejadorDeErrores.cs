@@ -851,7 +851,6 @@ public class ManejadorDeErrores(
             { SqlState: "23514", ConstraintName: string ckCompra }
                 when (ckCompra.StartsWith("ck_comprobantes_compra_", StringComparison.Ordinal)
                         || ckCompra.StartsWith("ck_items_comprobante_compra_", StringComparison.Ordinal)
-                        || ckCompra.StartsWith("ck_alicuotas_comprobante_compra_", StringComparison.Ordinal)
                         || ckCompra.StartsWith("ck_percepciones_comprobante_compra_", StringComparison.Ordinal))
                     && ClasificarCheckDeCompras(ckCompra) is { } checkCompra =>
                 (checkCompra.EstadoHttp, checkCompra.Titulo, checkCompra.Codigo),
@@ -1435,14 +1434,14 @@ public class ManejadorDeErrores(
                     "La compra no puede confirmarse sin número de comprobante y fecha.",
                     "compra_incompleta_para_confirmar"),
 
-            "ck_comprobantes_compra_totales_no_negativos" =>
+            "ck_comprobantes_compra_total_no_negativo" =>
                 (StatusCodes.Status400BadRequest,
-                    "Los totales de la compra no pueden ser negativos.",
+                    "El total de la compra no puede ser negativo.",
                     "totales_de_compra_invalidos"),
 
-            "ck_items_comprobante_compra_cantidad_positiva" =>
+            "ck_items_comprobante_compra_cantidad_no_cero" =>
                 (StatusCodes.Status400BadRequest,
-                    "La cantidad de un ítem de compra tiene que ser positiva.",
+                    "La cantidad de un ítem de compra tiene que ser distinta de cero.",
                     "cantidad_de_item_invalida"),
 
             "ck_items_comprobante_compra_costo_no_negativo" =>
@@ -1450,9 +1449,9 @@ public class ManejadorDeErrores(
                     "El costo unitario de un ítem de compra no puede ser negativo.",
                     "costo_de_item_invalido"),
 
-            "ck_items_comprobante_compra_importes_no_negativos" =>
+            "ck_items_comprobante_compra_descuento_no_negativo" =>
                 (StatusCodes.Status400BadRequest,
-                    "Los importes de un ítem de compra no pueden ser negativos.",
+                    "El descuento de un ítem de compra no puede ser negativo.",
                     "importes_de_item_invalidos"),
 
             // stage-12-lotes-vencimientos (Slice 5, judgment-day, FIX 1b): backstop de
@@ -1465,13 +1464,6 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status400BadRequest,
                     "Un ítem con codigo_lote tiene que traer también fecha_vencimiento.",
                     "lote_input_incompleto"),
-
-            // El desglose lo deriva CalculadorDeCompra de líneas ya validadas y el override
-            // impreso se rechaza si es negativo; esta rama atrapa una escritura que esquive eso.
-            "ck_alicuotas_comprobante_compra_importes_no_negativos" =>
-                (StatusCodes.Status400BadRequest,
-                    "Los importes del desglose de IVA de la compra no pueden ser negativos.",
-                    "alicuota_de_compra_invalida"),
 
             // ReglaDePercepciones rechaza antes tipo, importes y alícuota fuera de rango; estas tres
             // ramas atrapan una escritura que esquive esa regla.
@@ -1513,7 +1505,7 @@ public class ManejadorDeErrores(
     /// <c>items_orden_compra</c>, detrás del guard de prefijo del caso de arriba. CHECK 1/CHECK 2
     /// son 409 (server-derivadas, ninguna entra por input de cliente — un rechazo de esquema acá
     /// solo puede significar una escritura cruda). CHECK 3/CHECK 4 son 400, misma familia y
-    /// mismo status que <c>ck_items_comprobante_compra_cantidad_positiva</c>/
+    /// mismo status que <c>ck_items_comprobante_compra_cantidad_no_cero</c>/
     /// <c>..._costo_no_negativo</c> en <see cref="ClasificarCheckDeCompras"/>: ambas reciben
     /// input real de cliente (cantidad pedida, costo estimado) y el servicio ya las valida
     /// primero con el mismo código de dominio — esta rama es solo el backstop de esquema.</summary>

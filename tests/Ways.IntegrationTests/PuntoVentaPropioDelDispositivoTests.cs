@@ -141,6 +141,7 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         var idCondicionFiscal = await db.CondicionesFiscales.Select(c => c.Id).FirstAsync();
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-proveedor", IdCondicionFiscal = idCondicionFiscal,
             CreatedAt = ahora, UpdatedAt = ahora
         };

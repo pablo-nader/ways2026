@@ -839,11 +839,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     private readonly record struct EstadoOrdenBloqueado(string Estado, int IdPuntoVenta);
 
     /// <summary>design: Transactions — ANULAR OC, statement 2 ("recibida &gt; 0 en cualquier
-    /// artículo"). <c>cantidad</c> de un item de comprobante confirmado es SIEMPRE positiva
-    /// (<c>ck_items_comprobante_compra_cantidad_positiva</c>) — por eso alcanza con un EXISTS de
-    /// cualquier item confirmado y ligado, sin necesidad de sumar por artículo como hace
-    /// <see cref="EscriturasDeOrdenDeCompra"/>: cualquier fila que pase el filtro ya prueba
-    /// "recibida &gt; 0" para SU artículo. Las líneas por concepto (<c>id_articulo IS NULL</c>) no
+    /// artículo"). Una línea puede tener cantidad negativa (<c>ck_items_comprobante_compra_cantidad_no_cero</c>),
+    /// así que no alcanza con un EXISTS de cualquier item: se suma por artículo, igual que
+    /// <see cref="EscriturasDeOrdenDeCompra"/>, y solo cuenta un artículo con neto recibido positivo. Las líneas por concepto (<c>id_articulo IS NULL</c>) no
     /// cuentan: no recibieron mercadería de la orden. SIN lock de fila — lectura simple, nunca bloquea bajo
     /// READ COMMITTED (decisión 9).</summary>
     private static async Task<bool> TieneRecepcionConfirmadaAsync(
@@ -859,7 +857,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             "      ON c.id_comprobante_compra = ic.id_comprobante_compra AND c.id_tenant = ic.id_tenant " +
             "    WHERE c.id_orden_compra = $1 AND c.id_tenant = $2 " +
             "      AND c.estado = 'confirmada'::estado_compra " +
-            "      AND c.deleted_at IS NULL AND ic.deleted_at IS NULL AND ic.id_articulo IS NOT NULL" +
+            "      AND c.deleted_at IS NULL AND ic.deleted_at IS NULL AND ic.id_articulo IS NOT NULL " +
+            "    GROUP BY ic.id_articulo " +
+            "    HAVING SUM(ic.cantidad) > 0" +
             ")";
 
         ParametrosDeComando.Agregar(comando, idOrdenCompra);

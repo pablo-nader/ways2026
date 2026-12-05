@@ -196,6 +196,7 @@ public class ConciliacionDeTesoreriaTests(WaysApiFixture fixture) : IClassFixtur
             idTipo = await plataforma.TiposComprobante.Where(t => t.Codigo == "C-FA").Select(t => t.Id).SingleAsync();
             var proveedor = new Proveedor
             {
+                Cuit = CuitsDePrueba.Siguiente(),
                 IdTenant = ctx.IdTenant, RazonSocial = "Proveedor de prueba",
                 IdCondicionFiscal = await plataforma.CondicionesFiscales.Select(c => c.Id).FirstAsync(), CreatedAt = ahora, UpdatedAt = ahora
             };
