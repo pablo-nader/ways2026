@@ -6,7 +6,7 @@ import { useAuth } from '../auth/useAuth'
 import { ProveedorDeBorradoresDeTicket } from '../pos/BorradorDeTicketContext'
 import { colorDePuntoVenta } from '../puntoVenta/colorDePuntoVenta'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
-import { BotonDeTema } from '../tema/BotonDeTema'
+import { MenuDeUsuario } from './MenuDeUsuario'
 import { MenuDesplegable } from './MenuDesplegable'
 import { SelectorDePuntoDeVenta } from './SelectorDePuntoDeVenta'
 import { construirMenu, esRutaActiva } from './menu'
@@ -126,9 +126,6 @@ export function Layout() {
             </div>
 
             <div className="d-flex align-items-center gap-3">
-              <span className="text-body small">
-                {usuario?.usuario} <span className="text-body-secondary">· {usuario?.rol}</span>
-              </span>
               {usuario && (
                 <InsigniaDePuntoVenta
                   usuario={usuario}
@@ -137,15 +134,7 @@ export function Layout() {
                   alElegir={elegir}
                 />
               )}
-              <BotonDeTema />
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                title="Salir"
-                onClick={salir}
-              >
-                Salir
-              </button>
+              {usuario && <MenuDeUsuario usuario={usuario} alSalir={salir} />}
             </div>
           </div>
         </nav>
