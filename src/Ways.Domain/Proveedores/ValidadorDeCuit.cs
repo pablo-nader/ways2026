@@ -1,7 +1,8 @@
 namespace Ways.Domain.Proveedores;
 
 /// <summary>Dígito verificador del CUIT/CUIL (módulo 11 con pesos 5,4,3,2,7,6,5,4,3,2). Solo se aplica al
-/// escribir: un CUIT ya guardado nunca se revalida al leerlo.</summary>
+/// escribir (al crear y al cambiar el CUIT): un CUIT ya guardado nunca se revalida al leerlo, ni al
+/// editar otros campos con el CUIT sin cambios.</summary>
 public static class ValidadorDeCuit
 {
     private static readonly int[] Pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];

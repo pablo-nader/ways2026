@@ -193,20 +193,22 @@ public class ProveedoresGrillaEndpointTests(WaysApiFixture fixture) : IClassFixt
         Assert.Empty(IdsDe(filtrado).Intersect(idsAjenos));
     }
 
-    /// <summary>Saldos por índice: Alfa -50, Beta 0, Cima 200, Delta 100, Eco -25.</summary>
+    /// <summary>Saldos por índice: Alfa -50, Beta 0, Cima 200, Delta 100, Eco -25 y Fox 500 (dado de baja lógica).</summary>
     private async Task<int[]> SembrarConSaldosAsync(Escenario e)
     {
         await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
         var ahora = DateTimeOffset.UtcNow;
         var ids = new List<int>();
 
-        (string Razon, decimal Saldo)[] filas = [("Alfa", -50m), ("Beta", 0m), ("Cima", 200m), ("Delta", 100m), ("Eco", -25m)];
+        (string Razon, decimal Saldo, bool Baja)[] filas =
+            [("Alfa", -50m, false), ("Beta", 0m, false), ("Cima", 200m, false), ("Delta", 100m, false), ("Eco", -25m, false), ("Fox", 500m, true)];
         foreach (var f in filas)
         {
             var proveedor = new Proveedor
             {
                 IdTenant = e.IdTenant, RazonSocial = f.Razon, Saldo = f.Saldo,
-                IdCondicionFiscal = e.IdCondicionFiscalCf, CreatedAt = ahora, UpdatedAt = ahora
+                IdCondicionFiscal = e.IdCondicionFiscalCf, CreatedAt = ahora, UpdatedAt = ahora,
+                DeletedAt = f.Baja ? ahora : null
             };
             db.Proveedores.Add(proveedor);
             await db.SaveChangesAsync();
@@ -262,6 +264,21 @@ public class ProveedoresGrillaEndpointTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(75m, soloAFavor.GetProperty("totalAFavor").GetDecimal());
         Assert.Equal(-50m, (await PedirAsync(admin, Ruta, "orden=saldo&direccion=ascendente&tamanio=1"))
             .GetProperty("items")[0].GetProperty("saldo").GetDecimal());
+    }
+
+    [Fact]
+    public async Task LosTotalesDeSaldoExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados()
+    {
+        var e = await AprovisionarAsync(nameof(LosTotalesDeSaldoExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        await SembrarConSaldosAsync(e);
+
+        var vivos = await PedirAsync(admin, Ruta, "tamanio=1");
+        var conBajas = await PedirAsync(admin, Ruta, "incluirEliminados=true&tamanio=1");
+
+        Assert.Equal(300m, vivos.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(800m, conBajas.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(75m, conBajas.GetProperty("totalAFavor").GetDecimal());
     }
 
     [Fact]

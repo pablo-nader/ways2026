@@ -213,7 +213,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
 
         var razonSocial = NormalizarRequerido(datos.RazonSocial, "razon_social", 150);
         var nombreFantasia = NormalizarOpcional(datos.NombreFantasia, "nombre_fantasia", 150);
-        var cuit = NormalizarCuit(datos.Cuit);
+        var cuit = NormalizarCuit(datos.Cuit, cuitGuardado: proveedor.Cuit);
         var domicilio = NormalizarOpcional(datos.Domicilio, "domicilio", 255);
         var telefono = NormalizarOpcional(datos.Telefono, "telefono", 50);
         var email = NormalizarOpcional(datos.Email, "email", 255);
@@ -367,7 +367,10 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         }
     }
 
-    private static string? NormalizarCuit(string? valor)
+    /// <summary>El dígito verificador se exige al crear y al cambiar el CUIT; si en la edición el CUIT
+    /// normalizado es el mismo que ya estaba guardado no se revalida, para que un proveedor heredado
+    /// con un CUIT inválido siga siendo editable en los demás campos.</summary>
+    private static string? NormalizarCuit(string? valor, string? cuitGuardado = null)
     {
         var limpio = valor?.Trim();
 
@@ -381,7 +384,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
             throw new ErrorDominio("cuit_muy_largo", "El campo cuit no puede superar los 13 caracteres.", 400);
         }
 
-        if (!ValidadorDeCuit.EsValido(limpio))
+        if (limpio != cuitGuardado && !ValidadorDeCuit.EsValido(limpio))
         {
             throw new ErrorDominio("cuit_invalido", "El CUIT no es válido: el dígito verificador no coincide.", 400);
         }

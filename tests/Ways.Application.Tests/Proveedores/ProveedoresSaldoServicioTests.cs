@@ -11,7 +11,7 @@ using Ways.Infrastructure.Persistencia;
 namespace Ways.Application.Tests.Proveedores;
 
 /// <summary>Filtro, orden y totales de saldo de <see cref="ServicioDeProveedores.ListarAsync"/> sobre InMemory.
-/// Saldos por posición: -50 / 0 / 200 / 100 / -25 / 0 (el último está dado de baja lógica, no cuenta).</summary>
+/// Saldos por posición: -50 / 0 / 200 / 100 / -25 / 500 (el último está dado de baja lógica, no cuenta).</summary>
 public class ProveedoresSaldoServicioTests
 {
     private const int IdTenant = 7;
@@ -37,7 +37,7 @@ public class ProveedoresSaldoServicioTests
                 ("Cima", 200m, false),
                 ("Delta", 100m, false),
                 ("Eco", -25m, false),
-                ("Fox", 0m, true),
+                ("Fox", 500m, true),
             ];
 
             foreach (var f in filas)
@@ -101,6 +101,20 @@ public class ProveedoresSaldoServicioTests
         Assert.Equal(5, primeraPagina.Total);
         Assert.Equal(300m, primeraPagina.TotalDebo);
         Assert.Equal(75m, primeraPagina.TotalAFavor);
+    }
+
+    [Fact]
+    public async Task LosTotalesExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados()
+    {
+        var (servicio, _) = await PrepararAsync(nameof(LosTotalesExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados));
+
+        var vivos = await servicio.ListarAsync();
+        var conBajas = await servicio.ListarAsync(incluirEliminados: true);
+
+        Assert.Equal(300m, vivos.TotalDebo);
+        Assert.Equal(800m, conBajas.TotalDebo);
+        Assert.Equal(75m, conBajas.TotalAFavor);
+        Assert.Equal(6, conBajas.Total);
     }
 
     [Fact]

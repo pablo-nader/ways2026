@@ -40,5 +40,7 @@ Prototipo: artifact CFo79tvWoZxqvW46EeYdeD, `project/Calendario.dc.html`. Consum
 - Mutación del total (`TotalDebo` solo con `Saldo > 100`): fallan `LosTotalesCubrenTodasLasFilasFiltradasYNoSoloLaPagina` y `LosTotalesRespetanLosDemasFiltros`; revertida.
 - Validador de CUIT: `ValidadorDeCuit` (Domain) con tests de válido, dígito malo, largo y los casos 11->0 / 10->9; se aplica solo al escribir (alta y edición), la edición de un id inexistente sigue respondiendo 404 antes.
 - Fixtures de CUIT corregidos: 30712345678/30712345679 -> 30712345671 y 30-71234567-8 -> 30-71234568-9 (alta/edición por servicio o API).
+- Judgment-day F1: la edición ya no revalida el dígito verificador cuando el CUIT normalizado es igual al guardado (proveedor heredado editable); mutación (validar siempre en la edición): falla `EditarOtrosCamposConElCuitInvalidoYaGuardadoSinCambiarloEsPermitido`; revertida.
+- Judgment-day F2: el proveedor dado de baja del fixture (Fox) tiene saldo 500; mutación (totales con `IgnoreQueryFilters(["BajaLogica"])`): fallan `LosTotalesExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados`, `LosTotalesCubrenTodasLasFilasFiltradasYNoSoloLaPagina` y `LosTotalesRespetanLosDemasFiltros`; revertida.
 - El texto del listado ya miraba razón social O fantasía (`busqueda` y `razonSocial`), sin cambios.
 - Tipos web: `PaginaDeProveedores` y `ProveedorDeGrilla` en `api/proveedores.ts` (el `ProveedorListado` compartido no cambia para no tocar 16 fixtures; se unifica en S4).

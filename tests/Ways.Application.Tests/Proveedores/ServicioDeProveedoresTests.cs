@@ -277,6 +277,32 @@ public class ServicioDeProveedoresTests
     }
 
     [Fact]
+    public async Task EditarOtrosCamposConElCuitInvalidoYaGuardadoSinCambiarloEsPermitido()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+        var creado = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
+
+        await using (var siembra = CrearContexto(nombreDeBase, TenantActualFijo.Plataforma))
+        {
+            var heredado = await siembra.Proveedores.FirstAsync(p => p.Id == creado.Id);
+            heredado.Cuit = "30712345670";
+            await siembra.SaveChangesAsync();
+        }
+
+        var servicioNuevo = CrearServicio(nombreDeBase, idTenant: 1);
+        var editado = await servicioNuevo.ActualizarAsync(
+            creado.Id, EdicionValida(idCondicionFiscal, razonSocial: "Renombrado SA", cuit: "30712345670"));
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicioNuevo.ActualizarAsync(creado.Id, EdicionValida(idCondicionFiscal, cuit: "30712345680")));
+
+        Assert.Equal("Renombrado SA", editado.RazonSocial);
+        Assert.Equal("30712345670", editado.Cuit);
+        Assert.Equal("cuit_invalido", error.Codigo);
+    }
+
+    [Fact]
     public async Task EditarUnProveedorInexistenteConCuitInvalidoResponde404AntesQueLaValidacion()
     {
         var nombreDeBase = Guid.NewGuid().ToString();
