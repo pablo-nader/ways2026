@@ -138,6 +138,12 @@ public class EscriturasSinReintentoEstructuralesTests
         { "Ways.Application/CuentaCorriente/ServicioDeCobros.cs", "AplicarAsync" },
         { "Ways.Application/CuentaCorriente/ServicioDeCobros.cs", "DesaplicarAsync" },
 
+        // Aplicar y desaplicar el crédito de una nota de crédito de compra a facturas: escriben aplicaciones y auditoría sin clave
+        // de idempotencia (y la desaplicación puede revertir un redondeo y mover el saldo del proveedor); un reintento tras un
+        // commit ambiguo aplicaría dos veces o respondería 404 a una desaplicación que sí tuvo éxito.
+        { "Ways.Application/Compras/ServicioDeAplicacionesDeNotasDeCredito.cs", "AplicarAsync" },
+        { "Ways.Application/Compras/ServicioDeAplicacionesDeNotasDeCredito.cs", "DesaplicarAsync" },
+
         // Cierre en cero por redondeo: escribe un movimiento de cuenta corriente y mueve el saldo del proveedor sin clave de
         // idempotencia; un reintento sobre un commit ambiguo perdonaría o absorbería la diferencia dos veces.
         { "Ways.Application/Pagos/ServicioDePagos.Redondeo.cs", "AjustarRedondeoDeCompraAsync" },

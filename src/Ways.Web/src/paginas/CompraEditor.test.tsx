@@ -560,6 +560,11 @@ describe('CompraEditor — aviso de carga asistida', () => {
   })
 })
 
+/** El botón que confirma dentro del diálogo: su nombre es el mismo que el del botón del detalle que lo abre. */
+function botonConfirmarAnular() {
+  return within(screen.getByRole('alertdialog', { name: 'Anular compra' })).getByRole('button', { name: 'Anular compra' })
+}
+
 describe('CompraEditor — compra confirmada', () => {
   it('muestra los items de solo lectura con el precio sugerido, sin grilla editable', async () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada' })) : undefined))
@@ -584,9 +589,8 @@ describe('CompraEditor — compra confirmada', () => {
     await screen.findByRole('button', { name: 'Anular compra' })
     await screen.findByRole('button', { name: 'Aplicar' })
     await usuario.click(screen.getByRole('button', { name: 'Anular compra' }))
-    await usuario.click(screen.getByLabelText(/Confirmo que quiero anular esta compra/))
 
-    const botonAnularFinal = screen.getByRole('button', { name: 'Anular' })
+    const botonAnularFinal = botonConfirmarAnular()
     await usuario.click(botonAnularFinal)
     await usuario.click(botonAnularFinal)
 
@@ -615,8 +619,7 @@ describe('CompraEditor — compra confirmada', () => {
     renderEditor()
     await screen.findByRole('button', { name: 'Anular compra' })
     await usuario.click(screen.getByRole('button', { name: 'Anular compra' }))
-    await usuario.click(screen.getByLabelText(/Confirmo que quiero anular esta compra/))
-    await usuario.click(screen.getByRole('button', { name: 'Anular' }))
+    await usuario.click(botonConfirmarAnular())
 
     expect(await screen.findByText('El artículo 10 quedaría con stock negativo al anular esta compra.')).toBeInTheDocument()
   })
@@ -624,38 +627,70 @@ describe('CompraEditor — compra confirmada', () => {
   describe('anular: confirmación en un modal', () => {
     const RUTA_ANULAR = '/compras/1/anular'
 
-    async function abrirConfirmacion() {
-      mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada' })) : undefined))
+    async function abrirConfirmacion(sobrescribir: Partial<CompraDetalle> = {}) {
+      mockearReferencia((ruta) =>
+        ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada', ...sobrescribir })) : undefined,
+      )
       renderEditor()
       await userEvent.click(await screen.findByRole('button', { name: 'Anular compra' }))
       return screen.findByRole('alertdialog', { name: 'Anular compra' })
     }
 
-    it('abre un diálogo con la casilla de confirmación y no llama a la API', async () => {
+    it('abre un diálogo sin casilla de confirmación, con el foco en Cancelar y sin llamar a la API', async () => {
       const dialogo = await abrirConfirmacion()
 
-      expect(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/)).not.toBeChecked()
-      expect(within(dialogo).getByRole('button', { name: 'Anular' })).toBeDisabled()
+      expect(within(dialogo).queryByRole('checkbox')).not.toBeInTheDocument()
+      expect(within(dialogo).getByRole('button', { name: 'Anular compra' })).toBeEnabled()
+      expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toHaveFocus()
       expect(apiPostMock).not.toHaveBeenCalled()
     })
 
-    it('Cancelar cierra el diálogo y no llama a la API, aunque la casilla esté tildada', async () => {
+    it('resume la compra y lo que pasa al anularla, con los pagos ya hechos como saldo a favor', async () => {
       const dialogo = await abrirConfirmacion()
-      await userEvent.click(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/))
+
+      expect(within(dialogo).getByText('Al anularla:')).toBeInTheDocument()
+      expect(within(dialogo).getByText('Se revierte el stock que ingresó con esta compra.')).toBeInTheDocument()
+      expect(within(dialogo).getByText('No se puede deshacer.')).toBeInTheDocument()
+    })
+
+    it('una compra solo de conceptos no promete revertir stock ni habla del costo de los artículos', async () => {
+      const dialogo = await abrirConfirmacion({ items: [itemFixture({ idArticulo: null, descripcion: 'Flete' })] })
+
+      expect(within(dialogo).getByText('Se revierte la deuda con el proveedor.')).toBeInTheDocument()
+      expect(within(dialogo).queryByText(/stock/)).not.toBeInTheDocument()
+      expect(within(dialogo).queryByText(/costo de los artículos/)).not.toBeInTheDocument()
+    })
+
+    it('una compra con una línea de artículo entre conceptos sí revierte stock', async () => {
+      const dialogo = await abrirConfirmacion({
+        items: [itemFixture({ idArticulo: null, descripcion: 'Flete' }), itemFixture({ orden: 2 })],
+      })
+
+      expect(within(dialogo).getByText('Se revierte el stock que ingresó con esta compra.')).toBeInTheDocument()
+      expect(within(dialogo).getByText('El costo de los artículos no se corrige solo: se edita aparte.')).toBeInTheDocument()
+    })
+
+    it('con pagos dice que no se revierten sin dar una cifra, porque el pagado del detalle incluye lo perdonado', async () => {
+      const dialogo = await abrirConfirmacion({ pagado: 1146, saldoPendiente: 0 })
+
+      expect(
+        within(dialogo).getByText('Los pagos aplicados no se revierten: quedan como saldo a favor del proveedor.'),
+      ).toBeInTheDocument()
+      expect(dialogo).not.toHaveTextContent('1.146')
+    })
+
+    it('sin pagado omite la línea de los pagos', async () => {
+      const dialogo = await abrirConfirmacion({ pagado: 0 })
+
+      expect(within(dialogo).queryByText(/no se revierten|no se revierte/)).not.toBeInTheDocument()
+    })
+
+    it('Cancelar cierra el diálogo y no llama a la API', async () => {
+      const dialogo = await abrirConfirmacion()
       await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
 
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
       expect(apiPostMock).not.toHaveBeenCalled()
-    })
-
-    it('al reabrirlo la casilla vuelve destildada: la confirmación nunca se hereda', async () => {
-      const dialogo = await abrirConfirmacion()
-      await userEvent.click(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/))
-      await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
-      await userEvent.click(screen.getByRole('button', { name: 'Anular compra' }))
-
-      const reabierto = await screen.findByRole('alertdialog', { name: 'Anular compra' })
-      expect(within(reabierto).getByLabelText(/Confirmo que quiero anular esta compra/)).not.toBeChecked()
     })
 
     it('dos clics sincrónicos en Anular mandan un solo POST', async () => {
@@ -663,8 +698,7 @@ describe('CompraEditor — compra confirmada', () => {
         ruta === RUTA_ANULAR ? new Promise(() => {}) : Promise.reject(new Error(`ruta no mockeada: ${ruta}`)),
       )
       const dialogo = await abrirConfirmacion()
-      await userEvent.click(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/))
-      const confirmar = within(dialogo).getByRole('button', { name: 'Anular' })
+      const confirmar = within(dialogo).getByRole('button', { name: 'Anular compra' })
 
       act(() => {
         confirmar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -678,8 +712,7 @@ describe('CompraEditor — compra confirmada', () => {
     it('un rechazo muestra el motivo dentro del diálogo, que sigue abierto', async () => {
       apiPostMock.mockRejectedValue(new ErrorApi(409, 'compra_anulacion_stock_negativo', 'El artículo 10 quedaría con stock negativo al anular esta compra.'))
       const dialogo = await abrirConfirmacion()
-      await userEvent.click(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/))
-      await userEvent.click(within(dialogo).getByRole('button', { name: 'Anular' }))
+      await userEvent.click(within(dialogo).getByRole('button', { name: 'Anular compra' }))
 
       expect(await within(dialogo).findByText('El artículo 10 quedaría con stock negativo al anular esta compra.')).toBeInTheDocument()
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
@@ -688,8 +721,7 @@ describe('CompraEditor — compra confirmada', () => {
     it('al salir bien cierra el diálogo', async () => {
       apiPostMock.mockResolvedValue({ compra: compraFixture({ estado: 'Anulada' }), gastosLigados: 0 })
       const dialogo = await abrirConfirmacion()
-      await userEvent.click(within(dialogo).getByLabelText(/Confirmo que quiero anular esta compra/))
-      await userEvent.click(within(dialogo).getByRole('button', { name: 'Anular' }))
+      await userEvent.click(within(dialogo).getByRole('button', { name: 'Anular compra' }))
 
       expect(await screen.findByText(/No había ningún pago ligado/)).toBeInTheDocument()
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -800,7 +832,7 @@ describe('CompraEditor — compra confirmada', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Anular compra' })).toBeEnabled())
   })
 
-  it('con el panel de anular ya abierto y tildado, aplicar precio sugerido en vuelo bloquea el botón interno Anular (regla 9)', async () => {
+  it('con el diálogo de anular ya abierto, aplicar precio sugerido en vuelo bloquea el botón interno Anular (regla 9)', async () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada' })) : undefined))
     let resolverAplicar: (valor: ResultadoAplicarPrecio[]) => void = () => {}
     apiPostMock.mockImplementation((ruta: string) => {
@@ -812,9 +844,8 @@ describe('CompraEditor — compra confirmada', () => {
     renderEditor()
     await screen.findByRole('button', { name: 'Anular compra' })
     await usuario.click(screen.getByRole('button', { name: 'Anular compra' }))
-    await usuario.click(screen.getByLabelText(/Confirmo que quiero anular esta compra/))
 
-    const botonAnularFinal = screen.getByRole('button', { name: 'Anular' })
+    const botonAnularFinal = botonConfirmarAnular()
     expect(botonAnularFinal).toBeEnabled()
 
     await screen.findByLabelText('Lista de precios')
