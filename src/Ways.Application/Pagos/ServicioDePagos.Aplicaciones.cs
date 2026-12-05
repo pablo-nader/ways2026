@@ -109,9 +109,10 @@ public partial class ServicioDePagos
     /// existía, el pago), dentro de su transacción y sin comitear. Las comparten <see cref="AplicarAsync"/> y el alta de
     /// administración con aplicaciones: un solo camino para el tope del disponible, el saldo de cada compra, el proveedor y la
     /// empresa. Lo aplicado y lo pagado se leen acá, después de los locks. Si el pago no tiene proveedor, lo adopta.
-    /// <paramref name="absorbeRedondeo"/> (el alta): lo pedido de más que el saldo de una compra, si entra en la tolerancia
-    /// <c>tolerancia_redondeo_pago_proveedor</c>, se aplica solo hasta el saldo y el resto se absorbe como redondeo del lado del
-    /// pago, igual que <see cref="ActualizarAplicacionAsync"/>; pasada la tolerancia, o sin saldo, es <c>409 aplicacion_excede_saldo</c>.
+    /// <paramref name="absorbeRedondeo"/> (el alta): lo pedido de más que el saldo de una compra se aplica solo hasta el saldo y el
+    /// resto se absorbe como redondeo del lado del pago, igual que <see cref="ActualizarAplicacionAsync"/>, mientras el total
+    /// absorbido por el pago (todas las compras del pedido, sumadas) entre en la tolerancia
+    /// <c>tolerancia_redondeo_pago_proveedor</c>; pasada la tolerancia, o sin saldo, es <c>409 aplicacion_excede_saldo</c>.
     /// Sin él (<see cref="AplicarAsync"/>) el saldo es un tope estricto.
     /// </summary>
     private async Task AplicarSobreComprasBloqueadasAsync(
@@ -144,6 +145,7 @@ public partial class ServicioDePagos
 
         var pagado = await LectorDePagadoPorCompra.LeerAsync(db, compras.Keys.ToList(), ct);
         var absorbidoPorCompra = new Dictionary<int, decimal>();
+        var absorbidoEnElPago = redondeoDelPago;
         foreach (var pedida in pedidas)
         {
             var compra = compras[pedida.IdComprobanteCompra];
@@ -155,8 +157,9 @@ public partial class ServicioDePagos
             }
 
             var excedente = pedida.Importe - saldo;
+            // La tolerancia es por pago: cuenta lo absorbido en todas las compras del pedido (y lo que el pago ya tenía).
             var enTolerancia = absorbeRedondeo && saldo > 0m && ReglaDeRedondeoDePago.EstaEnTolerancia(
-                excedente,
+                absorbidoEnElPago + excedente,
                 await RedondeoDeProveedor.ResolverToleranciaAsync(db, pago.IdEmpresa, compra.IdPuntoVenta, ct));
             if (!enTolerancia)
             {
@@ -164,6 +167,7 @@ public partial class ServicioDePagos
                     "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
             }
 
+            absorbidoEnElPago += excedente;
             absorbidoPorCompra[pedida.IdComprobanteCompra] = excedente;
         }
 
@@ -330,9 +334,10 @@ public partial class ServicioDePagos
     /// <summary>
     /// Cambia el importe de una aplicación viva de un pago a una compra (importe nuevo, no delta). Subir toma del sin aplicar del
     /// pago: la diferencia no puede superar su disponible (<c>409 aplicacion_excede_disponible</c>). La compra tiene un tope duro
-    /// en su total (un trigger lo sostiene): lo que se pide por encima del lugar que le queda, si entra en la tolerancia
-    /// <c>tolerancia_redondeo_pago_proveedor</c>, se aplica solo hasta el lugar y el resto se absorbe como redondeo del lado del
-    /// pago (el mismo mecanismo de <c>cerrarEnCero</c>); pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Bajar devuelve la
+    /// en su total (un trigger lo sostiene): lo que se pide por encima del lugar que le queda se aplica solo hasta el lugar y el
+    /// resto se absorbe como redondeo del lado del pago (el mismo mecanismo de <c>cerrarEnCero</c>) si, sumado al redondeo que el
+    /// pago ya absorbió, entra en la tolerancia <c>tolerancia_redondeo_pago_proveedor</c> (por pago); pasada la tolerancia es
+    /// <c>409 aplicacion_excede_saldo</c>. Bajar devuelve la
     /// diferencia al sin aplicar del pago y al saldo de la compra, y revierte los redondeos vigentes del pago y de la compra, igual
     /// que <see cref="DesaplicarAsync"/>. Un pago de periodo conciliado es <c>409 periodo_conciliado</c> y uno nacido de un pago de
     /// personal es <c>409 gasto_de_pago_de_personal</c> (esta guarda es defensiva: un pago de personal no tiene aplicaciones, así que
@@ -430,7 +435,8 @@ public partial class ServicioDePagos
             var lugar = Math.Max(importeActual, compra.Total - (pagado - importeActual));
             importeAplicado = Math.Min(importeNuevo, lugar);
             absorbido = importeNuevo - importeAplicado;
-            if (absorbido > 0m && !ReglaDeRedondeoDePago.EstaEnTolerancia(absorbido, tolerancia))
+            // La tolerancia es por pago: cuenta el redondeo que el pago ya absorbió más este exceso.
+            if (absorbido > 0m && !ReglaDeRedondeoDePago.EstaEnTolerancia(redondeoDelPago + absorbido, tolerancia))
             {
                 throw new ErrorDominio(
                     "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);

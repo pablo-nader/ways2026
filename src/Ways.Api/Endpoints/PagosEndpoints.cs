@@ -79,7 +79,7 @@ public static class PagosEndpoints
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary(
             "Cambia el importe de una aplicación de un pago a una compra: sube con lo que le sobra al pago o baja devolviéndolo. " +
-            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si entra en la tolerancia. " +
+            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si, sumado a lo que el pago ya absorbió, entra en la tolerancia (por pago). " +
             "Un pedido sin cambios en un pago conciliado también responde 409 periodo_conciliado.");
 
         grupo.MapDelete("/{id:int}/aplicaciones/{idAplicacion:int}", async (
@@ -157,7 +157,7 @@ public static class PagosEndpoints
         .WithSummary(
             "Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería. Con aplicaciones " +
             "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar. Lo pedido de más " +
-            "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si entra en la tolerancia " +
+            "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si lo absorbido en total entra en la tolerancia (por pago) " +
             "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo.");
 
         administracion.MapPut("/{id:int}", async (

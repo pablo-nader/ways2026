@@ -279,7 +279,7 @@ public sealed record SolicitudDePagoConLineas(
 /// aplicaciones_requieren_proveedor</c>) y no se combinan con <see cref="IdComprobanteCompra"/> (<c>400
 /// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las reglas de
 /// <c>POST /api/pagos/{id}/aplicaciones</c>, salvo que lo que excede el saldo de una compra se absorbe como redondeo si
-/// entra en la tolerancia de esa compra (se evalúa compra por compra), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
+/// entra en la tolerancia (es por pago: lo absorbido en todas las compras juntas no puede superarla), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,
     int IdEmpresa,

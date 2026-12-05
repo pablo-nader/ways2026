@@ -141,7 +141,8 @@ public partial class ServicioDePagos(
     /// <c>POST /api/pagos/{id}/aplicaciones</c> (de 1 a 20, sin repetidas, importes positivos de hasta dos decimales). A
     /// diferencia de ese endpoint, el alta admite aplicar de más que el saldo de una compra dentro de la tolerancia de redondeo:
     /// se aplica hasta el saldo y el resto se absorbe como redondeo del lado del pago (igual que
-    /// <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>); pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>.</summary>
+    /// <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>). La tolerancia es por pago: lo absorbido en todas las compras del
+    /// pedido, sumado, no puede superarla; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>.</summary>
     private static IReadOnlyList<AplicacionSolicitada> ExigirAplicacionesDelAlta(ComandoDePagoDeAdministracion solicitud)
     {
         if (solicitud.Aplicaciones is null || solicitud.Aplicaciones.Count == 0)

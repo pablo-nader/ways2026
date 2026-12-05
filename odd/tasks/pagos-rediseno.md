@@ -55,3 +55,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   aplicaciones, redondeo, administración, personal, conciliación y `SuperficieDeAutorizacion`). Mutaciones probadas: sin el lock del pago el
   test de concurrencia se pone rojo (el backstop de la base responde `aplicacion_excede_pago`), sin la guarda de conciliación y con la
   tolerancia anulada fallan los tests de periodo conciliado y de límite exacto de 500 (revertidas).
+- Regla del dueño (tolerancia por PAGO, no por compra): en el alta, lo absorbido sumado en todas las compras del pedido no puede superar la
+  tolerancia (exacto 500 entra, +0,01 da 409 `aplicacion_excede_saldo`); en el PUT cuenta el redondeo que el pago ya absorbió más el exceso
+  nuevo. `POST /{id}/aplicaciones` sigue estricto. Tests nuevos: 2 en `PagosAplicacionesRedisenoTests` (31 en la clase); mutación (tolerancia
+  por compra) los pone en rojo. Integración de pagos 114 correctas, Ways.Application.Tests 1761.

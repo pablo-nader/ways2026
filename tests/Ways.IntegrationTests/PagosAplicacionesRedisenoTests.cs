@@ -409,6 +409,40 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
     }
 
     [Fact]
+    public async Task LaToleranciaDelAltaEsPorPagoYSumaLoAbsorbidoEnTodasLasCompras()
+    {
+        var ctx = await PrepararAsync(nameof(LaToleranciaDelAltaEsPorPagoYSumaLoAbsorbidoEnTodasLasCompras));
+        var primera = await CrearCompraAsync(ctx, 1000m);
+        var segunda = await CrearCompraAsync(ctx, 1000m);
+        var pagosAntes = await CantidadDePagosAsync(ctx);
+
+        var sobreLaTolerancia = await AltaAsync(ctx, SolicitudDeAlta(
+            ctx, 5000m, [new AplicacionSolicitada(primera.Id, 1300m), new AplicacionSolicitada(segunda.Id, 1300m)]));
+        var unCentavoMas = await AltaAsync(ctx, SolicitudDeAlta(
+            ctx, 5000m, [new AplicacionSolicitada(primera.Id, 1250m), new AplicacionSolicitada(segunda.Id, 1250.01m)]));
+
+        Assert.Equal(HttpStatusCode.Conflict, sobreLaTolerancia.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(sobreLaTolerancia));
+        Assert.Equal(HttpStatusCode.Conflict, unCentavoMas.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(unCentavoMas));
+        Assert.Equal(pagosAntes, await CantidadDePagosAsync(ctx));
+
+        var enElLimite = await AltaOkAsync(ctx, SolicitudDeAlta(
+            ctx, 5000m, [new AplicacionSolicitada(primera.Id, 1250m), new AplicacionSolicitada(segunda.Id, 1250m)]));
+
+        Assert.Equal(500m, enElLimite.RedondeoAbsorbido);
+        Assert.Equal([1000m, 1000m], enElLimite.Aplicaciones!.Select(a => a.Importe).ToArray());
+        Assert.Equal(5000m - 2000m - 500m, enElLimite.Disponible);
+        Assert.Equal(0m, (await LeerCompraAsync(ctx, primera.Id)).SaldoPendiente);
+        Assert.Equal(0m, (await LeerCompraAsync(ctx, segunda.Id)).SaldoPendiente);
+        await using var db = Db(ctx);
+        var redondeos = await db.MovimientosCuentaCorrienteProveedor
+            .Where(m => m.Tipo == TipoMovimientoCcProveedor.Redondeo && m.IdPago == enElLimite.Id)
+            .ToListAsync();
+        Assert.Equal([250m, 250m], redondeos.Select(r => r.Importe).ToArray());
+    }
+
+    [Fact]
     public async Task UnaCompraDeOtraEmpresaEnElAltaEsCompraDeOtraEmpresaYNoDejaElPago()
     {
         var ctx = await PrepararAsync(nameof(UnaCompraDeOtraEmpresaEnElAltaEsCompraDeOtraEmpresaYNoDejaElPago));
@@ -613,6 +647,29 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
         var enElLimite = await ActualizarOkAsync(ctx, pago.Id, idAplicacion, 1500m);
         Assert.Equal((1000m, 500m), (enElLimite.Importe, enElLimite.RedondeoAbsorbido));
         Assert.Equal(3500m, enElLimite.Pago.Disponible);
+    }
+
+    [Fact]
+    public async Task LaToleranciaDelCambioDeImporteCuentaElRedondeoQueElPagoYaAbsorbio()
+    {
+        var ctx = await PrepararAsync(nameof(LaToleranciaDelCambioDeImporteCuentaElRedondeoQueElPagoYaAbsorbio));
+        var primera = await CrearCompraAsync(ctx, 1000m);
+        var segunda = await CrearCompraAsync(ctx, 1000m);
+        var pago = await AltaOkAsync(ctx, SolicitudDeAlta(
+            ctx, 5000m, [new AplicacionSolicitada(primera.Id, 1000m), new AplicacionSolicitada(segunda.Id, 1000m)]));
+        var idPrimera = pago.Aplicaciones!.Single(a => a.IdComprobanteCompra == primera.Id).IdAplicacion;
+        var idSegunda = pago.Aplicaciones!.Single(a => a.IdComprobanteCompra == segunda.Id).IdAplicacion;
+        var primerExceso = await ActualizarOkAsync(ctx, pago.Id, idPrimera, 1300m);
+        Assert.Equal(300m, primerExceso.RedondeoAbsorbido);
+
+        var cruzaLaTolerancia = await ActualizarAsync(ctx, pago.Id, idSegunda, 1300m);
+
+        Assert.Equal(HttpStatusCode.Conflict, cruzaLaTolerancia.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoDeErrorAsync(cruzaLaTolerancia));
+        Assert.Equal(1000m, (await LeerCompraAsync(ctx, segunda.Id)).Pagado);
+
+        var enElLimite = await ActualizarOkAsync(ctx, pago.Id, idSegunda, 1200m);
+        Assert.Equal(200m, enElLimite.RedondeoAbsorbido);
     }
 
     [Fact]
