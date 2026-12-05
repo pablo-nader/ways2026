@@ -154,6 +154,122 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         Assert.True(respuesta.IsSuccessStatusCode, await respuesta.Content.ReadAsStringAsync());
     }
 
+    private static async Task<PagoRegistrado> AltaDePagoAAplicarAsync(Contexto ctx, decimal importe)
+    {
+        var solicitud = PagoDeUnMedio.Administracion(
+            Ayer(), ctx.IdEmpresa, ctx.IdPuntoVenta, CategoriaPago.Proveedor, ctx.IdProveedor, null,
+            "Pago a cuenta", null, ctx.IdEfectivo, null, importe, null);
+        var respuesta = await ctx.Admin.PostAsJsonAsync("/api/pagos/administracion", solicitud);
+        return await LeerAsync<PagoRegistrado>(respuesta, HttpStatusCode.Created);
+    }
+
+    private static async Task<HttpResponseMessage> PagarSoloConAplicacionesAsync(
+        Contexto ctx, int idCompra, bool cerrarEnCero, params (int IdPago, decimal Importe)[] aplicaciones) =>
+        await ctx.Admin.PostAsJsonAsync(
+            $"/api/pagos/de-compra/{idCompra}",
+            new SolicitudDePagoDeCompraConLineas(
+                Ayer(), null, null, aplicaciones.Select(a => new AplicacionDePagoExistente(a.IdPago, a.Importe)).ToList(),
+                cerrarEnCero));
+
+    // ---- aplicar pagos existentes por encima del saldo, dentro de la tolerancia ---------------------------------
+
+    [Fact]
+    public async Task AplicarUnPagoExistenteQueSePasaDelSaldoDentroDeLaToleranciaCerrandoEnCeroAbsorbeElExceso()
+    {
+        var ctx = await PrepararAsync(nameof(AplicarUnPagoExistenteQueSePasaDelSaldoDentroDeLaToleranciaCerrandoEnCeroAbsorbeElExceso));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, total + 500m);
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (pago.Id, total + 500m)), HttpStatusCode.OK);
+
+        Assert.Null(resultado.Pago);
+        Assert.Equal(-500m, resultado.Redondeo);
+        Assert.Equal(total, resultado.Pagado);
+        Assert.Equal(0m, resultado.SaldoPendiente);
+        Assert.Equal(total, Assert.Single(resultado.Aplicaciones).Importe);
+        Assert.Equal(0m, await DisponibleAsync(ctx, pago.Id));
+        Assert.Equal(0m, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(0m, await SaldoDelProveedorAsync(ctx));
+        var redondeo = Assert.Single(await RedondeosAsync(ctx));
+        Assert.Equal((500m, (int?)null, (int?)pago.Id), (redondeo.Importe, redondeo.IdComprobanteCompra, redondeo.IdPago));
+    }
+
+    [Fact]
+    public async Task ElExcesoDeAplicacionesSeTomaDelUltimoPagoYElOtroQuedaCompleto()
+    {
+        var ctx = await PrepararAsync(nameof(ElExcesoDeAplicacionesSeTomaDelUltimoPagoYElOtroQuedaCompleto));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var primero = await AltaDePagoAAplicarAsync(ctx, 600m);
+        var segundo = await AltaDePagoAAplicarAsync(ctx, total - 300m);
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (primero.Id, 600m), (segundo.Id, total - 300m)),
+            HttpStatusCode.OK);
+
+        Assert.Equal(0m, resultado.SaldoPendiente);
+        Assert.Equal(-300m, resultado.Redondeo);
+        Assert.Equal(600m, resultado.Aplicaciones.Single(a => a.IdPago == primero.Id).Importe);
+        Assert.Equal(total - 600m, resultado.Aplicaciones.Single(a => a.IdPago == segundo.Id).Importe);
+        Assert.Equal(0m, await DisponibleAsync(ctx, primero.Id));
+        Assert.Equal(0m, await DisponibleAsync(ctx, segundo.Id));
+    }
+
+    [Theory]
+    [InlineData("500.00", true)]
+    [InlineData("500.01", false)]
+    public async Task ElExcesoDeAplicacionesAdmiteLaToleranciaExactaYRechazaUnCentavoMas(string exceso, bool aceptado)
+    {
+        var ctx = await PrepararAsync(nameof(ElExcesoDeAplicacionesAdmiteLaToleranciaExactaYRechazaUnCentavoMas) + exceso.Replace(".", ""));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var importe = total + decimal.Parse(exceso, System.Globalization.CultureInfo.InvariantCulture);
+        var pago = await AltaDePagoAAplicarAsync(ctx, importe);
+
+        var respuesta = await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (pago.Id, importe));
+
+        if (aceptado)
+        {
+            Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoAsync(respuesta));
+        Assert.Equal(total, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(importe, await DisponibleAsync(ctx, pago.Id));
+        Assert.Empty(await RedondeosAsync(ctx));
+    }
+
+    [Fact]
+    public async Task ElExcesoDeAplicacionesSinCerrarEnCeroSigueSiendoConflicto()
+    {
+        var ctx = await PrepararAsync(nameof(ElExcesoDeAplicacionesSinCerrarEnCeroSigueSiendoConflicto));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, total + 1m);
+
+        var respuesta = await PagarSoloConAplicacionesAsync(ctx, idCompra, false, (pago.Id, total + 1m));
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("aplicacion_excede_saldo", await CodigoAsync(respuesta));
+        Assert.Empty(await RedondeosAsync(ctx));
+    }
+
+    [Fact]
+    public async Task PagarSoloConUnaAplicacionParcialSinLineasEsValidoYUnPedidoVacioEsBadRequest()
+    {
+        var ctx = await PrepararAsync(nameof(PagarSoloConUnaAplicacionParcialSinLineasEsValidoYUnPedidoVacioEsBadRequest));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, 400m);
+
+        var parcial = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, false, (pago.Id, 400m)), HttpStatusCode.OK);
+        var vacio = await PagarSoloConAplicacionesAsync(ctx, idCompra, false);
+
+        Assert.Equal((400m, total - 400m), (parcial.Pagado, parcial.SaldoPendiente));
+        Assert.Equal(HttpStatusCode.BadRequest, vacio.StatusCode);
+        Assert.Equal("pago_sin_lineas", await CodigoAsync(vacio));
+    }
+
     // ---- cerrarEnCero al pagar ---------------------------------------------------------------------------------
 
     [Fact]

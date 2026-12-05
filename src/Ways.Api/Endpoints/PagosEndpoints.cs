@@ -97,6 +97,11 @@ public static class PagosEndpoints
             servicio.ListarPagosAplicablesDeLaCompraAsync(id, ct))
         .WithSummary("Pagos con disponible que se pueden aplicar a la compra (de su proveedor, o sin proveedor).");
 
+        comprasAplicables.MapGet("/{id:int}/pagos", (ServicioDePagos servicio, int id, CancellationToken ct) =>
+            servicio.ListarPagosAplicadosDeLaCompraAsync(id, ct))
+        .WithSummary(
+            "Pagos aplicados a la compra (con medios, origen y si están conciliados), con su total, pagado y saldo pendiente.");
+
         var proveedoresDisponibles = app.MapGroup("/api/proveedores")
             .WithTags("Pagos")
             .RequireAuthorization(Politicas.GestionDeCatalogo);

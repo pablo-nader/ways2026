@@ -9,6 +9,7 @@ using Ways.Application.Organizacion;
 using Ways.Application.Pagos;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
+using Ways.Domain.Caja;
 using Ways.Domain.Catalogos;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Organizacion;
@@ -618,5 +619,98 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.Forbidden, deCompra.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, deProveedor.StatusCode);
         Assert.Equal(10m, (await LeerPagoAsync(ctx, pago.Id)).Aplicado);
+    }
+
+    // ---- pagos aplicados a una compra y desaplicar con conciliación (rediseño de Compras, S2) --------------------
+
+    private static async Task<PagosAplicadosALaCompra> LeerPagosDeLaCompraAsync(Contexto ctx, int idCompra) =>
+        (await ctx.Admin.GetFromJsonAsync<PagosAplicadosALaCompra>($"/api/compras/{idCompra}/pagos", OpcionesJson))!;
+
+    private async Task ConciliarHastaMananaAsync(Contexto ctx)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        db.ConciliacionesTesoreria.Add(new ConciliacionTesoreria
+        {
+            IdTenant = ctx.IdTenant, IdEmpresa = ctx.IdEmpresa, Hasta = DateTimeOffset.UtcNow.AddDays(1),
+            IdUsuario = idAdmin, CreadoEl = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task LosPagosDeUnaCompraListanMediosOrigenImporteYElEstadoDeLaCompra()
+    {
+        var ctx = await PrepararAsync(nameof(LosPagosDeUnaCompraListanMediosOrigenImporteYElEstadoDeLaCompra));
+        var compra = await CrearCompraAsync(ctx);
+        var directo = await AltaAdminAsync(ctx, 300m, compra.Id);
+        var acuenta = await AltaAdminAsync(ctx, 200m);
+        await AplicarOkAsync(ctx, acuenta.Id, (compra.Id, 150m));
+
+        var lista = await LeerPagosDeLaCompraAsync(ctx, compra.Id);
+
+        Assert.Equal(compra.Total, lista.Total);
+        Assert.Equal(450m, lista.Pagado);
+        Assert.Equal(compra.Total - 450m, lista.SaldoPendiente);
+        Assert.Equal(2, lista.Pagos.Count);
+        var deLaCompra = lista.Pagos.Single(p => p.IdPago == directo.Id);
+        Assert.Equal(("Tesorería", 300m, false), (deLaCompra.Origen, deLaCompra.ImporteAplicado, deLaCompra.Conciliado));
+        Assert.Equal("Pago de prueba", deLaCompra.Concepto);
+        Assert.Single(deLaCompra.Medios);
+        var aCuenta = lista.Pagos.Single(p => p.IdPago == acuenta.Id);
+        Assert.Equal(("Pago a cuenta", 150m, false), (aCuenta.Origen, aCuenta.ImporteAplicado, aCuenta.Conciliado));
+        Assert.All(lista.Pagos, p => Assert.True(p.IdAplicacion > 0));
+    }
+
+    [Fact]
+    public async Task UnPagoDeUnaTesoreriaConciliadaSeListaComoConciliadoYNoSeDesaplica()
+    {
+        var ctx = await PrepararAsync(nameof(UnPagoDeUnaTesoreriaConciliadaSeListaComoConciliadoYNoSeDesaplica));
+        var compra = await CrearCompraAsync(ctx);
+        var pago = await AltaAdminAsync(ctx, 300m, compra.Id);
+        var fila = Assert.Single((await LeerPagosDeLaCompraAsync(ctx, compra.Id)).Pagos);
+        await ConciliarHastaMananaAsync(ctx);
+
+        Assert.True(Assert.Single((await LeerPagosDeLaCompraAsync(ctx, compra.Id)).Pagos).Conciliado);
+        var respuesta = await ctx.Admin.DeleteAsync($"/api/pagos/{pago.Id}/aplicaciones/{fila.IdAplicacion}");
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("periodo_conciliado", await CodigoDeErrorAsync(respuesta));
+        Assert.Equal(300m, (await LeerCompraAsync(ctx, compra.Id)).Pagado);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(0, await db.Auditoria.CountAsync(a => a.Accion == "pago.desaplicacion" && a.IdEntidad == pago.Id));
+    }
+
+    [Fact]
+    public async Task DesaplicarDesdeLaCompraConservaElPagoComoCreditoDelProveedorYLoSacaDeLaLista()
+    {
+        var ctx = await PrepararAsync(nameof(DesaplicarDesdeLaCompraConservaElPagoComoCreditoDelProveedorYLoSacaDeLaLista));
+        var compra = await CrearCompraAsync(ctx);
+        var pago = await AltaAdminAsync(ctx, 300m, compra.Id);
+        var fila = Assert.Single((await LeerPagosDeLaCompraAsync(ctx, compra.Id)).Pagos);
+
+        var respuesta = await ctx.Admin.DeleteAsync($"/api/pagos/{fila.IdPago}/aplicaciones/{fila.IdAplicacion}");
+
+        Assert.Equal(HttpStatusCode.NoContent, respuesta.StatusCode);
+        var lista = await LeerPagosDeLaCompraAsync(ctx, compra.Id);
+        Assert.Empty(lista.Pagos);
+        Assert.Equal(compra.Total, lista.SaldoPendiente);
+        Assert.Equal(300m, (await LeerPagoAsync(ctx, pago.Id)).Disponible);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(1, await db.Pagos.CountAsync(p => p.Id == pago.Id));
+    }
+
+    [Fact]
+    public async Task LosPagosDeUnaCompraInexistenteOAjenaSon404YUnVendedorEsRechazado()
+    {
+        var ctx = await PrepararAsync(nameof(LosPagosDeUnaCompraInexistenteOAjenaSon404YUnVendedorEsRechazado));
+        var otro = await PrepararAsync(nameof(LosPagosDeUnaCompraInexistenteOAjenaSon404YUnVendedorEsRechazado) + "Otro");
+        var compraAjena = await CrearCompraAsync(otro);
+        var compra = await CrearCompraAsync(ctx);
+        var vendedor = await CrearVendedorAsync(ctx);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await ctx.Admin.GetAsync("/api/compras/999999/pagos")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ctx.Admin.GetAsync($"/api/compras/{compraAjena.Id}/pagos")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await vendedor.GetAsync($"/api/compras/{compra.Id}/pagos")).StatusCode);
     }
 }
