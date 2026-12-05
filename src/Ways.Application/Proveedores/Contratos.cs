@@ -19,7 +19,14 @@ public record ProveedorListado(
     int? IdEmpresa,
     bool PercibeIibb,
     bool PercibeIva,
-    bool PreciosIncluyenIva);
+    bool PreciosIncluyenIva,
+    decimal Saldo);
+
+/// <summary>Página de <c>GET /api/proveedores</c>. Los totales cubren todas las filas filtradas, no solo la
+/// página: <see cref="TotalDebo"/> suma los saldos positivos y <see cref="TotalAFavor"/> la magnitud de los
+/// negativos (siempre &gt;= 0).</summary>
+public sealed record PaginaDeProveedores(
+    IReadOnlyList<ProveedorListado> Items, int Total, int Pagina, int Tamanio, decimal TotalDebo, decimal TotalAFavor);
 
 /// <summary><see cref="Cuit"/> es único por tenant cuando se lo provee (spec: cuit Uniqueness
 /// Is Scoped Per Tenant) — <c>NULL</c> permitido y nunca comparado contra otra fila.
