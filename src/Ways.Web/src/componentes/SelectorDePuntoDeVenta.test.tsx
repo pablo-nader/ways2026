@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SelectorDePuntoDeVenta } from './SelectorDePuntoDeVenta'
@@ -114,6 +114,17 @@ describe('SelectorDePuntoDeVenta', () => {
 
     expect(screen.queryByRole('option')).not.toBeInTheDocument()
     expect(pastilla()).toHaveFocus()
+  })
+
+  it('al pasar el foco fuera del selector la lista se cierra', async () => {
+    const usuario = userEvent.setup()
+    montar()
+
+    await usuario.click(pastilla())
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    act(() => screen.getByRole('button', { name: 'afuera' }).focus())
+
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })
 
   it('las flechas recorren las opciones y Enter elige la enfocada', async () => {

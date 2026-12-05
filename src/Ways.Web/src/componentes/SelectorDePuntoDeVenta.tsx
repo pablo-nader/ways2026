@@ -90,7 +90,15 @@ export function SelectorDePuntoDeVenta({ puntoVenta, puntosVenta, alElegir }: Pr
   }
 
   return (
-    <div ref={raizRef} className="ws-pv" onKeyDown={alTeclear}>
+    <div
+      ref={raizRef}
+      className="ws-pv"
+      onKeyDown={alTeclear}
+      onBlur={(evento) => {
+        const destino = evento.relatedTarget
+        if (destino instanceof Node && !raizRef.current?.contains(destino)) setAbierto(false)
+      }}
+    >
       <button
         ref={botonRef}
         type="button"

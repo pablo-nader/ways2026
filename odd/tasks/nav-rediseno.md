@@ -13,7 +13,7 @@ Alcance: solo web back-office. El shell del POS (`pos/ShellPos.tsx`, `CabeceraPo
 ## Slices (stacked-to-main)
 - [x] S1 Backend autoservicio: GET/PUT /api/auth/perfil (usuario, mail), POST /api/auth/cambiar-password; unicidad (usuario por tenant, mail global), bloqueo por intentos fallidos al fallar la contraseña actual; unit + integración.
 - [x] S2 Menú reestructurado + home (Tablero para Supervisor/Admin, Vendedor → Vender) + docs/01 en pausa + barra full-width.
-- [ ] S3 Selector de PV (píldora + dropdown + toast), sin pantalla intermedia; default al entrar (último usado válido, si no el primero); retirar `/punto-de-venta` del flujo.
+- [x] S3 Selector de PV (píldora + dropdown + toast), sin pantalla intermedia; default al entrar (último usado válido, si no el primero); retirar `/punto-de-venta` del flujo.
 - [ ] S4 Menú de usuario + modales Mi perfil y Cambiar contraseña + Tema segmentado.
 
 ## Evidencia
@@ -26,3 +26,8 @@ Alcance: solo web back-office. El shell del POS (`pos/ShellPos.tsx`, `CabeceraPo
 - Tests: tsc limpio; vitest completo 350 archivos / 10988 tests OK. Sin verificación visual en navegador (falta backend local).
 - Medios de pago vive en Administración › Configuración (excluido de Mercadería); docs/01 no tenía secciones de esas funciones: se agregó la nota 'Funciones en pausa'.
 - judgment-day: JUDGMENT: APPROVED (0 CRITICAL). Corregido el desborde del dropdown de 3 columnas anclando el último menú a la derecha (>=992px). Info: tests de columnasDe sin límites 8/9 ni >4 secciones; ramas 'enlace' de primer nivel ahora muertas pero genéricas; orden Áreas/Marcas/Grupos sigue al registro de descriptores.
+
+### S3 (rama pnader/nav-s3-pv, apilada sobre S2)
+- Tests: tsc limpio; suite web completa 10983/10984 (falló GrillaDeItemsDeCompra, pasa sola 134/134: flakiness conocida de la suite). Sin verificación visual en navegador.
+- Se eliminaron /punto-de-venta, CambiarPuntoDeVenta y ElegirPuntoDeVenta (nadie más los usaba). El POS usa ProveedorDePuntoVentaFijo: sin cambios.
+- judgment-day: JUDGMENT: APPROVED (0 CRITICAL). Corregido: el listbox se cierra al sacar el foco fuera. Info/seguimientos: el toast no confirma que elegir haya aplicado (elegir devuelve void); recargar con el PV activo dado de baja cae al primero sin aviso; foco roving/ArrowDown en la pastilla; el 'primero' es el orden de la API y el color sigue el orden por id; páginas que solo reaccionan a puntoVenta?.id conservan estado viejo (VentasDelTurno, CierresDeCaja, probablemente solo POS).
