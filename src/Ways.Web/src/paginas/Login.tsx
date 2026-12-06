@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { FondoCircuito } from '../componentes/FondoCircuito'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../auth/useAuth'
@@ -96,6 +97,7 @@ export function Login() {
 
   return (
     <div className="login position-relative d-flex align-items-center justify-content-center min-vh-100">
+      <FondoCircuito />
       <div className="position-absolute top-0 end-0 m-3">
         <BotonDeTema />
       </div>

@@ -6,6 +6,7 @@ import { useAuth } from '../auth/useAuth'
 import { ProveedorDeBorradoresDeTicket } from '../pos/BorradorDeTicketContext'
 import { colorDePuntoVenta } from '../puntoVenta/colorDePuntoVenta'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
+import { FondoCircuito } from './FondoCircuito'
 import { MenuDeUsuario } from './MenuDeUsuario'
 import { MenuDesplegable } from './MenuDesplegable'
 import { SelectorDePuntoDeVenta } from './SelectorDePuntoDeVenta'
@@ -62,7 +63,8 @@ export function Layout() {
   const menu = usuario ? construirMenu(usuario) : []
 
   return (
-    <div id="wrap">
+    <div id="wrap" className="con-fondo">
+      <FondoCircuito intensidad={0.6} />
       <div id="top">
         <nav className={`ways-nav ${colorDePuntoVenta(puntoVenta, puntosVenta)}`} />
 
