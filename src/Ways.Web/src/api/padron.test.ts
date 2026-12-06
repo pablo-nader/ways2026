@@ -94,7 +94,7 @@ describe('las claves que acepta el servidor', () => {
 
   it('proveedores', () => {
     expect([...COLUMNAS_ORDENABLES_DE_PROVEEDORES].sort()).toEqual(
-      ['cuit', 'email', 'estado', 'margen', 'razonSocial', 'saldo', 'telefono'],
+      ['cuit', 'email', 'estado', 'margen', 'pedido', 'razonSocial', 'saldo', 'telefono'],
     )
     expect(esColumnaOrdenableDeProveedores('razonSocial')).toBe(true)
     expect(esColumnaOrdenableDeProveedores('Margen')).toBe(false)
