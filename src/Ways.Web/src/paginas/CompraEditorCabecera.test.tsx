@@ -52,6 +52,20 @@ const usuarioAdmin: UsuarioAutenticado = {
   idTenant: 1,
 }
 
+vi.mock('../componentes/ModalDePagoDeCompra', () => ({
+  ModalDePagoDeCompra: (props: { saldoPendiente: number; onCerrar: () => void; onPagado: (r: unknown) => void }) => (
+    <div role="dialog" aria-label="Pagar compra">
+      <span>{`Saldo a pagar ${props.saldoPendiente}`}</span>
+      <button type="button" onClick={() => props.onPagado({ pago: null, pagado: 1000, saldoPendiente: 210, aplicaciones: [], disponibleDelPago: null })}>
+        Pago simulado
+      </button>
+      <button type="button" onClick={props.onCerrar}>
+        Cerrar pago simulado
+      </button>
+    </div>
+  ),
+}))
+
 vi.mock('../auth/useAuth', () => ({
   useAuth: () => ({ usuario: usuarioAdmin, cargando: false, iniciarSesion: vi.fn(), cerrarSesion: vi.fn() }),
 }))
@@ -290,17 +304,17 @@ describe('CompraEditor — encabezado de una compra nueva', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('un borrador con fecha futura no se guarda: lo dice y no llama a la API', async () => {
+  it('un borrador cargado con fecha futura se guarda sin tocarla', async () => {
     rutasPropias = (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraDetalle({ fechaComprobante: '2999-01-01' })) : undefined)
+    apiPutMock.mockResolvedValue(compraDetalle({ fechaComprobante: '2999-01-01' }))
     mockearReferencia()
     const usuario = userEvent.setup()
 
     renderEditor('/compras/1')
     await screen.findByDisplayValue('00012345')
     await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-
-    expect(await screen.findByText('La fecha del comprobante no puede ser futura.')).toBeInTheDocument()
-    expect(apiPutMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('La fecha del comprobante no puede ser futura.')).not.toBeInTheDocument()
   })
 
   it('no tiene la leyenda explicativa bajo el encabezado', async () => {
@@ -375,6 +389,81 @@ describe('CompraEditor — proveedores', () => {
 
     expect(await screen.findByText(/No se pudieron cargar los proveedores\./)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+  })
+})
+
+describe('CompraEditor — proveedores y empresa del punto de venta', () => {
+  function porEmpresa(ruta: string) {
+    const respuesta = (items: Opcion[]) =>
+      Promise.resolve({ items, alicuotaPercepcionIvaDeLaEmpresa: null, alicuotaPercepcionIibbDeLaEmpresa: null })
+    if (ruta === '/proveedores/opciones-de-compra?idEmpresa=1') return respuesta([opcion()])
+    if (ruta === '/proveedores/opciones-de-compra?idEmpresa=2') return respuesta([opcion({ id: 2, etiqueta: 'Proveedor Dos' })])
+    return undefined
+  }
+
+  it('al pasar a un punto de venta de otra empresa se quita el proveedor que su lista no ofrece', async () => {
+    puntosVenta = [puntoVenta(2, 'Casa Central', 1), puntoVenta(3, 'Sucursal Norte', 2)]
+    rutasPropias = porEmpresa
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderEditor('/compras/nueva', 2)
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+
+    await usuario.selectOptions(screen.getByLabelText('Punto de venta'), '3')
+    await screen.findByRole('option', { name: 'Proveedor Dos' })
+
+    expect(screen.queryByRole('option', { name: 'Proveedor Uno' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+  })
+
+  it('al pasar a otra empresa conserva el proveedor que la lista nueva también ofrece', async () => {
+    puntosVenta = [puntoVenta(2, 'Casa Central', 1), puntoVenta(3, 'Sucursal Norte', 2)]
+    rutasPropias = (ruta) =>
+      ruta === '/proveedores/opciones-de-compra?idEmpresa=2'
+        ? Promise.resolve({ items: [opcion(), opcion({ id: 2, etiqueta: 'Proveedor Dos' })], alicuotaPercepcionIvaDeLaEmpresa: null, alicuotaPercepcionIibbDeLaEmpresa: null })
+        : porEmpresa(ruta)
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderEditor('/compras/nueva', 2)
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await usuario.selectOptions(screen.getByLabelText('Punto de venta'), '3')
+    await screen.findByRole('option', { name: 'Proveedor Dos' })
+
+    expect(screen.getByLabelText('Proveedor')).toHaveValue('1')
+  })
+
+  it('con varias empresas y sin punto de venta el selector dice qué falta', async () => {
+    puntosVenta = [puntoVenta(2, 'Casa Central', 1), puntoVenta(3, 'Sucursal Norte', 2)]
+    mockearReferencia()
+
+    renderEditor('/compras/nueva')
+    await screen.findByRole('option', { name: 'Sucursal Norte' })
+
+    expect(within(screen.getByLabelText('Proveedor')).getByRole('option', { name: 'Elegí un punto de venta' })).toBeInTheDocument()
+  })
+
+  it('si la lista de proveedores falla se puede reintentar sin recargar la pantalla', async () => {
+    mockearReferencia()
+    const base = apiGetMock.getMockImplementation()!
+    let fallar = true
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta.startsWith('/proveedores/opciones-de-compra') && fallar ? Promise.reject(new Error('caído')) : base(ruta),
+    )
+    const usuario = userEvent.setup()
+
+    renderEditor('/compras/nueva')
+    await screen.findByText(/No se pudieron cargar los proveedores\./)
+    fallar = false
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByRole('option', { name: 'Proveedor Uno' })).toBeInTheDocument()
+    expect(screen.queryByText(/No se pudieron cargar los proveedores\./)).not.toBeInTheDocument()
   })
 })
 
@@ -678,5 +767,23 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     expect(within(tabla).queryByRole('columnheader', { name: 'Vencimiento' })).not.toBeInTheDocument()
     expect(within(tabla).queryByRole('textbox')).not.toBeInTheDocument()
     expect(within(tabla).getByText('Lote L-9 · Vence 31/03/2027')).toBeInTheDocument()
+  })
+
+  it('un pago hecho desde Ver pagos > Pagar saldo no deja ese saldo viejo para el próximo Pagar de la cabecera', async () => {
+    const usuario = userEvent.setup()
+    montarConfirmada()
+    await screen.findByDisplayValue('00012345')
+    const boton = screen.getByRole('button', { name: 'Ver pagos de la compra' })
+    await waitFor(() => expect(boton).not.toHaveAttribute('aria-disabled'))
+    await usuario.click(boton)
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagos de la compra 0003-00012345' })
+    await within(dialogo).findByText('#50')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Pagar saldo' }))
+    expect(await screen.findByText('Saldo a pagar 810')).toBeInTheDocument()
+
+    await usuario.click(screen.getByRole('button', { name: 'Pago simulado' }))
+    await usuario.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Pagar compra' }))
+
+    expect(await screen.findByText('Saldo a pagar 210')).toBeInTheDocument()
   })
 })

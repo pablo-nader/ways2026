@@ -32,6 +32,7 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
   const [errorDeLectura, setErrorDeLectura] = useState('')
   const [errorAlGuardar, setErrorAlGuardar] = useState('')
   const [guardando, setGuardando] = useState(false)
+  const [intentoDeLectura, setIntentoDeLectura] = useState(0)
   const guardandoRef = useRef(false)
   const montado = useMontado()
 
@@ -40,9 +41,16 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
     setFormulario(null)
     setErrorDeLectura('')
 
-    Promise.all([clienteDeProveedores.obtener(idProveedor), clienteDeCatalogosFiscales.condicionesFiscales().catch(() => [])])
+    Promise.all([
+      clienteDeProveedores.obtener(idProveedor),
+      clienteDeCatalogosFiscales.condicionesFiscales().catch(() => null),
+    ])
       .then(([proveedor, lista]) => {
         if (!vigente) return
+        if (lista === null) {
+          setErrorDeLectura('No se pudieron cargar las condiciones fiscales.')
+          return
+        }
         setCondiciones(lista)
         setFormulario(aFormulario(proveedor))
       })
@@ -53,7 +61,7 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
     return () => {
       vigente = false
     }
-  }, [idProveedor])
+  }, [idProveedor, intentoDeLectura])
 
   async function guardar() {
     if (formulario === null || guardandoRef.current) return
@@ -79,9 +87,14 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
         focoDeReserva={focoDeReserva}
         pie={
           errorDeLectura ? (
-            <button type="button" className="btn btn-outline-secondary" onClick={onCancelar}>
-              Cerrar
-            </button>
+            <>
+              <button type="button" className="btn btn-outline-secondary" onClick={onCancelar}>
+                Cerrar
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setIntentoDeLectura((n) => n + 1)}>
+                Reintentar
+              </button>
+            </>
           ) : undefined
         }
         onCerrar={onCancelar}

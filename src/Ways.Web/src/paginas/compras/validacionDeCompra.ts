@@ -17,6 +17,8 @@ export type ContextoDeValidacionDeCompra = {
   total?: number
   /** El tipo registra libro IVA y el proveedor no tiene razón social y CUIT: solo bloquea confirmar. */
   faltanDatosFiscales?: boolean
+  /** La fecha con la que se cargó la compra existente: si el operador no la cambió, una fecha futura previa no bloquea guardar. */
+  fechaCargada?: string
 }
 
 export const MENSAJE_NUMERO_INCOMPLETO =
@@ -36,7 +38,7 @@ function unirConY(items: string[]): string {
  * pide líneas sin huecos y un número de comprobante entero o vacío; guardar y confirmar pide además
  * lo que exige la confirmación del servidor: número, fecha y al menos una línea completa. Con líneas completas el total
  * tiene que ser mayor a 0 (para devolver mercadería se carga una nota de crédito), y la fecha del comprobante no puede
- * ser futura.
+ * ser futura (salvo que sea la que ya traía la compra cargada).
  */
 export function mensajeDeLoQueImpideGuardar(
   encabezado: Pick<EncabezadoDeCompraFormulario, 'numeroExterno' | 'fechaComprobante'>,
@@ -57,7 +59,7 @@ export function mensajeDeLoQueImpideGuardar(
     if (falta.length > 0) frases.push(`Para guardar y confirmar falta: ${unirConY(falta)}.`)
   }
 
-  if (encabezado.fechaComprobante > hoy) frases.push(MENSAJE_FECHA_FUTURA)
+  if (encabezado.fechaComprobante > hoy && encabezado.fechaComprobante !== contexto.fechaCargada) frases.push(MENSAJE_FECHA_FUTURA)
   if (confirmar && contexto.faltanDatosFiscales) frases.push(MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES)
   if (contexto.total !== undefined && contexto.total <= 0 && lineas.some(lineaCompletaParaEnvio)) {
     frases.push(MENSAJE_DE_TOTAL_NO_POSITIVO)

@@ -533,8 +533,17 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     return empresasDeLosPuntos.size === 1 ? [...empresasDeLosPuntos][0] : null
   }, [puntosVenta, encabezado.idPuntoVenta])
 
+  // Al pasar a otra empresa la lista anterior deja de valer: se descarta y, cuando llega la nueva, un proveedor elegido que
+  // ella no ofrece se quita (nunca se envía uno que el selector no muestra). Una relectura de la misma empresa no toca la elección.
+  const empresaDeProveedoresRef = useRef<number | null>(null)
+  const podarProveedorAlLlegarRef = useRef(false)
   useEffect(() => {
     if (idEmpresaDeProveedores === null) return
+    if (empresaDeProveedoresRef.current !== null && empresaDeProveedoresRef.current !== idEmpresaDeProveedores) {
+      setProveedores(null)
+      podarProveedorAlLlegarRef.current = true
+    }
+    empresaDeProveedoresRef.current = idEmpresaDeProveedores
     let vigente = true
 
     clienteDeProveedores
@@ -543,6 +552,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         if (!vigente) return
         setProveedores(respuesta.items)
         setErrorProveedores('')
+        if (podarProveedorAlLlegarRef.current) {
+          podarProveedorAlLlegarRef.current = false
+          setEncabezado((prev) =>
+            prev.idProveedor === '' || respuesta.items.some((p) => p.id === prev.idProveedor)
+              ? prev
+              : { ...prev, idProveedor: '', idComprobanteCompraAsociado: null },
+          )
+          setCambiosDeProveedor((n) => n + 1)
+        }
       })
       .catch(() => {
         if (!vigente) return
@@ -629,10 +647,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     () => calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles),
     [calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles],
   )
-  const hoy = fechaDeHoyParaPago()
+  const hoy = fechaDeHoy
   const proveedorElegido = proveedores?.find((p) => p.id === encabezado.idProveedor) ?? null
   const faltanDatosFiscales = faltanDatosFiscalesDelProveedor(tipoSeleccionado, proveedorElegido)
-  const contextoDeValidacion = { hoy, total: totales.total, faltanDatosFiscales }
+  const contextoDeValidacion = {
+    hoy,
+    total: totales.total,
+    faltanDatosFiscales,
+    fechaCargada: esNuevo ? undefined : (compra?.fechaComprobante ?? undefined),
+  }
   const tiposAgregables = useMemo(
     () =>
       (['iibb', ...(discriminaIva ? (['iva'] as const) : [])] as TipoDePercepcion[]).filter(
@@ -749,10 +772,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const pagadoDeLaCompra = compra?.pagado ?? 0
 
   useEffect(() => {
-    if (idCompraConPagos === null) {
-      setCantidadDePagos(null)
-      return
-    }
+    setCantidadDePagos(null)
+    if (idCompraConPagos === null) return
     let vigente = true
 
     clienteDeCompras
@@ -808,6 +829,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   // llegar vieja después de un pago que sí se registró.
   function alPagar(resultado: ResultadoDePagoDeCompra) {
     setPagoAbierto(false)
+    setSaldoParaPagar(null)
     toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
     setCompra((prev) =>
       prev === null ? prev : { ...prev, pagado: resultado.pagado, saldoPendiente: resultado.saldoPendiente },
@@ -1381,6 +1403,18 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         {(errorReferencia || errorProveedores) && (
           <div className="alert alert-warning py-1 px-2 small">
             {[errorReferencia, errorProveedores].filter(Boolean).join(' ')} No se pueden registrar operaciones de compra hasta que esto se resuelva.
+            {errorProveedores && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary ms-2"
+                onClick={() => {
+                  setErrorProveedores('')
+                  setVersionDeProveedores((v) => v + 1)
+                }}
+              >
+                Reintentar
+              </button>
+            )}
           </div>
         )}
         {errorOrdenParaPrecargar && <div className="alert alert-warning py-1 px-2 small">{errorOrdenParaPrecargar}</div>}
@@ -1434,7 +1468,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir || proveedores === null}
               onChange={(e) => cambiarProveedor(e.target.value, e.currentTarget)}
             >
-              <option value="">Elegir…</option>
+              <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
               {proveedoresOfrecidos(proveedores ?? [], encabezado.idProveedor).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.etiqueta}

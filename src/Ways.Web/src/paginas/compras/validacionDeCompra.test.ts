@@ -149,6 +149,12 @@ describe('huellaDeFormulario / hayCambiosSinGuardar', () => {
 describe('mensajeDeLoQueImpideGuardar — fecha, total y datos fiscales', () => {
   const HOY = '2026-12-06'
 
+  it('una fecha futura que la compra ya traía cargada no bloquea; otra fecha futura sí', () => {
+    const contexto = { hoy: HOY, fechaCargada: '2026-12-07' }
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], false, contexto)).toBeNull()
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-08' }), [completa()], false, contexto)).toBe(MENSAJE_FECHA_FUTURA)
+  })
+
   it('la fecha del comprobante no puede ser futura, en un borrador ni al confirmar; hoy sí', () => {
     expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], false, { hoy: HOY })).toBe(MENSAJE_FECHA_FUTURA)
     expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], true, { hoy: HOY })).toBe(MENSAJE_FECHA_FUTURA)

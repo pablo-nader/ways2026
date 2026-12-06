@@ -642,7 +642,9 @@ export function cambiosAlElegirArticulo(
   const enBultos = porBulto && (importeEsDelArticulo || importePorUnidad === null)
   const importe =
     enBultos && importePorUnidad !== null ? productoRedondeado([importePorUnidad, articulo.unidadesPorBulto as number], 4) : importePorUnidad
-  const descuentoPorcentaje = conservarLoTipeado || costo === null ? l.descuentoPorcentaje : costo.descuentoPorcentaje
+  // Una cantidad negativa no admite descuento: el que el artículo trae no se precarga (la celda está deshabilitada y la API manda 0).
+  const descuentoPorcentaje =
+    conservarLoTipeado || costo === null || esLineaDeCantidadNegativa(l) ? l.descuentoPorcentaje : costo.descuentoPorcentaje
 
   return {
     idArticulo: articulo.id,
@@ -684,8 +686,9 @@ export function cambiosAlResolverPorCodigo(
   const ivaTocado = !Object.is(actual.idAlicuotaIva, alLanzar.idAlicuotaIva)
 
   const cambios = cambiosAlElegirArticulo(actual, articulo, alicuotas, 'codigo', modo, ivaTocado)
-  if (!Object.is(actual.unidadDeMedida, alLanzar.unidadDeMedida)) delete cambios.unidadDeMedida
-  if (parTocado) {
+  const umTocada = !Object.is(actual.unidadDeMedida, alLanzar.unidadDeMedida)
+  if (umTocada) delete cambios.unidadDeMedida
+  if (parTocado || umTocada) {
     delete cambios.unidadDeMedida
     delete cambios.importe
     delete cambios.precargaDeCosto
@@ -826,17 +829,19 @@ export function reconvertirImportesPorModo(
 ): LineaDeCompraFormulario[] {
   const traiaIva = importeTraeIva(antes)
   const traeIva = importeTraeIva(ahora)
-  if (traiaIva === traeIva) return lineas
+  // Un comprobante que no discrimina IVA trae el impuesto interno adentro del importe; uno que sí discrimina lo lleva en su columna.
+  if (traiaIva === traeIva && antes.discriminaIva === ahora.discriminaIva) return lineas
 
-  return lineas.map((l) => {
-    if (l.importe === null || l.idAlicuotaIva === '') return l
-    const porcentaje = porcentajePorAlicuota[l.idAlicuotaIva]
-    if (porcentaje === undefined) return l
+  const convertidas = lineas.map((l) => {
+    if (l.importe === null) return l
+    const cambiaIva = traiaIva !== traeIva
+    const porcentaje = l.idAlicuotaIva === '' ? undefined : porcentajePorAlicuota[l.idAlicuotaIva]
+    if (cambiaIva && porcentaje === undefined) return l
 
     if (l.precargaDeCosto !== null) {
       const costo = costoDeArticuloParaCompra(
         l.precargaDeCosto.articulo,
-        { delArticulo: l.precargaDeCosto.porcentajeDelArticulo, deLaFila: porcentaje },
+        { delArticulo: l.precargaDeCosto.porcentajeDelArticulo, deLaFila: porcentaje ?? null },
         ahora,
       )
       if (costo !== null) {
@@ -845,7 +850,25 @@ export function reconvertirImportesPorModo(
       }
     }
 
-    const importe = traeIva ? importeConIvaDesdeNeto(l.importe, porcentaje) : importeSegunModoDePrecios(l.importe, porcentaje, ahora)
-    return { ...l, importe, guardada: null }
+    // Importe tipeado: se conserva el costo neto. El impuesto interno va adentro del importe solo si el comprobante no discrimina IVA.
+    const interno = impuestoInternoPorUnidadDeMedida(l)
+    let importe = l.importe
+    if (!antes.discriminaIva && ahora.discriminaIva) importe = Math.max(0, redondearImporte(importe - interno, 4))
+    if (cambiaIva && porcentaje !== undefined) {
+      importe = traeIva ? importeConIvaDesdeNeto(importe, porcentaje) : importeSegunModoDePrecios(importe, porcentaje, ahora)
+    }
+    if (antes.discriminaIva && !ahora.discriminaIva) importe = redondearImporte(importe + interno, 4)
+    return importe === l.importe ? l : { ...l, importe, guardada: null }
   })
+  return convertidas.every((l, i) => l === lineas[i]) ? lineas : convertidas
+}
+
+/** Impuestos internos de la línea por cada unidad de su UM (por bulto si cuenta por bulto), sin mirar el modo de precios: 0 si no es de artículo o es negativa. */
+function impuestoInternoPorUnidadDeMedida(l: LineaDeCompraFormulario): number {
+  if (tipoDeLinea(l) !== 'articulo' || esLineaDeCantidadNegativa(l)) return 0
+  if (l.impuestoInterno !== null) {
+    const cantidad = numero(l.cantidad)
+    return cantidad > 0 ? l.impuestoInterno / cantidad : 0
+  }
+  return l.impuestoInternoPorUnidad * (l.unidadDeMedida === 'Bulto' && tieneBulto(l) ? (l.unidadesPorBulto as number) : 1)
 }
