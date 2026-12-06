@@ -1579,11 +1579,11 @@ describe('ShellPos — header en una línea con menú Caja y menú de usuario', 
     expect(banner).toHaveClass('flex-nowrap')
     await within(banner).findByText('Caja abierta')
     expect(within(banner).queryByRole('button', { name: 'Sistema' })).not.toBeInTheDocument()
-    for (const nombre of ['Sincronizar ahora', 'Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración', 'Cerrar sesión']) {
+    for (const nombre of ['Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración', 'Cerrar sesión']) {
       expect(within(banner).queryByRole('button', { name: nombre })).not.toBeInTheDocument()
     }
     expect(within(banner).queryByRole('spinbutton')).not.toBeInTheDocument()
-    expect(within(banner).getByText('Sin sincronizar: 0')).toBeInTheDocument()
+    expect(within(banner).queryByText(/Sin sincronizar|Precios de/)).not.toBeInTheDocument()
   })
 
   it('el menú Caja lista, en orden, Ventas del turno, Historial de turnos, Pagos, Retirar efectivo y el estado del turno', async () => {

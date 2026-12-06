@@ -15,6 +15,7 @@ function estadoFixture(sobrescribir: Partial<EstadoDeAccionesDePos> = {}): Estad
     retiroOfrecido: true,
     puedeSincronizar: true,
     sincronizando: false,
+    sincronizacion: { ultimaEn: null, pendientes: 0, enLinea: true },
     habilitadas: { abrirTurno: false, cerrarTurno: true, retirar: true, sincronizar: true },
     ...sobrescribir,
   }
@@ -59,6 +60,7 @@ function Pedidor() {
       <p data-testid="aviso">{aviso}</p>
       <p data-testid="imposible">{String(estado?.imposible)}</p>
       <p data-testid="listo">{String(estado?.listo)}</p>
+      <p data-testid="sincronizacion">{estado?.sincronizacion ? 'presente' : 'ausente'}</p>
       <p data-testid="cerrar-habilitada">{String(estado?.habilitadas.cerrarTurno)}</p>
       <button onClick={() => solicitar('cerrarTurno')}>pedir cierre</button>
       <button onClick={() => solicitar('abrirTurno')}>pedir apertura</button>
@@ -166,6 +168,16 @@ describe('ProveedorDeAccionesDePos', () => {
 
     expect(screen.getByTestId('listo')).toHaveTextContent('false')
     expect(screen.getByTestId('cerrar-habilitada')).toHaveTextContent('true')
+  })
+
+  it('al desmontarse la pantalla de venta, el estado en reposo no conserva la sincronización congelada', async () => {
+    const ejecutores = ejecutoresFixture()
+    montar(<PantallaDeVenta estado={estadoFixture({ sincronizacion: { ultimaEn: null, pendientes: 4, enLinea: true } })} ejecutores={ejecutores} />)
+    expect(screen.getByTestId('sincronizacion')).toHaveTextContent('presente')
+
+    await userEvent.click(screen.getByText('ir a ventas'))
+
+    expect(screen.getByTestId('sincronizacion')).toHaveTextContent('ausente')
   })
 
   it('enfocar el escaneo no espera a que el turno esté resuelto', async () => {

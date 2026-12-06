@@ -24,6 +24,9 @@ export type EstadoDeAccionesDePos = {
   /** Hay una instantánea local de este punto de venta: sincronizar tiene algo que hacer. */
   puedeSincronizar: boolean
   sincronizando: boolean
+  /** Lo que el indicador del header muestra de la sincronización; ausente en reposo (la pantalla
+   * de venta no está montada), cuando el indicador no se muestra. */
+  sincronizacion?: { ultimaEn: string | null; pendientes: number; enLinea: boolean }
   habilitadas: Record<AccionDePos, boolean>
 }
 
@@ -66,8 +69,9 @@ type Registro = { estado: EstadoDeAccionesDePos | null; montado: boolean }
  * conocido, sin las inercias pasajeras de un flujo que ya no existe. */
 function estadoEnReposo(estado: EstadoDeAccionesDePos): EstadoDeAccionesDePos {
   const abierto = estado.turnoAbierto === true
+  const { sincronizacion: _sincronizacion, ...resto } = estado
   return {
-    ...estado,
+    ...resto,
     listo: false,
     verificandoCierre: false,
     sincronizando: false,

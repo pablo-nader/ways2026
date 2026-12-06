@@ -809,3 +809,66 @@
 .ws-usuario-regla-incumplida {
   color: var(--ws-danger);
 }
+
+.ws-pos-sync {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-ink-muted);
+}
+
+.ws-pos-sync:hover:not([aria-disabled='true']) {
+  background-color: var(--ws-surface-sunken);
+}
+
+.ws-pos-sync:focus-visible {
+  outline: 2px solid var(--ws-brand);
+  outline-offset: 2px;
+}
+
+.ws-pos-sync[aria-disabled='true'] {
+  cursor: default;
+}
+
+.ws-pos-sync--atrasado,
+.ws-pos-sync--pendientes {
+  background-color: var(--ws-warn-soft);
+  color: var(--ws-warn);
+}
+
+.ws-pos-sync--offline {
+  background-color: var(--ws-danger-soft);
+  color: var(--ws-danger);
+}
+
+.ws-pos-sync--girando svg {
+  animation: girar-icono 1s linear infinite;
+}
+
+.ws-pos-sync__insignia {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--ws-warn);
+  color: var(--ws-warn-soft);
+  font: 700 11px/18px var(--ws-font-body);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-pos-sync--girando svg {
+    animation: none;
+  }
+}
