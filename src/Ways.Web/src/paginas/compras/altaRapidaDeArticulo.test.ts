@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { aEdicion, formularioVacio } from '../articulos/FormularioArticulo'
+import { aAlta, formularioVacio } from '../articulos/FormularioArticulo'
 import {
   aAltaRapida,
   erroresDeAltaRapida,
@@ -137,10 +137,13 @@ describe('aAltaRapida', () => {
     })
   })
 
-  it('la edición de un artículo nunca lleva código de barras ni precio General', () => {
-    const edicion = aEdicion({ ...formularioVacio(), nombre: 'X', idArea: 1, idAlicuotaIva: 1 })
-    expect(edicion).not.toHaveProperty('codigoBarra')
-    expect(edicion).not.toHaveProperty('precioGeneral')
+  it('el alta del formulario completo no lleva código de barras ni precio General; la rápida sí cuando se tipearon', () => {
+    const completa = aAlta({ ...formularioVacio(), nombre: 'X', idArea: 1, idAlicuotaIva: 1 })
+    expect(completa).not.toHaveProperty('codigoBarra')
+    expect(completa).not.toHaveProperty('precioGeneral')
+
+    const rapida = aAltaRapida(formulario({ codigoBarra: '7790001', precio: 150 }), EFECTIVOS, CONTEXTO)
+    expect(rapida).toMatchObject({ codigoBarra: '7790001', precioGeneral: 150 })
   })
 })
 

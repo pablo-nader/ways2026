@@ -1249,6 +1249,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
       const [ruta, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
       expect(ruta).toBe('/articulos')
+      expect(cuerpo).not.toHaveProperty('codigoBarra')
+      expect(cuerpo).not.toHaveProperty('precioGeneral')
       expect(cuerpo).toMatchObject({
         nombre: 'Yerba nueva',
         idArea: 4,
@@ -1274,6 +1276,26 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
 
       await usuario.type(campo(0, 'Cantidad'), '2')
       expect(enviadas()[0]).toMatchObject({ idArticulo: 77, codigoProveedor: 'AB-1234', costoUnitario: 12.3456, unidades: 2 })
+    })
+
+    it('con el formulario completo la fila conserva el importe de 4 decimales y la UM aunque el artículo creado traiga costo y bulto', async () => {
+      apiPostMock.mockResolvedValue(
+        articuloFixture({ id: 77, nombre: 'Yerba nueva', idProveedorHabitual: 1, costoLista: 0.33, unidadesPorBulto: 12 }),
+      )
+      const usuario = userEvent.setup()
+      const { enviadas } = montar()
+
+      await usuario.type(campo(0, 'Detalle'), 'Yerba nueva')
+      await usuario.type(campo(0, 'Cantidad'), '3000')
+      await usuario.type(campo(0, 'Importe'), '0,3333')
+      const dialogo = await abrirAlta(usuario)
+      await guardarAlta(usuario, dialogo)
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(campo(0, 'Importe')).toHaveValue('0,3333')
+      expect(campo(0, 'UM')).toHaveValue('Unidad')
+      expect(campo(0, 'Cantidad')).toHaveValue('3000')
+      expect(enviadas()[0]).toMatchObject({ idArticulo: 77, costoUnitario: 0.3333, unidades: 3000 })
     })
 
     it('la fila toma la alícuota con la que se creó el artículo y conserva el importe y el descuento tipeados', async () => {

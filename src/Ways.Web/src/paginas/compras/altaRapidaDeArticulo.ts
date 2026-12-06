@@ -1,5 +1,6 @@
 import { ErrorApi } from '../../api/cliente'
 import type { AltaArticulo } from '../../api/tipos'
+import { redondearImporte } from '../../formato/importes'
 import { mensajeDeFalloDeEscritura } from '../familias/mensajes'
 import { aAlta, formularioVacio } from '../articulos/FormularioArticulo'
 import type { PrecargaDeAlta } from '../articulos/useFormularioDeArticulo'
@@ -56,6 +57,31 @@ export function formularioInicialDeAltaRapida(precarga: PrecargaDeAlta): Formula
     margen: null,
     precio: null,
   }
+}
+
+/**
+ * Lo que el alta rápida lleva al formulario completo al pasar a él: todo campo que el formulario completo también
+ * tiene. El código de barras, el margen y el precio de venta no tienen lugar ahí (se cargan después de crear).
+ */
+export function precargaDeAltaCompleta(
+  f: FormularioDeAltaRapida,
+  efectivos: { idArea: number | ''; idAlicuotaIva: number | '' },
+  contexto: ContextoDeAltaRapida,
+): PrecargaDeAlta {
+  const campos: NonNullable<PrecargaDeAlta['campos']> = {
+    nombre: f.nombre,
+    idArea: efectivos.idArea,
+    idCategoria: f.idCategoria,
+    idMarca: f.idMarca,
+    idGrupo: f.idGrupo,
+    idAlicuotaIva: efectivos.idAlicuotaIva,
+    unidadVenta: f.unidadVenta,
+    costoLista: f.costo === null ? '' : String(redondearImporte(f.costo, 2)),
+    costoListaPor: 'Unidad',
+    costoListaIncluyeIva: contexto.costoIncluyeIva,
+  }
+  if (contexto.idProveedor !== null) campos.idProveedorHabitual = contexto.idProveedor
+  return { campos, codigoProveedor: contexto.codigoProveedor }
 }
 
 /** Lo que falta o sobra antes de pedir nada; vacío cuando está listo. `idArea` e `idAlicuotaIva` son los efectivos (con el valor por defecto). */

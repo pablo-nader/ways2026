@@ -16,6 +16,7 @@ import {
   formularioInicialDeAltaRapida,
   LARGO_MAXIMO_CODIGO_BARRA,
   LARGO_MAXIMO_NOMBRE,
+  precargaDeAltaCompleta,
   rechazoDeAltaRapida,
   type CampoConError,
   type FormularioDeAltaRapida,
@@ -41,8 +42,8 @@ type Props = {
   /** `codigoProveedor` es el que quedó asociado al proveedor de la compra, o `null` si no se asoció ninguno. */
   onCreado: (articulo: ArticuloListado, codigoProveedor: string | null) => void
   onCancelar: () => void
-  /** Cierra este modal y abre el alta completa de siempre. */
-  onFormularioCompleto: () => void
+  /** Cierra este modal y abre el alta completa de siempre, precargada con lo tipeado aquí. */
+  onFormularioCompleto: (precarga: PrecargaDeAlta) => void
 }
 
 /**
@@ -102,8 +103,8 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
     const porcentaje = porcentajeDeAlicuota(catalogos.alicuotasIva, nuevo)
     setValor((previo) => ({
       ...previo,
+      ...recalcularPorCambioDeBase(previo, { costoIncluyeIva, porcentajeIva: porcentaje }, contextoDePrecio),
       idAlicuotaIva: nuevo,
-      ...recalcularPorCambioDeBase(previo, { costoIncluyeIva, porcentajeIva: porcentaje }),
     }))
     setRechazo(null)
   }
@@ -154,7 +155,20 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
 
   const pie = (
     <>
-      <button type="button" className="btn btn-link me-auto" onClick={onFormularioCompleto} disabled={guardando}>
+      <button
+        type="button"
+        className="btn btn-link me-auto"
+        onClick={() =>
+          onFormularioCompleto(
+            precargaDeAltaCompleta(valor, efectivos, {
+              idProveedor,
+              codigoProveedor: precargaInicial.codigoProveedor ?? '',
+              costoIncluyeIva,
+            }),
+          )
+        }
+        disabled={guardando}
+      >
         Formulario completo
       </button>
       <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={guardando}>

@@ -9,6 +9,7 @@ import {
   type LineaDeCompraFormulario,
 } from '../../api/lineaDeCompra'
 import type { AlicuotaIvaListado, ArticuloListado } from '../../api/tipos'
+import type { PrecargaDeAlta } from '../articulos/useFormularioDeArticulo'
 import { AltaDeArticuloDesdeCompra } from './AltaDeArticuloDesdeCompra'
 import { AltaRapidaDeArticuloDeCompra } from './AltaRapidaDeArticuloDeCompra'
 import { FilaDeGrilla } from './FilaDeGrilla'
@@ -41,7 +42,7 @@ type Props = {
 type PedidoDeFoco = { clave: number; celda?: 'codigo' }
 
 /** El alta de la fila abierta: la rápida de siempre, o el formulario completo del ABM al que se pasa desde ella. */
-type AltaEnCurso = { clave: number; modo: 'rapida' | 'completa' }
+type AltaEnCurso = { clave: number; modo: 'rapida' | 'completa'; precarga?: PrecargaDeAlta }
 
 /** Solo cambiar el Código, el Detalle o el artículo de una fila deja sin efecto su consulta en vuelo. */
 function afectaALaConsulta(cambios: Partial<LineaDeCompraFormulario>): boolean {
@@ -179,12 +180,23 @@ export function GrillaDeItemsDeCompra({
     })
   }
 
-  function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null) {
+  function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null, modo: AltaEnCurso['modo']) {
     const fila = lineasRef.current.find((l) => l.clave === clave)
     if (!fila) return
+    // El alta rápida no tiene bultos: su costo es por unidad y la fila nunca pasa a Bulto.
+    const cambiosDeLaFila =
+      modo === 'rapida'
+        ? cambiosAlElegirArticulo(
+            articulo.costoLista === null ? fila : { ...fila, importe: null },
+            { ...articulo, unidadesPorBulto: null },
+            alicuotas,
+            'alta',
+            modoDePrecios,
+          )
+        : cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios)
     cambiar(fila.clave, {
-      // El costo que el alta guardó es el que queda en la fila, aunque el operador lo haya corregido en el alta.
-      ...cambiosAlElegirArticulo(articulo.costoLista === null ? fila : { ...fila, importe: null }, articulo, alicuotas, 'alta', modoDePrecios),
+      // En el alta rápida el costo que el alta guardó es el que queda en la fila, aunque el operador lo haya corregido en el alta.
+      ...cambiosDeLaFila,
       // Sin código asociado a este proveedor la fila conserva el que tenía: el operador lo tipeó para esta compra.
       codigoProveedor: codigoProveedor ?? fila.codigoProveedor,
       codigoConsultado: codigoProveedor ?? '',
@@ -263,12 +275,12 @@ export function GrillaDeItemsDeCompra({
           precarga={precargaDeLaFila(filaEnAlta)}
           idProveedor={idProveedor}
           costoIncluyeIva={costoDeLineaIncluyeIva(modoDePrecios.discriminaIva, modoDePrecios.preciosIncluyenIva)}
-          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor)}
+          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor, 'rapida')}
           onCancelar={() => setCreando(null)}
-          onFormularioCompleto={() => {
+          onFormularioCompleto={(precargaDelModal) => {
             botonDeCrearRef.current =
               tablaRef.current?.querySelector<HTMLElement>(`tr[data-fila="${filaEnAlta.clave}"] button[aria-label^="Crear artículo"]`) ?? null
-            setCreando({ clave: filaEnAlta.clave, modo: 'completa' })
+            setCreando({ clave: filaEnAlta.clave, modo: 'completa', precarga: precargaDelModal })
           }}
         />
       )}
@@ -276,9 +288,9 @@ export function GrillaDeItemsDeCompra({
       {hayAlta && creando?.modo === 'completa' && (
         <AltaDeArticuloDesdeCompra
           key={filaEnAlta.clave}
-          precarga={precargaDeLaFila(filaEnAlta)}
+          precarga={creando.precarga ?? precargaDeLaFila(filaEnAlta)}
           idProveedor={idProveedor}
-          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor)}
+          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor, 'completa')}
           onCancelar={() => setCreando(null)}
           focoDeReserva={botonDeCrearRef}
         />

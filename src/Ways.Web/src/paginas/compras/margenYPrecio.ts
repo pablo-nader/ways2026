@@ -6,6 +6,8 @@ export type CifrasDePrecio = {
   costo: number | null
   margen: number | null
   precio: number | null
+  /** Cuál de las dos cifras de venta tipeó el operador por última vez; la otra se deriva de ella. */
+  tipeada?: 'margen' | 'precio'
 }
 
 /** Lo que fija cómo se lee el costo: si el que se tipea ya trae el IVA y, si no, con qué porcentaje se lo agrega. */
@@ -47,8 +49,9 @@ export function margenDesdePrecio(base: number, precio: number): number {
 }
 
 /**
- * Aplica la edición de una cifra y recalcula las otras:
- * - costo (o el IVA que cambia su base): con margen, el precio sale del margen; sin margen y con precio, el margen sale del precio;
+ * Aplica la edición de una cifra y recalcula las otras. `tipeada` recuerda cuál de las dos cifras de venta (margen o
+ * precio) escribió el operador por última vez, y solo esa se conserva: la otra siempre se rehace desde ella, nunca al revés.
+ * - costo (o el IVA que cambia su base): con el margen tipeado, el precio sale del margen; con el precio tipeado, el margen sale del precio;
  * - margen: el precio sale del margen;
  * - precio: el margen sale del precio, y el precio tipeado no se vuelve a tocar.
  * Sin base (sin costo, o sin alícuota con un costo sin IVA) no hay nada que ligar y las demás cifras quedan como estaban.
@@ -68,22 +71,32 @@ export function aplicarCifraDePrecio(
   const hayBase = base !== null && base > 0
 
   if (campo === 'precio') {
-    if (valor === null) return { ...siguiente, margen: null }
-    return hayBase ? { ...siguiente, margen: margenDesdePrecio(base, valor) } : siguiente
+    if (valor === null) return { ...siguiente, margen: null, tipeada: undefined }
+    const tipeado = { ...siguiente, tipeada: 'precio' as const }
+    return hayBase ? { ...tipeado, margen: margenDesdePrecio(base, valor) } : tipeado
   }
   if (campo === 'costo') return recalcularPorCambioDeBase(siguiente, contexto)
-  if (!hayBase || siguiente.margen === null) return siguiente
-  return { ...siguiente, precio: precioDesdeMargen(base, siguiente.margen) }
+  if (valor === null) return { ...siguiente, tipeada: actual.tipeada === 'margen' ? undefined : actual.tipeada }
+  const tipeado = { ...siguiente, tipeada: 'margen' as const }
+  return hayBase ? { ...tipeado, precio: precioDesdeMargen(base, valor) } : tipeado
 }
 
-/** Vuelve a ligar las cifras tras un cambio de la base que no es una edición de ellas (el IVA elegido). */
+/**
+ * Vuelve a ligar las cifras tras un cambio de la base que no es una edición de ellas (el IVA elegido). Con
+ * `contextoAnterior` y una base que no cambió no recalcula nada. Parte de la cifra tipeada por última vez; sin registro de
+ * cuál fue (cifras que no pasaron por `aplicarCifraDePrecio`) toma el margen y, sin margen, el precio.
+ */
 export function recalcularPorCambioDeBase(
   actual: CifrasDePrecio,
   contexto: ContextoDePrecio,
+  contextoAnterior?: ContextoDePrecio,
 ): CifrasDePrecio {
   const base = costoBaseDelMargen(actual.costo, contexto)
   if (base === null || base <= 0) return actual
+  if (contextoAnterior !== undefined && costoBaseDelMargen(actual.costo, contextoAnterior) === base) return actual
+
+  const desdeElPrecio = actual.tipeada === 'precio' ? actual.precio !== null : actual.margen === null && actual.precio !== null
+  if (desdeElPrecio) return { ...actual, margen: margenDesdePrecio(base, actual.precio as number) }
   if (actual.margen !== null) return { ...actual, precio: precioDesdeMargen(base, actual.margen) }
-  if (actual.precio !== null) return { ...actual, margen: margenDesdePrecio(base, actual.precio) }
   return actual
 }

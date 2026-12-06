@@ -34,6 +34,8 @@ const ALICUOTAS: AlicuotaIvaListado[] = [
 ]
 const AREA = { id: 4, nombre: 'Almacén', activo: true, orden: 1 }
 const GRUPO = { id: 7, nombre: 'Yerbas', activo: true, orden: 1 }
+const CATEGORIA = { id: 8, nombre: 'Infusiones', activo: true, orden: 1 }
+const MARCA = { id: 9, nombre: 'Taragüí', activo: true, orden: 1 }
 
 function articuloCreado(sobrescribir: Partial<ArticuloListado> = {}): ArticuloListado {
   return {
@@ -73,7 +75,8 @@ function responderCatalogos(fallar?: string) {
     if (fallar && ruta.startsWith(fallar)) return Promise.reject(new Error('sin red'))
     if (ruta.startsWith('/catalogos/areas')) return Promise.resolve([AREA])
     if (ruta.startsWith('/catalogos/grupos')) return Promise.resolve([GRUPO])
-    if (/^\/catalogos\/(categorias|marcas)/.test(ruta)) return Promise.resolve([])
+    if (ruta.startsWith('/catalogos/categorias')) return Promise.resolve([CATEGORIA])
+    if (ruta.startsWith('/catalogos/marcas')) return Promise.resolve([MARCA])
     if (ruta.startsWith('/proveedores')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve(ALICUOTAS)
     if (ruta === '/empresas' || ruta === '/catalogos/listas-precio') return Promise.resolve([])
@@ -192,6 +195,40 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
     expect(apiPostMock).not.toHaveBeenCalled()
   })
 
+  it('"Formulario completo" lleva todo lo tipeado que el formulario completo también tiene', async () => {
+    const usuario = userEvent.setup()
+    const { onFormularioCompleto } = montar()
+    const dialogo = await abrir()
+    await within(dialogo).findByRole('option', { name: 'Infusiones' })
+    await within(dialogo).findByRole('option', { name: 'Taragüí' })
+
+    await escribir(usuario, within(dialogo).getByLabelText('Descripción'), 'Yerba corregida')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Grupo'), 'Yerbas')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Categoría'), 'Infusiones')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Marca'), 'Taragüí')
+    await usuario.selectOptions(within(dialogo).getByLabelText('Unidad de venta'), 'Peso')
+    await usuario.selectOptions(within(dialogo).getByLabelText('IVA'), '4')
+    await escribir(usuario, within(dialogo).getByLabelText('Costo con IVA'), '99,5')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Formulario completo' }))
+
+    expect(onFormularioCompleto).toHaveBeenCalledWith({
+      campos: {
+        nombre: 'Yerba corregida',
+        idArea: 4,
+        idGrupo: 7,
+        idCategoria: 8,
+        idMarca: 9,
+        idAlicuotaIva: 4,
+        unidadVenta: 'Peso',
+        costoLista: '99.5',
+        costoListaPor: 'Unidad',
+        costoListaIncluyeIva: true,
+        idProveedorHabitual: 1,
+      },
+      codigoProveedor: 'AB-1',
+    })
+  })
+
   it('Escape cierra el alta cuando no está guardando', async () => {
     const usuario = userEvent.setup()
     const { onCancelar } = montar()
@@ -249,6 +286,26 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
     await usuario.selectOptions(within(dialogo).getByLabelText('IVA'), '4')
 
     expect(within(dialogo).getByLabelText('Precio de venta')).toHaveValue('165,75')
+  })
+
+  it('un precio tipeado no cambia al cambiar la alícuota ni el costo; el margen es el que se rehace', async () => {
+    const usuario = userEvent.setup()
+    montar({ costoIncluyeIva: false })
+    const dialogo = await abrir()
+    const precio = within(dialogo).getByLabelText('Precio de venta')
+    const margen = within(dialogo).getByLabelText('Margen (%)')
+    await escribir(usuario, precio, '140,33')
+    await usuario.tab()
+    expect(margen).toHaveValue('15,98')
+
+    await usuario.selectOptions(within(dialogo).getByLabelText('IVA'), '4')
+
+    expect(precio).toHaveValue('140,33')
+    expect(within(dialogo).getByLabelText('IVA')).toHaveValue('4')
+    expect(margen).toHaveValue('27,00')
+
+    await escribir(usuario, within(dialogo).getByLabelText('Costo sin IVA'), '101')
+    expect(precio).toHaveValue('140,33')
   })
 })
 

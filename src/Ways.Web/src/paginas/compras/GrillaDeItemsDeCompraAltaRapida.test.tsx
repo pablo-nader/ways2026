@@ -154,6 +154,25 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     expect(captura.lineas).toHaveLength(2)
   })
 
+  it('el alta rápida toma el costo del modal y nunca pasa la fila a Bulto ni cambia la cantidad tipeada', async () => {
+    apiPostMock.mockResolvedValue(articuloCreado({ costoLista: 250, unidadesPorBulto: 12 }))
+    const captura = { lineas: [] as LineaDeCompraFormulario[] }
+    const usuario = userEvent.setup()
+    render(<Arnes captura={captura} />)
+    await usuario.type(celdaDeItems(0, 'Detalle'), 'Yerba nueva')
+    await usuario.type(celdaDeItems(0, 'Cantidad'), '3000')
+    await usuario.type(celdaDeItems(0, 'Importe'), '0,3333')
+    const dialogo = await abrirAltaRapida(usuario)
+    const costo = within(dialogo).getByLabelText('Costo con IVA')
+    await usuario.clear(costo)
+    await usuario.type(costo, '250')
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Crear y usar en la compra' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(captura.lineas[0]).toMatchObject({ importe: 250, unidadDeMedida: 'Unidad', cantidad: '3000' })
+  })
+
   it('un código de barras repetido deja el alta abierta y la fila como estaba', async () => {
     apiPostMock.mockRejectedValue(new ErrorApi(409, 'codigo_barra_duplicado', 'duplicado'))
     const captura = { lineas: [] as LineaDeCompraFormulario[] }
@@ -212,6 +231,32 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(botonMas()).toHaveFocus()
+  })
+
+  it('al pasar al formulario completo lleva lo tipeado en el alta rápida, no solo lo de la fila', async () => {
+    const usuario = userEvent.setup()
+    render(<Arnes captura={{ lineas: [] }} />)
+    await usuario.type(celdaDeItems(0, 'Detalle'), 'Yerba nueva')
+    await usuario.type(celdaDeItems(0, 'Importe'), '100')
+    const rapida = await abrirAltaRapida(usuario)
+    const nombre = within(rapida).getByLabelText('Descripción')
+    await usuario.clear(nombre)
+    await usuario.type(nombre, 'Yerba corregida')
+    await usuario.selectOptions(within(rapida).getByLabelText('Unidad de venta'), 'Peso')
+    await usuario.selectOptions(within(rapida).getByLabelText('IVA'), '4')
+    const costo = within(rapida).getByLabelText('Costo con IVA')
+    await usuario.clear(costo)
+    await usuario.type(costo, '250')
+
+    await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
+
+    const completo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    expect(within(completo).getByLabelText('Nombre')).toHaveValue('Yerba corregida')
+    expect(within(completo).getByLabelText('Unidad de venta')).toHaveValue('Peso')
+    expect(within(completo).getByLabelText('Alícuota de IVA')).toHaveValue('4')
+    expect(within(completo).getByLabelText('Costo de lista con IVA')).toHaveValue('250,00')
+    await within(completo).findByRole('option', { name: 'Almacén' })
+    expect(within(completo).getByLabelText('Área')).toHaveValue('4')
   })
 
   it('sin permiso para crear artículos no hay "+" ni Ctrl+Enter abre nada', async () => {

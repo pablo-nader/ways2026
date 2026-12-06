@@ -55,12 +55,12 @@ describe('aplicarCifraDePrecio', () => {
 
   it('editar el margen recalcula el precio sobre la base con IVA', () => {
     const r = aplicarCifraDePrecio({ costo: 100, margen: null, precio: null }, 'margen', 50, SIN_IVA)
-    expect(r).toEqual({ costo: 100, margen: 50, precio: 181.5 })
+    expect(r).toEqual({ costo: 100, margen: 50, precio: 181.5, tipeada: 'margen' })
   })
 
   it('editar el precio recalcula el margen y deja el precio tipeado intacto', () => {
     const r = aplicarCifraDePrecio({ costo: 3, margen: null, precio: null }, 'precio', 4, CON_IVA)
-    expect(r).toEqual({ costo: 3, margen: 33.33, precio: 4 })
+    expect(r).toEqual({ costo: 3, margen: 33.33, precio: 4, tipeada: 'precio' })
   })
 
   it('editar el costo sin margen pero con precio deriva el margen del precio', () => {
@@ -99,11 +99,13 @@ describe('aplicarCifraDePrecio', () => {
       costo: 100,
       margen: 30,
       precio: null,
+      tipeada: 'margen',
     })
     expect(aplicarCifraDePrecio({ costo: 100, margen: null, precio: null }, 'precio', 150, sinAlicuota)).toEqual({
       costo: 100,
       margen: null,
       precio: 150,
+      tipeada: 'precio',
     })
   })
 
@@ -112,6 +114,7 @@ describe('aplicarCifraDePrecio', () => {
       costo: 0,
       margen: null,
       precio: 10,
+      tipeada: 'precio',
     })
   })
 
@@ -141,5 +144,50 @@ describe('recalcularPorCambioDeBase', () => {
   it('sin base devuelve las cifras tal cual', () => {
     const cifras: CifrasDePrecio = { costo: 100, margen: 30, precio: 130 }
     expect(recalcularPorCambioDeBase(cifras, { costoIncluyeIva: false, porcentajeIva: null })).toBe(cifras)
+  })
+})
+
+describe('la última cifra tipeada manda en cada recálculo', () => {
+  const sinIva = (porcentajeIva: number): ContextoDePrecio => ({ costoIncluyeIva: false, porcentajeIva })
+
+  it('un precio tipeado no cambia al cambiar el IVA: el margen se rehace desde el precio, no al revés', () => {
+    const tipeado = aplicarCifraDePrecio({ costo: 10000, margen: null, precio: null }, 'precio', 13333.33, sinIva(21))
+    expect(tipeado.precio).toBe(13333.33)
+
+    const conOtroIva = recalcularPorCambioDeBase(tipeado, sinIva(10.5), sinIva(21))
+
+    expect(conOtroIva.precio).toBe(13333.33)
+    expect(conOtroIva.margen).toBe(margenDesdePrecio(11050, 13333.33))
+  })
+
+  it('un precio tipeado no cambia al cambiar el costo: el margen se rehace desde el precio', () => {
+    const tipeado = aplicarCifraDePrecio({ costo: 3, margen: null, precio: null }, 'precio', 4, CON_IVA)
+
+    const conOtroCosto = aplicarCifraDePrecio(tipeado, 'costo', 3.01, CON_IVA)
+
+    expect(conOtroCosto).toMatchObject({ costo: 3.01, precio: 4, margen: margenDesdePrecio(3.01, 4) })
+  })
+
+  it('un margen tipeado sigue siendo el que manda: cambiar el costo mueve el precio y deja el margen', () => {
+    const tipeado = aplicarCifraDePrecio({ costo: 100, margen: null, precio: null }, 'margen', 33.33, CON_IVA)
+
+    const conOtroCosto = aplicarCifraDePrecio(tipeado, 'costo', 300, CON_IVA)
+
+    expect(conOtroCosto).toMatchObject({ costo: 300, margen: 33.33, precio: precioDesdeMargen(300, 33.33) })
+  })
+
+  it('tipear el margen después del precio vuelve a mandar al margen', () => {
+    const conPrecio = aplicarCifraDePrecio({ costo: 100, margen: null, precio: null }, 'precio', 133.33, CON_IVA)
+    const conMargen = aplicarCifraDePrecio(conPrecio, 'margen', 20, CON_IVA)
+
+    expect(aplicarCifraDePrecio(conMargen, 'costo', 200, CON_IVA)).toMatchObject({ margen: 20, precio: 240 })
+  })
+
+  it('si la base no cambió no se recalcula nada: el IVA no entra en un costo que ya lo trae', () => {
+    const tipeado = aplicarCifraDePrecio({ costo: 10000, margen: null, precio: null }, 'precio', 13333.33, CON_IVA)
+
+    const conOtroIva = recalcularPorCambioDeBase(tipeado, { costoIncluyeIva: true, porcentajeIva: 10.5 }, CON_IVA)
+
+    expect(conOtroIva).toBe(tipeado)
   })
 })
