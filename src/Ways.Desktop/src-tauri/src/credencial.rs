@@ -27,7 +27,7 @@ const NOMBRE_ARCHIVO_CREDENCIAL: &str = "dispositivo.credencial";
 fn ruta_archivo_credencial(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
-        .map_err(|error| format!("No se pudo determinar el directorio de configuracion: {error}"))
+        .map_err(|error| format!("No se pudo determinar el directorio de configuración: {error}"))
         .map(|dir| dir.join(NOMBRE_ARCHIVO_CREDENCIAL))
 }
 
@@ -38,7 +38,7 @@ pub fn guardar(app: &AppHandle, secreto: &str) -> Result<(), String> {
     let ruta = ruta_archivo_credencial(app)?;
     if let Some(dir) = ruta.parent() {
         fs::create_dir_all(dir)
-            .map_err(|error| format!("No se pudo crear el directorio de configuracion: {error}"))?;
+            .map_err(|error| format!("No se pudo crear el directorio de configuración: {error}"))?;
     }
 
     fs::write(&ruta, secreto.trim())

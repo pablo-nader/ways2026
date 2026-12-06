@@ -93,7 +93,7 @@ pub struct SesionDeCajero {
 fn ruta_archivo_sesion(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
-        .map_err(|error| format!("No se pudo determinar el directorio de configuracion: {error}"))
+        .map_err(|error| format!("No se pudo determinar el directorio de configuración: {error}"))
         .map(|dir| dir.join(NOMBRE_ARCHIVO_SESION))
 }
 
@@ -108,7 +108,7 @@ fn serializar(sesion: &SesionDeCajero) -> Result<String, String> {
         snapshot: sesion.snapshot.clone(),
     };
     serde_json::to_string(&normalizado)
-        .map_err(|error| format!("No se pudo serializar la sesion del cajero: {error}"))
+        .map_err(|error| format!("No se pudo serializar la sesión del cajero: {error}"))
 }
 
 /// Guarda el registro completo (token + vencimiento + snapshot) de la sesión del cajero —
@@ -121,12 +121,12 @@ pub fn guardar(app: &AppHandle, sesion: &SesionDeCajero) -> Result<(), String> {
     let ruta = ruta_archivo_sesion(app)?;
     if let Some(dir) = ruta.parent() {
         fs::create_dir_all(dir)
-            .map_err(|error| format!("No se pudo crear el directorio de configuracion: {error}"))?;
+            .map_err(|error| format!("No se pudo crear el directorio de configuración: {error}"))?;
     }
 
     let contenido = serializar(sesion)?;
     fs::write(&ruta, contenido)
-        .map_err(|error| format!("No se pudo guardar la sesion del cajero: {error}"))
+        .map_err(|error| format!("No se pudo guardar la sesión del cajero: {error}"))
 }
 
 /// Parsea el contenido crudo del archivo — pura, sin `AppHandle`, para poder testear el criterio

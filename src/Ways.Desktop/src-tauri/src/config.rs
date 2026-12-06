@@ -31,14 +31,14 @@ pub fn normalizar_url_servidor(entrada: &str) -> Result<String, String> {
     let recortada = entrada.trim();
 
     if recortada.is_empty() {
-        return Err("La URL del servidor no puede estar vacia.".to_string());
+        return Err("La URL del servidor no puede estar vacía.".to_string());
     }
 
-    let url = Url::parse(recortada).map_err(|_| "La URL del servidor no es valida.".to_string())?;
+    let url = Url::parse(recortada).map_err(|_| "La URL no es válida.".to_string())?;
 
     let host = url
         .host_str()
-        .ok_or_else(|| "La URL del servidor no es valida: falta el dominio.".to_string())?;
+        .ok_or_else(|| "La URL del servidor no es válida: falta el dominio.".to_string())?;
     let host_normalizado = host.to_lowercase();
 
     let host_valido = !host_normalizado.is_empty()
@@ -47,7 +47,7 @@ pub fn normalizar_url_servidor(entrada: &str) -> Result<String, String> {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
     if !host_valido {
         return Err(
-            "La URL del servidor no es valida: el dominio contiene caracteres no permitidos."
+            "La URL del servidor no es válida: el dominio contiene caracteres no permitidos."
                 .to_string(),
         );
     }
@@ -69,7 +69,7 @@ pub fn normalizar_url_servidor(entrada: &str) -> Result<String, String> {
     }
 
     if url.query().is_some() {
-        return Err("La URL del servidor no puede incluir parametros de consulta.".to_string());
+        return Err("La URL del servidor no puede incluir parámetros de consulta.".to_string());
     }
 
     if url.fragment().is_some() {
@@ -88,7 +88,7 @@ pub fn normalizar_url_servidor(entrada: &str) -> Result<String, String> {
 fn ruta_archivo_configuracion(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
-        .map_err(|error| format!("No se pudo determinar el directorio de configuracion: {error}"))
+        .map_err(|error| format!("No se pudo determinar el directorio de configuración: {error}"))
         .map(|dir| dir.join(NOMBRE_ARCHIVO_CONFIG))
 }
 
@@ -120,13 +120,13 @@ pub fn guardar(app: &AppHandle, config: &Configuracion) -> Result<(), String> {
     let ruta = ruta_archivo_configuracion(app)?;
     if let Some(dir) = ruta.parent() {
         fs::create_dir_all(dir)
-            .map_err(|error| format!("No se pudo crear el directorio de configuracion: {error}"))?;
+            .map_err(|error| format!("No se pudo crear el directorio de configuración: {error}"))?;
     }
 
     let json = serde_json::to_string_pretty(&config)
-        .map_err(|error| format!("No se pudo serializar la configuracion: {error}"))?;
+        .map_err(|error| format!("No se pudo serializar la configuración: {error}"))?;
 
-    fs::write(&ruta, json).map_err(|error| format!("No se pudo guardar la configuracion: {error}"))
+    fs::write(&ruta, json).map_err(|error| format!("No se pudo guardar la configuración: {error}"))
 }
 
 #[cfg(test)]
