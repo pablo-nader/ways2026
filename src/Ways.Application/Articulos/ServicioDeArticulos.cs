@@ -251,15 +251,16 @@ public partial class ServicioDeArticulos(
     /// resuelto), los textos normalizados, el costo nominal calculado y el subconjunto de empresas sin repetidos.</summary>
     private sealed record AltaPreparada(
         AltaArticulo Datos, string Nombre, string? Descripcion, string? CodigoInterno, string? CodigoProveedor,
-        string? NombreFamiliaNueva, decimal? CostoNominal, List<int>? IdsEmpresas)
+        string? NombreFamiliaNueva, decimal? CostoNominal, List<int>? IdsEmpresas, string? CodigoBarra = null)
     {
         public IReadOnlyList<int> IdsEmpresasDelDetalle =>
             Datos.DisponibleParaTodas ? Array.Empty<int>() : (IReadOnlyList<int>?)IdsEmpresas ?? Array.Empty<int>();
     }
 
     /// <summary>Lo que el alta decidió bajo sus locks: el miembro de referencia de la familia a la que entra (del que copia
-    /// los precios) y el costo nominal con el que nace el artículo.</summary>
-    private sealed record DecisionDeAlta(int? IdDeLaReferencia, decimal? CostoNominal);
+    /// los precios), el costo nominal con el que nace el artículo y la lista General del precio inicial, si el pedido
+    /// trae <c>PrecioGeneral</c>.</summary>
+    private sealed record DecisionDeAlta(int? IdDeLaReferencia, decimal? CostoNominal, int? IdListaGeneral = null);
 
     /// <summary>Las validaciones del alta que no necesitan transacción, en el orden de siempre: normalización del pedido,
     /// reglas del artículo por importe y del costo, alícuota de IVA, subconjunto de empresas y los pre-chequeos
@@ -276,6 +277,8 @@ public partial class ServicioDeArticulos(
         var codigoProveedor = ReglaDeCodigoProveedor.NormalizarOpcional(datos.CodigoProveedor, "codigo_proveedor");
         ReglaDeCodigoProveedor.ExigirProveedor(codigoProveedor, datos.IdProveedorHabitual);
         var nombreFamiliaNueva = NormalizarNombreDeFamiliaNueva(datos);
+        var codigoBarra = NormalizarOpcional(datos.CodigoBarra, "codigo_barra", 50);
+        ExigirPrecioGeneralValido(datos);
 
         ExigirIdRequerido(datos.IdArea, "id_area");
         ExigirIdRequerido(datos.IdAlicuotaIva, "id_alicuota_iva");
@@ -326,7 +329,7 @@ public partial class ServicioDeArticulos(
         }
 
         return new AltaPreparada(
-            datos, nombre, descripcion, codigoInterno, codigoProveedor, nombreFamiliaNueva, costoNominal, idsEmpresas);
+            datos, nombre, descripcion, codigoInterno, codigoProveedor, nombreFamiliaNueva, costoNominal, idsEmpresas, codigoBarra);
     }
 
     /// <summary>Asigna <c>codigo_interno</c> de forma atómica (design decision 6) cuando se
@@ -356,7 +359,8 @@ public partial class ServicioDeArticulos(
     /// artículo. No hay referencia, ni comparación de campos compartidos, ni copia de precios. El nombre se pre-chequea
     /// como en <see cref="ServicioDeAgrupacionDeFamilias.CrearAsync"/>; el respaldo real es <c>ux_familias_nombre</c>, que
     /// responde <c>409 familia_nombre_duplicado</c> y revierte el alta entera. Ni el alta de artículos ni la creación
-    /// de una familia escriben auditoría propia, así que no hay filas de auditoría que agregar.</para></summary>
+    /// de una familia escriben auditoría propia. La única fila de auditoría del alta es la <c>precio.cambio</c> del primer
+    /// precio, y solo cuando el pedido trae <c>PrecioGeneral</c>.</para></summary>
     public async Task<ArticuloListado> CrearAsync(AltaArticulo datos, CancellationToken ct = default)
     {
         var alta = await PrepararAltaAsync(datos, ct);
@@ -392,6 +396,14 @@ public partial class ServicioDeArticulos(
                 {
                     await AgregarCodigoProveedorEnLaTransaccionAsync(
                         articulo.Id, alta.Datos.IdProveedorHabitual!.Value, alta.CodigoProveedor, ahora, ct);
+                    await db.SaveChangesAsync(ct);
+                }
+
+                // Código de barras, al final: mismo pre-chequeo que AgregarCodigoBarraAsync; el contrato real es
+                // ux_codigos_barra_codigo_tenant (23505 → 409 codigo_barra_duplicado), que revierte el alta entera.
+                if (alta.CodigoBarra is not null)
+                {
+                    await AgregarCodigoBarraEnElContextoAsync(articulo.Id, alta.CodigoBarra, ahora, ct);
                     await db.SaveChangesAsync(ct);
                 }
 
@@ -445,6 +457,12 @@ public partial class ServicioDeArticulos(
         await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
         await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
 
+        // La lista del precio inicial se resuelve antes de escribir nada, bloqueada viva como los demás catálogos:
+        // sin lista default activa y fija el alta se rechaza entera y no consume el contador del código interno.
+        int? idListaGeneral = datos.PrecioGeneral is null
+            ? null
+            : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(guarda, ct);
+
         // La familia se valida DESPUÉS de los catálogos del pedido —una referencia inexistente es un 400
         // aunque además el pedido difiera de la familia— y ANTES de asignar el código interno y de insertar
         // nada: un rechazo no deja ni el artículo ni el contador consumido.
@@ -453,10 +471,10 @@ public partial class ServicioDeArticulos(
             var referencia = await ExigirIngresoALaFamiliaAsync(
                 conexion, transaccionCruda, idFamilia, idTenant, datos, alta.CostoNominal, ct);
 
-            return new DecisionDeAlta(referencia.Id, referencia.CostoNominal);
+            return new DecisionDeAlta(referencia.Id, referencia.CostoNominal, idListaGeneral);
         }
 
-        return new DecisionDeAlta(IdDeLaReferencia: null, alta.CostoNominal);
+        return new DecisionDeAlta(IdDeLaReferencia: null, alta.CostoNominal, idListaGeneral);
     }
 
     /// <summary>El código interno del alta: el provisto o, si se omitió, el siguiente del contador del tenant, dentro de
@@ -537,6 +555,14 @@ public partial class ServicioDeArticulos(
         if (!datos.DisponibleParaTodas && alta.IdsEmpresas is { Count: > 0 } idsEmpresas)
         {
             AgregarFilasDeSubset(articulo.Id, idTenant, idsEmpresas);
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Primer precio en la lista General: ServicioDePrecios sigue siendo el único escritor de precios.
+        if (decision.IdListaGeneral is { } idLista)
+        {
+            await servicioDePrecios.EscribirPrimerPrecioDeUnArticuloNuevoAsync(
+                articulo.Id, idLista, datos.PrecioGeneral!.Value, idTenant, ahora, ct);
             await db.SaveChangesAsync(ct);
         }
 
@@ -1946,6 +1972,26 @@ public partial class ServicioDeArticulos(
         }
 
         return limpio;
+    }
+
+    /// <summary>Reglas del <see cref="AltaArticulo.PrecioGeneral"/> que no necesitan la base: el monto de la columna
+    /// <c>numeric(14,2)</c> y su incompatibilidad con <see cref="AltaArticulo.IdFamilia"/>.</summary>
+    private static void ExigirPrecioGeneralValido(AltaArticulo datos)
+    {
+        if (datos.PrecioGeneral is not { } precio)
+        {
+            return;
+        }
+
+        ServicioDePrecios.ExigirPrecioValido(precio);
+
+        if (datos.IdFamilia is not null)
+        {
+            throw new ErrorDominio(
+                "precio_general_con_familia",
+                "Un artículo que entra a una familia nace con los precios de la familia: el precio general no se admite.",
+                400);
+        }
     }
 
     /// <summary>El nombre de la familia a crear con el alta, o <c>null</c> si el pedido no trae

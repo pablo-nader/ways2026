@@ -75,6 +75,33 @@ public record AltaProveedor(
 /// <c>Politicas.GestionDeCatalogo</c>.</summary>
 public record OpcionDeProveedor(int Id, string RazonSocial, string? NombreFantasia);
 
+/// <summary>Un proveedor tal como lo ofrece el selector del editor de compras
+/// (<c>GET /api/proveedores/opciones-de-compra</c>). <see cref="Etiqueta"/> es lo que se muestra (fantasía o razón
+/// social) y la lista viene ordenada por ella. <see cref="PercibeIva"/>/<see cref="PercibeIibb"/> son los tildes del
+/// proveedor; las alícuotas por defecto ya vienen resueltas con la regla de la compra: la de la empresa si el
+/// proveedor percibe ese impuesto, vacía (<c>null</c>) si no. <see cref="TieneDatosFiscales"/> dice si tiene razón
+/// social y un CUIT válido, lo que exige un comprobante fiscal. No lleva CUIT ni datos de contacto.</summary>
+public sealed record OpcionDeProveedorParaCompra(
+    int Id,
+    string Etiqueta,
+    string RazonSocial,
+    string? NombreFantasia,
+    bool Activo,
+    bool PercibeIva,
+    bool PercibeIibb,
+    bool PreciosIncluyenIva,
+    bool TieneDatosFiscales,
+    decimal? AlicuotaPercepcionIvaPorDefecto,
+    decimal? AlicuotaPercepcionIibbPorDefecto);
+
+/// <summary>Respuesta de <c>GET /api/proveedores/opciones-de-compra?idEmpresa=</c>: todos los proveedores vivos del
+/// tenant (activos o no, sin tope de filas) ordenados por etiqueta, y las alícuotas de percepción que la empresa
+/// tiene configuradas (<c>null</c> si no tiene).</summary>
+public sealed record OpcionesDeProveedorParaCompra(
+    IReadOnlyList<OpcionDeProveedorParaCompra> Items,
+    decimal? AlicuotaPercepcionIvaDeLaEmpresa,
+    decimal? AlicuotaPercepcionIibbDeLaEmpresa);
+
 public record EdicionProveedor(
     string RazonSocial,
     string? NombreFantasia,

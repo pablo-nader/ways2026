@@ -40,6 +40,14 @@ public partial class ServicioDeArticulos
                 400);
         }
 
+        if (datos.CodigoBarra is not null || datos.PrecioGeneral is not null)
+        {
+            throw new ErrorDominio(
+                "codigo_barra_o_precio_en_datos",
+                "En el guardado completo los códigos de barras y los precios van en codigosBarra y precios, no en datos.",
+                400);
+        }
+
         var precios = pedido.Precios ?? [];
 
         if (datos.IdFamilia is not null && precios.Count > 0)

@@ -7,6 +7,7 @@ using Ways.Application.Parametros;
 using Ways.Application.Usuarios;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
+using Ways.Domain.Compras;
 using Ways.Domain.Proveedores;
 using static Ways.Application.Busqueda.BusquedaSinAcentos;
 
@@ -200,6 +201,52 @@ public class ServicioDeProveedores(
             .OrderBy(p => p.RazonSocial)
             .Select(p => new OpcionDeProveedor(p.Id, p.RazonSocial, p.NombreFantasia))
             .ToListAsync(ct);
+
+    /// <summary>Fuente del selector de proveedor del editor de compras (<c>GET /api/proveedores/opciones-de-compra</c>,
+    /// <c>GestionDeCatalogo</c>): a diferencia de <see cref="ListarAsync"/> —la grilla paginada, con su tope de 200
+    /// filas por página— devuelve TODOS los proveedores vivos en una sola lectura, ordenados por la etiqueta que se
+    /// muestra (<see cref="EtiquetaDeProveedor"/>), con los tildes de percepción y las alícuotas por defecto ya
+    /// resueltas contra la empresa de la compra (<see cref="ReglaDeAlicuotasDePercepcionPorDefecto"/>). La baja
+    /// lógica y el alcance de tenant los aplican los filtros de EF/RLS; una empresa inexistente o de otro tenant es
+    /// 404. No filtra por empresa del proveedor: es el mismo universo que el selector tenía antes.</summary>
+    public async Task<OpcionesDeProveedorParaCompra> ListarOpcionesDeCompraAsync(int idEmpresa, CancellationToken ct = default)
+    {
+        var empresa = await db.Empresas
+            .AsNoTracking()
+            .Where(e => e.Id == idEmpresa)
+            .Select(e => new { e.AlicuotaPercepcionIva, e.AlicuotaPercepcionIibb })
+            .FirstOrDefaultAsync(ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la empresa {idEmpresa}.");
+
+        var filas = await db.Proveedores
+            .AsNoTracking()
+            .Select(p => new
+            {
+                p.Id, p.RazonSocial, p.NombreFantasia, p.Cuit, p.Activo, p.PercibeIva, p.PercibeIibb, p.PreciosIncluyenIva
+            })
+            .ToListAsync(ct);
+
+        var items = filas
+            .Select(p => new OpcionDeProveedorParaCompra(
+                p.Id,
+                EtiquetaDeProveedor.De(p.RazonSocial, p.NombreFantasia),
+                p.RazonSocial,
+                p.NombreFantasia,
+                p.Activo,
+                p.PercibeIva,
+                p.PercibeIibb,
+                p.PreciosIncluyenIva,
+                ReglaDeProveedorFiscal.Cumple(p.RazonSocial, p.Cuit),
+                ReglaDeAlicuotasDePercepcionPorDefecto.Iva(p.PercibeIva, empresa.AlicuotaPercepcionIva),
+                ReglaDeAlicuotasDePercepcionPorDefecto.Iibb(p.PercibeIibb, empresa.AlicuotaPercepcionIibb)))
+            .OrderBy(o => EtiquetaDeProveedor.ClaveDeOrden(o.Etiqueta), StringComparer.Ordinal)
+            .ThenBy(o => o.Etiqueta, StringComparer.Ordinal)
+            .ThenBy(o => o.Id)
+            .ToList();
+
+        return new OpcionesDeProveedorParaCompra(
+            items, empresa.AlicuotaPercepcionIva, empresa.AlicuotaPercepcionIibb);
+    }
 
     public async Task<ProveedorListado> ObtenerAsync(int id, CancellationToken ct = default)
     {

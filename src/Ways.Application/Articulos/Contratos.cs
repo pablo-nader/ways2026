@@ -98,7 +98,19 @@ public record ArticuloListado(
 /// <para><see cref="ImpuestoInterno"/> es el importe de impuestos internos sin IVA, en la misma base que el costo
 /// de lista (0 o más, con hasta dos decimales; ausente equivale a 0): con un costo de lista sin IVA se suma al costo nominal que
 /// calcula el servidor y precarga el importe de la línea de compra. Un valor negativo o con más de dos decimales es <c>400 impuesto_interno_articulo_invalido</c>. Es un campo
-/// compartido de la familia (el costo nominal se deriva de él).</para></summary>
+/// compartido de la familia (el costo nominal se deriva de él).</para>
+///
+/// <para><see cref="CodigoBarra"/> y <see cref="PrecioGeneral"/> hacen que el artículo nazca con su código de barras
+/// y su primer precio en la lista General (la lista default compartida del tenant), en la misma transacción del alta:
+/// o queda todo o no queda nada. Ambos son opcionales; ausente (<c>null</c>) no escribe nada. Un
+/// <see cref="CodigoBarra"/> presente se recorta y, si queda vacío, se trata como ausente; más de 50 caracteres es
+/// <c>400 codigo_barra_muy_largo</c> y uno en uso en el tenant, <c>409 codigo_barra_duplicado</c> (el índice
+/// único <c>ux_codigos_barra_codigo_tenant</c> es el respaldo de la base y revierte el alta entera). <see cref="PrecioGeneral"/> es el
+/// monto (0 a 999999999999.99, <c>400 precio_invalido</c> si no) y exige que el tenant tenga una lista default fija
+/// (<c>409 lista_precio_default_inexistente</c>, <c>400 lista_no_es_fija</c>). No se admite con <see cref="IdFamilia"/>
+/// (<c>400 precio_general_con_familia</c>): un miembro nuevo nace con los precios de su familia y elegir otro monto es
+/// una decisión de alcance que solo toma el cambio de precio; con <see cref="NombreFamiliaNueva"/> sí, porque el
+/// artículo es su único miembro.</para></summary>
 public record AltaArticulo(
     string? CodigoInterno,
     string Nombre,
@@ -125,7 +137,9 @@ public record AltaArticulo(
     bool CostoListaIncluyeIva = true,
     string? NombreFamiliaNueva = null,
     TeclaAtajo? TeclaAtajo = null,
-    decimal ImpuestoInterno = 0m);
+    decimal ImpuestoInterno = 0m,
+    string? CodigoBarra = null,
+    decimal? PrecioGeneral = null);
 
 /// <summary><c>CodigoInterno</c> no aparece a propósito: no es editable por este ABM (mismo
 /// criterio que <see cref="Ways.Application.Clientes.ClienteListado.Numero"/> — un valor
