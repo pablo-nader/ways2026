@@ -133,11 +133,16 @@ div.login .form-signin {
 }
 
 /* App: el fondo solo asoma por los costados; paneles y grillas siguen sólidos. */
-/* Sin z-index propio: #top y #content no crean contextos de apilado, así los tooltips fijos
-   de la página siguen por encima de la barra. El orden del DOM los deja sobre el fondo. */
+/* #content no crea contexto de apilado, así sus tooltips y modales fijos (z-index 2000+)
+   siguen por encima de la barra. #top sí lleva z-index: el backdrop-filter de la barra
+   encierra sus menús desplegables, y sin él #content (posterior en el DOM) los tapa. */
 #wrap > #top,
 #wrap > #content {
   position: relative;
+}
+
+#wrap > #top {
+  z-index: 1030;
 }
 
 #wrap.con-fondo {
