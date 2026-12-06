@@ -396,7 +396,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '120')
 
-    expect(within(filaDeItems(0)).getByText('= 24 un. (12 por bulto)')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).getByText('2×12 = 24')).toBeInTheDocument()
     // 2 bultos × $120 = $240
     expect(within(filaDeItems(0)).getByText('$ 240,00')).toBeInTheDocument()
     expect(enviadas()[0]).toMatchObject({ unidades: 0, bultos: 2, unidadesPorBulto: 12, costoUnitario: 10, descuento: 0 })
@@ -585,7 +585,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     controlaLote: true,
   })
 
-  it('al salir de un código encontrado, la fila se vuelve de artículo: Detalle de solo lectura, UM Unidad, importe de lista, descuento e IVA del artículo', async () => {
+  it('al salir de un código encontrado, la fila se vuelve de artículo: Detalle de solo lectura, UM Bulto con el costo del bulto, descuento e IVA del artículo', async () => {
     respuestas['AB-1'] = () => pagina([POR_CODIGO])
     const usuario = userEvent.setup()
     const { enviadas } = montar()
@@ -595,8 +595,8 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     await waitFor(() => expect(campo(0, 'Detalle')).toHaveValue('Leche en polvo 800g'))
     expect(campo(0, 'Detalle')).toHaveAttribute('readonly')
     expect(campo(0, 'Detalle')).toHaveClass('bg-body-secondary')
-    expect(campo(0, 'UM')).toHaveValue('Unidad')
-    expect(campo(0, 'Importe')).toHaveValue('200,0000')
+    expect(campo(0, 'UM')).toHaveValue('Bulto')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
     expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
     expect(campo(0, 'IVA')).toHaveValue('4')
     expect(terminosBuscados()).toEqual(['AB-1'])
@@ -609,9 +609,11 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     expect(enviadas()[0]).toMatchObject({
       idArticulo: 20,
       codigoProveedor: 'AB-1',
-      unidades: 3,
+      unidades: 0,
+      bultos: 3,
+      unidadesPorBulto: 12,
       costoUnitario: 200,
-      descuento: 60,
+      descuento: 720,
       idAlicuotaIva: 4,
       actualizaCosto: true,
     })
@@ -745,7 +747,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     const usuario = userEvent.setup()
     montar()
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('200,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('2.400,0000'))
 
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '150')
@@ -838,7 +840,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     })
 
     expect(campo(0, 'IVA')).toHaveValue('3')
-    expect(campo(0, 'Importe')).toHaveValue('100,0000')
+    expect(campo(0, 'Importe')).toHaveValue('1.200,0000')
   })
 
   it('una consulta que nunca responde se da por fallida a los 15 s: la fila lo dice, guardar deja de esperar y el próximo blur reintenta', async () => {
@@ -1058,8 +1060,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     await usuario.keyboard('{ArrowDown}{Enter}')
 
     expect(campo(0, 'Detalle')).toHaveValue('Leche en polvo 800g')
-    expect(campo(0, 'UM')).toHaveValue('Unidad')
-    expect(campo(0, 'Importe')).toHaveValue('200,0000')
+    expect(campo(0, 'UM')).toHaveValue('Bulto')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
     expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
     expect(campo(0, 'IVA')).toHaveValue('4')
     // elegido por búsqueda: el Detalle sigue editable (se puede buscar otro)
@@ -1067,7 +1069,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     expect(apiGetMock).toHaveBeenCalledWith('/articulos?busqueda=leche&idProveedor=1')
 
     await usuario.type(campo(0, 'Cantidad'), '2')
-    expect(enviadas()[0]).toMatchObject({ idArticulo: 20, unidades: 2, costoUnitario: 200, descuento: 40, idAlicuotaIva: 4 })
+    expect(enviadas()[0]).toMatchObject({ idArticulo: 20, unidades: 0, bultos: 2, unidadesPorBulto: 12, costoUnitario: 200, descuento: 480, idAlicuotaIva: 4 })
   })
 
   describe('cambiar la UM convierte el Importe para conservar el costo por unidad', () => {
@@ -1078,18 +1080,19 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.keyboard('{ArrowDown}{Enter}')
     }
 
-    it('un costo por unidad que no es redondo pasa a precio por bulto y el costo por unidad enviado se conserva', async () => {
+    it('un costo por unidad que no es redondo llega como precio por bulto y el costo por unidad enviado se conserva', async () => {
       const usuario = userEvent.setup()
       const { enviadas } = montar()
       await precargar(usuario, 100.8333)
-      expect(campo(0, 'Importe')).toHaveValue('100,8333')
-
-      await usuario.selectOptions(campo(0, 'UM'), 'Bulto')
+      expect(campo(0, 'UM')).toHaveValue('Bulto')
       expect(campo(0, 'Importe')).toHaveValue('1.209,9996')
       await usuario.type(campo(0, 'Cantidad'), '2')
 
       expect(enviadas()[0]).toMatchObject({ bultos: 2, unidadesPorBulto: 12, costoUnitario: 100.8333 })
       expect(within(filaDeItems(0)).queryByText(/no se divide exacto/)).not.toBeInTheDocument()
+
+      await usuario.selectOptions(campo(0, 'UM'), 'Unidad')
+      expect(campo(0, 'Importe')).toHaveValue('100,8333')
     })
 
     it('un costo por unidad redondo da un precio por bulto redondo y vuelve al cambiar de nuevo a Unidad', async () => {
@@ -1097,7 +1100,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       const { enviadas } = montar()
       await precargar(usuario, 100)
 
-      await usuario.selectOptions(campo(0, 'UM'), 'Bulto')
+      expect(campo(0, 'UM')).toHaveValue('Bulto')
       expect(campo(0, 'Importe')).toHaveValue('1.200,0000')
       await usuario.type(campo(0, 'Cantidad'), '1')
       expect(enviadas()[0]).toMatchObject({ bultos: 1, costoUnitario: 100 })
@@ -1118,7 +1121,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     await screen.findByRole('option', { name: /Leche en polvo 800g/ })
     await usuario.keyboard('{ArrowDown}{Tab}')
 
-    expect(campo(0, 'Importe')).toHaveValue('200,0000')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
     // el artículo trae bultos: la UM es la próxima celda editable
     expect(campo(0, 'UM')).toHaveFocus()
   })
@@ -2284,24 +2287,24 @@ describe('GrillaDeItemsDeCompra — costo de lista cargado por bulto y sin IVA',
     idAlicuotaIva: 3,
   })
 
-  it('en un comprobante de precios netos precarga el costo por unidad sin IVA', async () => {
+  it('en un comprobante de precios netos precarga el costo del bulto sin IVA', async () => {
     respuestas['AB-1'] = () => pagina([POR_BULTO_SIN_IVA])
     const usuario = userEvent.setup()
     montar({ discriminaIva: true, preciosFinales: false })
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('100,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.200,0000'))
   })
 
-  it('con precios con IVA incluido precarga el costo por unidad con IVA', async () => {
+  it('con precios con IVA incluido precarga el costo del bulto con IVA', async () => {
     respuestas['AB-1'] = () => pagina([POR_BULTO_SIN_IVA])
     const usuario = userEvent.setup()
     montar({ discriminaIva: true, preciosFinales: true })
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('121,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.452,0000'))
   })
 })
 
@@ -2503,5 +2506,82 @@ describe('GrillaDeItemsDeCompra — accesibilidad', () => {
     const boton = screen.getByRole('button', { name: 'Quitar línea 1' })
     expect(boton).toHaveAttribute('aria-keyshortcuts', 'Alt+Delete')
     expect(boton).toHaveAttribute('title', 'Quitar línea (Alt+Supr)')
+  })
+})
+
+describe('GrillaDeItemsDeCompra — cantidades negativas', () => {
+  const conImpuestoInterno = (sobrescribir: Partial<LineaDeCompraFormulario> = {}): LineaDeCompraFormulario => ({
+    ...lineaDeCompraVacia(1),
+    idArticulo: 20,
+    descripcion: 'Gaseosa 2L',
+    cantidad: '10',
+    importe: 100,
+    descuentoPorcentaje: 10,
+    idAlicuotaIva: 3,
+    impuestoInternoPorUnidad: 8,
+    ...sobrescribir,
+  })
+
+  it('acepta una cantidad negativa: la línea está completa, descuenta stock y su cantidad y su total van en el color de peligro', async () => {
+    const usuario = userEvent.setup()
+    const { enviadas } = montar({ inicial: [conImpuestoInterno({ descuentoPorcentaje: null })] })
+    await usuario.clear(campo(0, 'Cantidad'))
+    await usuario.type(campo(0, 'Cantidad'), '-3')
+
+    expect(campo(0, 'Cantidad')).toHaveClass('text-danger')
+    expect(within(filaDeItems(0)).getByText('-$ 300,00').closest('td')).toHaveClass('text-danger')
+    expect(enviadas()[0]).toMatchObject({ unidades: -3, costoUnitario: 100, descuento: 0 })
+  })
+
+  it('al pasar a negativa se vacían y se deshabilitan el descuento y los impuestos internos; al volver a positiva se habilitan', async () => {
+    const usuario = userEvent.setup()
+    const { enviadas } = montar({ discriminaIva: true, inicial: [conImpuestoInterno()] })
+    expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
+    expect(campo(0, 'Imp. internos')).toHaveValue('80,00')
+
+    await usuario.clear(campo(0, 'Cantidad'))
+    await usuario.type(campo(0, 'Cantidad'), '-3')
+
+    expect(campo(0, 'Descuento (%)')).toBeDisabled()
+    expect(campo(0, 'Descuento (%)')).toHaveValue('')
+    expect(campo(0, 'Imp. internos')).toBeDisabled()
+    expect(campo(0, 'Imp. internos')).toHaveValue('0,00')
+    expect(enviadas()[0]).toMatchObject({ unidades: -3, descuento: 0, impuestoInterno: 0 })
+
+    await usuario.clear(campo(0, 'Cantidad'))
+    await usuario.type(campo(0, 'Cantidad'), '3')
+    expect(campo(0, 'Descuento (%)')).toBeEnabled()
+    expect(campo(0, 'Imp. internos')).toBeEnabled()
+  })
+
+  it('una cantidad cero sigue siendo inválida', async () => {
+    const usuario = userEvent.setup()
+    const { enviadas } = montar({ inicial: [conImpuestoInterno()] })
+    await usuario.clear(campo(0, 'Cantidad'))
+    await usuario.type(campo(0, 'Cantidad'), '0')
+
+    expect(enviadas()).toHaveLength(0)
+  })
+})
+
+describe('GrillaDeItemsDeCompra — marca de importe precargado', () => {
+  it('el importe que precargó el artículo queda marcado y tipearlo a mano saca la marca', async () => {
+    respuestas['leche'] = () => pagina([articuloFixture({ costoLista: 121, costoListaIncluyeIva: true, costoListaPor: 'Unidad' })])
+    const usuario = userEvent.setup()
+    const { captura } = montar({ discriminaIva: true })
+
+    await usuario.type(campo(0, 'Detalle'), 'leche')
+    await screen.findByRole('option', { name: /Leche en polvo 800g/ })
+    await usuario.keyboard('{ArrowDown}{Enter}')
+    expect(captura.lineas[0].precargaDeCosto).not.toBeNull()
+
+    // salir del campo sin cambiar el valor no cuenta como tipearlo
+    await usuario.click(campo(0, 'Importe'))
+    await usuario.tab()
+    expect(captura.lineas[0].precargaDeCosto).not.toBeNull()
+
+    await usuario.clear(campo(0, 'Importe'))
+    await usuario.type(campo(0, 'Importe'), '90')
+    expect(captura.lineas[0].precargaDeCosto).toBeNull()
   })
 })

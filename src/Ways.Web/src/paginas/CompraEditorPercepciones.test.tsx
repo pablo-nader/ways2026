@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CompraEditor } from './CompraEditor'
-import { cargarConcepto, filaDeItems } from './compras/ayudasDePruebaDeGrilla'
+import { cargarConcepto, celdaDeItems, filaDeItems, respuestaDeOpcionesDeCompra } from './compras/ayudasDePruebaDeGrilla'
 import { ROL } from '../api/tipos'
 import type {
   AlicuotaIvaListado,
@@ -196,7 +196,7 @@ function mockearReferencia(
     const propia = sobrescribirGet?.(ruta)
     if (propia) return propia
     if (ruta.startsWith('/proveedores')) {
-      return Promise.resolve({ items: proveedores, total: proveedores.length, pagina: 1, tamanio: 200 })
+      return Promise.resolve(respuestaDeOpcionesDeCompra(proveedores))
     }
     if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFA, tipoRM])
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve([alicuota21])
@@ -272,7 +272,7 @@ describe('CompraEditor — precios con IVA incluido', () => {
     expect(screen.getByText('$ 1.210,00')).toBeInTheDocument()
   })
 
-  it('el tilde se puede cambiar a mano y descarta el IVA impreso, que pertenecía al desglose anterior', async () => {
+  it('el tilde se puede cambiar a mano, descarta el IVA impreso y reinterpreta el importe sin cambiar lo que cuesta', async () => {
     mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -288,7 +288,8 @@ describe('CompraEditor — precios con IVA incluido', () => {
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
     expect(screen.queryByText(/Calculado:/)).not.toBeInTheDocument()
-    expect(screen.getByText('$ 1.464,10')).toBeInTheDocument()
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,0000')
+    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
   })
 
   it('un remito que no discrimina no ofrece el tilde y no manda el modo aunque el proveedor lo traiga', async () => {

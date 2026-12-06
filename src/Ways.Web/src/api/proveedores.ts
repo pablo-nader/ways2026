@@ -77,7 +77,33 @@ export const FILTROS_DE_PROVEEDORES_VACIOS: FiltrosDeProveedores = {
 
 export type ConsultaDeProveedores = ConsultaDePadron<FiltrosDeProveedores, ColumnaOrdenableDeProveedores>
 
+/** Proveedor del selector del editor de compras (`GET /api/proveedores/opciones-de-compra`): ya viene ordenado por `etiqueta`
+ * y trae lo que el editor necesita para sugerir percepciones y avisar de los datos fiscales faltantes, sin CUIT ni contacto. */
+export type OpcionDeProveedorDeCompra = {
+  id: number
+  etiqueta: string
+  razonSocial: string
+  nombreFantasia: string | null
+  activo: boolean
+  percibeIva: boolean
+  percibeIibb: boolean
+  preciosIncluyenIva: boolean
+  /** Razón social y CUIT completos: lo que exige un comprobante que registra libro IVA. */
+  tieneDatosFiscales: boolean
+  alicuotaPercepcionIvaPorDefecto: number | null
+  alicuotaPercepcionIibbPorDefecto: number | null
+}
+
+export type OpcionesDeProveedorParaCompra = {
+  items: OpcionDeProveedorDeCompra[]
+  alicuotaPercepcionIvaDeLaEmpresa: number | null
+  alicuotaPercepcionIibbDeLaEmpresa: number | null
+}
+
 export const clienteDeProveedores = {
+  /** `GET /api/proveedores/opciones-de-compra?idEmpresa=` — todos los proveedores vivos, en el orden del servidor. */
+  opcionesDeCompra: (idEmpresa: number) =>
+    api.get<OpcionesDeProveedorParaCompra>(`/proveedores/opciones-de-compra?idEmpresa=${idEmpresa}`),
   /** El padrón: filtra, ordena y pagina en el servidor. */
   listarGrilla: (consulta: ConsultaDeProveedores) =>
     api.get<PaginaDeProveedores>(`/proveedores${construirQueryDePadron(consulta)}`),

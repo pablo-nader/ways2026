@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CompraListada, TipoComprobanteListado } from '../../api/tipos'
 import {
+  accionesDeCabeceraDeCompra,
   accionesDeCompra,
   avisoDeAnulacion,
   etiquetaDeCompra,
@@ -201,5 +202,48 @@ describe('avisoDeAnulacion', () => {
     expect(avisoDeAnulacion(0)).toBe('Compra anulada.')
     expect(avisoDeAnulacion(1)).toBe('Compra anulada. El pago quedó a cuenta del proveedor.')
     expect(avisoDeAnulacion(2)).toBe('Compra anulada. Los 2 pagos quedaron a cuenta del proveedor.')
+  })
+})
+
+describe('accionesDeCabeceraDeCompra', () => {
+  const cabecera = (c: CompraListada, tipo: TipoComprobanteListado | null = FACTURA, escribe = true) =>
+    Object.fromEntries(accionesDeCabeceraDeCompra(c, tipo, escribe).map((a) => [a.tipo, a]))
+
+  it('una confirmada con saldo y pagos tiene las cuatro acciones, en el orden de la cabecera, sin enlaces', () => {
+    const acciones = accionesDeCabeceraDeCompra(compra(), FACTURA, true)
+    expect(acciones.map((a) => a.tipo)).toEqual(['verPagos', 'editar', 'anular', 'pagar'])
+    expect(acciones.every((a) => !a.deshabilitada && !('href' in a))).toBe(true)
+    expect(acciones.map((a) => a.etiqueta)).toEqual(['Ver pagos de la compra', 'Editar compra', 'Anular compra', 'Pagar compra'])
+  })
+
+  it('ningún tooltip habla de una pestaña nueva', () => {
+    for (const a of accionesDeCabeceraDeCompra(compra(), FACTURA, true)) expect(a.tooltip).not.toMatch(/pestaña/)
+    for (const a of accionesDeCabeceraDeCompra(compra({ cantidadDePagos: 0 }), FACTURA, true)) expect(a.etiqueta).not.toMatch(/pestaña/)
+  })
+
+  it('usa los mismos motivos que la grilla para lo que no está disponible', () => {
+    const c = compra({ saldoPendiente: 0, cantidadDePagos: 0 })
+    const grilla = porTipo(c)
+    const encabezado = cabecera(c)
+    expect(encabezado.pagar.tooltip).toBe(grilla.pagar.tooltip)
+    expect(encabezado.verPagos.tooltip).toBe(grilla.verPagos.tooltip)
+    expect(encabezado.pagar.deshabilitada).toBe(true)
+    expect(encabezado.verPagos.deshabilitada).toBe(true)
+    expect(encabezado.pagar.etiqueta).toBe('Pagar compra (No tiene saldo pendiente)')
+  })
+
+  it('una nota de crédito no se edita ni se paga, y el motivo se dice', () => {
+    const acciones = cabecera(compra(), NOTA_DE_CREDITO)
+    expect(acciones.editar).toMatchObject({ deshabilitada: true, tooltip: 'Una nota de crédito no se edita' })
+    expect(acciones.pagar).toMatchObject({ deshabilitada: true, tooltip: 'Una nota de crédito no se paga' })
+    expect(acciones.anular.deshabilitada).toBe(false)
+  })
+
+  it.each(['Borrador', 'Anulada'] as const)('una compra %s no tiene acciones en la cabecera', (estado) => {
+    expect(accionesDeCabeceraDeCompra(compra({ estado }), FACTURA, true)).toEqual([])
+  })
+
+  it('quien no escribe no tiene acciones', () => {
+    expect(accionesDeCabeceraDeCompra(compra(), FACTURA, false)).toEqual([])
   })
 })

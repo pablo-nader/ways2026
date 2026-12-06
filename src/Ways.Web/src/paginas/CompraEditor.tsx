@@ -18,18 +18,22 @@ import {
   normalizarFilas,
   completarConArticulo,
   percepcionesAplicables,
+  reconvertirImportesPorModo,
+  claseDeBadgeDeEstadoPagoDeLista,
+  etiquetaDeEstadoPagoDeLista,
+  fechaDeHoyParaPago,
   sePuedeAjustarElRedondeo,
-  sePuedePagarLaCompra,
   textoDePagoRegistrado,
   type EncabezadoDeCompraFormulario,
   type LineaDeCompraFormulario,
 } from '../api/compras'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
-import { api, ErrorApi } from '../api/cliente'
+import { ErrorApi } from '../api/cliente'
 import { clienteDePagos, clienteDePagosDeAdministracion } from '../api/registroDePagos'
 import { clienteDeOrdenesDeCompra } from '../api/ordenesDeCompra'
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDePrecios } from '../api/precios'
+import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../api/proveedores'
 import { ROL } from '../api/tipos'
 import type {
   AlicuotaIvaListado,
@@ -38,8 +42,6 @@ import type {
   PagoDeAdministracionListado,
   ListaPrecioListado,
   OrdenDeCompraDetalle,
-  PaginaDe,
-  ProveedorListado,
   PuntoVentaListado,
   ResultadoAnulacion,
   ResultadoAplicarPrecio,
@@ -48,6 +50,7 @@ import type {
   TipoDePercepcion,
 } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
+import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
@@ -70,14 +73,24 @@ import {
 } from './sugerenciasDePercepcion'
 import { PercepcionesDeCompra } from './PercepcionesDeCompra'
 import { useUnidadesDeVentaDeLineas } from './useUnidadesDeVentaDeLineas'
-import { etiquetaDeProveedor } from './etiquetaDeProveedor'
+import { AccionesDeCabeceraDeCompra } from './compras/AccionesDeCabeceraDeCompra'
+import { ModalDePagosDeCompra } from './compras/ModalDePagosDeCompra'
+import { TablaDeItemsDeSoloLectura } from './compras/TablaDeItemsDeSoloLectura'
+import { EdicionDeProveedorEnLugar } from './proveedores/EdicionDeProveedorEnLugar'
+import {
+  faltanDatosFiscalesDelProveedor,
+  MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES,
+  proveedoresOfrecidos,
+  textoDePercepcionesDelProveedor,
+} from './compras/proveedorDeCompra'
+import { mensajeDeErrorDeCompra } from './compras/erroresDeCompra'
 import { AvisoDeNumeroDuplicado } from './compras/AvisoDeNumeroDuplicado'
 import { AVISO_DE_EDICION_DE_COMPRA, mensajeDeErrorDeEdicion } from './compras/errorDeEdicionDeCompra'
 import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
-import { textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
+import { accionesDeCabeceraDeCompra, textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
 import {
   hayCambiosSinGuardar,
@@ -108,13 +121,13 @@ function fechaLocalDesdeIso(iso: string): string {
   return `${anio}-${mes}-${dia}`
 }
 
-function encabezadoVacio(): EncabezadoDeCompraFormulario {
+function encabezadoVacio(fechaDeHoy: string): EncabezadoDeCompraFormulario {
   return {
     idProveedor: '',
     idTipoComprobante: '',
     idPuntoVenta: '',
     numeroExterno: '',
-    fechaComprobante: '',
+    fechaComprobante: fechaDeHoy,
     observaciones: '',
     idOrdenCompra: null,
     idComprobanteCompraAsociado: null,
@@ -142,59 +155,6 @@ function encabezadoDesdeDetalle(c: CompraDetalle): EncabezadoDeCompraFormulario 
     percepciones: percepcionesDesdeDetalle(c.percepciones),
     percepcionesDescartadas: [],
   }
-}
-
-// ---- Tabla de items de solo lectura (compra confirmada/anulada) -------------------------------
-
-function TablaDeItemsDeSoloLectura({ compra }: { compra: CompraDetalle }) {
-  return (
-    <div className="table-responsive">
-      <table className="table table-sm table-striped table-bordered align-middle">
-        <thead>
-          <tr>
-            <th>Artículo / concepto</th>
-            <th>Lote</th>
-            <th>Vencimiento</th>
-            <th className="text-end">Cantidad</th>
-            <th className="text-end">Costo unitario</th>
-            <th className="text-end">Descuento</th>
-            <th className="text-end">IVA %</th>
-            <th className="text-end">Imp. internos</th>
-            <th className="text-end">Total</th>
-            <th>Actualiza costo</th>
-            <th className="text-end">Precio sugerido</th>
-          </tr>
-        </thead>
-        <tbody>
-          {compra.items.map((item) => (
-            <tr key={item.orden}>
-              <td>
-                {item.idArticulo === null && <span className="badge text-bg-info me-1">Concepto</span>}
-                {item.descripcion}
-              </td>
-              <td>{item.codigoLote ?? '—'}</td>
-              <td>{item.fechaVencimiento ?? '—'}</td>
-              <td className="text-end">{item.cantidad}</td>
-              <td className="text-end">{formatearMoneda(item.costoUnitario)}</td>
-              <td className="text-end">{formatearMoneda(item.descuento)}</td>
-              <td className="text-end">{item.porcentajeIva}%</td>
-              <td className="text-end">{formatearMoneda(item.impuestoInterno)}</td>
-              <td className="text-end">{formatearMoneda(item.total)}</td>
-              <td>{item.actualizaCosto ? 'Sí' : 'No'}</td>
-              <td className="text-end">{formatearMoneda(item.precioSugerido)}</td>
-            </tr>
-          ))}
-          {compra.items.length === 0 && (
-            <tr>
-              <td colSpan={11} className="text-center text-muted py-3">
-                Esta compra no tiene items.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  )
 }
 
 // ---- Panel de aplicar precio sugerido ----------------------------------------------------------
@@ -348,7 +308,10 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const esNuevo = idCompra === null
 
   // ---- referencia (proveedores/tipos/alícuotas/puntos de venta/listas) ------------------------
-  const [proveedores, setProveedores] = useState<ProveedorListado[] | null>(null)
+  // Los proveedores dependen de la empresa del punto de venta elegido: se leen en un efecto propio, más abajo.
+  const [proveedores, setProveedores] = useState<OpcionDeProveedorDeCompra[] | null>(null)
+  const [errorProveedores, setErrorProveedores] = useState('')
+  const [versionDeProveedores, setVersionDeProveedores] = useState(0)
   const [tipos, setTipos] = useState<TipoComprobanteListado[] | null>(null)
   const [alicuotas, setAlicuotas] = useState<AlicuotaIvaListado[] | null>(null)
   const [puntosVenta, setPuntosVenta] = useState<PuntoVentaListado[] | null>(null)
@@ -362,14 +325,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     const marcarError = (mensaje: string) => {
       if (vigente) setErrorReferencia((prev) => (prev ? `${prev} ${mensaje}` : mensaje))
     }
-
-    api
-      .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
-      .then((p) => vigente && setProveedores(p.items))
-      .catch(() => {
-        setProveedores([])
-        marcarError('No se pudieron cargar los proveedores.')
-      })
 
     clienteDeCatalogosFiscales
       .tiposComprobante()
@@ -419,8 +374,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     }
   }, [])
 
-  const referenciaLista = proveedores !== null && tipos !== null && alicuotas !== null && puntosVenta !== null
-  const referenciaOk = referenciaLista && errorReferencia === ''
+  const referenciaLista = tipos !== null && alicuotas !== null && puntosVenta !== null
+  const referenciaOk = referenciaLista && errorReferencia === '' && errorProveedores === ''
 
   const porcentajePorAlicuota = useMemo(() => {
     const indice: Record<number, number> = {}
@@ -520,7 +475,9 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   }, [idDesdePago])
 
   // ---- formulario editable (nuevo o borrador existente) ------------------------------------------
-  const [encabezado, setEncabezado] = useState<EncabezadoDeCompraFormulario>(encabezadoVacio())
+  // Un comprobante nuevo arranca con la fecha de hoy: no cuenta como algo cargado por el operador.
+  const [fechaDeHoy] = useState(() => fechaDeHoyParaPago())
+  const [encabezado, setEncabezado] = useState<EncabezadoDeCompraFormulario>(() => encabezadoVacio(fechaDeHoy))
   const proximaClaveRef = useRef(1)
   const [lineas, setLineas] = useState<LineaDeCompraFormulario[]>(() => [lineaDeCompraVacia(0)])
   useUnidadesDeVentaDeLineas(lineas, setLineas, esNuevo || compra?.estado === 'Borrador' || editando, completarConArticulo)
@@ -568,6 +525,56 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     [proveedores, tipos, puntosVenta, empresas],
   )
 
+  // La lista de proveedores sale con la empresa del punto de venta elegido; sin uno elegido, solo si todos los puntos de
+  // venta son de la misma empresa. Una respuesta de otra consulta (otra empresa, o anterior a guardar un proveedor) no pisa a la vigente.
+  const idEmpresaDeProveedores = useMemo(() => {
+    const lista = puntosVenta ?? []
+    const elegido = lista.find((pv) => pv.id === encabezado.idPuntoVenta)
+    if (elegido) return elegido.idEmpresa
+    const empresasDeLosPuntos = new Set(lista.map((pv) => pv.idEmpresa))
+    return empresasDeLosPuntos.size === 1 ? [...empresasDeLosPuntos][0] : null
+  }, [puntosVenta, encabezado.idPuntoVenta])
+
+  // Al pasar a otra empresa la lista anterior deja de valer: se descarta y, cuando llega la nueva, un proveedor elegido que
+  // ella no ofrece se quita (nunca se envía uno que el selector no muestra). Una relectura de la misma empresa no toca la elección.
+  const empresaDeProveedoresRef = useRef<number | null>(null)
+  const podarProveedorAlLlegarRef = useRef(false)
+  useEffect(() => {
+    if (idEmpresaDeProveedores === null) return
+    if (empresaDeProveedoresRef.current !== null && empresaDeProveedoresRef.current !== idEmpresaDeProveedores) {
+      setProveedores(null)
+      podarProveedorAlLlegarRef.current = true
+    }
+    empresaDeProveedoresRef.current = idEmpresaDeProveedores
+    let vigente = true
+
+    clienteDeProveedores
+      .opcionesDeCompra(idEmpresaDeProveedores)
+      .then((respuesta) => {
+        if (!vigente) return
+        setProveedores(respuesta.items)
+        setErrorProveedores('')
+        if (podarProveedorAlLlegarRef.current) {
+          podarProveedorAlLlegarRef.current = false
+          setEncabezado((prev) =>
+            prev.idProveedor === '' || respuesta.items.some((p) => p.id === prev.idProveedor)
+              ? prev
+              : { ...prev, idProveedor: '', idComprobanteCompraAsociado: null },
+          )
+          setCambiosDeProveedor((n) => n + 1)
+        }
+      })
+      .catch(() => {
+        if (!vigente) return
+        setProveedores((previos) => previos ?? [])
+        setErrorProveedores('No se pudieron cargar los proveedores.')
+      })
+
+    return () => {
+      vigente = false
+    }
+  }, [idEmpresaDeProveedores, versionDeProveedores])
+
   // Un borrador NUEVO que viene de una orden de compra o de un pago fija proveedor y punto de venta
   // por efecto, antes de que la referencia termine de cargar: el modo de precios del proveedor se
   // aplica UNA vez, cuando su lista llega, por el mismo camino que elegirlo a mano. Si la orden ya
@@ -581,20 +588,22 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     setEncabezado((prev) => alElegirProveedor(prev, prev.idProveedor, referenciaDePercepciones, conservarModo))
   }, [esNuevo, proveedores, ordenParaPrecargar, pagoOrigen, referenciaDePercepciones])
 
-  // Con un único punto de venta no hay nada que elegir: se preselecciona UNA vez, cuando llega su
-  // lista, y solo si el borrador nuevo todavía no tiene uno (orden de compra o pago de origen).
+  // El punto de venta de la sesión (o el único que haya) se preselecciona UNA vez, cuando llega la lista, y solo si el
+  // borrador nuevo todavía no tiene uno (orden de compra o pago de origen).
+  const idPuntoVentaDeSesion = useIdDePuntoVentaDeSesion()
   const puntoVentaPreseleccionadoRef = useRef(false)
   useEffect(() => {
     if (!esNuevo || puntoVentaPreseleccionadoRef.current || puntosVenta === null) return
     puntoVentaPreseleccionadoRef.current = true
-    if (puntosVenta.length !== 1) return
-    const unico = puntosVenta[0].id
+    const deLaSesion = puntosVenta.find((pv) => pv.id === idPuntoVentaDeSesion)
+    const elegido = deLaSesion ?? (puntosVenta.length === 1 ? puntosVenta[0] : null)
+    if (elegido === null) return
     setEncabezado((prev) =>
       prev.idPuntoVenta === ''
-        ? conSugerenciasDePercepcion({ ...prev, idPuntoVenta: unico }, referenciaDePercepciones)
+        ? conSugerenciasDePercepcion({ ...prev, idPuntoVenta: elegido.id }, referenciaDePercepciones)
         : prev,
     )
-  }, [esNuevo, puntosVenta, referenciaDePercepciones])
+  }, [esNuevo, puntosVenta, idPuntoVentaDeSesion, referenciaDePercepciones])
 
   // Las sugerencias dependen de datos que llegan por separado (proveedores, tipos, puntos de venta,
   // empresas): cada vez que cambia la referencia de un borrador NUEVO se recomputan. Las filas que el
@@ -640,6 +649,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     () => calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles),
     [calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles],
   )
+  const hoy = fechaDeHoy
+  const proveedorElegido = proveedores?.find((p) => p.id === encabezado.idProveedor) ?? null
+  const faltanDatosFiscales = faltanDatosFiscalesDelProveedor(tipoSeleccionado, proveedorElegido)
+  const contextoDeValidacion = {
+    hoy,
+    total: totales.total,
+    faltanDatosFiscales,
+    fechaCargada: esNuevo ? undefined : (compra?.fechaComprobante ?? undefined),
+  }
   const tiposAgregables = useMemo(
     () =>
       (['iibb', ...(discriminaIva ? (['iva'] as const) : [])] as TipoDePercepcion[]).filter(
@@ -743,6 +761,36 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const [disparadorDeDescartarBorrador, setDisparadorDeDescartarBorrador] = useState<HTMLElement | null>(null)
 
   const [pagoAbierto, setPagoAbierto] = useState(false)
+  // "Pagar saldo" desde la lista de pagos abre el pago con el saldo que esa lista acaba de leer.
+  const [saldoParaPagar, setSaldoParaPagar] = useState<number | null>(null)
+  const [verPagosAbierto, setVerPagosAbierto] = useState(false)
+  const [editandoProveedor, setEditandoProveedor] = useState(false)
+  const contenedorRef = useRef<HTMLDivElement>(null)
+
+  // Cuántos pagos vivos tiene la compra confirmada: de eso depende que "Ver pagos" esté disponible. La lectura lleva su
+  // vigencia (una respuesta de otra compra o de otro saldo no pisa a la vigente); si falla, se usa lo pagado como indicio.
+  const [cantidadDePagos, setCantidadDePagos] = useState<number | null>(null)
+  const idCompraConPagos = puedeEscribir && compra?.estado === 'Confirmada' ? compra.id : null
+  const pagadoDeLaCompra = compra?.pagado ?? 0
+
+  useEffect(() => {
+    setCantidadDePagos(null)
+    if (idCompraConPagos === null) return
+    let vigente = true
+
+    clienteDeCompras
+      .obtenerPagosAplicados(idCompraConPagos)
+      .then((respuesta) => {
+        if (vigente) setCantidadDePagos(respuesta.pagos.length)
+      })
+      .catch(() => {
+        if (vigente) setCantidadDePagos(null)
+      })
+
+    return () => {
+      vigente = false
+    }
+  }, [idCompraConPagos, pagadoDeLaCompra])
   const [aplicacionDeNotaAbierta, setAplicacionDeNotaAbierta] = useState(false)
 
   // Ajuste por redondeo (E4): la tolerancia vigente se lee con la lista de pagos aplicables solo mientras la compra
@@ -784,6 +832,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   // llegar vieja después de un pago que sí se registró.
   function alPagar(resultado: ResultadoDePagoDeCompra) {
     setPagoAbierto(false)
+    setSaldoParaPagar(null)
     toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
     setCompra((prev) =>
       prev === null ? prev : { ...prev, pagado: resultado.pagado, saldoPendiente: resultado.saldoPendiente },
@@ -814,6 +863,14 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     descartarAbierto ||
     proveedorPendiente !== null
 
+  /** Cambiar cómo se leen los precios (si el comprobante discrimina IVA, si vienen con IVA incluido) no cambia lo que cuestan:
+   * los importes de las líneas se reinterpretan al nuevo modo. */
+  function reinterpretarImportes(discriminaAhora: boolean, preciosIncluyenAhora: boolean) {
+    const antes = { discriminaIva, preciosIncluyenIva: preciosFinales }
+    const ahora = { discriminaIva: discriminaAhora, preciosIncluyenIva: discriminaAhora && preciosIncluyenAhora }
+    setLineas((prev) => reconvertirImportesPorModo(prev, antes, ahora, porcentajePorAlicuota))
+  }
+
   function cambiarTipo(valor: string) {
     if (ocupado) return
     const idTipo = valor === '' ? '' : Number(valor)
@@ -824,6 +881,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     // sobre otro tipo libre: la de una factura no era una elección. Los IVA impresos pertenecen a
     // un desglose concreto, así que un cambio de tipo los descarta.
     const conservaEleccion = tipo !== null && !tipo.registraLibroIva && anterior !== null && !anterior.registraLibroIva
+    reinterpretarImportes(discriminaIvaEfectivo(tipo, conservaEleccion ? encabezado.discriminaIva : null), encabezado.preciosIncluyenIva)
     setEncabezado((prev) =>
       conSugerenciasDePercepcion(
         {
@@ -841,6 +899,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
   function cambiarDiscriminaIva(valor: boolean) {
     if (ocupado) return
+    reinterpretarImportes(valor, encabezado.preciosIncluyenIva)
     setEncabezado((prev) =>
       conSugerenciasDePercepcion({ ...prev, discriminaIva: valor, ivaImpreso: {} }, referenciaDePercepciones),
     )
@@ -880,6 +939,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
   function cambiarPreciosIncluyenIva(valor: boolean) {
     if (ocupado) return
+    reinterpretarImportes(discriminaIva, valor)
     // Los IVA impresos pertenecen a un desglose concreto: cambiar la modalidad los invalida.
     setEncabezado((prev) => ({ ...prev, preciosIncluyenIva: valor, ivaImpreso: {} }))
   }
@@ -944,8 +1004,10 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const encabezadoCompleto = encabezado.idProveedor !== '' && encabezado.idTipoComprobante !== '' && encabezado.idPuntoVenta !== ''
   const puedeGuardar = referenciaOk && puedeEscribir && encabezadoCompleto && !ocupado && !creandoArticulo
   const impedimentoParaGuardar =
-    intentoFallido === null ? null : mensajeDeLoQueImpideGuardar(encabezado, lineas, intentoFallido === 'guardar')
-  const hayCambios = hayCambiosSinGuardar({ esNuevo, encabezado, lineas, huellaGuardada })
+    intentoFallido === null
+      ? null
+      : mensajeDeLoQueImpideGuardar(encabezado, lineas, intentoFallido === 'guardar', contextoDeValidacion)
+  const hayCambios = hayCambiosSinGuardar({ esNuevo, encabezado, lineas, huellaGuardada, fechaPorDefecto: fechaDeHoy })
   const duplicados = useDuplicadosDeCompra({
     idProveedor: encabezado.idProveedor,
     idTipoComprobante: encabezado.idTipoComprobante,
@@ -980,7 +1042,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       return
     }
     setEsperandoCodigos(false)
-    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, confirmar) !== null) {
+    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, confirmar, contextoDeValidacion) !== null) {
       setAdvertencia('')
       setError('')
       setIntentoFallido(confirmar ? 'guardar' : 'borrador')
@@ -1011,7 +1073,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       guardada = esNuevo || idCompra === null ? await clienteDeCompras.crear(solicitud) : await clienteDeCompras.actualizar(idCompra, solicitud)
     } catch (e) {
       liberar()
-      setError(e instanceof ErrorApi ? e.message : 'No se pudo guardar el borrador.')
+      setError(mensajeDeErrorDeCompra(e, 'No se pudo guardar el borrador.'))
+      releerProveedoresSiFaltabanDatos(e)
       return
     }
 
@@ -1037,7 +1100,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     } catch (e) {
       // El 409 compra_no_es_borrador del perdedor de una carrera de doble confirmación se muestra
       // tal cual, como el resto de esta pantalla.
-      const falla = e instanceof ErrorApi ? e.message : 'No se pudo confirmar la compra.'
+      const falla = mensajeDeErrorDeCompra(e, 'No se pudo confirmar la compra.')
+      releerProveedoresSiFaltabanDatos(e)
       const nota = 'El borrador quedó guardado, pero la compra NO se confirmó.'
       if (esNuevo) {
         // Sin liberar: la pantalla queda inerte hasta que la navegación la reemplace.
@@ -1074,6 +1138,11 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     toast.exito(avisoDeConfirmacion)
     setPagoVinculado(vinculo.pagoVinculado)
     setErrorVincularPago(errorDelVinculo ?? '')
+  }
+
+  /** El servidor dijo que al proveedor le faltan datos fiscales: la lista del editor estaba vieja, se lee de nuevo. */
+  function releerProveedoresSiFaltabanDatos(e: unknown) {
+    if (e instanceof ErrorApi && e.codigo === 'proveedor_sin_datos_fiscales') setVersionDeProveedores((v) => v + 1)
   }
 
   function iniciarEdicion() {
@@ -1123,7 +1192,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       return
     }
     setEsperandoCodigos(false)
-    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, true) !== null) {
+    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, true, contextoDeValidacion) !== null) {
       setAdvertencia('')
       setError('')
       setIntentoFallido('guardar')
@@ -1147,6 +1216,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       toast.exito('Cambios guardados: el stock, la cuenta del proveedor y los costos ya se ajustaron.')
     } catch (e) {
       setError(mensajeDeErrorDeEdicion(e))
+      releerProveedoresSiFaltabanDatos(e)
     } finally {
       guardandoRef.current = false
       setGuardando(false)
@@ -1233,6 +1303,21 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     }
   }
 
+  /** Quitar un pago cambia lo pagado y el saldo: se vuelven a leer del detalle y la lista de pagos espera a que termine. */
+  async function alQuitarUnPago(): Promise<boolean> {
+    if (compra === null) return false
+    const miGeneracion = (generacionRef.current += 1)
+    try {
+      const detalle = await clienteDeCompras.obtener(compra.id)
+      if (generacionRef.current === miGeneracion) {
+        setCompra((prev) => (prev === null ? prev : { ...prev, pagado: detalle.pagado, saldoPendiente: detalle.saldoPendiente }))
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
   if (!esNuevo && cargandoCompra) {
     return (
       <div className="container-fluid py-4">
@@ -1258,29 +1343,82 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const esEditable = esBorrador || editando
   const esConfirmada = compra?.estado === 'Confirmada'
   const proveedorDeLaCompra = proveedores?.find((p) => p.id === compra?.idProveedor)
-  const etiquetaDelProveedorDeLaCompra = proveedorDeLaCompra
-    ? etiquetaDeProveedor(proveedorDeLaCompra)
-    : `Proveedor #${compra?.idProveedor}`
+  const etiquetaDelProveedorDeLaCompra = proveedorDeLaCompra?.etiqueta ?? `Proveedor #${compra?.idProveedor}`
   const tienePreciosSugeridos = compra?.items.some((i) => i.precioSugerido !== null) ?? false
   const tieneArticulos = compra?.items.some((i) => i.idArticulo !== null) ?? false
   // Un rol sin escritura ve el borrador existente en la tabla de solo lectura: el formulario
   // recalcula los totales desde los costos de cada línea, que el vendedor no recibe.
   const mostrarFormulario = esEditable && (puedeEscribir || compra === null)
 
+  const accionesDeCabecera =
+    compra === null || editando
+      ? []
+      : accionesDeCabeceraDeCompra(
+          { estado: compra.estado, saldoPendiente: compra.saldoPendiente, cantidadDePagos: cantidadDePagos ?? (compra.pagado > 0 ? 1 : 0) },
+          tipoSeleccionado,
+          puedeEscribir,
+        )
+  const estadoDePago =
+    esConfirmada && !esNota ? (compra.saldoPendiente > 0 ? 'Pendiente' : 'Pagada') : null
+  const accionesBloqueadas = ocupado || pagoAbierto || panelAnularAbierto || verPagosAbierto
+
   return (
-    <div className="container-fluid py-4">
+    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
       <Box
         titulo={esNuevo ? 'Nueva compra' : `Compra ${compra?.numeroExterno ?? `#${idCompra}`}`}
         variante="inverse"
+        encabezado={
+          !esNuevo && compra ? (
+            <span className="d-inline-flex gap-2">
+              <span className={`badge ${esBorrador ? 'text-bg-secondary' : esConfirmada ? 'text-bg-success' : 'text-bg-danger'}`}>
+                {etiquetaDeEstadoCompra(compra.estado)}
+              </span>
+              {estadoDePago !== null && (
+                <span className={`badge ${claseDeBadgeDeEstadoPagoDeLista(estadoDePago)}`}>{etiquetaDeEstadoPagoDeLista(estadoDePago)}</span>
+              )}
+            </span>
+          ) : undefined
+        }
         herramientas={
-          <Link className="btn btn-sm btn-outline-secondary" to="/compras">
-            Volver a compras
-          </Link>
+          <>
+            <AccionesDeCabeceraDeCompra
+              acciones={accionesDeCabecera}
+              bloqueado={accionesBloqueadas}
+              onVerPagos={() => setVerPagosAbierto(true)}
+              onEditar={iniciarEdicion}
+              onAnular={() => {
+                setErrorAnular('')
+                setPanelAnularAbierto(true)
+              }}
+              onPagar={() => setPagoAbierto(true)}
+              onAplicar={() => setAplicacionDeNotaAbierta(true)}
+            />
+            {esConfirmada && puedeEscribir && !editando && sePuedeAjustarElRedondeo(compra, toleranciaRedondeo) && (
+              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={ocupado} onClick={() => void ajustarRedondeo()}>
+                {ajustandoRedondeo ? 'Ajustando…' : 'Ajustar redondeo'}
+              </button>
+            )}
+            <Link className="btn btn-sm btn-outline-secondary" to="/compras">
+              Volver a compras
+            </Link>
+          </>
         }
       >
-        {errorReferencia && (
+        {(errorReferencia || errorProveedores) && (
           <div className="alert alert-warning py-1 px-2 small">
-            {errorReferencia} No se pueden registrar operaciones de compra hasta que esto se resuelva.
+            {[errorReferencia, errorProveedores].filter(Boolean).join(' ')} No se pueden registrar operaciones de compra hasta que esto se resuelva.
+            {errorProveedores && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary ms-2"
+                onClick={() => {
+                  setErrorProveedores('')
+                  setVersionDeProveedores((v) => v + 1)
+                }}
+              >
+                Reintentar
+              </button>
+            )}
           </div>
         )}
         {errorOrdenParaPrecargar && <div className="alert alert-warning py-1 px-2 small">{errorOrdenParaPrecargar}</div>}
@@ -1318,13 +1456,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
           </div>
         )}
 
-        {!esNuevo && compra && (
-          <div className="mb-3">
-            <span className={`badge me-2 ${esBorrador ? 'text-bg-secondary' : esConfirmada ? 'text-bg-success' : 'text-bg-danger'}`}>
-              {etiquetaDeEstadoCompra(compra.estado)}
-            </span>
-            {compra.fechaRecepcion && <span className="small text-muted">Recibida: {formatearFechaHora(compra.fechaRecepcion)}</span>}
-          </div>
+        {!esNuevo && compra?.fechaRecepcion && (
+          <div className="small text-muted mb-3">Recibida: {formatearFechaHora(compra.fechaRecepcion)}</div>
         )}
 
         <div className="row g-2 mb-3">
@@ -1336,16 +1469,34 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               id="compra-proveedor"
               className="form-select"
               value={encabezado.idProveedor}
-              disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
+              disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir || proveedores === null}
               onChange={(e) => cambiarProveedor(e.target.value, e.currentTarget)}
             >
-              <option value="">Elegir…</option>
-              {(proveedores ?? []).map((p) => (
+              <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
+              {proveedoresOfrecidos(proveedores ?? [], encabezado.idProveedor).map((p) => (
                 <option key={p.id} value={p.id}>
-                  {etiquetaDeProveedor(p)}
+                  {p.etiqueta}
                 </option>
               ))}
             </select>
+            {textoDePercepcionesDelProveedor(proveedorElegido) && (
+              <div className="small text-muted mt-1">{textoDePercepcionesDelProveedor(proveedorElegido)}</div>
+            )}
+            {faltanDatosFiscales && (
+              <div className="alert alert-danger py-1 px-2 small mt-1 mb-0" role="alert">
+                <div>{MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES}</div>
+                {puedeEscribir && esEditable && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-danger mt-1"
+                    disabled={ocupado || editandoProveedor}
+                    onClick={() => setEditandoProveedor(true)}
+                  >
+                    Completar datos del proveedor
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="col-md-2">
             <label className="form-label" htmlFor="compra-tipo">
@@ -1435,6 +1586,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               id="compra-fecha-comprobante"
               className="form-control"
               value={encabezado.fechaComprobante}
+              max={hoy}
               disabled={!esEditable || ocupado || !puedeEscribir}
               onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaComprobante: valor }))}
             />
@@ -1592,7 +1744,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
             {puedeEscribir && !editando && (
               <>
-                <div className="d-flex flex-wrap gap-2 mb-2">
+                <div className="d-flex flex-wrap gap-2 mb-3">
                   <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardar(true)}>
                     {accion === 'guardar' ? 'Guardando…' : 'Guardar'}
                   </button>
@@ -1609,12 +1761,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                   )}
                 </div>
 
-                <div className="small text-muted mb-3">
-                  {lineasCompletas.some((l) => l.idArticulo !== '')
-                    ? 'Guardar confirma la compra y es irreversible: el stock entra, el costo del artículo se actualiza y no se puede volver a borrador.'
-                    : 'Guardar confirma la compra y es irreversible: no se puede volver a borrador.'}{' '}
-                  Para dejarla pendiente, use Guardar borrador.
-                </div>
               </>
             )}
 
@@ -1665,7 +1811,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         ) : (
           compra && (
             <>
-              <TablaDeItemsDeSoloLectura compra={compra} />
+              <TablaDeItemsDeSoloLectura items={compra.items} />
 
               <div className="row g-3 my-3">
                 <div className="col-md-3">
@@ -1740,64 +1886,50 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
               {esConfirmada && puedeEscribir && (
                 <>
-                  <div className="d-flex gap-2 mb-3">
-                    {!esNota && (
-                      <button
-                        type="button"
-                        className="btn btn-outline-primary"
-                        disabled={ocupado || pagoAbierto || panelAnularAbierto}
-                        onClick={iniciarEdicion}
-                      >
-                        Editar compra
-                      </button>
-                    )}
-                    {!esNota && sePuedePagarLaCompra(compra) && (
-                      <button type="button" className="btn btn-primary" disabled={ocupado} onClick={() => setPagoAbierto(true)}>
-                        Pagar
-                      </button>
-                    )}
-                    {esNota && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={ocupado}
-                        onClick={() => setAplicacionDeNotaAbierta(true)}
-                      >
-                        Aplicar a facturas
-                      </button>
-                    )}
-                    {sePuedeAjustarElRedondeo(compra, toleranciaRedondeo) && (
-                      <button
-                        type="button"
-                        className="btn btn-outline-secondary"
-                        disabled={ocupado}
-                        onClick={() => void ajustarRedondeo()}
-                      >
-                        {ajustandoRedondeo ? 'Ajustando…' : 'Ajustar redondeo'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      disabled={ocupado}
-                      onClick={() => {
-                        setErrorAnular('')
-                        setPanelAnularAbierto(true)
-                      }}
-                    >
-                      Anular compra
-                    </button>
-                  </div>
-
                   {errorRedondeo && <div className="alert alert-danger py-2 px-3 small">{errorRedondeo}</div>}
 
                   {pagoAbierto && (
                     <ModalDePagoDeCompra
                       idCompra={compra.id}
                       etiquetaDeLaCompra={compra.numeroExterno ?? `#${compra.id}`}
-                      saldoPendiente={compra.saldoPendiente}
-                      onCerrar={() => setPagoAbierto(false)}
+                      saldoPendiente={saldoParaPagar ?? compra.saldoPendiente}
+                      focoDeReserva={contenedorRef}
+                      onCerrar={() => {
+                        setPagoAbierto(false)
+                        setSaldoParaPagar(null)
+                      }}
                       onPagado={alPagar}
+                    />
+                  )}
+
+                  {verPagosAbierto && (
+                    <ModalDePagosDeCompra
+                      compra={{
+                        id: compra.id,
+                        idProveedor: compra.idProveedor,
+                        idTipoComprobante: compra.idTipoComprobante,
+                        numeroExterno: compra.numeroExterno,
+                        estado: compra.estado,
+                        fechaRecepcion: compra.fechaRecepcion,
+                        total: compra.total,
+                        saldoPendiente: compra.saldoPendiente,
+                        origen: compra.origen,
+                        nombreProveedor: etiquetaDelProveedorDeLaCompra,
+                        fechaComprobante: compra.fechaComprobante,
+                        estadoPago: estadoDePago,
+                        cantidadDePagos: cantidadDePagos ?? 0,
+                        importePagado: compra.pagado,
+                        tieneArticulos,
+                      }}
+                      notaDeCredito={esNota}
+                      focoDeReserva={contenedorRef}
+                      onCerrar={() => setVerPagosAbierto(false)}
+                      onPagarSaldo={(saldo) => {
+                        setVerPagosAbierto(false)
+                        setSaldoParaPagar(saldo)
+                        setPagoAbierto(true)
+                      }}
+                      onPagoQuitado={alQuitarUnPago}
                     />
                   )}
 
@@ -1850,6 +1982,18 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
           )
         )}
       </Box>
+
+      {editandoProveedor && encabezado.idProveedor !== '' && (
+        <EdicionDeProveedorEnLugar
+          idProveedor={encabezado.idProveedor}
+          focoDeReserva={contenedorRef}
+          onGuardado={() => {
+            setEditandoProveedor(false)
+            setVersionDeProveedores((v) => v + 1)
+          }}
+          onCancelar={() => setEditandoProveedor(false)}
+        />
+      )}
     </div>
   )
 }

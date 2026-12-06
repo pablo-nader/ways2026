@@ -5,8 +5,11 @@ import {
   huellaDeFormulario,
   lineasIncompletas,
   mensajeDeLoQueImpideGuardar,
+  MENSAJE_FECHA_FUTURA,
   MENSAJE_NUMERO_INCOMPLETO,
 } from './validacionDeCompra'
+import { MENSAJE_DE_TOTAL_NO_POSITIVO } from './erroresDeCompra'
+import { MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES } from './proveedorDeCompra'
 
 function encabezado(sobrescribir: Partial<EncabezadoDeCompraFormulario> = {}): EncabezadoDeCompraFormulario {
   return {
@@ -140,5 +143,51 @@ describe('huellaDeFormulario / hayCambiosSinGuardar', () => {
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...vacio, observaciones: 'x' } })).toBe(true)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...vacio, idProveedor: 1 } })).toBe(true)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...vacio, idTipoComprobante: 5 } })).toBe(true)
+  })
+})
+
+describe('mensajeDeLoQueImpideGuardar — fecha, total y datos fiscales', () => {
+  const HOY = '2026-12-06'
+
+  it('una fecha futura que la compra ya traía cargada no bloquea; otra fecha futura sí', () => {
+    const contexto = { hoy: HOY, fechaCargada: '2026-12-07' }
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], false, contexto)).toBeNull()
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-08' }), [completa()], false, contexto)).toBe(MENSAJE_FECHA_FUTURA)
+  })
+
+  it('la fecha del comprobante no puede ser futura, en un borrador ni al confirmar; hoy sí', () => {
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], false, { hoy: HOY })).toBe(MENSAJE_FECHA_FUTURA)
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], true, { hoy: HOY })).toBe(MENSAJE_FECHA_FUTURA)
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: HOY }), [completa()], true, { hoy: HOY })).toBeNull()
+    expect(mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '' }), [completa()], false, { hoy: HOY })).toBeNull()
+  })
+
+  it('con líneas completas el total tiene que ser mayor a 0 y el mensaje sugiere la nota de crédito', () => {
+    expect(MENSAJE_DE_TOTAL_NO_POSITIVO).toBe('El total debe ser mayor a 0. Para devoluciones cargá una nota de crédito.')
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [completa()], true, { hoy: HOY, total: 0 })).toBe(MENSAJE_DE_TOTAL_NO_POSITIVO)
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [completa()], false, { hoy: HOY, total: -10 })).toBe(MENSAJE_DE_TOTAL_NO_POSITIVO)
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [completa()], true, { hoy: HOY, total: 0.01 })).toBeNull()
+  })
+
+  it('sin líneas completas no se habla del total (un borrador vacío totaliza 0 y se guarda)', () => {
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [lineaDeCompraVacia(1)], false, { hoy: HOY, total: 0 })).toBeNull()
+  })
+
+  it('los datos fiscales faltantes solo bloquean al confirmar, no al guardar el borrador', () => {
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [completa()], true, { hoy: HOY, faltanDatosFiscales: true })).toBe(MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES)
+    expect(mensajeDeLoQueImpideGuardar(encabezado(), [completa()], false, { hoy: HOY, faltanDatosFiscales: true })).toBeNull()
+  })
+
+  it('las frases se suman', () => {
+    const mensaje = mensajeDeLoQueImpideGuardar(encabezado({ fechaComprobante: '2026-12-07' }), [completa()], true, { hoy: HOY, total: 0 })
+    expect(mensaje).toBe(`${MENSAJE_FECHA_FUTURA} ${MENSAJE_DE_TOTAL_NO_POSITIVO}`)
+  })
+
+  it('una compra nueva con la fecha de hoy por defecto no cuenta como modificada', () => {
+    const base = encabezado({ idProveedor: '', idTipoComprobante: '', numeroExterno: '', fechaComprobante: HOY })
+    const nueva = { esNuevo: true, huellaGuardada: null, encabezado: base, lineas: [lineaDeCompraVacia(1)], fechaPorDefecto: HOY }
+    expect(hayCambiosSinGuardar(nueva)).toBe(false)
+    expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '2026-12-01' } })).toBe(true)
+    expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '' } })).toBe(true)
   })
 })
