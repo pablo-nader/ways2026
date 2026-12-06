@@ -132,3 +132,11 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   server message on failure, and closes + re-reads on a combo 404. The tab is already gated by `puedeGestionarCatalogos`.
 - Tests: `EditorDeArticuloEdicion.test.tsx` (+6: confirm/DELETE/reread, cancel, combo, failure keeps door, combo 404, inert editor).
 - Evidence: `tsc -b` clean, oxlint clean, `vitest run src/paginas/articulos` 975 passed.
+
+### S6-T1 (route: delegated writer, backend + web) — Header: stock por sucursal and última compra
+- [ ] Owner decision: the edit header shows stock por sucursal and última compra (fecha, costo, proveedor). Cost of the last purchase only for Admin/Supervisor;
+  the Vendedor never sees costs (memory rule "Regla de costos").
+- Design: `GET /api/articulos/{id}/resumen` (group policy OperacionDePos) -> `{ stock: [{idSucursal, sucursal, cantidad}], ultimaCompra: {fecha, proveedor, costo} | null,
+  costosOcultos: bool }`. Stock for every role; `ultimaCompra` is null and `costosOcultos` true for the Vendedor (field masking, like the grid). Reuses the
+  `ServicioDeFichaDeArticulo` reads (`LeerStockAsync`, `LeerComprasAsync`: confirmed purchases only, NC excluded, `CostoEfectivo`), 404 when the article does not exist.
+- Tests: integration (admin / supervisor / vendedor, other-tenant 404 + no leak, RLS, anuladas/borradores/NC excluded, no purchases -> null) + web header tests.
