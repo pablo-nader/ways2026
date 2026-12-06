@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FamiliaListado } from '../../../api/tipos'
-import { coincidenciasDeFamilias, MAXIMO_DE_COINCIDENCIAS } from './busquedaDeFamilias'
+import { coincidenciasDeFamilias } from './busquedaDeFamilias'
 
 function familia(id: number, nombre: string, sobrescribir: Partial<FamiliaListado> = {}): FamiliaListado {
   return { id, nombre, activo: true, cantidadArticulos: 2, ...sobrescribir }
@@ -23,8 +23,8 @@ describe('coincidenciasDeFamilias', () => {
     expect(coincidenciasDeFamilias([familia(5, 'Vacía', { cantidadArticulos: 0 }), familia(6, 'Vacía dos')], 'vac').map((f) => f.id)).toEqual([6])
   })
 
-  it('devuelve como mucho diez', () => {
+  it('no recorta: devuelve todas las que coinciden', () => {
     const muchas = Array.from({ length: 15 }, (_, i) => familia(i + 1, `Sabor ${i}`))
-    expect(coincidenciasDeFamilias(muchas, 'sabor')).toHaveLength(MAXIMO_DE_COINCIDENCIAS)
+    expect(coincidenciasDeFamilias(muchas, 'sabor')).toHaveLength(15)
   })
 })

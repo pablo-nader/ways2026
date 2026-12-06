@@ -29,6 +29,9 @@ type Props = {
   onElegir: (idFamilia: number) => void
   onCrear: (nombre: string) => void
   onEscribirNombre: () => void
+  /** La unión o la creación ya se escribió pero la relectura del artículo falló: no se vuelve a ofrecer, solo reintentar la lectura. */
+  sinRelectura: boolean
+  onReintentarLectura: () => void
 }
 
 /** La familia del artículo y sus miembros. Sacar al artículo es una acción propia (membresía), no parte del Guardar. */
@@ -44,8 +47,23 @@ export function PestanaFamilia({
   onElegir,
   onCrear,
   onEscribirNombre,
+  sinRelectura,
+  onReintentarLectura,
 }: Props) {
   const { filas, orden, alternar } = useOrdenamiento(miembros, COLUMNAS)
+
+  if (familia === null && sinRelectura) {
+    return (
+      <div className="ws-ed-columna ws-ed-angosta">
+        <div role="alert" className="alert alert-danger py-1 px-2 small mb-0">
+          No se pudieron actualizar los datos del artículo.
+        </div>
+        <button type="button" className="btn btn-outline-secondary align-self-start" disabled={bloqueado} onClick={onReintentarLectura}>
+          Reintentar
+        </button>
+      </div>
+    )
+  }
 
   if (familia === null) {
     return (
@@ -153,12 +171,16 @@ function SinFamilia({ familias, avisoDeUnion, errorDeCreacion, bloqueado, onEleg
           disabled={bloqueado}
           onChange={(e) => setConsulta(e.target.value)}
         />
-        {coincidencias.map((f) => (
-          <button key={f.id} type="button" className="ws-ed-tarjeta" disabled={bloqueado} onClick={() => onElegir(f.id)}>
-            <span className="ws-ed-tarjeta-nombre">{f.nombre}</span>
-            <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(f.cantidadArticulos)}</span>
-          </button>
-        ))}
+        {coincidencias.length > 0 && (
+          <div className="ws-ed-coincidencias">
+            {coincidencias.map((f) => (
+              <button key={f.id} type="button" className="ws-ed-tarjeta" disabled={bloqueado} onClick={() => onElegir(f.id)}>
+                <span className="ws-ed-tarjeta-nombre">{f.nombre}</span>
+                <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(f.cantidadArticulos)}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       <form className="ws-ed-opcion-de-familia" aria-labelledby="ed-crear-familia" onSubmit={crear}>

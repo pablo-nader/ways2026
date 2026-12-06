@@ -128,17 +128,21 @@ export function PasoDeFamilia({
         <span className="ws-ed-tarjeta-nombre">Sin familia</span>
       </button>
 
-      {coincidencias.map((familia) => {
-        const { linea, precio } = resumenDe(familia.id)
-        return (
-          <button key={familia.id} type="button" className="ws-ed-tarjeta" disabled={eligiendo} onClick={() => onElegir(familia.id)}>
-            <span className="ws-ed-tarjeta-nombre">{familia.nombre}</span>
-            <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(familia.cantidadArticulos)}</span>
-            <span className="ws-ed-tarjeta-dato">{linea}</span>
-            <span className="ws-ed-tarjeta-precio">{precio}</span>
-          </button>
-        )
-      })}
+      {coincidencias.length > 0 && (
+        <div className="ws-ed-coincidencias">
+          {coincidencias.map((familia) => {
+            const { linea, precio } = resumenDe(familia.id)
+            return (
+              <button key={familia.id} type="button" className="ws-ed-tarjeta" disabled={eligiendo} onClick={() => onElegir(familia.id)}>
+                <span className="ws-ed-tarjeta-nombre">{familia.nombre}</span>
+                <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(familia.cantidadArticulos)}</span>
+                <span className="ws-ed-tarjeta-dato">{linea}</span>
+                <span className="ws-ed-tarjeta-precio">{precio}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {!escribiendoNueva ? (
         <button type="button" className="btn btn-outline-secondary align-self-start" disabled={eligiendo} onClick={() => setEscribiendoNueva(true)}>

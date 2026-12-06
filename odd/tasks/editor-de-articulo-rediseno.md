@@ -123,3 +123,4 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   success reload the editor like "Sacar" (toast, header chip, Familia/Precios tabs). With unsaved changes the same confirmation says they are discarded.
 - Tests: `ArticulosFamilias.test.tsx` (+18) and `busquedaDeFamilias.test.ts`. Mutations killed, reverted: `puedeUnir` reduced to `!escribiendo` (3 tests),
   `ocupadoRef` of `unirse` (1 test), both `ocupadoRef` guards of the create path (1 test).
+- Judgment-day round 1 on the Familia tab: a join/create whose reread fails now shows an alert with "Reintentar" instead of the join/create forms (mutation of the `sinRelectura` branch killed 2 tests, reverted); `coincidenciasDeFamilias` no longer caps at 10 and the list scrolls.

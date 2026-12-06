@@ -121,6 +121,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [creacion, setCreacion] = useState<{ nombre: string; disparador: HTMLElement | null } | null>(null)
   const [errorDeUnion, setErrorDeUnion] = useState('')
   const [errorDeCreacion, setErrorDeCreacion] = useState('')
+  const [membresiaSinRelectura, setMembresiaSinRelectura] = useState(false)
   const ocupadoRef = useRef(false)
   const tokenRef = useRef(0)
 
@@ -140,7 +141,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
   /** Lee el artículo con sus códigos, sus precios vigentes y su familia. Con `detalleYaLeido` (la respuesta de un guardado) no lo
    * vuelve a pedir. El fallo de la familia no impide abrirlo: el artículo sigue siendo miembro, solo que sin nombre. */
-  async function cargar(opciones: { detalleYaLeido?: ArticuloListado; aviso?: string } = {}) {
+  async function cargar(opciones: { detalleYaLeido?: ArticuloListado; aviso?: string; trasMembresia?: boolean } = {}) {
     if (idArticulo === null) return
     const token = (tokenRef.current += 1)
     setErrorDeDetalle('')
@@ -173,6 +174,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       setErrorDeFamilia(falloDeFamilia)
       setRecarga((n) => n + 1)
       setErrorDeGuardado(opciones.aviso ?? '')
+      setMembresiaSinRelectura(false)
     } catch (e) {
       if (tokenRef.current !== token) return
       if (detalle === null) {
@@ -202,6 +204,13 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         setVigentes({})
         setRecarga((n) => n + 1)
       }
+      if (opciones.trasMembresia === true) {
+        // La unión o la creación se confirmó pero el artículo sigue mostrándose sin familia: la pestaña no vuelve a ofrecerlas.
+        setVigentes({})
+        setRecarga((n) => n + 1)
+        setMembresiaSinRelectura(true)
+        return
+      }
       setErrorDeGuardado('No se pudieron actualizar los datos del artículo.')
     }
   }
@@ -230,7 +239,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const sinGuardar = sucias.size > 0
   const escribiendo = guardando || saliendo || uniendo
   const ocupado = escribiendo || submodalAbierto
-  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !ocupado
+  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !ocupado && !membresiaSinRelectura
 
   const puedeUnirse = cargado && idDeLaFamilia === null && pestana === 'familia'
   const recargarLista = union.recargarLista
@@ -446,7 +455,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       if (tokenRef.current !== token) return
       toast.exito(nombreDeLaElegida === null ? 'El artículo se unió a la familia.' : `El artículo se unió a la familia "${nombreDeLaElegida}".`)
       union.cancelar()
-      seguimiento = () => void cargar({})
+      seguimiento = () => void cargar({ trasMembresia: true })
     } catch (e) {
       if (tokenRef.current === token) {
         union.cancelar()
@@ -497,7 +506,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       toast.exito(`Se creó la familia "${creada.nombre}": este artículo es su referencia.`)
       setCreacion(null)
       union.cancelar()
-      seguimiento = () => void cargar({})
+      seguimiento = () => void cargar({ trasMembresia: true })
     } catch (e) {
       if (tokenRef.current === token) {
         setCreacion(null)
@@ -659,6 +668,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     onElegir={elegirFamilia}
                     onCrear={pedirCreacion}
                     onEscribirNombre={() => setErrorDeCreacion('')}
+                    sinRelectura={membresiaSinRelectura}
+                    onReintentarLectura={() => void cargar({ trasMembresia: true })}
                     bloqueado={escribiendo}
                     onSacar={(disparador) => {
                       setErrorDeSalida('')

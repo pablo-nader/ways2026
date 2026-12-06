@@ -971,6 +971,29 @@ describe('Articulos — edición de un artículo sin familia: unir y crear famil
     expect(screen.getByRole('tab', { name: /Familia/ })).toHaveTextContent('3')
   })
 
+  /** Cláusula bajo prueba: `membresiaSinRelectura` (la pestaña no vuelve a ofrecer unir ni crear si la escritura ya se confirmó y la
+   * relectura falló). Evidencia de mutación (mutation-proof-tests): quitar la rama `sinRelectura` de `PestanaFamilia` vuelve a mostrar
+   * los formularios y este test falla; revertido, vuelve a verde. */
+  it('si la relectura falla tras unir, la pestaña no vuelve a ofrecer unir ni crear y "Reintentar" relee y muestra la familia', async () => {
+    escenarioDeUnion({
+      articuloImpl: (_id, llamada) => (llamada === 2 ? Promise.reject(new Error('sin red')) : llamada === 1 ? articuloFixture() : articuloUnido),
+    })
+    const dialogo = await elegirSabores()
+
+    await userEvent.click(await within(dialogo).findByRole('button', { name: 'Unir' }))
+
+    expect(await screen.findByText('No se pudieron actualizar los datos del artículo.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Unir a una familia' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Crear' })).not.toBeInTheDocument()
+    expect(pedidosA('/familias/7/articulos')).toHaveLength(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
+    expect(screen.queryByText('No se pudieron actualizar los datos del artículo.')).not.toBeInTheDocument()
+    expect(lecturasDe('/articulos/1')).toBe(3)
+  })
+
   /** Cláusula bajo prueba: `ocupadoRef` de `unirse`. Evidencia de mutación (mutation-proof-tests): quitar su guarda hace que dos
    * clics sincrónicos emitan dos POST y este test falle; revertido, vuelve a verde. */
   it('dos clics sincrónicos en "Unir" emiten un solo POST y la confirmación queda inerte', async () => {
@@ -1038,6 +1061,26 @@ describe('Articulos — edición de un artículo sin familia: unir y crear famil
     expect(await screen.findByText('Se creó la familia "Aguas": este artículo es su referencia.')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
     expect(lecturasDe('/articulos/1')).toBe(2)
+  })
+
+  it('si la relectura falla tras crear, la pestaña no vuelve a ofrecer unir ni crear y "Reintentar" relee y muestra la familia', async () => {
+    escenarioDeUnion({
+      articuloImpl: (_id, llamada) => (llamada === 2 ? Promise.reject(new Error('sin red')) : llamada === 1 ? articuloFixture() : articuloFixture({ idFamilia: 9 })),
+      detalles: { 7: detalleSabores(), 9: detalleSabores({ id: 9, nombre: 'Aguas', articulos: miembros(1) }) },
+    })
+    await abrirPestanaFamilia()
+
+    await crearDesdeLaPestana('Bebidas frías')
+
+    expect(await screen.findByText('No se pudieron actualizar los datos del artículo.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Crear una familia nueva' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Crear' })).not.toBeInTheDocument()
+    expect(pedidosA('/familias')).toHaveLength(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
+    expect(lecturasDe('/articulos/1')).toBe(3)
   })
 
   it('un nombre repetido de una familia que la lista conoce se rechaza sin pedir nada', async () => {
