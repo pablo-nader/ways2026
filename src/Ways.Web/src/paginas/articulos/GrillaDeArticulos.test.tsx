@@ -100,6 +100,7 @@ type PropsDeTest = {
   ocupado: boolean
   pedidoDeRefresco: number
   onEliminar: (fila: FilaDeGrillaDeArticulos) => void
+  onReactivar: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
 }
 
 function propsPorDefecto(sobrescribir: Partial<PropsDeTest> = {}): PropsDeTest {
@@ -110,6 +111,7 @@ function propsPorDefecto(sobrescribir: Partial<PropsDeTest> = {}): PropsDeTest {
     ocupado: false,
     pedidoDeRefresco: 0,
     onEliminar: vi.fn(),
+    onReactivar: vi.fn(),
     ...sobrescribir,
   }
 }
@@ -405,14 +407,37 @@ describe('GrillaDeArticulos — columnas', () => {
     expect(onEliminar).toHaveBeenCalledWith(expect.objectContaining({ id: 3, nombre: 'Articulo Tres' }), boton)
   })
 
-  // No hay una llamada de reactivación en el cliente: un artículo inactivo solo ofrece Editar y Duplicar.
-  it('un artículo inactivo no ofrece Dar de baja', async () => {
-    mockearRutas(paginaFixture([filaFixture({ activo: false })]))
+  it('un artículo inactivo ofrece Reactivar en lugar de Dar de baja, y uno activo no ofrece Reactivar', async () => {
+    mockearRutas(paginaFixture([filaFixture({ id: 1, nombre: 'Activo Uno', activo: true }), filaFixture({ id: 2, nombre: 'Inactivo Dos', activo: false })]))
     renderGrilla()
+    await screen.findByText('Inactivo Dos')
+
+    expect(screen.queryByRole('button', { name: 'Dar de baja Inactivo Dos' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reactivar Inactivo Dos' })).toHaveAttribute('title', 'Reactivar')
+    expect(screen.queryByRole('button', { name: 'Reactivar Activo Uno' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dar de baja Activo Uno' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /^Editar/ })).toHaveLength(2)
+  })
+
+  it('click en Reactivar invoca onReactivar con la fila y el botón pulsado, sin confirmación', async () => {
+    const onReactivar = vi.fn()
+    mockearRutas(paginaFixture([filaFixture({ id: 5, nombre: 'Inactivo Cinco', activo: false })]))
+    renderGrilla({ onReactivar })
+    await screen.findByText('Inactivo Cinco')
+    const boton = screen.getByRole('button', { name: 'Reactivar Inactivo Cinco' })
+
+    await userEvent.click(boton)
+
+    expect(onReactivar).toHaveBeenCalledWith(expect.objectContaining({ id: 5, nombre: 'Inactivo Cinco' }), boton)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('con ocupado, Reactivar queda inerte', async () => {
+    mockearRutas(paginaFixture([filaFixture({ activo: false })]))
+    renderGrilla({ ocupado: true })
     await screen.findByText('Articulo Uno')
 
-    expect(screen.queryByRole('button', { name: /^Dar de baja/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^Editar/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Reactivar/ })).toBeDisabled()
   })
 })
 
@@ -1436,7 +1461,7 @@ describe('GrillaDeArticulos — modo selección y oferta vigente', () => {
     expect(screen.getByLabelText('Seleccionar Articulo Dos')).toBeChecked()
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /editar/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Duplicar|Dar de baja/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Duplicar|Dar de baja|Reactivar/ })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Costo' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Stock' })).toBeInTheDocument()
     expect(screen.getByLabelText('Filtrar por familia')).toBeInTheDocument()

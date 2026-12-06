@@ -80,6 +80,8 @@ type Props = {
   pedidoDeRefresco?: number
   /** `disparador` es el botón que se pulsó, capturado en su `onClick`: no depende de que el navegador lo enfoque. */
   onEliminar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
+  /** Reactiva una fila inactiva, sin confirmación. */
+  onReactivar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
   /** Las familias que ofrece el filtro; las carga el padre. Sin ellas el filtro queda con "Todas" y "Sin familia". */
   familias?: readonly FamiliaListado[]
   /** Avisa la ruta de exportación a Excel de lo que la grilla muestra (mismos filtros y orden, sin paginar) cada vez
@@ -106,6 +108,7 @@ export function GrillaDeArticulos({
   ocupado = false,
   pedidoDeRefresco = 0,
   onEliminar,
+  onReactivar,
   onRutaDeExportacion,
   seleccion,
   ofertaVigente = null,
@@ -480,13 +483,21 @@ export function GrillaDeArticulos({
                             onClick={alClickearEditar}
                           />
                           <BotonIcono icono="duplicar" etiqueta={`Duplicar ${a.nombre}`} title="Duplicar" disabled aria-disabled="true" />
-                          {a.activo && (
+                          {a.activo ? (
                             <BotonIcono
                               icono="eliminar"
                               etiqueta={`Dar de baja ${a.nombre}`}
                               title="Dar de baja"
                               disabled={ocupado}
                               onClick={(evento) => onEliminar?.(a, evento.currentTarget)}
+                            />
+                          ) : (
+                            <BotonIcono
+                              icono="reactivar"
+                              etiqueta={`Reactivar ${a.nombre}`}
+                              title="Reactivar"
+                              disabled={ocupado}
+                              onClick={(evento) => onReactivar?.(a, evento.currentTarget)}
                             />
                           )}
                         </div>

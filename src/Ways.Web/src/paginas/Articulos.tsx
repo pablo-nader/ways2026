@@ -73,6 +73,9 @@ export function Articulos() {
   const [bajaPendiente, setBajaPendiente] = useState<BajaPendiente | null>(null)
   const [errorDeBaja, setErrorDeBaja] = useState('')
   const [eliminando, setEliminando] = useState(false)
+  const [reactivando, setReactivando] = useState(false)
+  /** Espejo síncrono de "hay una reactivación en vuelo". */
+  const reactivandoRef = useRef(false)
   /** Espejo síncrono de "hay una baja en vuelo": dos clics en el mismo tick no emiten dos DELETE. */
   const eliminandoRef = useRef(false)
   const [descarte, setDescarte] = useState<Descarte | null>(null)
@@ -109,7 +112,7 @@ export function Articulos() {
   const refBotonNuevo = useRef<HTMLButtonElement>(null)
   /** Diálogo del artículo, destino del foco al cancelar una salida por URL: el control que la disparó (Atrás) no es de la pantalla. */
   const regresoAlModal = useRef<HTMLElement | null>(null)
-  const ocupado = articulo.ocupado || eliminando
+  const ocupado = articulo.ocupado || eliminando || reactivando
 
   // Vuelve al estado "sin modal": compromete el destino nulo (desmonta el modal) y limpia todo el
   // estado del formulario para no arrastrar restos a la próxima apertura. Lo usan el efecto de
@@ -287,6 +290,22 @@ export function Articulos() {
     }
   }
 
+  async function reactivar(fila: FilaDeGrillaDeArticulos) {
+    if (reactivandoRef.current || eliminandoRef.current) return
+    reactivandoRef.current = true
+    setReactivando(true)
+    try {
+      await clienteDeArticulos.reactivar(fila.id)
+      toast.exito(`${fila.nombre} reactivado.`)
+      setPedidoDeRefresco((n) => n + 1)
+    } catch (e) {
+      toast.error(e instanceof ErrorApi ? e.message : 'No se pudo reactivar.')
+    } finally {
+      reactivandoRef.current = false
+      setReactivando(false)
+    }
+  }
+
   // Las mismas familias que ofrece el selector del modal alimentan el filtro de la grilla: una sola lectura.
   const propsDelModal = articulo.propsDelModal({ ocupado, focoDeReserva: refBotonNuevo, onCerrar: cerrarModal })
 
@@ -335,6 +354,7 @@ export function Articulos() {
           ocupado={ocupado}
           pedidoDeRefresco={pedidoDeRefresco}
           onEliminar={pedirBaja}
+          onReactivar={(fila) => void reactivar(fila)}
           onRutaDeExportacion={setRutaDeExportacion}
         />
       </Box>
