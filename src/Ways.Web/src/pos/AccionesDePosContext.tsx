@@ -28,6 +28,8 @@ export type EstadoDeAccionesDePos = {
    * de venta no está montada), cuando el indicador no se muestra. */
   sincronizacion?: { ultimaEn: string | null; pendientes: number; enLinea: boolean }
   habilitadas: Record<AccionDePos, boolean>
+  /** Por qué una acción no está disponible, cuando la pantalla de venta lo sabe; el header lo muestra y lo usa en su aviso. */
+  motivos?: Partial<Record<AccionDePos, string>>
 }
 
 export type EjecutoresDePos = Record<PedidoDePos, () => void>
@@ -77,7 +79,7 @@ function estadoEnReposo(estado: EstadoDeAccionesDePos): EstadoDeAccionesDePos {
     sincronizando: false,
     habilitadas: {
       abrirTurno: estado.turnoAbierto === false,
-      cerrarTurno: abierto,
+      cerrarTurno: abierto && estado.motivos?.cerrarTurno === undefined,
       retirar: abierto && estado.retiroOfrecido,
       sincronizar: estado.puedeSincronizar,
     },
@@ -155,7 +157,8 @@ export function ProveedorDeAccionesDePos({ children }: { children: ReactNode }) 
     // Una sincronización que ya está corriendo (por ejemplo la de arranque) cumple el pedido.
     if (pedido === 'sincronizar' && estado.sincronizando) return
     if (!estado.habilitadas[pedido]) {
-      avisar(`No se pudo ${ETIQUETA_DEL_PEDIDO[pedido]}: no está disponible ahora.`)
+      const motivo = estado.motivos?.[pedido]
+      avisar(`No se pudo ${ETIQUETA_DEL_PEDIDO[pedido]}: ${motivo ? `${motivo.toLowerCase()}.` : 'no está disponible ahora.'}`)
       return
     }
     ejecutoresRef.current?.[pedido]()

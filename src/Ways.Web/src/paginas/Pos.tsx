@@ -162,6 +162,10 @@ import { useRegistroDeAccionesDePos } from '../pos/AccionesDePosContext'
 import type { EstadoDeAccionesDePos } from '../pos/AccionesDePosContext'
 import { RanuraHeaderPosContext } from '../pos/RanuraHeaderPosContext'
 import { useSincronizacionOffline } from '../pos/useSincronizacionOffline'
+import { ChipsDeVentasEnEspera } from '../pos/ChipsDeVentasEnEspera'
+import { articulosNoVendibles } from '../pos/lineasVendiblesAlRetomar'
+import { useVentasEnEspera } from '../pos/useVentasEnEspera'
+import { armarVentaEnEspera, avisoDeLineasQuitadas, hayLugarEnLaEspera, separarLineasVendibles, TOPE_DE_VENTAS_EN_ESPERA, type VentaEnEspera } from '../pos/ventasEnEspera'
 import { clienteDeCobrosMercadoPago, mensajeDeErrorDeCobroMercadoPago } from '../api/cobrosMercadoPago'
 import {
   indicacionDeCobroAprobado,
@@ -2237,6 +2241,15 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   // `precondicionesListas` — el orden importa, es una const de módulo del cuerpo del componente.
   const bloqueadoPorTurno = !modoPresupuesto && puntoVentaSeleccionada !== null && turno === null
 
+  // Ventas en espera de este punto de venta y turno (persistidas en el dispositivo). Un turno nuevo no hereda las del anterior.
+  const espera = useVentasEnEspera({
+    idTenant: usuario?.idTenant ?? null,
+    idPuntoVenta: modoPresupuesto ? null : (puntoVentaSeleccionada?.id ?? null),
+    idTurno: modoPresupuesto ? null : (turno?.id ?? null),
+  })
+  const hayVentasEnEspera = espera.ventas.length > 0
+  const esperaLlena = !hayLugarEnLaEspera(espera.ventas)
+
   // judgment-day ronda 1 (T4): mensaje real para "Agregar" del buscador — `bloqueadoPorTurno`
   // cubre TANTO "todavía consultando" como "confirmado cerrado" (mismo comentario de arriba), pero
   // son avisos distintos para el cajero; acá se separan con `cargandoTurno`.
@@ -3050,7 +3063,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   }, [modoPresupuesto, cobrando, buscadorAbierto, modalDeCombosAbierto, gateTurno, ventaFinalizada, confirmandoCobro, vaciandoCarrito, descartandoVenta, cajaDeEscritorioOcupada])
 
   // F4 abre el buscador de combos, con las mismas compuertas que el botón (que se deshabilita con un escaneo en vuelo) y que
-  // F2, y sin otro buscador abierto encima. F3 sigue siendo la "Dirección de entrega" del legacy (docs/10).
+  // F2, y sin otro buscador abierto encima. F3 es "Poner en espera".
   useEffect(() => {
     function alTeclado(evento: KeyboardEvent) {
       // Con Alt, Ctrl o Meta la tecla es del sistema (Alt+F4 cierra la ventana): ni se evita ni abre el buscador.
@@ -3301,10 +3314,11 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     retiroOfrecido: cajaDeEscritorio !== undefined,
     habilitadas: {
       abrirTurno: turnoResuelto && turno === null,
-      cerrarTurno: turnoResuelto && turno !== null && !controlesDeCajaInertes,
+      cerrarTurno: turnoResuelto && turno !== null && !controlesDeCajaInertes && !hayVentasEnEspera,
       retirar: turnoResuelto && turno !== null && cajaDeEscritorio !== undefined && !controlesDeCajaInertes,
       sincronizar: puedeSincronizar && !sincronizacionOffline.sincronizando,
     },
+    ...(hayVentasEnEspera ? { motivos: { cerrarTurno: 'Hay ventas en espera' } } : {}),
     puedeSincronizar,
     sincronizando: sincronizacionOffline.sincronizando,
     sincronizacion: {
@@ -3420,7 +3434,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
-                      disabled={controlesDeCajaInertes}
+                      disabled={controlesDeCajaInertes || hayVentasEnEspera}
+                      title={hayVentasEnEspera ? 'Hay ventas en espera' : undefined}
                       onClick={() => void irACerrarCaja()}
                     >
                       {verificandoCierre ? 'Verificando…' : 'Cerrar caja'}
@@ -3799,26 +3814,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
           alEmitir?.(emitido, clienteDeLaVenta, medios ?? [], { consumoPendiente, saldoConfirmado: saldoConfirmadoAlCobrar }),
         )
       }
-      setLineas([])
-      setPrecios({})
-      setCombosAplicados([])
-      setCantidadesEnEdicion({})
-      setAjustesEnEdicion({})
-      setFilasPago([filaPagoInicial(proximaFilaPagoIdRef.current++, medios)])
-      setEntradaEscaneo('')
-      setFacturar(false)
-      setExcedenteACuentaElegido(null)
-      setConEnvioElegido(null)
-      // El modal ya no depende de un click en "Nueva venta" para limpiar lo que queda de la
-      // venta anterior — el reset es parte del propio éxito de `cobrar()`.
-      setErrorEscaneo('')
-      // stage-pos-adjustments: en venta libre, el próximo ticket vuelve a arrancar en Consumidor
-      // Final — nunca bajo `?idPresupuesto=` (esa conversión mantiene el cliente que trae el
-      // presupuesto). Si Consumidor Final no llegó a cargar, se deja el cliente como está: una
-      // falla de carga no puede vaciar una selección que sí funciona.
-      if (!modoPresupuesto && consumidorFinalRef.current) {
-        setClienteSeleccionado(consumidorFinalRef.current)
-      }
+      reiniciarVentaLibre()
       // stage-pos-adjustments: una venta recién cobrada nunca resucita al volver de otra
       // pantalla — el borrador de ESTE ticket se descarta (el efecto de guardado de arriba va a
       // volver a escribir uno equivalente-a-vacío enseguida, pero un borrador vacío restaura
@@ -4216,6 +4212,97 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     pedirFocoEnElCodigo()
   }
 
+  /** Deja la pantalla lista para la venta siguiente: carrito, pagos, envío y cliente como al abrirla. Lo usan el cobro exitoso
+   * y "Poner en espera". Escribe el estado directo (no por `mutarCarrito`) porque el cobro lo corre con `cobrandoRef` activo. */
+  function reiniciarVentaLibre() {
+    setLineas([])
+    setPrecios({})
+    setCombosAplicados([])
+    setCantidadesEnEdicion({})
+    setAjustesEnEdicion({})
+    setFilasPago([filaPagoInicial(proximaFilaPagoIdRef.current++, medios)])
+    setEntradaEscaneo('')
+    setFacturar(false)
+    setExcedenteACuentaElegido(null)
+    setConEnvioElegido(null)
+    // El modal ya no depende de un click en "Nueva venta" para limpiar lo que queda de la
+    // venta anterior: el reset es parte del propio éxito de `cobrar()`.
+    setErrorEscaneo('')
+    // stage-pos-adjustments: en venta libre, el próximo ticket vuelve a arrancar en Consumidor
+    // Final — nunca bajo `?idPresupuesto=` (esa conversión mantiene el cliente que trae el
+    // presupuesto). Si Consumidor Final no llegó a cargar, se deja el cliente como está: una
+    // falla de carga no puede vaciar una selección que sí funciona.
+    if (!modoPresupuesto && consumidorFinalRef.current) {
+      setClienteSeleccionado(consumidorFinalRef.current)
+    }
+  }
+
+  // "Poner en espera" (F3): con la espera llena el botón queda `aria-disabled` y poner no hace nada (el tope lo impone el hook). Las compuertas de modales y del turno son las de las demás teclas (ver el listener de F9/F10).
+  const puedeApartar = puedeVaciar && espera.cargadas && !verificandoCierre
+  // Las fichas y el canje solo cuentan con el carrito sin cobro ni modal propio abierto.
+  const esperaOperable = !modoPresupuesto && !escaneando && !pantallaCobroInerte && !bloqueadoPorTurno && !verificandoCierre
+
+  function ventaActualParaLaEspera(): VentaEnEspera {
+    return armarVentaEnEspera(
+      { lineas, cliente: clienteSeleccionado, conEnvio: conEnvioElegido, total: subtotalPrevia },
+      nuevoIdLinea(),
+      new Date(),
+    )
+  }
+
+  function ponerEnEspera() {
+    if (cobrandoRef.current) return
+    if (!espera.poner(ventaActualParaLaEspera()).ok) return
+    reiniciarVentaLibre()
+    pedirFocoEnElCodigo()
+  }
+
+  /** Quita del carrito, ya retomada la venta, las líneas de artículos que dejaron de venderse (misma regla que un escaneo). */
+  async function quitarLineasNoVendibles(venta: VentaEnEspera) {
+    const noVendibles = await articulosNoVendibles({
+      lineas: venta.lineas,
+      instantanea: instantaneaDelPuntoVenta,
+      escanearEnElServidor,
+    })
+    if (noVendibles.size === 0) return
+    const enElCarrito = new Set(lineasRef.current.map((l) => l.idLinea))
+    const { quitadas } = separarLineasVendibles(venta.lineas, (idArticulo) => !noVendibles.has(idArticulo))
+    const aQuitar = quitadas.filter((l) => enElCarrito.has(l.idLinea))
+    if (aQuitar.length === 0) return
+    for (const linea of aQuitar) mutarCarrito({ tipo: 'quitarLinea', idLinea: linea.idLinea })
+    toast.advertencia(avisoDeLineasQuitadas(aQuitar))
+  }
+
+  /** Retoma una venta en espera. Con líneas en el carrito las canjea. Se conservan líneas, cantidades, ajustes, cliente y envío;
+   * los precios y combos NO viajan: el efecto de resolución los calcula de nuevo con las listas y ofertas de hoy, como con una
+   * línea recién agregada. */
+  function retomarEnEspera(id: string) {
+    if (cobrandoRef.current) return
+    const resultado = espera.retomar(id, lineas.length > 0 ? ventaActualParaLaEspera() : null)
+    if (!resultado.ok) {
+      if (resultado.motivo === 'sin_lugar') toast.advertencia('No hay lugar para dejar la venta actual en espera.')
+      return
+    }
+    const venta = resultado.retomada
+    setLineas(venta.lineas)
+    setPrecios({})
+    setCombosAplicados([])
+    setCantidadesEnEdicion({})
+    setAjustesEnEdicion({})
+    ultimaAccionEsEdicionRef.current = false
+    setFilasPago([filaPagoInicial(proximaFilaPagoIdRef.current++, medios)])
+    setFacturar(false)
+    setExcedenteACuentaElegido(null)
+    setConEnvioElegido(venta.conEnvio)
+    setErrorEscaneo('')
+    saldoConfirmadoRef.current = null
+    const cliente = venta.cliente ?? consumidorFinalRef.current
+    if (cliente !== null) setClienteSeleccionado(cliente)
+    if (cliente !== null && !cliente.esConsumidorFinal && sincronizacionOffline.enLinea) refrescarClienteSeleccionado(cliente.id)
+    pedirFocoEnElCodigo()
+    void quitarLineasNoVendibles(venta)
+  }
+
   /** Devuelve el foco al input de código cuando el modal "Venta finalizada" TERMINA de cerrarse
    * (clic en "Aceptar" o F9) — mismo criterio que `confirmandoCobroPrevioRef` de arriba, pero acá
    * siempre va al input de código (nunca hay un control disparador que restaurar: el modal
@@ -4263,6 +4350,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     vaciandoCarrito: boolean
     descartandoVenta: boolean
     puedeVaciar: boolean
+    puedeApartar: boolean
+    ponerEnEspera: () => void
     pedirConfirmacionDeVaciado: () => void
     cancelarVaciado: () => void
     confirmarYcobrar: () => void
@@ -4286,6 +4375,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
       vaciandoCarrito,
       descartandoVenta,
       puedeVaciar,
+      puedeApartar,
+      ponerEnEspera,
       pedirConfirmacionDeVaciado,
       cancelarVaciado,
       confirmarYcobrar,
@@ -4346,6 +4437,18 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
         } else if (evento.key === 'F9') {
           evento.preventDefault()
         }
+        return
+      }
+
+      // F3 (poner en espera): un diálogo abierto (buscadores, oferta de abrir turno, altas) la deja sin efecto, como a F10. Con
+      // modificadores la tecla es del navegador.
+      if (evento.key === 'F3') {
+        if (evento.altKey || evento.ctrlKey || evento.metaKey || evento.shiftKey) return
+        evento.preventDefault()
+        if (evento.repeat) return
+        if (!m.puedeApartar) return
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+        m.ponerEnEspera()
         return
       }
 
@@ -4571,6 +4674,15 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
             )}
 
             {!modoPresupuesto && (
+              <ChipsDeVentasEnEspera
+                ventas={espera.ventas}
+                inerte={!esperaOperable}
+                alRetomar={retomarEnEspera}
+                alDescartar={espera.descartar}
+              />
+            )}
+
+            {!modoPresupuesto && (
               <div className={`input-group ${atajosDeImporte.length > 0 ? 'mb-2' : 'mb-3'}`}>
                 <input
                   ref={inputEscaneoRef}
@@ -4605,7 +4717,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
                 >
                   Buscar artículo <sup aria-hidden="true">(F2)</sup>
                 </button>
-                {/* F4: F1, F2, F3 (dirección de entrega), F9, F10 y F12 son atajos del legacy a preservar (docs/05); F4 es la
+                {/* F4: F1, F2, F9, F10 y F12 son atajos del legacy a preservar (docs/05) y F3 pasó a "Poner en espera"; F4 es la
                     primera tecla de función que no usa el legacy ni esta pantalla. */}
                 <button
                   type="button"
@@ -4792,15 +4904,31 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
             </div>
 
             {!modoPresupuesto && lineas.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-outline-danger btn-sm"
-                disabled={!puedeVaciar}
-                aria-keyshortcuts="F10"
-                onClick={pedirConfirmacionDeVaciado}
-              >
-                Vaciar carrito <sup aria-hidden="true">(F10)</sup>
-              </button>
+              <div className="d-flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={`btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1${esperaLlena ? ' opacity-50' : ''}`}
+                  disabled={!puedeApartar}
+                  aria-disabled={esperaLlena || undefined}
+                  aria-keyshortcuts="F3"
+                  title={esperaLlena ? `Ya hay ${TOPE_DE_VENTAS_EN_ESPERA} ventas en espera` : undefined}
+                  onClick={ponerEnEspera}
+                >
+                  <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                    <path d="M9 5v14M15 5v14" />
+                  </svg>
+                  Poner en espera <sup aria-hidden="true">(F3)</sup>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-danger btn-sm"
+                  disabled={!puedeVaciar}
+                  aria-keyshortcuts="F10"
+                  onClick={pedirConfirmacionDeVaciado}
+                >
+                  Vaciar carrito <sup aria-hidden="true">(F10)</sup>
+                </button>
+              </div>
             )}
           </Box>
         </div>

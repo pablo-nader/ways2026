@@ -317,9 +317,9 @@ idénticas), y es el carrito el que después detecta el combo por sí mismo. Hay
   componente sin artículos vendibles se muestra deshabilitado con el motivo. El atajo respeta las mismas compuertas que el
   botón (no abre con un escaneo o una lectura de combo en vuelo, con un cobro en curso ni sobre otro modal) y es la única
   tecla cuyo comportamiento por defecto del navegador se evita. Por qué F4 y no F3: el legacy usa F1 (buscar cliente), F2
-  (insertar código), F3 (dirección de entrega), F9, F10 y F12 (abrir caja), y `docs/05` obliga a conservarlos; F4-F8 y F11
-  eran un `alert` sin implementar. F3 queda para la dirección de entrega y F4 es la primera tecla libre tanto en el legacy
-  como en esta pantalla.
+  (insertar código), F3 (dirección de entrega), F9, F10 y F12 (abrir caja); F4-F8 y F11
+  eran un `alert` sin implementar. F3 pasó después a "Poner en espera" (decisión del dueño: la dirección de entrega no está en esta
+  pantalla, el envío es el tilde "Con envío") y F4 es la primera tecla libre tanto en el legacy como en esta pantalla.
 - Escribir `C` + dígitos en el input de código. Solo el texto canónico `^[cC]([1-9]\d{0,5})$` (de 1 a 999999, sin ceros a la
   izquierda) toma este camino; cualquier otra (`C0`, `C012`, `C001`, `C1000000`, `C12X`, `3*C7`) va directo a la búsqueda de
   artículos y no hace ninguna lectura de combos: un artículo codificado con relleno de ceros no queda tapado por un combo.
