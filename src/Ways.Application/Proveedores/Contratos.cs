@@ -10,6 +10,11 @@ public sealed record DiaDePedido(int DiaPedido, int DiaEntrega);
 /// edición (<c>pedidos</c>) y lo que devuelve el listado.</summary>
 public sealed record PedidosDeProveedor(bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedido>? Dias);
 
+/// <summary>Cuerpo de <c>pedidos</c> en el alta y la edición. <see cref="DemoraDias"/> omitida vale
+/// <see cref="Ways.Domain.Proveedores.ReglaDePedidos.DemoraPorDefecto"/> (1), no 0; un 0 explícito es entrega el mismo
+/// día. Un renglón nulo de <see cref="Dias"/> se rechaza como <c>dia_invalido</c>.</summary>
+public sealed record PedidosSolicitados(bool CualquierDia, int? DemoraDias, IReadOnlyList<DiaDePedido?>? Dias);
+
 public record ProveedorListado(
     int Id,
     string RazonSocial,
@@ -61,7 +66,7 @@ public record AltaProveedor(
     bool PercibeIibb = false,
     bool PercibeIva = false,
     bool PreciosIncluyenIva = false,
-    PedidosDeProveedor? Pedidos = null);
+    PedidosSolicitados? Pedidos = null);
 
 /// <summary>JD-A1 (judgment-day): proyección MÍNIMA para selectores fuera de la gestión de
 /// catálogo (<c>GET /api/proveedores/opciones</c>, <c>Politicas.OperacionDePos</c>) — nunca
@@ -89,4 +94,4 @@ public record EdicionProveedor(
     bool PercibeIibb = false,
     bool PercibeIva = false,
     bool PreciosIncluyenIva = false,
-    PedidosDeProveedor? Pedidos = null);
+    PedidosSolicitados? Pedidos = null);

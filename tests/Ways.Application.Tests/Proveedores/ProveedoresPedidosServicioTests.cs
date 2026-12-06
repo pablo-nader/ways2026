@@ -36,13 +36,13 @@ public class ProveedoresPedidosServicioTests
             new RelojFijo(ahora ?? MiercolesANoche),
             IdTenant);
 
-    private static AltaProveedor Alta(string razonSocial, PedidosDeProveedor? pedidos) =>
+    private static AltaProveedor Alta(string razonSocial, PedidosSolicitados? pedidos) =>
         new(razonSocial, null, null, 1, null, null, null, null, null, null, null, null, null, Pedidos: pedidos);
 
-    private static PedidosDeProveedor ConDias(params (int Pedido, int Entrega)[] dias) =>
+    private static PedidosSolicitados ConDias(params (int Pedido, int Entrega)[] dias) =>
         new(false, 1, [.. dias.Select(d => new DiaDePedido(d.Pedido, d.Entrega))]);
 
-    private static PedidosDeProveedor CualquierDia(int demora = 1) => new(true, demora, []);
+    private static PedidosSolicitados CualquierDia(int demora = 1) => new(true, demora, []);
 
     private static async Task<string> BaseConCondicionFiscalAsync()
     {
@@ -129,13 +129,36 @@ public class ProveedoresPedidosServicioTests
         var dias = paresPedidoEntrega.Chunk(2).Select(p => new DiaDePedido(p[0], p[1])).ToList();
 
         var error = await Assert.ThrowsAsync<ErrorDominio>(
-            () => servicio.CrearAsync(Alta("Inválido", new PedidosDeProveedor(cualquierDia, demora, dias))));
+            () => servicio.CrearAsync(Alta("Inválido", new PedidosSolicitados(cualquierDia, demora, dias))));
 
         Assert.Equal(codigoEsperado, error.Codigo);
         Assert.Equal(400, error.EstadoHttp);
         await using var db = CrearContexto(baseDeDatos, TenantActualFijo.Plataforma);
         Assert.Empty(db.Proveedores.IgnoreQueryFilters());
         Assert.Empty(db.ProveedoresDiasPedido.IgnoreQueryFilters());
+    }
+
+    [Fact]
+    public async Task UnRenglonNuloEnLosDiasSeRechazaConDiaInvalido()
+    {
+        var servicio = CrearServicio(await BaseConCondicionFiscalAsync());
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicio.CrearAsync(Alta("Nulo", new PedidosSolicitados(false, 1, [null]))));
+
+        Assert.Equal("dia_invalido", error.Codigo);
+    }
+
+    [Fact]
+    public async Task UnaDemoraOmitidaVale1YUnCeroExplicitoSeGuardaComoCero()
+    {
+        var servicio = CrearServicio(await BaseConCondicionFiscalAsync());
+
+        var omitida = await servicio.CrearAsync(Alta("Omitida", new PedidosSolicitados(true, null, null)));
+        var cero = await servicio.CrearAsync(Alta("Cero", new PedidosSolicitados(true, 0, null)));
+
+        Assert.Equal(1, omitida.Pedidos.DemoraDias);
+        Assert.Equal(0, cero.Pedidos.DemoraDias);
     }
 
     [Fact]

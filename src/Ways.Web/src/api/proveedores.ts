@@ -14,9 +14,12 @@ export type DiaDePedido = { diaPedido: number; diaEntrega: number }
  * va vacío; sin `cualquierDia`, `dias` trae al menos un renglón (sin `diaPedido` repetido). */
 export type PedidosDeProveedor = { cualquierDia: boolean; demoraDias: number; dias: DiaDePedido[] }
 
+/** `pedidos` del cuerpo: `demoraDias` omitida = 1 (un 0 explícito es entrega el mismo día). */
+export type PedidosSolicitados = Omit<PedidosDeProveedor, 'demoraDias'> & { demoraDias?: number }
+
 /** Cuerpo del alta y de la edición: `pedidos` omitido = defaults en el alta y sin cambios en la edición. */
-export type AltaProveedorConPedidos = AltaProveedor & { pedidos?: PedidosDeProveedor }
-export type EdicionProveedorConPedidos = EdicionProveedor & { pedidos?: PedidosDeProveedor }
+export type AltaProveedorConPedidos = AltaProveedor & { pedidos?: PedidosSolicitados }
+export type EdicionProveedorConPedidos = EdicionProveedor & { pedidos?: PedidosSolicitados }
 
 /** Fila del listado: el servidor agrega el saldo cacheado (positivo = se le debe, negativo = a favor) y sus pedidos. */
 export type ProveedorDeGrilla = ProveedorListado & { saldo: number; pedidos: PedidosDeProveedor }

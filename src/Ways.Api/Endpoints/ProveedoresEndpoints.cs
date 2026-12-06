@@ -73,7 +73,8 @@ public static class ProveedoresEndpoints
         })
         .WithSummary(
             "Crea un proveedor. El cuit, si se provee, es único por tenant. pedidos (opcional; omitido = se pide " +
-            "cualquier día, entrega a 1 día) lleva cualquierDia, demoraDias (0, 1, 2, 3, 5 o 7) y dias " +
+            "cualquier día, entrega a 1 día) lleva cualquierDia, demoraDias (0, 1, 2, 3, 5 o 7; omitida = 1, un 0 " +
+            "explícito es entrega el mismo día) y dias " +
             "[{ diaPedido, diaEntrega }] de 1 a 7: con cualquierDia dias va vacío, sin cualquierDia trae al menos un " +
             "día y ningún diaPedido repetido (400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
             "dias_pedido_requeridos, dia_invalido, dia_pedido_repetido).");
@@ -83,7 +84,8 @@ public static class ProveedoresEndpoints
             servicio.ActualizarAsync(id, datos, ct))
         .WithSummary(
             "Actualiza un proveedor. pedidos omitido deja los pedidos y entregas como están; con pedidos reemplaza " +
-            "todo el conjunto (mismas reglas que el alta) en la misma transacción que el resto de los campos.");
+            "todo el conjunto (mismas reglas que el alta, con demoraDias omitida = 1) en la misma transacción que el " +
+            "resto de los campos.");
 
         grupo.MapDelete("/{id:int}", async (
             ServicioDeProveedores servicio, int id, CancellationToken ct) =>

@@ -49,20 +49,20 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         public int? IdTenant => idTenant;
     }
 
-    private static PedidosDeProveedor ConDias(params (int Pedido, int Entrega)[] dias) =>
+    private static PedidosSolicitados ConDias(params (int Pedido, int Entrega)[] dias) =>
         new(false, 1, [.. dias.Select(d => new DiaDePedido(d.Pedido, d.Entrega))]);
 
-    private static PedidosDeProveedor CualquierDia(int demora = 1) => new(true, demora, []);
+    private static PedidosSolicitados CualquierDia(int demora = 1) => new(true, demora, []);
 
-    private static AltaProveedor Alta(Escenario e, string razonSocial, PedidosDeProveedor? pedidos = null) =>
+    private static AltaProveedor Alta(Escenario e, string razonSocial, PedidosSolicitados? pedidos = null) =>
         new(razonSocial, null, null, e.IdCondicionFiscalCf, null, null, null, null, null, null, null, null, null, Pedidos: pedidos);
 
-    private static EdicionProveedor Edicion(Escenario e, string razonSocial, PedidosDeProveedor? pedidos) =>
+    private static EdicionProveedor Edicion(Escenario e, string razonSocial, PedidosSolicitados? pedidos) =>
         new(razonSocial, null, null, e.IdCondicionFiscalCf, null, null, null, null, null, null, null, null, null, null, true,
             Pedidos: pedidos);
 
     private static async Task<ProveedorListado> CrearAsync(
-        HttpClient admin, Escenario e, string razonSocial, PedidosDeProveedor? pedidos = null)
+        HttpClient admin, Escenario e, string razonSocial, PedidosSolicitados? pedidos = null)
     {
         var respuesta = await admin.PostAsJsonAsync(Ruta, Alta(e, razonSocial, pedidos));
         Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
@@ -81,6 +81,9 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
 
     private static string DiasComoTexto(PedidosDeProveedor pedidos) =>
         string.Join(" ", (pedidos.Dias ?? []).Select(d => $"{d.DiaPedido}>{d.DiaEntrega}"));
+
+    private static string DiasComoTexto(PedidosSolicitados pedidos) =>
+        string.Join(" ", (pedidos.Dias ?? []).Select(d => $"{d!.DiaPedido}>{d.DiaEntrega}"));
 
     // ---- alta -------------------------------------------------------------------------------------------------------
 
@@ -119,7 +122,7 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
             ? []
             : dias.Split(' ').Select(p => p.Split('>')).Select(p => new DiaDePedido(int.Parse(p[0]), int.Parse(p[1]))).ToList();
 
-        var respuesta = await admin.PostAsJsonAsync(Ruta, Alta(e, "Inválido", new PedidosDeProveedor(cualquierDia, demora, renglones)));
+        var respuesta = await admin.PostAsJsonAsync(Ruta, Alta(e, "Inválido", new PedidosSolicitados(cualquierDia, demora, renglones)));
 
         Assert.Equal(codigo, await CodigoDeRechazoAsync(respuesta));
         Assert.Equal(0, (await PedirAsync(admin, Ruta, string.Empty)).GetProperty("total").GetInt32());
@@ -308,7 +311,8 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         var conEliminados = await PedirAsync(admin, Ruta, "diaPedido=1&incluirEliminados=true");
 
         Assert.Equal(PorIndice(ids, "1"), IdsDe(conBusqueda));
-        Assert.Equal(PorIndice(ids, "0,1,4,5").Order().ToList(), IdsDe(conEliminados).Order().ToList());
+        // Fox (índice 5) está dado de baja y sus días con él: solo cuentan los días vivos, así que no coincide.
+        Assert.Equal(PorIndice(ids, "0,1,4").Order().ToList(), IdsDe(conEliminados).Order().ToList());
     }
 
     [Theory]
@@ -363,6 +367,64 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         Assert.True(porId[ids[4]].GetProperty("pedidos").GetProperty("cualquierDia").GetBoolean());
         Assert.Equal(0, porId[ids[4]].GetProperty("pedidos").GetProperty("demoraDias").GetInt32());
         Assert.Empty(porId[ids[4]].GetProperty("pedidos").GetProperty("dias").EnumerateArray());
+    }
+
+    /// <summary>Con <c>incluirEliminados</c> se levanta la baja lógica de la consulta, pero los días dados de baja no
+    /// cuentan ni para el filtro ni para el orden por pedido.</summary>
+    [Fact]
+    public async Task ConIncluirEliminadosElFiltroYElOrdenPorPedidoIgnoranLosDiasDadosDeBaja()
+    {
+        var e = await AprovisionarAsync(nameof(ConIncluirEliminadosElFiltroYElOrdenPorPedidoIgnoranLosDiasDadosDeBaja), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var reemplazado = await CrearAsync(admin, e, "Aaa reemplazado", ConDias((1, 2)));
+        var otro = await CrearAsync(admin, e, "Bbb lunes", ConDias((1, 1)));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await admin.PutAsJsonAsync($"{Ruta}/{reemplazado.Id}", Edicion(e, "Aaa reemplazado", ConDias((2, 3))))).StatusCode);
+
+        var filtrado = await PedirAsync(admin, Ruta, "diaPedido=1&incluirEliminados=true");
+        var ordenado = await RecorrerAsync(admin, Ruta, "orden=pedido&direccion=ascendente&incluirEliminados=true");
+
+        Assert.Equal([otro.Id], IdsDe(filtrado));
+        Assert.Equal([otro.Id, reemplazado.Id], ordenado);
+    }
+
+    private static StringContent CuerpoDeAlta(Escenario e, string razonSocial, string pedidos) =>
+        new(
+            "{\"razonSocial\":\"" + razonSocial + "\",\"idCondicionFiscal\":" + e.IdCondicionFiscalCf +
+            ",\"activo\":true,\"pedidos\":" + pedidos + "}",
+            System.Text.Encoding.UTF8, "application/json");
+
+    [Fact]
+    public async Task UnaDemoraOmitidaVale1YUnCeroExplicitoSeGuardaComoCero()
+    {
+        var e = await AprovisionarAsync(nameof(UnaDemoraOmitidaVale1YUnCeroExplicitoSeGuardaComoCero), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+
+        var omitida = await admin.PostAsync(Ruta, CuerpoDeAlta(e, "Omitida", """{"cualquierDia":true}"""));
+        var cero = await admin.PostAsync(Ruta, CuerpoDeAlta(e, "Cero", """{"cualquierDia":true,"demoraDias":0}"""));
+
+        Assert.Equal(HttpStatusCode.Created, omitida.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, cero.StatusCode);
+        var idOmitida = (await omitida.Content.ReadFromJsonAsync<ProveedorListado>())!.Id;
+        var idCero = (await cero.Content.ReadFromJsonAsync<ProveedorListado>())!.Id;
+        Assert.Equal(1, (await LeerAsync(admin, idOmitida)).Pedidos.DemoraDias);
+        Assert.Equal(0, (await LeerAsync(admin, idCero)).Pedidos.DemoraDias);
+
+        var edicion = CuerpoDeAlta(e, "Cero", """{"cualquierDia":true}""");
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"{Ruta}/{idCero}", edicion)).StatusCode);
+        Assert.Equal(1, (await LeerAsync(admin, idCero)).Pedidos.DemoraDias);
+    }
+
+    [Fact]
+    public async Task UnRenglonNuloEnLosDiasSeRechazaConDiaInvalidoYNoConCincoCientos()
+    {
+        var e = await AprovisionarAsync(nameof(UnRenglonNuloEnLosDiasSeRechazaConDiaInvalidoYNoConCincoCientos), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+
+        var respuesta = await admin.PostAsync(Ruta, CuerpoDeAlta(e, "Nulo", """{"cualquierDia":false,"dias":[null]}"""));
+
+        Assert.Equal("dia_invalido", await CodigoDeRechazoAsync(respuesta));
     }
 
     // ---- "hoy" en la zona de la empresa ----------------------------------------------------------------------------

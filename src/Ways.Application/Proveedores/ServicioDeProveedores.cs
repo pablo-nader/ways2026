@@ -91,13 +91,13 @@ public class ServicioDeProveedores(
         if (filtros is not null)
         {
             var diaDePedido = await ResolverDiaDePedidoAsync(diaPedido, idEmpresa, idPuntoVenta, ct);
-            query = OrdenDeProveedores.Filtrar(query, filtros, db.ProveedoresDiasPedido, diaDePedido);
+            query = OrdenDeProveedores.Filtrar(query, filtros, DiasVivos(), diaDePedido);
         }
 
         var total = await query.CountAsync(ct);
         var (totalDebo, totalAFavor) = await OrdenDeProveedores.TotalizarAsync(query, ct);
 
-        var proveedoresDeLaPagina = await OrdenDeProveedores.Ordenar(query, ordenPedido, db.ProveedoresDiasPedido)
+        var proveedoresDeLaPagina = await OrdenDeProveedores.Ordenar(query, ordenPedido, DiasVivos())
             .Skip((pagina - 1) * tamanio)
             .Take(tamanio)
             .AsNoTracking()
@@ -372,17 +372,20 @@ public class ServicioDeProveedores(
     }
 
     private static (bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
-        PedidosDeProveedor? pedidos)
+        PedidosSolicitados? pedidos)
     {
         if (pedidos is null)
         {
             return (true, ReglaDePedidos.DemoraPorDefecto, []);
         }
 
-        var dias = ReglaDePedidos.Validar(
-            pedidos.CualquierDia, pedidos.DemoraDias, pedidos.Dias?.Select(d => (d.DiaPedido, d.DiaEntrega)).ToList());
+        var demora = pedidos.DemoraDias ?? ReglaDePedidos.DemoraPorDefecto;
 
-        return (pedidos.CualquierDia, pedidos.DemoraDias, dias);
+        // Un renglón nulo se valida como día 0: dia_invalido en vez de una NullReferenceException.
+        var dias = ReglaDePedidos.Validar(
+            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList());
+
+        return (pedidos.CualquierDia, demora, dias);
     }
 
     private async Task ValidarEdicionAsync(EdicionProveedor datos, string? cuitGuardado, int id, CancellationToken ct)
@@ -635,6 +638,10 @@ public class ServicioDeProveedores(
         return [.. proveedores.Select(p => Proyectar(
             p, diasPorProveedor.TryGetValue(p.Id, out var dias) ? dias : []))];
     }
+
+    /// <summary>Días de pedido vivos: filtro y orden por día no deben ver las bajas aunque <c>incluirEliminados</c> haya
+    /// levantado la baja lógica de la consulta principal.</summary>
+    private IQueryable<ProveedorDiaPedido> DiasVivos() => db.ProveedoresDiasPedido.Where(d => d.DeletedAt == null);
 
     private static ProveedorListado Proyectar(Proveedor p, IReadOnlyList<DiaDePedidoValidado> dias) => new(
         p.Id, p.RazonSocial, p.NombreFantasia, p.Cuit, p.IdCondicionFiscal, p.Domicilio, p.Telefono,
