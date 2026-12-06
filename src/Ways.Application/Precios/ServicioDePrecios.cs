@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
+using Ways.Application.Bajas;
 using Ways.Application.Familias;
 using Ways.Domain.Articulos;
 using Ways.Domain.Auditoria;
@@ -318,16 +319,29 @@ public class ServicioDePrecios(
     /// <summary>La lista "General" del tenant —la compartida marcada como default, la misma que usa la grilla de
     /// artículos— como destino del precio con que nace un artículo. Es <c>internal</c> y solo la llama
     /// <c>ServicioDeArticulos.CrearAsync</c>, dentro de su transacción y antes de escribir nada: sin lista default
-    /// <c>409 lista_precio_default_inexistente</c>, y una lista que no es fija <c>400 lista_no_es_fija</c>.</summary>
-    internal async Task<int> ResolverIdDeLaListaGeneralAsync(CancellationToken ct)
+    /// <c>409 lista_precio_default_inexistente</c> (también si la lista default está inactiva o la dieron de baja), y una
+    /// lista que no es fija <c>400 lista_no_es_fija</c>. La lista se bloquea viva (<c>FOR KEY SHARE</c>, el mismo lock
+    /// que los demás catálogos del alta) y su estado se lee UNA vez bajo ese lock: la desactivación o la baja de la
+    /// lista toman <c>FOR UPDATE</c> y esperan a esta transacción o ganan antes de la lectura.</summary>
+    internal async Task<int> ResolverIdDeLaListaGeneralAsync(GuardaDeReferencias guarda, CancellationToken ct)
     {
-        var lista = await db.ListasPrecio
+        var idCandidata = await db.ListasPrecio
             .AsNoTracking()
             .Where(l => l.EsDefault && l.IdEmpresa == null)
+            .Select(l => (int?)l.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (idCandidata is null || !await guarda.BloquearSiEstaVivaAsync<ListaPrecio>(idCandidata.Value, ct))
+        {
+            throw ListaDefaultInexistente();
+        }
+
+        var lista = await db.ListasPrecio
+            .AsNoTracking()
+            .Where(l => l.Id == idCandidata.Value && l.EsDefault && l.IdEmpresa == null && l.Activo)
             .Select(l => new { l.Id, l.Modo })
             .FirstOrDefaultAsync(ct)
-            ?? throw new ErrorDominio(
-                "lista_precio_default_inexistente", "El tenant no tiene una lista de precios por defecto.", 409);
+            ?? throw ListaDefaultInexistente();
 
         if (lista.Modo != ModoLista.Fija)
         {
@@ -339,6 +353,9 @@ public class ServicioDePrecios(
 
         return lista.Id;
     }
+
+    private static ErrorDominio ListaDefaultInexistente() => new(
+        "lista_precio_default_inexistente", "El tenant no tiene una lista de precios por defecto.", 409);
 
     /// <summary>La escritura del PRIMER precio de un artículo recién creado: una fila abierta desde
     /// <paramref name="ahora"/> con su fila de auditoría <c>precio.cambio</c> sin estado anterior, la misma pareja

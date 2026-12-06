@@ -274,7 +274,8 @@ public class ServicioDeArticulos(
     /// artículo. No hay referencia, ni comparación de campos compartidos, ni copia de precios. El nombre se pre-chequea
     /// como en <see cref="ServicioDeAgrupacionDeFamilias.CrearAsync"/>; el respaldo real es <c>ux_familias_nombre</c>, que
     /// responde <c>409 familia_nombre_duplicado</c> y revierte el alta entera. Ni el alta de artículos ni la creación
-    /// de una familia escriben auditoría propia, así que no hay filas de auditoría que agregar.</para></summary>
+    /// de una familia escriben auditoría propia. La única fila de auditoría del alta es la <c>precio.cambio</c> del primer
+    /// precio, y solo cuando el pedido trae <c>PrecioGeneral</c>.</para></summary>
     public async Task<ArticuloListado> CrearAsync(AltaArticulo datos, CancellationToken ct = default)
     {
         // Un descuento sin cargar es 0, nunca nulo: el cálculo y lo guardado coinciden.
@@ -373,11 +374,11 @@ public class ServicioDeArticulos(
             await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
             await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
 
-            // La lista del precio inicial se resuelve antes de escribir nada: sin lista default fija el alta se
-            // rechaza entera y no consume el contador del código interno.
+            // La lista del precio inicial se resuelve antes de escribir nada, bloqueada viva como los demás catálogos:
+            // sin lista default activa y fija el alta se rechaza entera y no consume el contador del código interno.
             int? idListaGeneral = datos.PrecioGeneral is null
                 ? null
-                : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(ct);
+                : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(guarda, ct);
 
             // La familia se valida DESPUÉS de los catálogos del pedido —una referencia inexistente es un 400
             // aunque además el pedido difiera de la familia— y ANTES de asignar el código interno y de insertar

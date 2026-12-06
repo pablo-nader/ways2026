@@ -104,8 +104,8 @@ public record ArticuloListado(
 /// y su primer precio en la lista General (la lista default compartida del tenant), en la misma transacción del alta:
 /// o queda todo o no queda nada. Ambos son opcionales; ausente (<c>null</c>) no escribe nada. Un
 /// <see cref="CodigoBarra"/> presente se recorta y, si queda vacío, se trata como ausente; más de 50 caracteres es
-/// <c>400 codigo_barra_muy_largo</c> y uno en uso en el tenant, <c>409 codigo_barra_duplicado</c> (la carrera la
-/// resuelve <c>ux_codigos_barra_codigo_tenant</c>, que revierte el alta entera). <see cref="PrecioGeneral"/> es el
+/// <c>400 codigo_barra_muy_largo</c> y uno en uso en el tenant, <c>409 codigo_barra_duplicado</c> (el índice
+/// único <c>ux_codigos_barra_codigo_tenant</c> es el respaldo de la base y revierte el alta entera). <see cref="PrecioGeneral"/> es el
 /// monto (0 a 999999999999.99, <c>400 precio_invalido</c> si no) y exige que el tenant tenga una lista default fija
 /// (<c>409 lista_precio_default_inexistente</c>, <c>400 lista_no_es_fija</c>). No se admite con <see cref="IdFamilia"/>
 /// (<c>400 precio_general_con_familia</c>): un miembro nuevo nace con los precios de su familia y elegir otro monto es

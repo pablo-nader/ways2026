@@ -41,6 +41,20 @@ public class EtiquetaDeProveedorTests
     }
 
     [Fact]
+    public void LaEnieDescompuestaSeOrdenaComoLaPrecompuesta()
+    {
+        string[] etiquetas = ["Oso", "Ñandú", "Nube", "Nzo", "ñata"];
+
+        var ordenadas = etiquetas
+            .OrderBy(EtiquetaDeProveedor.ClaveDeOrden, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(["Nube", "Nzo", "Ñandú", "ñata", "Oso"], ordenadas);
+        Assert.Equal(
+            EtiquetaDeProveedor.ClaveDeOrden("Ñandú"), EtiquetaDeProveedor.ClaveDeOrden("Ñandú"));
+    }
+
+    [Fact]
     public void ConLaMismaEtiquetaDesempataPorId()
     {
         Assert.True(EtiquetaDeProveedor.Comparar("Alfa", 1, "alfa", 2) != 0);

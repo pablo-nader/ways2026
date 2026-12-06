@@ -156,14 +156,15 @@ public class ArticulosAltaConCodigoYPrecioTests(WaysApiFixture fixture) : IClass
         Assert.Equal(antes.Auditorias, despues.Auditorias);
     }
 
-    /// <summary>La carrera de db-error-backstops: dos altas simultáneas con el mismo código dan un ganador y un 409
-    /// traducido, y el perdedor no deja su artículo. El SQLSTATE 23505 del índice lo prueba
-    /// <c>ModeloDeArticulosYPreciosTests</c>; acá se prueba la traducción de punta a punta.</summary>
+    /// <summary>Dos altas simultáneas con el mismo código dan un ganador y un 409 <c>codigo_barra_duplicado</c>, y el
+    /// perdedor no deja su artículo. Lo que prueba: el contador del código interno serializa las dos transacciones, así
+    /// que la segunda llega al pre-chequeo después del commit de la primera y responde por esa vía. NO ejercita el
+    /// SQLSTATE 23505 de <c>ux_codigos_barra_codigo_tenant</c>: ese respaldo lo prueba <c>ModeloDeArticulosYPreciosTests</c>.</summary>
     [Fact]
-    public async Task DosAltasConcurrentesConElMismoCodigoDeBarrasDanUnGanadorYElPerdedorNoDejaArticulo()
+    public async Task DosAltasConcurrentesConElMismoCodigoDeBarrasSerializadasDanUnGanadorYElPerdedorNoDejaArticulo()
     {
         var (idTenant, idArea, idAlicuota, mail, password) = await AprovisionarAsync(
-            nameof(DosAltasConcurrentesConElMismoCodigoDeBarrasDanUnGanadorYElPerdedorNoDejaArticulo));
+            nameof(DosAltasConcurrentesConElMismoCodigoDeBarrasSerializadasDanUnGanadorYElPerdedorNoDejaArticulo));
         using var admin = await ClienteAsync(mail, password);
 
         var respuestas = await Task.WhenAll(
@@ -266,6 +267,31 @@ public class ArticulosAltaConCodigoYPrecioTests(WaysApiFixture fixture) : IClass
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         Assert.Equal("lista_precio_default_inexistente", await CodigoDeErrorAsync(respuesta));
         Assert.Equal(0, (await ContarAsync(idTenant, "Sin lista")).Articulos);
+    }
+
+    /// <summary>Cláusula bajo prueba: una lista default inactiva se rechaza igual que una inexistente, bajo el lock de
+    /// la lista. Mutación verificada (mutation-proof-tests): sacando <c>&amp;&amp; l.Activo</c> de la lectura bajo lock
+    /// el alta responde 201 y el test falla.</summary>
+    [Fact]
+    public async Task UnaListaDefaultInactivaElPrecioGeneralEs409YNoDejaNada()
+    {
+        var (idTenant, idArea, idAlicuota, mail, password) = await AprovisionarAsync(
+            nameof(UnaListaDefaultInactivaElPrecioGeneralEs409YNoDejaNada));
+        using var admin = await ClienteAsync(mail, password);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var lista = await db.ListasPrecio.IgnoreQueryFilters().SingleAsync(l => l.IdTenant == idTenant && l.IdEmpresa == null && l.EsDefault);
+            lista.Activo = false;
+            await db.SaveChangesAsync();
+        }
+
+        var respuesta = await admin.PostAsJsonAsync(
+            "/api/articulos", Alta(idArea, idAlicuota, "Lista inactiva") with { PrecioGeneral = 10m });
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("lista_precio_default_inexistente", await CodigoDeErrorAsync(respuesta));
+        Assert.Equal((0, 0, 0, 0), await ContarAsync(idTenant, "Lista inactiva"));
     }
 
     [Fact]

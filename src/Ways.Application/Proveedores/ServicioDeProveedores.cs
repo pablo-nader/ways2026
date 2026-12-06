@@ -239,8 +239,9 @@ public class ServicioDeProveedores(
                 ReglaDeProveedorFiscal.Cumple(p.RazonSocial, p.Cuit),
                 ReglaDeAlicuotasDePercepcionPorDefecto.Iva(p.PercibeIva, empresa.AlicuotaPercepcionIva),
                 ReglaDeAlicuotasDePercepcionPorDefecto.Iibb(p.PercibeIibb, empresa.AlicuotaPercepcionIibb)))
-            .OrderBy(o => o, Comparer<OpcionDeProveedorParaCompra>.Create(
-                (a, b) => EtiquetaDeProveedor.Comparar(a.Etiqueta, a.Id, b.Etiqueta, b.Id)))
+            .OrderBy(o => EtiquetaDeProveedor.ClaveDeOrden(o.Etiqueta), StringComparer.Ordinal)
+            .ThenBy(o => o.Etiqueta, StringComparer.Ordinal)
+            .ThenBy(o => o.Id)
             .ToList();
 
         return new OpcionesDeProveedorParaCompra(

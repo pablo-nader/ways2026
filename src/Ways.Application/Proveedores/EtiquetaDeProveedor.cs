@@ -19,7 +19,7 @@ public static class EtiquetaDeProveedor
 
     public static string ClaveDeOrden(string etiqueta)
     {
-        var sinN = etiqueta.Replace("ñ", "n\uFFFF", StringComparison.Ordinal).Replace("Ñ", "n\uFFFF", StringComparison.Ordinal);
+        var sinN = etiqueta.Normalize(NormalizationForm.FormC).Replace("ñ", "n\uFFFF", StringComparison.Ordinal).Replace("Ñ", "n\uFFFF", StringComparison.Ordinal);
         var descompuesto = sinN.Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder(descompuesto.Length);
 
