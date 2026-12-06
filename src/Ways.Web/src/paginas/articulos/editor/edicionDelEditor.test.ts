@@ -286,6 +286,19 @@ describe('cambiosQueAfectanALaFamilia', () => {
     expect(cambiosQueAfectanALaFamilia(con(base, { precios: { 1: 3000 } }), base, LISTAS, VIGENTES, false)).toEqual(['Precios'])
   })
 
+  it('un miembro que solo cancela un precio programado suma "Precios"; un artículo sin familia no pregunta', () => {
+    const base = miembro()
+
+    expect(cambiosQueAfectanALaFamilia(con(base, { cancelarProgramados: [2] }), base, LISTAS, VIGENTES, false)).toEqual(['Precios'])
+    expect(cambiosQueAfectanALaFamilia(con(estado(), { cancelarProgramados: [2] }), estado(), LISTAS, VIGENTES, false)).toEqual([])
+  })
+
+  it('cancelar un programado y tipear un precio no repite "Precios"', () => {
+    const base = miembro()
+
+    expect(cambiosQueAfectanALaFamilia(con(base, { precios: { 1: 3000 }, cancelarProgramados: [1] }), base, LISTAS, VIGENTES, false)).toEqual(['Precios'])
+  })
+
   it('un campo propio no pregunta', () => {
     const base = miembro()
 
@@ -379,6 +392,25 @@ describe('construirGuardadoDeEdicion', () => {
     const guardado = construirGuardadoDeEdicion(actual, base, LISTAS, VIGENTES)
 
     expect(guardado.precios).toEqual([{ idListaPrecio: 1, precio: 3000 }])
+    expect(guardado.cancelarProgramados).toEqual([2])
+  })
+
+  it('una lista con precio nuevo y cancelación a la vez manda solo el precio, con el reemplazo confirmado (en cualquier orden de edición)', () => {
+    const base = estado()
+    // El estado no guarda el orden: cancelar y después tipear, o tipear y después cancelar, llega igual al builder.
+    const actual = con(base, { precios: { 2: 2700 }, cancelarProgramados: [2, 1] })
+
+    const guardado = construirGuardadoDeEdicion(actual, base, LISTAS, VIGENTES)
+
+    expect(guardado.precios).toEqual([{ idListaPrecio: 2, precio: 2700, confirmarReemplazo: true }])
+    expect(guardado.cancelarProgramados).toEqual([1])
+  })
+
+  it('un precio tipeado igual al vigente no viaja, así que la cancelación de esa lista se conserva', () => {
+    const base = estado()
+    const guardado = construirGuardadoDeEdicion(con(base, { precios: { 2: 2551.5 }, cancelarProgramados: [2] }), base, LISTAS, VIGENTES)
+
+    expect(guardado).not.toHaveProperty('precios')
     expect(guardado.cancelarProgramados).toEqual([2])
   })
 

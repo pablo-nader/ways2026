@@ -529,6 +529,7 @@ describe('Articulos — edición de un miembro: lo que el servidor dice de la fa
     await guardar()
 
     expect(await screen.findByRole('dialog', { name: 'Cambio en la familia' })).toBeInTheDocument()
+    expect(within(preguntaDeAlcance()).getByText(/^Cambiaste Precios/)).toBeInTheDocument()
     expect(pedidosDeEdicion()[0][1].datos).not.toHaveProperty('alcance')
 
     await responderAlcance('Toda la familia')
