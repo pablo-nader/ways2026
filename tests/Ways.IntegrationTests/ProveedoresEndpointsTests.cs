@@ -108,7 +108,7 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             await AprovisionarTenantAsync(nameof(LaCreacionConcurrenteConElMismoCuitDaExactamenteUnGanador));
         using var admin = await ClienteLogueadoAsync(mailAdmin, passwordAdmin);
 
-        const string cuitCompartido = "30712345678";
+        const string cuitCompartido = "30712345671";
         var altaA = AltaValida(idCondicionFiscalCf, "Proveedor A", cuitCompartido);
         var altaB = AltaValida(idCondicionFiscalCf, "Proveedor B", cuitCompartido);
 
@@ -135,7 +135,7 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
         var (idCondicionFiscalB, mailAdminB, passwordAdminB, _) =
             await AprovisionarTenantAsync(nameof(ElMismoCuitEnDosTenantsEsPermitido) + "-B");
 
-        const string cuitCompartido = "30712345678";
+        const string cuitCompartido = "30712345671";
 
         using var adminA = await ClienteLogueadoAsync(mailAdminA, passwordAdminA);
         var respuestaA = await adminA.PostAsJsonAsync(
@@ -173,7 +173,7 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             await AprovisionarTenantAsync(nameof(ElCuitDeUnProveedorDadoDeBajaEsReutilizable));
         using var admin = await ClienteLogueadoAsync(mailAdmin, passwordAdmin);
 
-        const string cuit = "30712345678";
+        const string cuit = "30712345671";
         var alta = await admin.PostAsJsonAsync("/api/proveedores", AltaValida(idCondicionFiscalCf, "Original", cuit));
         Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
         var creado = await alta.Content.ReadFromJsonAsync<ProveedorListado>();
@@ -361,13 +361,13 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             await AprovisionarTenantAsync(nameof(ElFiltroPorCuitComparaSoloLosDigitosEnSqlDeAmbosLados));
         using var admin = await ClienteLogueadoAsync(mailAdmin, passwordAdmin);
 
-        var conGuiones = await CrearAsync(admin, idCondicionFiscal, "Beta con guiones", "30-71234567-9");
-        var sinSeparadores = await CrearAsync(admin, idCondicionFiscal, "Alfa sin separadores", "30712345679");
-        var conEspacios = await CrearAsync(admin, idCondicionFiscal, "Gamma con espacios", "30 71234567 9");
-        await CrearAsync(admin, idCondicionFiscal, "Otro cuit", "30-71234567-8");
+        var conGuiones = await CrearAsync(admin, idCondicionFiscal, "Beta con guiones", "30-71234567-1");
+        var sinSeparadores = await CrearAsync(admin, idCondicionFiscal, "Alfa sin separadores", "30712345671");
+        var conEspacios = await CrearAsync(admin, idCondicionFiscal, "Gamma con espacios", "30 71234567 1");
+        await CrearAsync(admin, idCondicionFiscal, "Otro cuit", "30-71234568-9");
         await CrearAsync(admin, idCondicionFiscal, "Sin cuit");
 
-        foreach (var pedido in new[] { "30712345679", "30-71234567-9", "30%2071234567%209", "30.71234567.9" })
+        foreach (var pedido in new[] { "30712345671", "30-71234567-1", "30%2071234567%201", "30.71234567.1" })
         {
             Assert.Equal(
                 [sinSeparadores, conGuiones, conEspacios], await IdsPorCuitAsync(admin, $"cuit={pedido}"));
@@ -384,12 +384,12 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
         using var adminA = await ClienteLogueadoAsync(mailAdminA, passwordAdminA);
         using var adminB = await ClienteLogueadoAsync(mailAdminB, passwordAdminB);
 
-        var alfa = await CrearAsync(adminA, idCondicionFiscalA, "Alfa", "30-71234567-9");
-        await CrearAsync(adminA, idCondicionFiscalA, "Beta", "30712345679");
-        await CrearAsync(adminB, idCondicionFiscalB, "Alfa de otro tenant", "30712345679");
+        var alfa = await CrearAsync(adminA, idCondicionFiscalA, "Alfa", "30-71234567-1");
+        await CrearAsync(adminA, idCondicionFiscalA, "Beta", "30712345671");
+        await CrearAsync(adminB, idCondicionFiscalB, "Alfa de otro tenant", "30712345671");
 
-        Assert.Equal([alfa], await IdsPorCuitAsync(adminA, "cuit=30712345679&busqueda=alfa"));
-        Assert.Equal(2, (await IdsPorCuitAsync(adminA, "cuit=30712345679")).Count);
+        Assert.Equal([alfa], await IdsPorCuitAsync(adminA, "cuit=30712345671&busqueda=alfa"));
+        Assert.Equal(2, (await IdsPorCuitAsync(adminA, "cuit=30712345671")).Count);
     }
 
     [Fact]
@@ -399,18 +399,18 @@ public class ProveedoresEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             await AprovisionarTenantAsync(nameof(ElFiltroPorCuitExcluyeLosDadosDeBajaSalvoQueSePidanLosEliminados));
         using var admin = await ClienteLogueadoAsync(mailAdmin, passwordAdmin);
 
-        var vivo = await CrearAsync(admin, idCondicionFiscal, "Vivo", "30-71234567-9");
-        var dadoDeBaja = await CrearAsync(admin, idCondicionFiscal, "Dado de baja", "30712345679");
+        var vivo = await CrearAsync(admin, idCondicionFiscal, "Vivo", "30-71234567-1");
+        var dadoDeBaja = await CrearAsync(admin, idCondicionFiscal, "Dado de baja", "30712345671");
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/proveedores/{dadoDeBaja}")).StatusCode);
 
-        Assert.Equal([vivo], await IdsPorCuitAsync(admin, "cuit=30712345679"));
-        Assert.Equal([dadoDeBaja, vivo], await IdsPorCuitAsync(admin, "cuit=30712345679&incluirEliminados=true"));
+        Assert.Equal([vivo], await IdsPorCuitAsync(admin, "cuit=30712345671"));
+        Assert.Equal([dadoDeBaja, vivo], await IdsPorCuitAsync(admin, "cuit=30712345671&incluirEliminados=true"));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("3071234567")]
-    [InlineData("307123456790")]
+    [InlineData("307123456710")]
     [InlineData("abcdefghijk")]
     public async Task UnCuitSinOnceDigitosEsUnaSolicitudInvalidaConCodigoEstable(string cuit)
     {
