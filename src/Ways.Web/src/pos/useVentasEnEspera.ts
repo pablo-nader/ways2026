@@ -8,8 +8,9 @@ import {
 } from './almacenDeVentasEnEspera'
 import { descartar, poner, retomar, type ResultadoDePoner, type ResultadoDeRetomar, type VentaEnEspera } from './ventasEnEspera'
 
-/** Una lectura que no responde no deja el cierre de caja bloqueado para siempre: vencido el plazo se sigue sin ventas. */
+/** Una lectura que no responde se reintenta en segundo plano cada vez más espaciada, hasta el tope; mientras tanto no se sabe si hay ventas. */
 export const PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS = 2_000
+export const TOPE_DE_REINTENTO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS = 16_000
 
 export type VentasEnEsperaDelPos = {
   ventas: VentaEnEspera[]
@@ -69,20 +70,27 @@ export function useVentasEnEspera({ idTenant, idPuntoVenta, idTurno, almacen }: 
     }
     destinoRef.current = { clave, idTurno }
 
-    let idPlazo: ReturnType<typeof setTimeout> | undefined
-    const plazo = new Promise<VentaEnEspera[]>((resolver) => {
-      idPlazo = setTimeout(() => resolver([]), PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS)
-    })
-    const lectura = colaDeEscrituraRef.current.then(() => leerVentasEnEspera(almacenRef.current, clave, idTurno)).catch(() => [])
-    void Promise.race([lectura, plazo]).then((leidas) => {
-      clearTimeout(idPlazo)
-      if (generacionDeLecturaRef.current !== generacion) return
-      ventasRef.current = leidas
-      setVentas(leidas)
-      cargadasRef.current = true
-      setCargadas(true)
-    })
-    return () => clearTimeout(idPlazo)
+    let idReintento: ReturnType<typeof setTimeout> | undefined
+    let espera = PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS
+    const intentar = () => {
+      if (generacionDeLecturaRef.current !== generacion || cargadasRef.current) return
+      idReintento = setTimeout(intentar, espera)
+      espera = Math.min(espera * 2, TOPE_DE_REINTENTO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS)
+      void colaDeEscrituraRef.current
+        .then(() => leerVentasEnEspera(almacenRef.current, clave, idTurno))
+        .then((leidas) => {
+          // La primera lectura real que llega, aunque sea tardía, es la que vale; un fallo o un silencio no inventan una lista vacía.
+          if (generacionDeLecturaRef.current !== generacion || cargadasRef.current) return
+          clearTimeout(idReintento)
+          ventasRef.current = leidas
+          setVentas(leidas)
+          cargadasRef.current = true
+          setCargadas(true)
+        })
+        .catch(() => undefined)
+    }
+    intentar()
+    return () => clearTimeout(idReintento)
   }, [clave, idTurno])
 
   return useMemo<VentasEnEsperaDelPos>(
@@ -96,11 +104,15 @@ export function useVentasEnEspera({ idTenant, idPuntoVenta, idTurno, almacen }: 
         return resultado
       },
       retomar: (id, actual) => {
+        if (!cargadasRef.current) return { ok: false, motivo: 'inexistente' }
         const resultado = retomar(ventasRef.current, id, actual)
         if (resultado.ok) aplicar(resultado.ventas)
         return resultado
       },
-      descartar: (id) => aplicar(descartar(ventasRef.current, id)),
+      descartar: (id) => {
+        if (!cargadasRef.current) return
+        aplicar(descartar(ventasRef.current, id))
+      },
     }),
     // `aplicar`/`encolar` solo leen refs y setters estables.
     // eslint-disable-next-line react-hooks/exhaustive-deps

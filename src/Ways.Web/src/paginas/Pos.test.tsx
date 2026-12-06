@@ -2483,6 +2483,28 @@ describe('Pos — saldo confirmado de la venta a un cliente identificado', () =>
     expect(saldoDeLaVenta(alEmitir)).toEqual({ saldoEnPantalla: 500, consumoPendiente: 0, saldoConfirmado: true })
   })
 
+  it('retomar una venta en espera invalida una lectura del cliente anterior en vuelo: al llegar tarde no toca al cliente de la venta retomada', async () => {
+    let liberarLectura!: (c: ClienteListado) => void
+    mockearJuan([() => new Promise<ClienteListado>((resolver) => (liberarLectura = resolver))])
+    renderPos('/pos')
+    await esperarAlConsumidorFinal()
+    const agregarCoca = async () => {
+      await userEvent.type(screen.getByLabelText('Código escaneado'), '7790001234567')
+      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+      await screen.findByText('Coca Cola 1L')
+    }
+    await agregarCoca()
+    await userEvent.click(screen.getByRole('button', { name: 'Poner en espera' }))
+    await elegirAJuan()
+    await agregarCoca()
+
+    await userEvent.click(within(screen.getByRole('group', { name: 'Ventas en espera' })).getByRole('button', { name: /^Retomar venta en espera de Consumidor Final/ }))
+    await act(async () => liberarLectura({ ...juan, saldo: 777 }))
+    await dejarCorrerLoPendiente()
+
+    expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(consumidorFinal))
+  })
+
   describe('el drenado de la cola entre la lectura y el cobro', () => {
     async function conUnaVentaDeJuanEnLaCola(lecturasPosteriores: (() => Promise<unknown>)[]) {
       mockearJuan([() => Promise.resolve(juan), ...lecturasPosteriores])
@@ -13498,6 +13520,26 @@ describe('Pos — ventas en espera', () => {
       await userEvent.click(fichaDe(/^Retomar venta en espera/))
 
       await waitFor(() => expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeEnabled())
+    })
+
+    it('mientras no se sabe si hay ventas en espera (lectura colgada) "Cerrar caja" queda bloqueado y no cierra', async () => {
+      const original = IDBObjectStore.prototype.get
+      const colgadas: Array<{ onsuccess?: () => void }> = []
+      const espia = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, clave: IDBValidKey | IDBKeyRange) {
+        return typeof clave === 'string' && clave.startsWith('ventas-en-espera') ? (colgadas[colgadas.push({}) - 1] as unknown as IDBRequest) : original.call(this, clave)
+      })
+      try {
+        await montar()
+        await screen.findByText('Caja abierta')
+
+        const cerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+        expect(cerrar).toBeDisabled()
+        expect(cerrar).toHaveAttribute('title', 'Leyendo ventas en espera…')
+      } finally {
+        espia.mockRestore()
+        // Completa las lecturas colgadas para que cierren su conexión y no bloqueen el borrado de la base del test siguiente.
+        for (const c of colgadas) c.onsuccess?.()
+      }
     })
 
     it('el header recibe el cierre bloqueado con su motivo', async () => {

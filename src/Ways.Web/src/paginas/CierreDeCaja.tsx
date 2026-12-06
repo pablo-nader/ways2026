@@ -12,6 +12,7 @@ import { CampoImporte } from '../componentes/CampoImporte'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { InsigniaDeRecalculo } from '../componentes/InsigniaDeRecalculo'
 import { formatearImporte } from '../formato/importes'
+import { hayVentasEnEsperaDelTurno } from '../pos/almacenDeVentasEnEspera'
 import { crearAlmacenIndexedDb } from '../pos/almacenPos'
 import { leerOutbox, leerRechazadas } from '../pos/outboxOffline'
 import { olvidarTurnoConfirmadoLocal } from '../pos/turnoConfirmadoLocal'
@@ -185,6 +186,9 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
   // `useSincronizacionOffline.drenarOutbox`) pero sigue siendo una venta real con ticket
   // entregado — el mismo fail-closed de `outboxCount` aplica acá.
   const [cantidadConError, setCantidadConError] = useState<number | null>(null)
+  // Ventas en espera del turno en este dispositivo: cerrar las dejaría huérfanas. `null` = sin leer (fail-closed, igual que el outbox).
+  const [hayEnEspera, setHayEnEspera] = useState<boolean | null>(null)
+  const idTenant = usuario?.idTenant ?? null
 
   // judgment-day ronda 1 (WARNING): un solo `leerOutbox`/`leerRechazadas` al montar dejaba esta
   // pantalla desactualizada en cualquiera de los dos sentidos durante toda su vida — una venta
@@ -199,6 +203,13 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
     let vigente = true
     const almacen = crearAlmacenIndexedDb()
     const releer = () => {
+      if (idTurnoValido) {
+        hayVentasEnEsperaDelTurno(almacen, idTenant, idTurno)
+          .then((hay) => {
+            if (vigente) setHayEnEspera(hay)
+          })
+          .catch(() => undefined)
+      }
       Promise.all([leerOutbox(almacen), leerRechazadas(almacen)]).then(([outbox, rechazadas]) => {
         if (!vigente) return
         setOutboxCount(outbox.length)
@@ -213,7 +224,7 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
       clearInterval(idIntervalo)
       window.removeEventListener('focus', releer)
     }
-  }, [])
+  }, [idTenant, idTurno, idTurnoValido])
 
   const medioPorId = useMemo(() => {
     const indice: Record<number, MedioPagoListado> = {}
@@ -282,6 +293,7 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
   // CRITICAL): una venta rechazada de forma permanente sigue bloqueando el cierre igual que el
   // outbox, aunque ya haya salido de él.
   const outboxBloqueaCierre = outboxCount === null || outboxCount > 0 || cantidadConError === null || cantidadConError > 0
+  const esperaBloqueaCierre = idTurnoValido && hayEnEspera !== false
   // El servidor rechaza `forzarSinRendicion` sin motivo (`400 motivo_requerido`), así que el motivo
   // se exige acá antes de intentar el cierre.
   const motivoDeForzadoCompleto = motivoSinRendicion.trim() !== ''
@@ -293,6 +305,7 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
     conteosCompletos(resumen?.medios ?? [], conteos) &&
     !cerrando &&
     !outboxBloqueaCierre &&
+    !esperaBloqueaCierre &&
     (!forzarSinRendicion || motivoDeForzadoCompleto)
 
   async function finalizarCierre() {
@@ -587,6 +600,12 @@ export function CierreDeCaja({ rutaVolver = '/caja', alCerrarExitosamente }: Pro
                   </div>
                 )}
 
+                {esperaBloqueaCierre && (
+                  <div className="alert alert-warning py-1 px-2 small mb-2">
+                    {hayEnEspera === null ? 'Leyendo ventas en espera…' : 'Hay ventas en espera'}{' '}
+                    <Link to="/pos">Volver a Vender</Link>
+                  </div>
+                )}
                 <div className="d-flex gap-2">
                   <button
                     type="button"

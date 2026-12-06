@@ -838,12 +838,16 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   // El `ClienteListado` que una lectura del servidor dejó como cliente de la venta. Cualquier otro objeto (de la
   // lista, de la copia local, de un borrador, o el mismo tras un pago o una venta que cambió su saldo) es no confirmado.
   const saldoConfirmadoRef = useRef<ClienteListado | null>(null)
+  const clienteEnPantallaRef = useRef<ClienteListado | null>(clienteSeleccionado)
+  clienteEnPantallaRef.current = clienteSeleccionado
   const refrescarClienteSeleccionado = useCallback((idCliente: number) => {
     const miGeneracion = (generacionClienteSeleccionadoRef.current += 1)
     clienteDeClientes
       .obtener(idCliente)
       .then((actualizado) => {
         if (generacionClienteSeleccionadoRef.current !== miGeneracion) return
+        // Solo si el cliente en pantalla sigue siendo el consultado: tras retomar o canjear una venta puede ser otro.
+        if (clienteEnPantallaRef.current?.id !== idCliente) return
         setClienteSeleccionado((prev) => (prev && prev.id === idCliente ? actualizado : prev))
         // Solo este objeto, el que quedó en pantalla, cuenta como saldo confirmado por el servidor.
         saldoConfirmadoRef.current = actualizado
@@ -1821,6 +1825,11 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     // `pasoRetiro` porque un click del mismo tick lee el snapshot del render anterior (regla 11).
     if (pasoRetiroRef.current !== null) return
     if (!puntoVentaSeleccionada) return
+    // Ningún punto de entrada esquiva la espera: mientras no se sepa si hay ventas en espera, o haya, no se cierra.
+    if (motivoDeCierreBloqueadoPorEspera !== null) {
+      setAvisoCerrarCaja(motivoDeCierreBloqueadoPorEspera)
+      return
+    }
 
     // stage-pos-venta-offline-web (Parte D, regla dura: "no cerrar turno con el outbox no
     // vacío"): choke point único — cubre TANTO el camino web (`navigate` más abajo) como el
@@ -2248,6 +2257,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     idTurno: modoPresupuesto ? null : (turno?.id ?? null),
   })
   const hayVentasEnEspera = espera.ventas.length > 0
+  // Fail-closed: hasta leer lo guardado no se sabe si hay ventas en espera, y cerrar la caja las dejaría huérfanas.
+  const motivoDeCierreBloqueadoPorEspera = hayVentasEnEspera ? 'Hay ventas en espera' : !espera.cargadas ? 'Leyendo ventas en espera…' : null
   const esperaLlena = !hayLugarEnLaEspera(espera.ventas)
 
   // judgment-day ronda 1 (T4): mensaje real para "Agregar" del buscador — `bloqueadoPorTurno`
@@ -3311,14 +3322,15 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     turnoAbierto: turnoResuelto ? turno !== null : null,
     imposible: modoPresupuesto || puntoVentaSeleccionada === null || errorTurno !== '',
     verificandoCierre,
+    leyendoEspera: turno !== null && !espera.cargadas,
     retiroOfrecido: cajaDeEscritorio !== undefined,
     habilitadas: {
       abrirTurno: turnoResuelto && turno === null,
-      cerrarTurno: turnoResuelto && turno !== null && !controlesDeCajaInertes && !hayVentasEnEspera,
+      cerrarTurno: turnoResuelto && turno !== null && !controlesDeCajaInertes && motivoDeCierreBloqueadoPorEspera === null,
       retirar: turnoResuelto && turno !== null && cajaDeEscritorio !== undefined && !controlesDeCajaInertes,
       sincronizar: puedeSincronizar && !sincronizacionOffline.sincronizando,
     },
-    ...(hayVentasEnEspera ? { motivos: { cerrarTurno: 'Hay ventas en espera' } } : {}),
+    ...(motivoDeCierreBloqueadoPorEspera !== null ? { motivos: { cerrarTurno: motivoDeCierreBloqueadoPorEspera } } : {}),
     puedeSincronizar,
     sincronizando: sincronizacionOffline.sincronizando,
     sincronizacion: {
@@ -3434,8 +3446,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
-                      disabled={controlesDeCajaInertes || hayVentasEnEspera}
-                      title={hayVentasEnEspera ? 'Hay ventas en espera' : undefined}
+                      disabled={controlesDeCajaInertes || motivoDeCierreBloqueadoPorEspera !== null}
+                      title={motivoDeCierreBloqueadoPorEspera ?? undefined}
                       onClick={() => void irACerrarCaja()}
                     >
                       {verificandoCierre ? 'Verificando…' : 'Cerrar caja'}
@@ -4253,6 +4265,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   function ponerEnEspera() {
     if (cobrandoRef.current) return
     if (!espera.poner(ventaActualParaLaEspera()).ok) return
+    ultimaAccionEsEdicionRef.current = false
     reiniciarVentaLibre()
     pedirFocoEnElCodigo()
   }
@@ -4296,6 +4309,8 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     setConEnvioElegido(venta.conEnvio)
     setErrorEscaneo('')
     saldoConfirmadoRef.current = null
+    // Invalida cualquier refresco en vuelo del cliente anterior, también si el restaurado es Consumidor Final.
+    generacionClienteSeleccionadoRef.current += 1
     const cliente = venta.cliente ?? consumidorFinalRef.current
     if (cliente !== null) setClienteSeleccionado(cliente)
     if (cliente !== null && !cliente.esConsumidorFinal && sincronizacionOffline.enLinea) refrescarClienteSeleccionado(cliente.id)

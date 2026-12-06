@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LineaCarrito } from '../api/carrito'
-import { claveDeVentasEnEspera, leerVentasEnEspera } from './almacenDeVentasEnEspera'
+import { claveDeVentasEnEspera, leerVentasEnEspera, type AlmacenDeVentasEnEspera } from './almacenDeVentasEnEspera'
 import { crearAlmacenIndexedDb } from './almacenPos'
-import { useVentasEnEspera } from './useVentasEnEspera'
+import { PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS, useVentasEnEspera } from './useVentasEnEspera'
 import type { VentaEnEspera } from './ventasEnEspera'
 
 const linea: LineaCarrito = { idLinea: 'l1', idArticulo: 1, codigoInterno: 'A0001', nombre: 'Coca', codigoBarra: null, acumulaEnVenta: true, cantidad: 1 }
@@ -19,6 +19,34 @@ function borrarBase(): Promise<void> {
 }
 
 beforeEach(borrarBase)
+afterEach(() => vi.useRealTimers())
+
+/** Almacén en memoria cuyas lecturas quedan colgadas hasta que el test las libera (`liberar`) o las rechaza (`fallar`). */
+function almacenControlable() {
+  const lecturas: Array<{ resolver: (valor: unknown) => void; rechazar: (e: Error) => void }> = []
+  const escribir = vi.fn(async () => true)
+  const eliminar = vi.fn(async () => true)
+  const almacen = {
+    leer: () => new Promise((resolver, rechazar) => lecturas.push({ resolver, rechazar })),
+    escribir,
+    eliminar,
+  } as unknown as AlmacenDeVentasEnEspera
+  return {
+    almacen,
+    lecturas,
+    escribir,
+    eliminar,
+    liberar: (indice: number, valor: unknown) => lecturas[indice].resolver(valor),
+    fallar: (indice: number) => lecturas[indice].rechazar(new Error('almacén caído')),
+  }
+}
+
+const montarConAlmacen = (almacen: AlmacenDeVentasEnEspera, idTurno: number | null = 900) =>
+  renderHook((props: { idTurno: number | null }) => useVentasEnEspera({ idTenant: 1, idPuntoVenta: 7, idTurno: props.idTurno, almacen }), {
+    initialProps: { idTurno },
+  })
+
+const avanzar = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
 const montar = (idTurno: number | null = 900) =>
   renderHook((props: { idTurno: number | null }) => useVentasEnEspera({ idTenant: 1, idPuntoVenta: 7, idTurno: props.idTurno }), {
@@ -104,13 +132,82 @@ describe('useVentasEnEspera', () => {
     expect(await leerVentasEnEspera(crearAlmacenIndexedDb(), CLAVE, 900)).toEqual([])
   })
 
-  it('cambiar de turno antes de terminar la lectura no deja ventas del turno anterior', async () => {
-    const lenta = crearAlmacenIndexedDb()
-    await lenta.escribir(CLAVE, { version: 1, idTurno: 900, ventas: [venta('vieja')] })
-    const { result, rerender } = montar(900)
+  it('cambiar de turno antes de terminar la lectura descarta la del turno anterior, que llega tarde', async () => {
+    const control = almacenControlable()
+    const { result, rerender } = montarConAlmacen(control.almacen, 900)
+    await waitFor(() => expect(control.lecturas).toHaveLength(1))
     rerender({ idTurno: 902 })
+    await waitFor(() => expect(control.lecturas).toHaveLength(2))
 
-    await waitFor(() => expect(result.current.cargadas).toBe(true))
+    await act(async () => control.liberar(0, { version: 1, idTurno: 900, ventas: [venta('vieja')] }))
+    expect(result.current.cargadas).toBe(false)
     expect(result.current.ventas).toEqual([])
+
+    await act(async () => control.liberar(1, null))
+    expect(result.current.cargadas).toBe(true)
+    expect(result.current.ventas).toEqual([])
+  })
+
+  describe('lectura que no responde', () => {
+    it('sigue sin cargar vencido el plazo: no se inventa una lista vacía ni se deja poner, retomar o descartar', async () => {
+      vi.useFakeTimers()
+      const control = almacenControlable()
+      const { result } = montarConAlmacen(control.almacen)
+
+      await avanzar(PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS + 1)
+
+      expect(result.current.cargadas).toBe(false)
+      expect(result.current.poner(venta('a'))).toEqual({ ok: false, motivo: 'sin_cargar' })
+      expect(result.current.retomar('a', null)).toEqual({ ok: false, motivo: 'inexistente' })
+      act(() => result.current.descartar('a'))
+      await avanzar(0)
+      expect(control.escribir).not.toHaveBeenCalled()
+      expect(control.eliminar).not.toHaveBeenCalled()
+    })
+
+    it('aplica el resultado real cuando llega tarde y no pisa lo guardado', async () => {
+      vi.useFakeTimers()
+      const control = almacenControlable()
+      const { result } = montarConAlmacen(control.almacen)
+      await avanzar(PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS + 1)
+      expect(result.current.cargadas).toBe(false)
+
+      await act(async () => control.liberar(0, { version: 1, idTurno: 900, ventas: [venta('guardada')] }))
+
+      expect(result.current.cargadas).toBe(true)
+      expect(result.current.ventas.map((v) => v.id)).toEqual(['guardada'])
+      expect(control.escribir).not.toHaveBeenCalled()
+      expect(control.eliminar).not.toHaveBeenCalled()
+    })
+
+    it('reintenta la lectura en segundo plano y aplica la del reintento si la primera nunca vuelve', async () => {
+      vi.useFakeTimers()
+      const control = almacenControlable()
+      const { result } = montarConAlmacen(control.almacen)
+      await avanzar(PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS + 1)
+      expect(control.lecturas).toHaveLength(2)
+
+      await act(async () => control.liberar(1, { version: 1, idTurno: 900, ventas: [venta('guardada')] }))
+
+      expect(result.current.cargadas).toBe(true)
+      expect(result.current.ventas.map((v) => v.id)).toEqual(['guardada'])
+      await avanzar(60_000)
+      expect(control.lecturas).toHaveLength(2)
+    })
+
+    it('una lectura que falla no da lista vacía: se reintenta', async () => {
+      vi.useFakeTimers()
+      const control = almacenControlable()
+      const { result } = montarConAlmacen(control.almacen)
+      await avanzar(0)
+      await act(async () => control.fallar(0))
+      expect(result.current.cargadas).toBe(false)
+
+      await avanzar(PLAZO_DE_LECTURA_DE_VENTAS_EN_ESPERA_MS + 1)
+      await act(async () => control.liberar(1, { version: 1, idTurno: 900, ventas: [venta('guardada')] }))
+
+      expect(result.current.ventas.map((v) => v.id)).toEqual(['guardada'])
+      expect(control.eliminar).not.toHaveBeenCalled()
+    })
   })
 })

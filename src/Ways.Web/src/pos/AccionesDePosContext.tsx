@@ -17,6 +17,8 @@ export type EstadoDeAccionesDePos = {
   /** La pantalla no va a quedar lista por sí sola: la consulta del turno falló, no hay punto de
    * venta o está en modo presupuesto. Un pedido pendiente no tiene nada que esperar. */
   imposible: boolean
+  /** Se están leyendo las ventas en espera del turno: hasta saber si hay, un pedido de cerrar el turno espera en vez de rechazarse. */
+  leyendoEspera?: boolean
   /** Está verificando el turno antes de cerrarlo (progreso de "Cerrar turno"). */
   verificandoCierre: boolean
   /** El retiro de efectivo solo existe en el POS de escritorio. */
@@ -146,6 +148,7 @@ export function ProveedorDeAccionesDePos({ children }: { children: ReactNode }) 
 
   function puedeEjecutar(pedido: PedidoDePos, actual: Registro): actual is Registro & { estado: EstadoDeAccionesDePos } {
     if (!actual.montado || actual.estado === null) return false
+    if (pedido === 'cerrarTurno' && actual.estado.leyendoEspera === true) return false
     return pedido === 'enfocarEscaneo' || actual.estado.listo
   }
 
