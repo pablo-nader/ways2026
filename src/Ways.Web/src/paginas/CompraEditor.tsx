@@ -38,7 +38,6 @@ import { ROL } from '../api/tipos'
 import type {
   AlicuotaIvaListado,
   CompraDetalle,
-  EmpresaListado,
   PagoDeAdministracionListado,
   ListaPrecioListado,
   OrdenDeCompraDetalle,
@@ -62,12 +61,12 @@ import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
 import { useMontado } from './familias/useMontado'
 import {
   alElegirProveedor,
-  alicuotaDeEmpresaParaCompra,
-  baseDePercepcion,
+  basesDePercepcion,
   conSugerenciasDePercepcion,
   editarPercepcion,
   percepcionesDesdeDetalle,
-  percepcionManual,
+  percepcionesRecalculadas,
+  recalcularPercepcion,
   resolverPercepciones,
   type ReferenciaDePercepciones,
 } from './sugerenciasDePercepcion'
@@ -90,6 +89,7 @@ import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
+import { BloqueDeImpuestos, BloqueDeTotales } from './compras/BloquesDeImpuestosYTotales'
 import { accionesDeCabeceraDeCompra, textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
 import {
@@ -135,7 +135,6 @@ function encabezadoVacio(fechaDeHoy: string): EncabezadoDeCompraFormulario {
     ivaImpreso: {},
     preciosIncluyenIva: false,
     percepciones: [],
-    percepcionesDescartadas: [],
   }
 }
 
@@ -153,7 +152,6 @@ function encabezadoDesdeDetalle(c: CompraDetalle): EncabezadoDeCompraFormulario 
     ivaImpreso: ivaImpresoDesdeDetalle(c),
     preciosIncluyenIva: c.preciosIncluyenIva,
     percepciones: percepcionesDesdeDetalle(c.percepciones),
-    percepcionesDescartadas: [],
   }
 }
 
@@ -315,8 +313,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const [tipos, setTipos] = useState<TipoComprobanteListado[] | null>(null)
   const [alicuotas, setAlicuotas] = useState<AlicuotaIvaListado[] | null>(null)
   const [puntosVenta, setPuntosVenta] = useState<PuntoVentaListado[] | null>(null)
-  const [empresas, setEmpresas] = useState<EmpresaListado[]>([])
-  const [errorEmpresas, setErrorEmpresas] = useState(false)
   const [listasPrecio, setListasPrecio] = useState<ListaPrecioListado[] | null>(null)
   const [errorReferencia, setErrorReferencia] = useState('')
 
@@ -348,16 +344,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       .catch(() => {
         setPuntosVenta([])
         marcarError('No se pudieron cargar los puntos de venta.')
-      })
-
-    clienteDeOrganizacion
-      .listarEmpresas()
-      .then((lista) => vigente && setEmpresas(lista))
-      .catch(() => {
-        // Las alícuotas de percepción de la empresa solo sirven para pre-cargar la percepción: sin
-        // ellas se carga a mano, así que no bloquea el resto de la pantalla; se avisa junto al
-        // bloque de percepciones.
-        if (vigente) setErrorEmpresas(true)
       })
 
     clienteDePrecios
@@ -521,9 +507,16 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const discriminaIva = discriminaIvaEfectivo(tipoSeleccionado, encabezado.discriminaIva)
   const registraLibroIva = tipoSeleccionado?.registraLibroIva ?? false
   const referenciaDePercepciones = useMemo<ReferenciaDePercepciones>(
-    () => ({ proveedores: proveedores ?? [], tipos: tipos ?? [], puntosVenta: puntosVenta ?? [], empresas }),
-    [proveedores, tipos, puntosVenta, empresas],
+    () => ({ proveedores: proveedores ?? [], tipos: tipos ?? [] }),
+    [proveedores, tipos],
   )
+  // Lo vigente al llegar la lista de otra empresa: el efecto que la pide no se vuelve a armar por cada cambio de esto.
+  const idProveedorElegidoRef = useRef<number | ''>('')
+  const tiposRef = useRef<TipoComprobanteListado[]>([])
+  useEffect(() => {
+    idProveedorElegidoRef.current = encabezado.idProveedor
+    tiposRef.current = tipos ?? []
+  })
 
   // La lista de proveedores sale con la empresa del punto de venta elegido; sin uno elegido, solo si todos los puntos de
   // venta son de la misma empresa. Una respuesta de otra consulta (otra empresa, o anterior a guardar un proveedor) no pisa a la vigente.
@@ -556,12 +549,14 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         setErrorProveedores('')
         if (podarProveedorAlLlegarRef.current) {
           podarProveedorAlLlegarRef.current = false
-          setEncabezado((prev) =>
-            prev.idProveedor === '' || respuesta.items.some((p) => p.id === prev.idProveedor)
-              ? prev
-              : { ...prev, idProveedor: '', idComprobanteCompraAsociado: null },
-          )
-          setCambiosDeProveedor((n) => n + 1)
+          const elegido = idProveedorElegidoRef.current
+          if (elegido !== '' && !respuesta.items.some((p) => p.id === elegido)) {
+            setEncabezado((prev) => ({
+              ...alElegirProveedor(prev, '', { proveedores: respuesta.items, tipos: tiposRef.current }, true),
+              idComprobanteCompraAsociado: null,
+            }))
+            setCambiosDeProveedor((n) => n + 1)
+          }
         }
       })
       .catch(() => {
@@ -605,13 +600,13 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     )
   }, [esNuevo, puntosVenta, idPuntoVentaDeSesion, referenciaDePercepciones])
 
-  // Las sugerencias dependen de datos que llegan por separado (proveedores, tipos, puntos de venta,
-  // empresas): cada vez que cambia la referencia de un borrador NUEVO se recomputan. Las filas que el
-  // operador tocó o quitó se respetan; un borrador existente nunca recibe sugerencias nuevas.
+  // Las dos filas de percepciones dependen de datos que llegan por separado (proveedores, tipos): cada vez que cambia la
+  // referencia, o se carga la compra, de un comprobante editable se completan. Las filas que el operador tocó se respetan.
+  const percepcionesEditables = esNuevo || compra?.estado === 'Borrador' || editando
   useEffect(() => {
-    if (!esNuevo) return
+    if (!percepcionesEditables) return
     setEncabezado((prev) => conSugerenciasDePercepcion(prev, referenciaDePercepciones))
-  }, [esNuevo, referenciaDePercepciones])
+  }, [percepcionesEditables, compra, referenciaDePercepciones])
   const nombrePorAlicuota = useMemo(
     () => Object.fromEntries((alicuotas ?? []).map((a) => [a.id, a.nombre])) as Record<number, string>,
     [alicuotas],
@@ -633,13 +628,13 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   )
   // La base de las percepciones automáticas sale de los totales SIN percepciones; recién con las
   // filas ya resueltas se calcula el total del comprobante.
-  const basePercepcion = useMemo(
-    () => baseDePercepcion(calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales), discriminaIva),
+  const basesPercepcion = useMemo(
+    () => basesDePercepcion(calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales), discriminaIva),
     [calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales],
   )
   const percepcionesResueltas = useMemo(
-    () => resolverPercepciones(encabezado.percepciones, basePercepcion),
-    [encabezado.percepciones, basePercepcion],
+    () => resolverPercepciones(encabezado.percepciones, basesPercepcion),
+    [encabezado.percepciones, basesPercepcion],
   )
   const percepcionesVisibles = useMemo(
     () => percepcionesAplicables(percepcionesResueltas, registraLibroIva, discriminaIva),
@@ -649,22 +644,14 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     () => calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles),
     [calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles],
   )
-  const hoy = fechaDeHoy
   const proveedorElegido = proveedores?.find((p) => p.id === encabezado.idProveedor) ?? null
   const faltanDatosFiscales = faltanDatosFiscalesDelProveedor(tipoSeleccionado, proveedorElegido)
+  // El día de hoy no va acá: se toma al validar, así una pantalla abierta de un día para otro no usa el de cuando se montó.
   const contextoDeValidacion = {
-    hoy,
     total: totales.total,
     faltanDatosFiscales,
     fechaCargada: esNuevo ? undefined : (compra?.fechaComprobante ?? undefined),
   }
-  const tiposAgregables = useMemo(
-    () =>
-      (['iibb', ...(discriminaIva ? (['iva'] as const) : [])] as TipoDePercepcion[]).filter(
-        (tipo) => !percepcionesVisibles.some((p) => p.tipo === tipo),
-      ),
-    [discriminaIva, percepcionesVisibles],
-  )
 
   const montado = useMontado()
   const ubicacion = useLocation()
@@ -953,28 +940,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     const resuelta = percepcionesResueltas.find((p) => p.tipo === tipo)
     if (!resuelta) return
     const editada = editarPercepcion(resuelta, cambios)
+    if (editada === resuelta) return
     setEncabezado((prev) => ({ ...prev, percepciones: prev.percepciones.map((p) => (p.tipo === tipo ? editada : p)) }))
   }
 
-  function quitarPercepcion(tipo: TipoDePercepcion) {
+  function recalcularPercepcionDeFila(tipo: TipoDePercepcion) {
     if (ocupado) return
     setEncabezado((prev) => ({
       ...prev,
-      percepciones: prev.percepciones.filter((p) => p.tipo !== tipo),
-      percepcionesDescartadas: prev.percepcionesDescartadas.includes(tipo)
-        ? prev.percepcionesDescartadas
-        : [...prev.percepcionesDescartadas, tipo],
-    }))
-  }
-
-  function agregarPercepcion(tipo: TipoDePercepcion) {
-    if (ocupado) return
-    const alicuota = alicuotaDeEmpresaParaCompra(encabezado, referenciaDePercepciones, tipo)
-    const nueva = percepcionManual(tipo, basePercepcion, alicuota)
-    setEncabezado((prev) => ({
-      ...prev,
-      percepciones: [...prev.percepciones.filter((p) => p.tipo !== tipo), nueva],
-      percepcionesDescartadas: prev.percepcionesDescartadas.filter((t) => t !== tipo),
+      percepciones: prev.percepciones.map((p) => (p.tipo === tipo ? recalcularPercepcion(tipo, prev, referenciaDePercepciones) : p)),
     }))
   }
 
@@ -1007,7 +981,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     intentoFallido === null
       ? null
       : mensajeDeLoQueImpideGuardar(encabezado, lineas, intentoFallido === 'guardar', contextoDeValidacion)
-  const hayCambios = hayCambiosSinGuardar({ esNuevo, encabezado, lineas, huellaGuardada, fechaPorDefecto: fechaDeHoy })
+  const hayCambios = hayCambiosSinGuardar({ esNuevo, encabezado: { ...encabezado, percepciones: percepcionesVisibles }, lineas, huellaGuardada, fechaPorDefecto: fechaDeHoy })
   const duplicados = useDuplicadosDeCompra({
     idProveedor: encabezado.idProveedor,
     idTipoComprobante: encabezado.idTipoComprobante,
@@ -1152,6 +1126,9 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     setErrorRedondeo('')
     setErrorRecarga('')
     setIntentoFallido(null)
+    setEncabezado((prev) =>
+      conSugerenciasDePercepcion({ ...prev, percepciones: percepcionesRecalculadas(prev.percepciones) }, referenciaDePercepciones),
+    )
     setEditando(true)
   }
 
@@ -1586,7 +1563,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               id="compra-fecha-comprobante"
               className="form-control"
               value={encabezado.fechaComprobante}
-              max={hoy}
+              max={fechaDeHoyParaPago()}
               disabled={!esEditable || ocupado || !puedeEscribir}
               onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaComprobante: valor }))}
             />
@@ -1647,65 +1624,33 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               onQuitar={quitarLinea}
             />
 
-            <div className="row g-3 mb-3">
-              <div className="col-md-3">
-                <div className="small text-muted">
-                  Subtotal{preciosFinales ? ' con IVA' : ''} (mirror, no autoritativo)
-                </div>
-                <div>{formatearMoneda(totales.subtotal)}</div>
-              </div>
-              <div className="col-md-3">
-                <div className="small text-muted">Descuento</div>
-                <div>{formatearMoneda(totales.descuentoTotal)}</div>
-              </div>
-              <div className="col-md-3">
-                <div className="small text-muted">IVA</div>
-                <div>{totales.ivaTotal === null ? '—' : formatearMoneda(totales.ivaTotal)}</div>
-              </div>
-              {totales.impuestosInternos !== 0 && (
-                <div className="col-md-3">
-                  <div className="small text-muted">Impuestos internos</div>
-                  <div>{formatearMoneda(totales.impuestosInternos)}</div>
-                </div>
+            <BloqueDeImpuestos ivaTotal={totales.ivaTotal} impuestosInternos={totales.impuestosInternos}>
+              {discriminaIva && (
+                <DesgloseDeIvaDeCompra
+                  filas={totales.alicuotas}
+                  nombrePorAlicuota={nombrePorAlicuota}
+                  onCambiarIva={cambiarIvaImpreso}
+                  disabled={ocupado || !puedeEscribir}
+                />
               )}
-              {totales.percepcionesTotal !== 0 && (
-                <div className="col-md-3">
-                  <div className="small text-muted">Percepciones</div>
-                  <div>{formatearMoneda(totales.percepcionesTotal)}</div>
-                </div>
+
+              {registraLibroIva && (
+                <PercepcionesDeCompra
+                  filas={percepcionesVisibles}
+                  onCambiar={cambiarPercepcion}
+                  onRecalcular={recalcularPercepcionDeFila}
+                  disabled={ocupado || !referenciaOk || !puedeEscribir}
+                />
               )}
-              <div className="col-md-3">
-                <div className="small text-muted">{esNota ? 'Total a favor (crédito)' : 'Total'}</div>
-                <div className="fs-6">{formatearMoneda(totales.total)}</div>
-              </div>
-            </div>
+            </BloqueDeImpuestos>
 
-            {discriminaIva && (
-              <DesgloseDeIvaDeCompra
-                filas={totales.alicuotas}
-                nombrePorAlicuota={nombrePorAlicuota}
-                onCambiarIva={cambiarIvaImpreso}
-                disabled={ocupado || !puedeEscribir}
-              />
-            )}
-
-            {registraLibroIva && errorEmpresas && (
-              <div className="alert alert-warning py-1 px-2 small">
-                No se pudieron cargar las alícuotas de percepción de la empresa: las percepciones no se sugieren,
-                cargalas a mano.
-              </div>
-            )}
-
-            {registraLibroIva && (
-              <PercepcionesDeCompra
-                filas={percepcionesVisibles}
-                onCambiar={cambiarPercepcion}
-                onQuitar={quitarPercepcion}
-                agregables={puedeEscribir ? tiposAgregables : []}
-                onAgregar={agregarPercepcion}
-                disabled={ocupado || !referenciaOk || !puedeEscribir}
-              />
-            )}
+            <BloqueDeTotales
+              subtotal={totales.subtotal}
+              descuento={totales.descuentoTotal}
+              total={totales.total}
+              conIva={preciosFinales}
+              esNota={esNota}
+            />
 
             {cantidadDeIncompletas > 0 && (
               <div className="alert alert-warning py-1 px-2 small mb-3">
@@ -1813,29 +1758,25 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
             <>
               <TablaDeItemsDeSoloLectura items={compra.items} />
 
-              <div className="row g-3 my-3">
-                <div className="col-md-3">
-                  <div className="small text-muted">Subtotal</div>
-                  <div>{formatearMoneda(compra.subtotal)}</div>
-                </div>
-                <div className="col-md-3">
-                  <div className="small text-muted">Descuento</div>
-                  <div>{formatearMoneda(compra.descuentoTotal)}</div>
-                </div>
-                <div className="col-md-3">
-                  <div className="small text-muted">IVA</div>
-                  <div>{compra.ivaTotal === null ? '—' : formatearMoneda(compra.ivaTotal)}</div>
-                </div>
-                {compra.impuestosInternos !== 0 && (
-                  <div className="col-md-3">
-                    <div className="small text-muted">Impuestos internos</div>
-                    <div>{formatearMoneda(compra.impuestosInternos)}</div>
-                  </div>
-                )}
-                <div className="col-md-3">
-                  <div className="small text-muted">{esNota ? 'Total a favor (crédito)' : 'Total'}</div>
-                  <div className="fs-6">{formatearMoneda(compra.total)}</div>
-                </div>
+              <div className="mt-3">
+                <BloqueDeImpuestos ivaTotal={compra.ivaTotal} impuestosInternos={compra.impuestosInternos}>
+                  {compra.discriminaIva && (
+                    <DesgloseDeIvaDeCompra filas={compra.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
+                  )}
+
+                  {compra.discriminaIva && compra.preciosIncluyenIva && (
+                    <div className="small text-muted mb-3">Los precios del comprobante incluyen IVA.</div>
+                  )}
+
+                  <PercepcionesDeCompra filas={percepcionesDesdeDetalle(compra.percepciones)} />
+                </BloqueDeImpuestos>
+
+                <BloqueDeTotales
+                  subtotal={compra.subtotal}
+                  descuento={compra.descuentoTotal}
+                  total={compra.total}
+                  esNota={esNota}
+                />
               </div>
 
               {esNota && compra.idComprobanteCompraAsociado != null && (
@@ -1861,16 +1802,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               {esConfirmada && !esNota && puedeEscribir && (
                 <NotasDeCreditoAplicadasDeCompra idCompra={compra.id} versionDelSaldo={compra.saldoPendiente} />
               )}
-
-              {compra.discriminaIva && (
-                <DesgloseDeIvaDeCompra filas={compra.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
-              )}
-
-              {compra.discriminaIva && compra.preciosIncluyenIva && (
-                <div className="small text-muted mb-3">Los precios del comprobante incluyen IVA.</div>
-              )}
-
-              <PercepcionesDeCompra filas={percepcionesDesdeDetalle(compra.percepciones)} />
 
               {resultadoAnulacion && (
                 <div className="alert alert-warning">

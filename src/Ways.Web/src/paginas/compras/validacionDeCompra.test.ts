@@ -24,7 +24,6 @@ function encabezado(sobrescribir: Partial<EncabezadoDeCompraFormulario> = {}): E
     ivaImpreso: {},
     preciosIncluyenIva: false,
     percepciones: [],
-    percepcionesDescartadas: [],
     ...sobrescribir,
   }
 }
@@ -189,5 +188,42 @@ describe('mensajeDeLoQueImpideGuardar — fecha, total y datos fiscales', () => 
     expect(hayCambiosSinGuardar(nueva)).toBe(false)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '2026-12-01' } })).toBe(true)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '' } })).toBe(true)
+  })
+})
+
+describe('huellaDeFormulario con percepciones', () => {
+  const guardada = { tipo: 'iibb' as const, baseImponible: 1000, alicuota: 3, importe: 30, automatica: false }
+
+  it('una fila automática resuelta con los mismos valores que lo guardado no cambia la huella', () => {
+    const resuelta = { ...guardada, automatica: true }
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [resuelta] }), [])).toBe(
+      huellaDeFormulario(encabezado({ percepciones: [guardada] }), []),
+    )
+  })
+
+  it('las filas sin importe o automáticas en cero no son percepciones de la factura: no cambian la huella', () => {
+    const sinPercepciones = huellaDeFormulario(encabezado(), [])
+    const inertes = [
+      { tipo: 'iibb' as const, baseImponible: 1000, alicuota: null, importe: null, automatica: true },
+      { tipo: 'iva' as const, baseImponible: 1000, alicuota: 0, importe: 0, automatica: true },
+    ]
+
+    expect(huellaDeFormulario(encabezado({ percepciones: inertes }), [])).toBe(sinPercepciones)
+  })
+
+  it('un importe distinto, una fila a mano en cero o una fila nueva sí cambian la huella', () => {
+    const base = huellaDeFormulario(encabezado({ percepciones: [guardada] }), [])
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [{ ...guardada, importe: 31 }] }), [])).not.toBe(base)
+    expect(huellaDeFormulario(encabezado({ percepciones: [guardada, { ...guardada, tipo: 'iva', importe: 0 }] }), [])).not.toBe(base)
+  })
+
+  it('el orden de las filas no importa', () => {
+    const iva = { ...guardada, tipo: 'iva' as const }
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [guardada, iva] }), [])).toBe(
+      huellaDeFormulario(encabezado({ percepciones: [iva, guardada] }), []),
+    )
   })
 })

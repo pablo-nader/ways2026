@@ -77,11 +77,21 @@ export function mensajeDeLoQueImpideGuardar(
   return frases.length === 0 ? null : frases.join(' ')
 }
 
+/** Las percepciones que viajarían al guardar, sin lo que la pantalla deriva sola: una fila automática sin importe o en cero
+ * no es una percepción de la factura, y que sea automática o a mano no cambia lo guardado. Con las filas ya resueltas. */
+function percepcionesParaLaHuella(percepciones: EncabezadoDeCompraFormulario['percepciones']) {
+  return percepciones
+    .filter((p) => p.importe !== null && !(p.automatica && p.importe === 0))
+    .map((p) => ({ tipo: p.tipo, baseImponible: p.baseImponible, alicuota: p.alicuota, importe: p.importe }))
+    .sort((a, b) => a.tipo.localeCompare(b.tipo))
+}
+
 /** Huella de lo que el operador puede haber cambiado: el encabezado y las filas con datos, sin las
- * claves de React ni los datos que la pantalla completa sola (unidad de venta del artículo). */
+ * claves de React ni los datos que la pantalla completa sola (unidad de venta del artículo). Las percepciones se comparan
+ * resueltas (con su base e importe): el encabezado del estado las guarda sin derivar. */
 export function huellaDeFormulario(encabezado: EncabezadoDeCompraFormulario, lineas: LineaDeCompraFormulario[]): string {
   return JSON.stringify({
-    encabezado,
+    encabezado: { ...encabezado, percepciones: percepcionesParaLaHuella(encabezado.percepciones) },
     lineas: lineas.filter(lineaTieneDatos).map((l) => [
       l.idArticulo,
       l.descripcion,

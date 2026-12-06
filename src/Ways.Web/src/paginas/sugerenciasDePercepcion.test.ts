@@ -1,44 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import type { EncabezadoDeCompraFormulario, PercepcionFormulario, TotalesDeCompra } from '../api/compras'
-import type { EmpresaListado, ProveedorListado, PuntoVentaListado, TipoComprobanteListado } from '../api/tipos'
+import type { TipoComprobanteListado } from '../api/tipos'
 import {
   alElegirProveedor,
-  alicuotaDeEmpresaParaCompra,
+  alicuotaDePercepcionPorDefecto,
   baseDePercepcion,
+  basesDePercepcion,
   conSugerenciasDePercepcion,
   editarPercepcion,
   fusionarSugerencias,
   importeDePercepcion,
   percepcionesDesdeDetalle,
+  percepcionesRecalculadas,
   percepcionesSugeridas,
-  percepcionManual,
+  recalcularPercepcion,
   resolverPercepciones,
+  type ProveedorDePercepciones,
   type ReferenciaDePercepciones,
 } from './sugerenciasDePercepcion'
 
-function proveedor(sobrescribir: Partial<ProveedorListado> = {}): ProveedorListado {
+/** Un proveedor que percibe: el servidor ya le resolvió las alícuotas por defecto (IIBB 3, IVA 1,5). */
+function proveedor(sobrescribir: Partial<ProveedorDePercepciones> = {}): ProveedorDePercepciones {
   return {
     id: 1,
-    razonSocial: 'Proveedor',
-    nombreFantasia: null,
-    cuit: null,
-    idCondicionFiscal: 1,
-    domicilio: null,
-    telefono: null,
-    email: null,
-    vendedor: null,
-    celularVendedor: null,
-    supervisor: null,
-    celularSupervisor: null,
-    margen: null,
-    observaciones: null,
-    activo: true,
-    idEmpresa: null,
-    percibeIibb: true,
-    percibeIva: true,
     preciosIncluyenIva: true,
+    alicuotaPercepcionIibbPorDefecto: 3,
+    alicuotaPercepcionIvaPorDefecto: 1.5,
     ...sobrescribir,
   }
+}
+
+function sinPercibir(sobrescribir: Partial<ProveedorDePercepciones> = {}): ProveedorDePercepciones {
+  return proveedor({ alicuotaPercepcionIibbPorDefecto: null, alicuotaPercepcionIvaPorDefecto: null, ...sobrescribir })
 }
 
 function tipo(sobrescribir: Partial<TipoComprobanteListado> = {}): TipoComprobanteListado {
@@ -59,45 +52,10 @@ function tipo(sobrescribir: Partial<TipoComprobanteListado> = {}): TipoComproban
   }
 }
 
-function puntoVenta(sobrescribir: Partial<PuntoVentaListado> = {}): PuntoVentaListado {
-  return {
-    id: 2,
-    idTenant: 1,
-    idEmpresa: 10,
-    nombre: 'Casa Central',
-    domicilio: null,
-    horario: null,
-    whatsapp: null,
-    instagram: null,
-    facebook: null,
-    web: null,
-    nombreTenant: null,
-    razonSocialEmpresa: null,
-    modo: 'Web',
-    ...sobrescribir,
-  }
-}
-
-function empresa(sobrescribir: Partial<EmpresaListado> = {}): EmpresaListado {
-  return {
-    id: 10,
-    idTenant: 1,
-    razonSocial: 'Empresa',
-    nombreFantasia: null,
-    cuit: null,
-    nombreTenant: null,
-    alicuotaPercepcionIibb: 3,
-    alicuotaPercepcionIva: 1.5,
-    ...sobrescribir,
-  }
-}
-
 function referencia(sobrescribir: Partial<ReferenciaDePercepciones> = {}): ReferenciaDePercepciones {
   return {
     proveedores: [proveedor()],
     tipos: [tipo(), tipo({ id: 7, codigo: 'C-RM', discriminaIva: false, registraLibroIva: false }), tipo({ id: 6, codigo: 'C-FB', discriminaIva: false })],
-    puntosVenta: [puntoVenta()],
-    empresas: [empresa()],
     ...sobrescribir,
   }
 }
@@ -115,7 +73,6 @@ function encabezado(sobrescribir: Partial<EncabezadoDeCompraFormulario> = {}): E
     ivaImpreso: {},
     preciosIncluyenIva: false,
     percepciones: [],
-    percepcionesDescartadas: [],
     ...sobrescribir,
   }
 }
@@ -172,119 +129,153 @@ describe('baseDePercepcion', () => {
   })
 })
 
-describe('percepcionesSugeridas', () => {
-  it('sugiere las dos cuando el proveedor las percibe, la empresa tiene la alícuota y la factura discrimina', () => {
-    const sugeridas = percepcionesSugeridas(encabezado(), referencia())
+describe('basesDePercepcion', () => {
+  const gravadas = totales({
+    subtotal: 1500,
+    alicuotas: [
+      { idAlicuotaIva: 1, porcentaje: 21, neto: 1000, ivaCalculado: 210, iva: 210, fueraDeTolerancia: false },
+      { idAlicuotaIva: 5, porcentaje: 0, neto: 300, ivaCalculado: 0, iva: 0, fueraDeTolerancia: false },
+    ],
+    impuestosInternos: 50,
+  })
 
-    expect(sugeridas).toEqual([
+  it('IVA sobre el neto gravado e IIBB sobre el neto más los impuestos internos', () => {
+    expect(basesDePercepcion(gravadas, true)).toEqual({ iva: 1000, iibb: 1050 })
+  })
+
+  it('sin discriminar IVA las dos bases son lo comprado', () => {
+    expect(basesDePercepcion(totales({ subtotal: 1000, descuentoTotal: 100 }), false)).toEqual({ iva: 900, iibb: 900 })
+  })
+
+  it('una base negativa se lleva a cero: el servidor la rechaza y no hay nada que percibir', () => {
+    const negativo = totales({
+      alicuotas: [{ idAlicuotaIva: 1, porcentaje: 21, neto: -200, ivaCalculado: -42, iva: -42, fueraDeTolerancia: false }],
+      impuestosInternos: 50,
+    })
+
+    expect(basesDePercepcion(negativo, true)).toEqual({ iva: 0, iibb: 0 })
+    expect(baseDePercepcion(negativo, true)).toBe(0)
+  })
+})
+
+describe('alicuotaDePercepcionPorDefecto', () => {
+  it('toma la que el servidor resolvió para el proveedor y el impuesto', () => {
+    expect(alicuotaDePercepcionPorDefecto(proveedor(), 'iibb')).toBe(3)
+    expect(alicuotaDePercepcionPorDefecto(proveedor(), 'iva')).toBe(1.5)
+  })
+
+  it('un proveedor que no percibe, o ninguno, da vacía', () => {
+    expect(alicuotaDePercepcionPorDefecto(sinPercibir(), 'iibb')).toBeNull()
+    expect(alicuotaDePercepcionPorDefecto(null, 'iva')).toBeNull()
+  })
+})
+
+describe('percepcionesSugeridas', () => {
+  it('son dos filas fijas, IIBB e IVA, con la alícuota que el servidor resolvió para el proveedor', () => {
+    expect(percepcionesSugeridas(encabezado(), referencia())).toEqual([
       { tipo: 'iibb', baseImponible: null, alicuota: 3, importe: null, automatica: true },
       { tipo: 'iva', baseImponible: null, alicuota: 1.5, importe: null, automatica: true },
     ])
   })
 
-  it('no sugiere el impuesto que el proveedor no percibe', () => {
+  it('un proveedor que no percibe deja las filas con la alícuota vacía (inertes), no las quita', () => {
+    const sugeridas = percepcionesSugeridas(encabezado(), referencia({ proveedores: [sinPercibir()] }))
+
+    expect(sugeridas.map((s) => [s.tipo, s.alicuota])).toEqual([
+      ['iibb', null],
+      ['iva', null],
+    ])
+  })
+
+  it('un proveedor que percibe solo IIBB deja la de IVA vacía', () => {
     const sugeridas = percepcionesSugeridas(
       encabezado(),
-      referencia({ proveedores: [proveedor({ percibeIibb: false })] }),
+      referencia({ proveedores: [proveedor({ alicuotaPercepcionIvaPorDefecto: null })] }),
     )
 
-    expect(sugeridas.map((s) => s.tipo)).toEqual(['iva'])
+    expect(sugeridas.map((s) => s.alicuota)).toEqual([3, null])
   })
 
-  it('no sugiere el impuesto cuya alícuota la empresa no informó', () => {
+  it('una alícuota de cero es un dato, no una ausencia', () => {
     const sugeridas = percepcionesSugeridas(
       encabezado(),
-      referencia({ empresas: [empresa({ alicuotaPercepcionIva: null })] }),
+      referencia({ proveedores: [proveedor({ alicuotaPercepcionIibbPorDefecto: 0, alicuotaPercepcionIvaPorDefecto: null })] }),
     )
 
-    expect(sugeridas.map((s) => s.tipo)).toEqual(['iibb'])
+    expect(sugeridas[0]).toMatchObject({ tipo: 'iibb', alicuota: 0 })
   })
 
-  it('una alícuota de cero informada sí sugiere (es un dato, no una ausencia)', () => {
-    const sugeridas = percepcionesSugeridas(
-      encabezado(),
-      referencia({ empresas: [empresa({ alicuotaPercepcionIibb: 0, alicuotaPercepcionIva: null })] }),
-    )
-
-    expect(sugeridas).toEqual([{ tipo: 'iibb', baseImponible: null, alicuota: 0, importe: null, automatica: true }])
+  it('en una factura que no discrimina solo está IIBB', () => {
+    expect(percepcionesSugeridas(encabezado({ idTipoComprobante: 6 }), referencia()).map((s) => s.tipo)).toEqual(['iibb'])
   })
 
-  it('toma la alícuota de la empresa del punto de venta de la compra, no de otra', () => {
-    const sugeridas = percepcionesSugeridas(
-      encabezado({ idPuntoVenta: 3 }),
-      referencia({
-        puntosVenta: [puntoVenta(), puntoVenta({ id: 3, idEmpresa: 11 })],
-        empresas: [empresa(), empresa({ id: 11, alicuotaPercepcionIibb: 5, alicuotaPercepcionIva: null })],
-      }),
-    )
-
-    expect(sugeridas).toEqual([{ tipo: 'iibb', baseImponible: null, alicuota: 5, importe: null, automatica: true }])
-  })
-
-  it('en una factura que no discrimina solo sugiere IIBB', () => {
-    const sugeridas = percepcionesSugeridas(encabezado({ idTipoComprobante: 6 }), referencia())
-
-    expect(sugeridas.map((s) => s.tipo)).toEqual(['iibb'])
-  })
-
-  it('un tipo que no registra libro IVA no sugiere nada, discrimine o no', () => {
+  it('un tipo que no registra libro IVA no tiene filas, discrimine o no', () => {
     expect(percepcionesSugeridas(encabezado({ idTipoComprobante: 7 }), referencia())).toEqual([])
     expect(percepcionesSugeridas(encabezado({ idTipoComprobante: 7, discriminaIva: true }), referencia())).toEqual([])
   })
 
-  it('sin proveedor, tipo, punto de venta o empresas conocidas no sugiere nada', () => {
-    expect(percepcionesSugeridas(encabezado({ idProveedor: '' }), referencia())).toEqual([])
+  it('sin tipo no hay filas; sin proveedor hay filas vacías', () => {
     expect(percepcionesSugeridas(encabezado({ idTipoComprobante: '' }), referencia())).toEqual([])
-    expect(percepcionesSugeridas(encabezado({ idPuntoVenta: '' }), referencia())).toEqual([])
-    expect(percepcionesSugeridas(encabezado(), referencia({ empresas: [] }))).toEqual([])
+    expect(percepcionesSugeridas(encabezado({ idProveedor: '' }), referencia()).map((s) => s.alicuota)).toEqual([null, null])
   })
 })
 
 describe('fusionarSugerencias', () => {
   it('agrega lo sugerido que falta', () => {
-    expect(fusionarSugerencias([], [fila()], [])).toEqual([fila()])
+    expect(fusionarSugerencias([], [fila()])).toEqual([fila()])
   })
 
-  it('respeta la fila que el operador tocó o agregó aunque ya no se sugiera', () => {
+  it('respeta la fila que el operador dejó a mano aunque ya no se sugiera', () => {
     const manual = fila({ automatica: false, baseImponible: 500, importe: 17 })
 
-    expect(fusionarSugerencias([manual], [], [])).toEqual([manual])
-    expect(fusionarSugerencias([manual], [fila({ alicuota: 9 })], [])).toEqual([manual])
+    expect(fusionarSugerencias([manual], [])).toEqual([manual])
+    expect(fusionarSugerencias([manual], [fila({ alicuota: 9 })])).toEqual([manual])
   })
 
   it('retira la automática que dejó de corresponder', () => {
-    expect(fusionarSugerencias([fila()], [], [])).toEqual([])
+    expect(fusionarSugerencias([fila()], [])).toEqual([])
   })
 
   it('actualiza la alícuota de la automática que sigue correspondiendo', () => {
-    expect(fusionarSugerencias([fila({ alicuota: 3 })], [fila({ alicuota: 4 })], [])).toEqual([fila({ alicuota: 4 })])
+    expect(fusionarSugerencias([fila({ alicuota: 3 })], [fila({ alicuota: 4 })])).toEqual([fila({ alicuota: 4 })])
   })
 
-  it('no vuelve a agregar un tipo que el operador quitó', () => {
-    expect(fusionarSugerencias([], [fila()], ['iibb'])).toEqual([])
-    expect(fusionarSugerencias([], [fila(), fila({ tipo: 'iva' })], ['iibb']).map((p) => p.tipo)).toEqual(['iva'])
+  it('no pisa la alícuota que el operador tipeó en una fila automática', () => {
+    const propia = fila({ alicuota: 7, alicuotaPropia: true })
+
+    expect(fusionarSugerencias([propia], [fila({ alicuota: 4 })])).toEqual([propia])
   })
 })
 
 describe('conSugerenciasDePercepcion / alElegirProveedor', () => {
-  it('elegir un proveedor pre-carga su modo de precios y sus percepciones', () => {
+  it('elegir un proveedor pre-carga su modo de precios y la alícuota de sus percepciones', () => {
     const resultado = alElegirProveedor(encabezado({ idProveedor: '' }), 1, referencia())
 
     expect(resultado.idProveedor).toBe(1)
     expect(resultado.preciosIncluyenIva).toBe(true)
-    expect(resultado.percepciones.map((p) => p.tipo)).toEqual(['iibb', 'iva'])
+    expect(resultado.percepciones.map((p) => [p.tipo, p.alicuota])).toEqual([
+      ['iibb', 3],
+      ['iva', 1.5],
+    ])
   })
 
-  it('cambiar a un proveedor sin esos flags apaga el modo y retira las sugeridas', () => {
-    const referenciaConOtro = referencia({
-      proveedores: [proveedor(), proveedor({ id: 2, percibeIibb: false, percibeIva: false, preciosIncluyenIva: false })],
-    })
+  it('cambiar a un proveedor que no percibe apaga el modo y vacía la alícuota de las filas automáticas', () => {
+    const referenciaConOtro = referencia({ proveedores: [proveedor(), sinPercibir({ id: 2, preciosIncluyenIva: false })] })
     const conPrimero = alElegirProveedor(encabezado({ idProveedor: '' }), 1, referenciaConOtro)
 
     const conSegundo = alElegirProveedor(conPrimero, 2, referenciaConOtro)
 
     expect(conSegundo.preciosIncluyenIva).toBe(false)
-    expect(conSegundo.percepciones).toEqual([])
+    expect(conSegundo.percepciones.map((p) => p.alicuota)).toEqual([null, null])
+  })
+
+  it('cambiar de proveedor suelta la alícuota tipeada de una fila automática, pero no toca una fila a mano', () => {
+    const aMano = fila({ tipo: 'iva', automatica: false, baseImponible: 10, alicuota: 9, importe: 1 })
+    const inicial = encabezado({ percepciones: [fila({ alicuota: 7, alicuotaPropia: true }), aMano] })
+
+    const resultado = alElegirProveedor(inicial, 1, referencia())
+
+    expect(resultado.percepciones).toEqual([fila({ alicuota: 3, alicuotaPropia: false }), aMano])
   })
 
   it('con costos ya tipeados conserva el modo de precios actual en vez del default del proveedor', () => {
@@ -297,24 +288,17 @@ describe('conSugerenciasDePercepcion / alElegirProveedor', () => {
     expect(alElegirProveedor(conModoApagado, 1, referencia(), false).preciosIncluyenIva).toBe(true)
   })
 
-  it('conservar el modo no impide sugerir las percepciones del proveedor', () => {
+  it('conservar el modo no impide precargar las percepciones del proveedor', () => {
     const resultado = alElegirProveedor(encabezado({ idProveedor: '' }), 1, referencia(), true)
 
     expect(resultado.percepciones.map((p) => p.tipo)).toEqual(['iibb', 'iva'])
   })
 
-  it('cambiar de proveedor reinicia los tipos descartados del anterior', () => {
-    const resultado = alElegirProveedor(encabezado({ percepcionesDescartadas: ['iibb'] }), 1, referencia())
-
-    expect(resultado.percepcionesDescartadas).toEqual([])
-    expect(resultado.percepciones.map((p) => p.tipo)).toEqual(['iibb', 'iva'])
-  })
-
-  it('volver a elegir "Elegir…" deja el modo apagado y sin sugerencias', () => {
+  it('volver a elegir "Elegir…" deja el modo apagado y las filas sin alícuota', () => {
     const resultado = alElegirProveedor(alElegirProveedor(encabezado({ idProveedor: '' }), 1, referencia()), '', referencia())
 
     expect(resultado.preciosIncluyenIva).toBe(false)
-    expect(resultado.percepciones).toEqual([])
+    expect(resultado.percepciones.map((p) => p.alicuota)).toEqual([null, null])
   })
 
   it('cambiar el tipo a uno sin libro IVA retira las automáticas y conserva las manuales', () => {
@@ -328,22 +312,25 @@ describe('conSugerenciasDePercepcion / alElegirProveedor', () => {
 })
 
 describe('resolverPercepciones', () => {
-  it('llena base e importe de las automáticas a partir de la base vigente', () => {
-    const [resuelta] = resolverPercepciones([fila({ alicuota: 3 })], 1500)
+  const bases = { iibb: 1500, iva: 1000 }
 
-    expect(resuelta).toMatchObject({ baseImponible: 1500, importe: 45, automatica: true })
+  it('llena base e importe de las automáticas con la base de su impuesto', () => {
+    const resueltas = resolverPercepciones([fila({ alicuota: 3 }), fila({ tipo: 'iva', alicuota: 2 })], bases)
+
+    expect(resueltas[0]).toMatchObject({ baseImponible: 1500, importe: 45, automatica: true })
+    expect(resueltas[1]).toMatchObject({ baseImponible: 1000, importe: 20, automatica: true })
   })
 
   it('una automática sin alícuota queda sin importe', () => {
-    const [resuelta] = resolverPercepciones([fila({ alicuota: null })], 1500)
+    const [resuelta] = resolverPercepciones([fila({ alicuota: null })], bases)
 
     expect(resuelta.importe).toBeNull()
   })
 
-  it('no toca una fila manual: manda el importe que se tipeó', () => {
+  it('no toca una fila a mano: manda el importe que se tipeó', () => {
     const manual = fila({ automatica: false, baseImponible: 100, alicuota: 3, importe: 7 })
 
-    expect(resolverPercepciones([manual], 9999)).toEqual([manual])
+    expect(resolverPercepciones([manual], { iibb: 9999, iva: 9999 })).toEqual([manual])
   })
 })
 
@@ -360,7 +347,7 @@ describe('editarPercepcion', () => {
     })
   })
 
-  it('tocar la base re-propone el importe con la alícuota vigente', () => {
+  it('tocar la base congela la fila y re-propone el importe con la alícuota vigente', () => {
     expect(editarPercepcion(resuelta, { baseImponible: 2000 })).toMatchObject({
       baseImponible: 2000,
       importe: 60,
@@ -368,8 +355,27 @@ describe('editarPercepcion', () => {
     })
   })
 
-  it('tocar la alícuota re-propone el importe con la base vigente', () => {
-    expect(editarPercepcion(resuelta, { alicuota: 2 })).toMatchObject({ alicuota: 2, importe: 20, automatica: false })
+  it('tocar solo la alícuota de una fila automática la mantiene automática y marca la alícuota como propia', () => {
+    expect(editarPercepcion(resuelta, { alicuota: 2 })).toEqual({
+      tipo: 'iibb',
+      baseImponible: null,
+      alicuota: 2,
+      importe: null,
+      automatica: true,
+      alicuotaPropia: true,
+    })
+  })
+
+  it('tocar la alícuota de una fila a mano re-propone el importe con la base congelada y sigue a mano', () => {
+    const aMano = fila({ automatica: false, baseImponible: 1000, importe: 31 })
+
+    expect(editarPercepcion(aMano, { alicuota: 2 })).toMatchObject({ alicuota: 2, importe: 20, automatica: false })
+  })
+
+  it('un cambio que repite lo que ya se ve no es un cambio: devuelve la misma fila, sin congelarla', () => {
+    expect(editarPercepcion(resuelta, { importe: 30 })).toBe(resuelta)
+    expect(editarPercepcion(resuelta, { baseImponible: 1000 })).toBe(resuelta)
+    expect(editarPercepcion(resuelta, { alicuota: 3 })).toBe(resuelta)
   })
 
   it('vaciar la base no inventa un importe: conserva el que había', () => {
@@ -381,36 +387,27 @@ describe('editarPercepcion', () => {
   })
 })
 
-describe('percepcionManual', () => {
-  it('arranca congelada con la base vigente y el importe propuesto cuando la empresa tiene alícuota', () => {
-    expect(percepcionManual('iibb', 1000, 3)).toEqual({
-      tipo: 'iibb',
-      baseImponible: 1000,
-      alicuota: 3,
-      importe: 30,
-      automatica: false,
+describe('recalcularPercepcion', () => {
+  it('devuelve la fila al cálculo automático con la alícuota que el servidor da al proveedor', () => {
+    expect(recalcularPercepcion('iva', encabezado(), referencia())).toEqual({
+      tipo: 'iva',
+      baseImponible: null,
+      alicuota: 1.5,
+      importe: null,
+      automatica: true,
     })
   })
 
-  it('sin alícuota conocida deja alícuota e importe vacíos para que se carguen a mano', () => {
-    expect(percepcionManual('iva', 1000, null)).toMatchObject({ alicuota: null, importe: null, automatica: false })
-  })
-})
-
-describe('alicuotaDeEmpresaParaCompra', () => {
-  it('devuelve la alícuota del impuesto para la empresa del punto de venta elegido', () => {
-    expect(alicuotaDeEmpresaParaCompra(encabezado(), referencia(), 'iibb')).toBe(3)
-    expect(alicuotaDeEmpresaParaCompra(encabezado(), referencia(), 'iva')).toBe(1.5)
-  })
-
-  it('devuelve null si no hay punto de venta o la empresa no se conoce', () => {
-    expect(alicuotaDeEmpresaParaCompra(encabezado({ idPuntoVenta: '' }), referencia(), 'iibb')).toBeNull()
-    expect(alicuotaDeEmpresaParaCompra(encabezado(), referencia({ empresas: [] }), 'iibb')).toBeNull()
+  it('con un proveedor que no percibe la fila vuelve inerte', () => {
+    expect(recalcularPercepcion('iibb', encabezado(), referencia({ proveedores: [sinPercibir()] }))).toMatchObject({
+      alicuota: null,
+      automatica: true,
+    })
   })
 })
 
 describe('percepcionesDesdeDetalle', () => {
-  it('convierte lo persistido en filas manuales, incluso con base e importe ocultos', () => {
+  it('convierte lo persistido en filas a mano, incluso con base e importe ocultos', () => {
     expect(
       percepcionesDesdeDetalle([
         { tipo: 'iibb', alicuota: 3, baseImponible: 1000, importe: 30 },
@@ -420,5 +417,37 @@ describe('percepcionesDesdeDetalle', () => {
       { tipo: 'iibb', alicuota: 3, baseImponible: 1000, importe: 30, automatica: false },
       { tipo: 'iva', alicuota: 1.5, baseImponible: null, importe: null, automatica: false },
     ])
+  })
+})
+
+describe('percepcionesRecalculadas (editar una compra existente)', () => {
+  it('todas las filas pasan a automáticas y sueltan base e importe guardados, que el recálculo pisa', () => {
+    const guardadas = percepcionesDesdeDetalle([{ tipo: 'iibb', alicuota: 9, baseImponible: 1000, importe: 90 }])
+
+    expect(percepcionesRecalculadas(guardadas)).toEqual([
+      { tipo: 'iibb', baseImponible: null, alicuota: 9, importe: null, automatica: true },
+    ])
+  })
+
+  it('con la fusión toman la alícuota vigente del proveedor y se agregan las que faltan', () => {
+    const guardadas = percepcionesDesdeDetalle([{ tipo: 'iibb', alicuota: 9, baseImponible: 1000, importe: 90 }])
+
+    const resultado = conSugerenciasDePercepcion(encabezado({ percepciones: percepcionesRecalculadas(guardadas) }), referencia())
+
+    expect(resultado.percepciones.map((p) => [p.tipo, p.alicuota, p.automatica])).toEqual([
+      ['iibb', 3, true],
+      ['iva', 1.5, true],
+    ])
+  })
+
+  it('una fila guardada que ya no corresponde (IVA sin discriminar) se retira', () => {
+    const guardadas = percepcionesDesdeDetalle([{ tipo: 'iva', alicuota: 1.5, baseImponible: 1000, importe: 15 }])
+
+    const resultado = conSugerenciasDePercepcion(
+      encabezado({ idTipoComprobante: 6, percepciones: percepcionesRecalculadas(guardadas) }),
+      referencia(),
+    )
+
+    expect(resultado.percepciones.map((p) => p.tipo)).toEqual(['iibb'])
   })
 })

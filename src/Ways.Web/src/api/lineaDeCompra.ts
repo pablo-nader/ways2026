@@ -217,7 +217,7 @@ export function camposInvalidosDeLinea(l: LineaDeCompraFormulario): CampoDeLinea
     : respetaGranularidad(esConcepto ? undefined : l.unidadVenta, cantidad)
   if (!Number.isFinite(cantidad) || cantidad === 0 || !granularidad || (esBulto && !tieneBulto(l))) invalidos.push('cantidad')
 
-  if (l.importe === null) invalidos.push('importe')
+  if (l.importe === null || l.importe < 0) invalidos.push('importe')
   if (l.descuentoPorcentaje !== null && (l.descuentoPorcentaje < 0 || l.descuentoPorcentaje > 100)) invalidos.push('descuento')
   if (l.idAlicuotaIva === '') invalidos.push('iva')
   if (!esConcepto && l.controlaLote && l.fechaVencimiento.trim() === '') invalidos.push('vencimiento')
@@ -853,7 +853,7 @@ export function reconvertirImportesPorModo(
     // Importe tipeado: se conserva el costo neto. El impuesto interno va adentro del importe solo si el comprobante no discrimina IVA.
     const interno = impuestoInternoPorUnidadDeMedida(l)
     let importe = l.importe
-    if (!antes.discriminaIva && ahora.discriminaIva) importe = Math.max(0, redondearImporte(importe - interno, 4))
+    if (!antes.discriminaIva && ahora.discriminaIva) importe = redondearImporte(importe - interno, 4)
     if (cambiaIva && porcentaje !== undefined) {
       importe = traeIva ? importeConIvaDesdeNeto(importe, porcentaje) : importeSegunModoDePrecios(importe, porcentaje, ahora)
     }
