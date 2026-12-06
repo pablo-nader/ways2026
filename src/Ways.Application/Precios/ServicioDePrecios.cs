@@ -315,6 +315,47 @@ public class ServicioDePrecios(
         }
     }
 
+    /// <summary>La lista "General" del tenant —la compartida marcada como default, la misma que usa la grilla de
+    /// artículos— como destino del precio con que nace un artículo. Es <c>internal</c> y solo la llama
+    /// <c>ServicioDeArticulos.CrearAsync</c>, dentro de su transacción y antes de escribir nada: sin lista default
+    /// <c>409 lista_precio_default_inexistente</c>, y una lista que no es fija <c>400 lista_no_es_fija</c>.</summary>
+    internal async Task<int> ResolverIdDeLaListaGeneralAsync(CancellationToken ct)
+    {
+        var lista = await db.ListasPrecio
+            .AsNoTracking()
+            .Where(l => l.EsDefault && l.IdEmpresa == null)
+            .Select(l => new { l.Id, l.Modo })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new ErrorDominio(
+                "lista_precio_default_inexistente", "El tenant no tiene una lista de precios por defecto.", 409);
+
+        if (lista.Modo != ModoLista.Fija)
+        {
+            throw new ErrorDominio(
+                "lista_no_es_fija",
+                "Solo se pueden registrar precios propios en listas de modo fija; una derivada se resuelve en lectura.",
+                400);
+        }
+
+        return lista.Id;
+    }
+
+    /// <summary>La escritura del PRIMER precio de un artículo recién creado: una fila abierta desde
+    /// <paramref name="ahora"/> con su fila de auditoría <c>precio.cambio</c> sin estado anterior, la misma pareja
+    /// que escribe todo cambio de precio. Es <c>internal</c> y solo la llama <c>ServicioDeArticulos.CrearAsync</c>,
+    /// DENTRO de su transacción y con su "ahora": no abre transacción, no guarda y no lee el reloj. Solo INSERTA
+    /// —el artículo nuevo no tiene filas que cerrar— y toma el lock del par para que toda escritura de un par de
+    /// <c>precios</c> lo tome, como <see cref="CopiarEstadoDePreciosAlNuevoMiembroAsync"/>.</summary>
+    internal async Task EscribirPrimerPrecioDeUnArticuloNuevoAsync(
+        int idArticuloNuevo, int idListaPrecio, decimal precio, int idTenant, DateTimeOffset ahora, CancellationToken ct)
+    {
+        await TomarLockDelParAsync(idTenant, idArticuloNuevo, idListaPrecio, ct);
+
+        EncolarFilaDePrecio(
+            idArticuloNuevo, idListaPrecio, montoAnterior: null, vigenteDesdeAnterior: null, precio, ahora,
+            vigenteHasta: null, ahora, idTenant);
+    }
+
     /// <summary>Las listas de precios fijas del tenant, ascendentes por id: las únicas con filas propias en
     /// <c>precios</c>, y por lo tanto las únicas en las que un artículo tiene un estado de precios que alinear.</summary>
     internal async Task<IReadOnlyList<ListaFija>> ListasFijasAsync(CancellationToken ct) =>
@@ -1018,7 +1059,7 @@ public class ServicioDePrecios(
 
     /// <summary>Columna <c>numeric(14,2)</c> (<c>PrecioConfiguration</c>) — mismo bound que
     /// <c>ServicioDeArticulos.ExigirCostoValido</c> (misma precisión de columna).</summary>
-    private static void ExigirPrecioValido(decimal precio)
+    internal static void ExigirPrecioValido(decimal precio)
     {
         if (precio < 0 || precio >= 1_000_000_000_000m)
         {

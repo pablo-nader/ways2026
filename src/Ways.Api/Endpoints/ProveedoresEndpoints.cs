@@ -61,6 +61,15 @@ public static class ProveedoresEndpoints
             "400 orden_invalido o direccion_invalida. El orden pedido va primero los de cualquier día y después por el " +
             "día de pedido más temprano de la semana, con la razón social de desempate.");
 
+        grupo.MapGet("/opciones-de-compra", (
+            ServicioDeProveedores servicio, int idEmpresa, CancellationToken ct) =>
+            servicio.ListarOpcionesDeCompraAsync(idEmpresa, ct))
+        .WithSummary(
+            "Selector de proveedor del editor de compras: todos los proveedores vivos sin tope de filas, ordenados por la "
+            + "etiqueta que se muestra (fantasía o razón social), con percibeIva/percibeIibb, preciosIncluyenIva, "
+            + "tieneDatosFiscales y las alícuotas de percepción por defecto resueltas contra la empresa (vacías si el "
+            + "proveedor no percibe). idEmpresa es obligatorio; una empresa inexistente es 404.");
+
         grupo.MapGet("/{id:int}", (ServicioDeProveedores servicio, int id, CancellationToken ct) =>
             servicio.ObtenerAsync(id, ct))
         .WithSummary("Obtiene un proveedor.");

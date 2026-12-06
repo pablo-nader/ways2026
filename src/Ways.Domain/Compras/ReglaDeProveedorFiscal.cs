@@ -22,6 +22,23 @@ public static class ReglaDeProveedorFiscal
             return;
         }
 
+        var faltantes = Faltantes(razonSocial, cuit);
+
+        if (faltantes.Count > 0)
+        {
+            throw new ErrorDominio(
+                Codigo,
+                $"Para un comprobante fiscal el proveedor necesita {string.Join(" y ", faltantes)}. Completá los datos del proveedor.",
+                409);
+        }
+    }
+
+    /// <summary>Si el proveedor tiene los datos que un comprobante fiscal exige, con el mismo criterio que
+    /// <see cref="Exigir"/>: lo que el selector del editor usa para avisar antes de guardar.</summary>
+    public static bool Cumple(string? razonSocial, string? cuit) => Faltantes(razonSocial, cuit).Count == 0;
+
+    private static List<string> Faltantes(string? razonSocial, string? cuit)
+    {
         var faltantes = new List<string>(2);
         if (string.IsNullOrWhiteSpace(razonSocial))
         {
@@ -37,12 +54,6 @@ public static class ReglaDeProveedorFiscal
             faltantes.Add("un CUIT válido (11 dígitos)");
         }
 
-        if (faltantes.Count > 0)
-        {
-            throw new ErrorDominio(
-                Codigo,
-                $"Para un comprobante fiscal el proveedor necesita {string.Join(" y ", faltantes)}. Completá los datos del proveedor.",
-                409);
-        }
+        return faltantes;
     }
 }

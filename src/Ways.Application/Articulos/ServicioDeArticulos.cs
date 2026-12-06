@@ -286,6 +286,8 @@ public class ServicioDeArticulos(
         var codigoProveedor = ReglaDeCodigoProveedor.NormalizarOpcional(datos.CodigoProveedor, "codigo_proveedor");
         ReglaDeCodigoProveedor.ExigirProveedor(codigoProveedor, datos.IdProveedorHabitual);
         var nombreFamiliaNueva = NormalizarNombreDeFamiliaNueva(datos);
+        var codigoBarra = NormalizarOpcional(datos.CodigoBarra, "codigo_barra", 50);
+        ExigirPrecioGeneralValido(datos);
 
         ExigirIdRequerido(datos.IdArea, "id_area");
         ExigirIdRequerido(datos.IdAlicuotaIva, "id_alicuota_iva");
@@ -370,6 +372,12 @@ public class ServicioDeArticulos(
             await ExigirMarcaValidaAsync(datos.IdMarca, ct);
             await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
             await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
+
+            // La lista del precio inicial se resuelve antes de escribir nada: sin lista default fija el alta se
+            // rechaza entera y no consume el contador del código interno.
+            int? idListaGeneral = datos.PrecioGeneral is null
+                ? null
+                : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(ct);
 
             // La familia se valida DESPUÉS de los catálogos del pedido —una referencia inexistente es un 400
             // aunque además el pedido difiera de la familia— y ANTES de asignar el código interno y de insertar
@@ -466,6 +474,14 @@ public class ServicioDeArticulos(
                     await db.SaveChangesAsync(ct);
                 }
 
+                // Primer precio en la lista General: ServicioDePrecios sigue siendo el único escritor de precios.
+                if (idListaGeneral is { } idLista)
+                {
+                    await servicioDePrecios.EscribirPrimerPrecioDeUnArticuloNuevoAsync(
+                        articulo.Id, idLista, datos.PrecioGeneral!.Value, idTenant, ahora, ct);
+                    await db.SaveChangesAsync(ct);
+                }
+
                 // El miembro nuevo nace con el estado de precios de la referencia, en esta misma transacción y con
                 // el mismo "ahora" que el artículo. ServicioDePrecios es el único escritor de precios: acá solo se
                 // le pide la copia, y las filas se guardan con este SaveChangesAsync.
@@ -473,6 +489,21 @@ public class ServicioDeArticulos(
                 {
                     await servicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync(
                         articulo.Id, idArticuloDeReferencia, idTenant, ahora, ct);
+                    await db.SaveChangesAsync(ct);
+                }
+
+                // Código de barras, al final: mismo pre-chequeo que AgregarCodigoBarraAsync; el contrato real es
+                // ux_codigos_barra_codigo_tenant (23505 → 409 codigo_barra_duplicado), que revierte el alta entera.
+                if (codigoBarra is not null)
+                {
+                    await ExigirCodigoBarraDisponibleAsync(codigoBarra, ct);
+                    db.CodigosBarra.Add(new CodigoBarra
+                    {
+                        IdArticulo = articulo.Id,
+                        Codigo = codigoBarra,
+                        CreatedAt = ahora,
+                        UpdatedAt = ahora
+                    });
                     await db.SaveChangesAsync(ct);
                 }
 
@@ -1744,6 +1775,26 @@ public class ServicioDeArticulos(
         }
 
         return limpio;
+    }
+
+    /// <summary>Reglas del <see cref="AltaArticulo.PrecioGeneral"/> que no necesitan la base: el monto de la columna
+    /// <c>numeric(14,2)</c> y su incompatibilidad con <see cref="AltaArticulo.IdFamilia"/>.</summary>
+    private static void ExigirPrecioGeneralValido(AltaArticulo datos)
+    {
+        if (datos.PrecioGeneral is not { } precio)
+        {
+            return;
+        }
+
+        ServicioDePrecios.ExigirPrecioValido(precio);
+
+        if (datos.IdFamilia is not null)
+        {
+            throw new ErrorDominio(
+                "precio_general_con_familia",
+                "Un artículo que entra a una familia nace con los precios de la familia: el precio general no se admite.",
+                400);
+        }
     }
 
     /// <summary>El nombre de la familia a crear con el alta, o <c>null</c> si el pedido no trae

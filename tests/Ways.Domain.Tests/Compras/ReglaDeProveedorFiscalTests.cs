@@ -64,4 +64,17 @@ public class ReglaDeProveedorFiscalTests
         Assert.Equal("proveedor_sin_datos_fiscales", error.Codigo);
         Assert.Contains("CUIT válido", error.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("Proveedor SA", "30-12345678-9", true)]
+    [InlineData("Proveedor SA", null, false)]
+    [InlineData("Proveedor SA", "123", false)]
+    [InlineData("  ", "30-12345678-9", false)]
+    public void CumpleDiceLoMismoQueExigirSinLanzar(string? razonSocial, string? cuit, bool esperado)
+    {
+        Assert.Equal(esperado, ReglaDeProveedorFiscal.Cumple(razonSocial, cuit));
+
+        var lanza = Record.Exception(() => ReglaDeProveedorFiscal.Exigir(registraLibroIva: true, razonSocial, cuit)) is not null;
+        Assert.Equal(!esperado, lanza);
+    }
 }
