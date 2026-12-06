@@ -89,6 +89,7 @@ Proveedor | comprobantes_compra | id_proveedor,id_tenant | marcado
 Proveedor | movimientos_cuenta_corriente_proveedor | id_proveedor,id_tenant | sinmarca
 Proveedor | ordenes_compra | id_proveedor,id_tenant | marcado
 Proveedor | pagos | id_proveedor,id_tenant | marcado
+Proveedor | proveedores_dias_pedido | id_proveedor,id_tenant | marcado
 PuntoVenta | auditoria | id_punto_venta,id_tenant | excluido
 PuntoVenta | cajas_mercadopago | id_punto_venta,id_tenant | marcado
 PuntoVenta | cobros_mercadopago | id_punto_venta,id_tenant | marcado
@@ -204,6 +205,7 @@ Tenant | precios | id_tenant | marcado
 Tenant | presupuestos | id_tenant | marcado
 Tenant | propuestas_tesoreria_mercadopago | id_tenant | marcado
 Tenant | proveedores | id_tenant | marcado
+Tenant | proveedores_dias_pedido | id_tenant | marcado
 Tenant | puntos_venta | id_tenant | marcado
 Tenant | remitos | id_tenant | marcado
 Tenant | reservas_numeracion | id_tenant | sinmarca
