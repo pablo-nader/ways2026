@@ -1052,6 +1052,13 @@ public class ManejadorDeErrores(
             return ("arqueo_duplicado", "Ya existe un arqueo para ese medio de pago en este turno.");
         }
 
+        // proveedores_dias_pedido: un día de pedido figura una vez por proveedor. El servicio edita el conjunto bajo el
+        // FOR UPDATE del proveedor, así que solo una escritura fuera de banda llega acá; igual por nombre exacto.
+        if (nombreDeIndice == "ux_proveedores_dias_pedido_proveedor_dia")
+        {
+            return ("dia_pedido_repetido", "Un día de pedido no puede figurar dos veces para el mismo proveedor.");
+        }
+
         // stage-2-clientes-proveedores (task 1.12, backstop map): ux_proveedores_cuit —
         // spec "cuit Uniqueness Is Scoped Per Tenant". La exención de la prueba de carrera
         // (documentada en Slice 1/batch 4) cierra en la Slice 3: ServicioDeProveedores.

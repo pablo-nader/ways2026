@@ -57,4 +57,16 @@ public class Proveedor : EntidadTenant
     /// <c>proveedor.Saldo +=</c> trackeado (design decisión 2). Puede ser negativo — "saldo a
     /// favor" legítimo, nunca clamped a cero.</summary>
     public decimal Saldo { get; set; }
+
+    /// <summary><c>true</c> ⇒ se le puede pedir cualquier día y entrega a <see cref="DemoraEntregaDias"/> días; sin
+    /// filas en <see cref="DiasDePedido"/>. <c>false</c> ⇒ solo los días listados en <see cref="DiasDePedido"/>.</summary>
+    public bool SePideCualquierDia { get; set; } = true;
+
+    /// <summary>Demora de entrega en días (0, 1, 2, 3, 5 o 7, <c>ck_proveedores_demora_entrega</c>); solo la usa el
+    /// proveedor al que se le pide cualquier día.</summary>
+    public int DemoraEntregaDias { get; set; } = 1;
+
+    /// <summary>Días de pedido vivos. Navegación para que el alta inserte el proveedor y sus días en un solo guardado;
+    /// las lecturas van por <c>db.ProveedoresDiasPedido</c>.</summary>
+    public ICollection<ProveedorDiaPedido> DiasDePedido { get; } = [];
 }

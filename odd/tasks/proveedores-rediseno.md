@@ -20,7 +20,7 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 
 ## Slices (stacked-to-main)
 - [x] S1 backend: saldo en listado, orden por saldo, filtros saldo/estado, totales (debo/a favor), validador de CUIT con dígito verificador en alta/edición (400 cuit_invalido).
-- [ ] S2 backend: pedidos y entregas (migración + tabla hija + flag/demora), DTO de listado con resumen, filtro por día de pedido y "se pide hoy", orden por pedido.
+- [x] S2 backend: pedidos y entregas (migración + tabla hija + flag/demora), DTO de listado con resumen, filtro por día de pedido y "se pide hoy", orden por pedido.
 - [ ] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
 - [ ] S4 web: grilla + modal + validador de CUIT + pedidos y entregas + Pagar/Eliminar.
 - [ ] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
@@ -44,3 +44,14 @@ Prototipo: artifact CFo79tvWoZxqvW46EeYdeD, `project/Calendario.dc.html`. Consum
 - Judgment-day F2: el proveedor dado de baja del fixture (Fox) tiene saldo 500; mutación (totales con `IgnoreQueryFilters(["BajaLogica"])`): fallan `LosTotalesExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados`, `LosTotalesCubrenTodasLasFilasFiltradasYNoSoloLaPagina` y `LosTotalesRespetanLosDemasFiltros`; revertida.
 - El texto del listado ya miraba razón social O fantasía (`busqueda` y `razonSocial`), sin cambios.
 - Tipos web: `PaginaDeProveedores` y `ProveedorDeGrilla` en `api/proveedores.ts` (el `ProveedorListado` compartido no cambia para no tocar 16 fixtures; se unifica en S4).
+
+### S2 (backend, pedidos y entregas)
+Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
+- `proveedores`: `se_pide_cualquier_dia boolean NOT NULL DEFAULT true`, `demora_entrega_dias smallint NOT NULL DEFAULT 1` y CHECK `ck_proveedores_demora_entrega` (0, 1, 2, 3, 5, 7). Las filas existentes toman los defaults; sin backfill.
+- `proveedores_dias_pedido` (tabla de tenant, `EntidadTenant`: `created_at`/`updated_at`/`deleted_at`): `id_proveedor_dia_pedido`, `id_tenant`, `id_proveedor` (FK compuesta `(id_proveedor, id_tenant)`, Restrict), `dia_pedido` y `dia_entrega` smallint ISO con CHECK 1..7, único parcial `ux_proveedores_dias_pedido_proveedor_dia` (`WHERE deleted_at IS NULL`), RLS forzada (`HabilitarRlsDeTenant`).
+- API: `pedidos { cualquierDia, demoraDias, dias[{ diaPedido, diaEntrega }] }` opcional en alta (omitido = defaults) y edición (omitido = sin cambios; presente = reemplazo atómico bajo `FOR UPDATE` del proveedor, forma (b) sin reintento). Listado: `pedidos` por fila, filtro `diaPedido` (`hoy` o 1..7, `dia_pedido_invalido`), orden `pedido`; `hoy` usa `idPuntoVenta` (fija empresa) o `idEmpresa`, si no la zona por defecto.
+- Decisiones: coincide con el día D si `se_pide_cualquier_dia` o hay fila viva con `dia_pedido = D` (el día de entrega no cuenta); la baja del proveedor no se bloquea por sus días y los da de baja (`tablasQueNoBloquean`); `ValueGeneratedNever` en las dos columnas nuevas (con `HasDefaultValue`, EF tomaba la demora 0 como "no informada" y guardaba 1); orden `pedido` ascendente = cualquier día primero, luego el día de pedido más temprano, desempate por razón social (descendente invierte los dos primeros criterios).
+- Extras fuera de la lista de superficies: `IWaysDbContext` (DbSet), `ManejadorDeErrores` (23505 -> 409 `dia_pedido_repetido`), `padron.test.ts` web (columna `pedido`; los tipos nuevos quedan en `api/proveedores.ts`), golden `inventario-de-dependientes.txt`, `EscriturasSinReintentoEstructuralesTests` (sitio `ActualizarConPedidosAsync`).
+
+- Mutaciones S2 (cada una vista en rojo y revertida): quitar `SePideCualquierDia ||` del filtro (fallan 6 tests Postgres y 7 de Application); usar `DiaEntrega` en vez de `DiaPedido` (5 y 7); día de la semana desde `UtcDateTime` en vez de la zona (3 de Domain, 2 `HoySe...` Postgres, 1 de Application); orden `pedido` ascendente con `OrderBy` cambiado (fallan el test Postgres y el de Application); quitar `ValueGeneratedNever()` (falla `ElListadoTraeLosPedidosDeCadaFilaYSoloLosDiasVivos`, solo en Postgres). El caso Tokyo del Domain no discrimina (UTC y Tokyo caen el mismo día).
+- Verificación S2: Application.Tests 1806 verdes, Domain.Tests 2765 verdes (con las guardas `InventarioDeDependientesTests` y `EscriturasSinReintentoEstructuralesTests`), integración filtrada 44 verdes. La suite de integración completa corre en CI (en local se cuelga el host de pruebas con el Docker compartido).
