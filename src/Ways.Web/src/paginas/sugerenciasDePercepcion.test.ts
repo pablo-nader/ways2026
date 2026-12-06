@@ -245,6 +245,15 @@ describe('fusionarSugerencias', () => {
 
     expect(fusionarSugerencias([propia], [fila({ alicuota: 4 })])).toEqual([propia])
   })
+
+  it('retiene la automática con alícuota tipeada cuando no hay sugerida, para recuperarla al volver', () => {
+    const propia = fila({ alicuota: 7, alicuotaPropia: true })
+
+    const sinSugeridas = fusionarSugerencias([propia], [])
+
+    expect(sinSugeridas).toEqual([propia])
+    expect(fusionarSugerencias(sinSugeridas, [fila({ alicuota: 4 })])).toEqual([propia])
+  })
 })
 
 describe('conSugerenciasDePercepcion / alElegirProveedor', () => {

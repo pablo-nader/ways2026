@@ -617,10 +617,6 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   // medio llenar nunca debe sumar al Subtotal en pantalla, porque no se guarda: bloquea el guardado.
   const lineasCompletas = useMemo(() => lineas.filter(lineaCompletaParaEnvio), [lineas])
   const cantidadDeIncompletas = useMemo(() => lineasIncompletas(lineas).length, [lineas])
-  const huellaGuardada = useMemo(
-    () => (compra === null ? null : huellaDeFormulario(encabezadoDesdeDetalle(compra), compra.items.map((i) => itemAFormulario(0, i)))),
-    [compra],
-  )
   const preciosFinales = discriminaIva && encabezado.preciosIncluyenIva
   const calculo = useMemo(
     () => lineasCompletas.map((l) => lineaFormularioACalculo(l, porcentajePorAlicuota, { discriminaIva, preciosIncluyenIva: preciosFinales })),
@@ -644,6 +640,29 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     () => calcularTotalesDeCompra(calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles),
     [calculo, discriminaIva, encabezado.ivaImpreso, preciosFinales, percepcionesVisibles],
   )
+  // Lo guardado se lleva por el mismo camino que el formulario vivo (sugerencias, bases, filas visibles): abrir sin tocar nada
+  // no puede dar un cambio solo porque la pantalla completó filas fijas.
+  const huellaGuardada = useMemo(() => {
+    if (compra === null) return null
+    const guardado = encabezadoDesdeDetalle(compra)
+    const lineasGuardadas = compra.items.map((i) => itemAFormulario(0, i))
+    const abierto = percepcionesEditables
+      ? conSugerenciasDePercepcion(
+          editando ? { ...guardado, percepciones: percepcionesRecalculadas(guardado.percepciones) } : guardado,
+          referenciaDePercepciones,
+        )
+      : guardado
+    const tipo = (tipos ?? []).find((t) => t.id === abierto.idTipoComprobante) ?? null
+    const discrimina = discriminaIvaEfectivo(tipo, abierto.discriminaIva)
+    const preciosFinalesGuardados = discrimina && abierto.preciosIncluyenIva
+    const calculoGuardado = lineasGuardadas
+      .filter(lineaCompletaParaEnvio)
+      .map((l) => lineaFormularioACalculo(l, porcentajePorAlicuota, { discriminaIva: discrimina, preciosIncluyenIva: preciosFinalesGuardados }))
+    const bases = basesDePercepcion(calcularTotalesDeCompra(calculoGuardado, discrimina, abierto.ivaImpreso, preciosFinalesGuardados), discrimina)
+    const visibles = percepcionesAplicables(resolverPercepciones(abierto.percepciones, bases), tipo?.registraLibroIva ?? false, discrimina)
+    return huellaDeFormulario({ ...abierto, percepciones: visibles }, lineasGuardadas)
+  }, [compra, editando, percepcionesEditables, referenciaDePercepciones, tipos, porcentajePorAlicuota])
+  const encabezadoParaValidar = { ...encabezado, percepciones: percepcionesVisibles }
   const proveedorElegido = proveedores?.find((p) => p.id === encabezado.idProveedor) ?? null
   const faltanDatosFiscales = faltanDatosFiscalesDelProveedor(tipoSeleccionado, proveedorElegido)
   // El día de hoy no va acá: se toma al validar, así una pantalla abierta de un día para otro no usa el de cuando se montó.
@@ -980,7 +999,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const impedimentoParaGuardar =
     intentoFallido === null
       ? null
-      : mensajeDeLoQueImpideGuardar(encabezado, lineas, intentoFallido === 'guardar', contextoDeValidacion)
+      : mensajeDeLoQueImpideGuardar(encabezadoParaValidar, lineas, intentoFallido === 'guardar', contextoDeValidacion)
   const hayCambios = hayCambiosSinGuardar({ esNuevo, encabezado: { ...encabezado, percepciones: percepcionesVisibles }, lineas, huellaGuardada, fechaPorDefecto: fechaDeHoy })
   const duplicados = useDuplicadosDeCompra({
     idProveedor: encabezado.idProveedor,
@@ -1016,7 +1035,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       return
     }
     setEsperandoCodigos(false)
-    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, confirmar, contextoDeValidacion) !== null) {
+    if (mensajeDeLoQueImpideGuardar(encabezadoParaValidar, lineas, confirmar, contextoDeValidacion) !== null) {
       setAdvertencia('')
       setError('')
       setIntentoFallido(confirmar ? 'guardar' : 'borrador')
@@ -1169,7 +1188,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       return
     }
     setEsperandoCodigos(false)
-    if (mensajeDeLoQueImpideGuardar(encabezado, lineas, true, contextoDeValidacion) !== null) {
+    if (mensajeDeLoQueImpideGuardar(encabezadoParaValidar, lineas, true, contextoDeValidacion) !== null) {
       setAdvertencia('')
       setError('')
       setIntentoFallido('guardar')

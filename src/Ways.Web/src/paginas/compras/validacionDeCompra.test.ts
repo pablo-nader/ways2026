@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineaDeCompraVacia, type EncabezadoDeCompraFormulario, type LineaDeCompraFormulario } from '../../api/compras'
+import { lineaDeCompraVacia, type EncabezadoDeCompraFormulario, type LineaDeCompraFormulario, type PercepcionFormulario } from '../../api/compras'
 import {
   hayCambiosSinGuardar,
   huellaDeFormulario,
@@ -7,6 +7,7 @@ import {
   mensajeDeLoQueImpideGuardar,
   MENSAJE_FECHA_FUTURA,
   MENSAJE_NUMERO_INCOMPLETO,
+  MENSAJE_PERCEPCION_NEGATIVA,
 } from './validacionDeCompra'
 import { MENSAJE_DE_TOTAL_NO_POSITIVO } from './erroresDeCompra'
 import { MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES } from './proveedorDeCompra'
@@ -35,6 +36,30 @@ function completa(clave = 1): LineaDeCompraFormulario {
 function incompleta(clave = 2): LineaDeCompraFormulario {
   return { ...lineaDeCompraVacia(clave), descripcion: 'Flete', cantidad: '1' }
 }
+
+describe('percepciones a mano negativas', () => {
+  const manual = (sobrescribir: Partial<PercepcionFormulario>): PercepcionFormulario => ({
+    tipo: 'iibb',
+    baseImponible: 1000,
+    alicuota: 3,
+    importe: 30,
+    automatica: false,
+    ...sobrescribir,
+  })
+
+  it('una fila a mano con importe o base negativos bloquea el borrador y la confirmación', () => {
+    for (const fila of [manual({ importe: -1 }), manual({ baseImponible: -1 })]) {
+      const e = encabezado({ percepciones: [fila] })
+      expect(mensajeDeLoQueImpideGuardar(e, [completa()], false)).toBe(MENSAJE_PERCEPCION_NEGATIVA)
+      expect(mensajeDeLoQueImpideGuardar(e, [completa()], true)).toBe(MENSAJE_PERCEPCION_NEGATIVA)
+    }
+  })
+
+  it('una fila a mano en cero o positiva, o una automática, no bloquea', () => {
+    const e = encabezado({ percepciones: [manual({ importe: 0 }), manual({ tipo: 'iva' }), { ...manual({ importe: -1 }), automatica: true }] })
+    expect(mensajeDeLoQueImpideGuardar(e, [completa()], false)).toBeNull()
+  })
+})
 
 describe('lineasIncompletas', () => {
   it('devuelve las filas con algún dato al que le falta algo, y no las vacías ni las completas', () => {

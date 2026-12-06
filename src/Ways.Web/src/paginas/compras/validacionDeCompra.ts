@@ -9,6 +9,9 @@ import { MENSAJE_DE_TOTAL_NO_POSITIVO } from './erroresDeCompra'
 import { MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES } from './proveedorDeCompra'
 import { valorMedioLleno } from './numeroDeComprobante'
 
+export const MENSAJE_PERCEPCION_NEGATIVA =
+  'Hay una percepción a mano con base o importe negativo: corríjala antes de guardar.'
+
 export const MENSAJE_FECHA_FUTURA = 'La fecha del comprobante no puede ser futura.'
 
 /** Lo que el editor sabe además del formulario: el día de hoy, el total que muestra y si al proveedor le faltan datos fiscales. */
@@ -41,7 +44,7 @@ function unirConY(items: string[]): string {
  * ser futura (salvo que sea la que ya traía la compra cargada).
  */
 export function mensajeDeLoQueImpideGuardar(
-  encabezado: Pick<EncabezadoDeCompraFormulario, 'numeroExterno' | 'fechaComprobante'>,
+  encabezado: Pick<EncabezadoDeCompraFormulario, 'numeroExterno' | 'fechaComprobante'> & Partial<Pick<EncabezadoDeCompraFormulario, 'percepciones'>>,
   lineas: LineaDeCompraFormulario[],
   confirmar: boolean,
   contexto: ContextoDeValidacionDeCompra = {},
@@ -63,6 +66,10 @@ export function mensajeDeLoQueImpideGuardar(
   if (confirmar && contexto.faltanDatosFiscales) frases.push(MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES)
   if (contexto.total !== undefined && contexto.total <= 0 && lineas.some(lineaCompletaParaEnvio)) {
     frases.push(MENSAJE_DE_TOTAL_NO_POSITIVO)
+  }
+
+  if (encabezado.percepciones?.some((p) => !p.automatica && ((p.baseImponible ?? 0) < 0 || (p.importe ?? 0) < 0))) {
+    frases.push(MENSAJE_PERCEPCION_NEGATIVA)
   }
 
   const incompletas = lineasIncompletas(lineas).length

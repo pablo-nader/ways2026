@@ -570,6 +570,64 @@ describe('CompraEditor — percepciones', () => {
     ])
   })
 
+  it('abrir un borrador guardado solo con IIBB no cuenta como cambio: cancelar vuelve sin preguntar', async () => {
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    await waitFor(() => expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00'))
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('un cambio real sobre un borrador guardado sí pide confirmación al cancelar', async () => {
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    const importe = await within(await screen.findByRole('table', { name: 'Percepciones' })).findByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '31')
+    await usuario.tab()
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).toBeInTheDocument()
+  })
+
+  it('una percepción a mano con importe negativo bloquea el guardado con un mensaje', async () => {
+    const guardada = compraFixture({ percepciones: [{ tipo: 'iibb', alicuota: 3, baseImponible: 1000, importe: -30 }] })
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(guardada) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    await usuario.click(await screen.findByRole('button', { name: 'Guardar borrador' }))
+
+    expect(await screen.findByText(/percepción a mano con base o importe negativo/)).toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+  })
+
+  it('al pasar de factura a remito y volver, la alícuota tipeada en una fila automática se conserva', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+    const alicuota = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuota)
+    await usuario.type(alicuota, '5')
+    await usuario.click(document.body)
+
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('5,000')
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('50,00')
+  })
+
   it('editar una compra confirmada recalcula las percepciones con las reglas vigentes y pisa lo guardado', async () => {
     const guardada = compraFixture({
       estado: 'Confirmada',

@@ -89,13 +89,13 @@ export function percepcionesSugeridas(
 
 /** Combina lo que ya hay con lo sugerido: las filas que el operador tocó se respetan; las automáticas que dejaron de
  * corresponder (otro tipo) se retiran y las que siguen correspondiendo toman la alícuota vigente, salvo la que el operador
- * tipeó; lo sugerido que falta se agrega. */
+ * tipeó; esa se retiene aunque no corresponda (oculta) para recuperarla al volver. Lo sugerido que falta se agrega. */
 export function fusionarSugerencias(
   actuales: PercepcionFormulario[],
   sugeridas: PercepcionFormulario[],
 ): PercepcionFormulario[] {
   const vigentes = actuales
-    .filter((p) => !p.automatica || sugeridas.some((s) => s.tipo === p.tipo))
+    .filter((p) => !p.automatica || p.alicuotaPropia || sugeridas.some((s) => s.tipo === p.tipo))
     .map((p) => {
       const sugerida = sugeridas.find((s) => s.tipo === p.tipo)
       return p.automatica && sugerida && !p.alicuotaPropia ? { ...p, alicuota: sugerida.alicuota } : p
