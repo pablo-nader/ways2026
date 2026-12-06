@@ -62,8 +62,7 @@ public class ProveedoresOrdenServicioTests
         }
 
         var contexto = CrearContexto(baseDeDatos, new TenantActualFijo(ModoDeAcceso.Tenant, IdTenant));
-        var servicio = new ServicioDeProveedores(
-            contexto, new RelojFijo(), new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+        var servicio = FabricaDeServicioDeProveedores.Crear(contexto, new RelojFijo(), IdTenant);
 
         return (servicio, ids);
     }
@@ -145,7 +144,7 @@ public class ProveedoresOrdenServicioTests
     public void LasClavesDeOrdenSonLasColumnasDeDatosDeLaGrilla()
     {
         Assert.Equal(
-            ["cuit", "email", "estado", "margen", "razonSocial", "saldo", "telefono"],
+            ["cuit", "email", "estado", "margen", "pedido", "razonSocial", "saldo", "telefono"],
             OrdenDeProveedores.Claves.Keys.Order(StringComparer.Ordinal).ToList());
     }
 }

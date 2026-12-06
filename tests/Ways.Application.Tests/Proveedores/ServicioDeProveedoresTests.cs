@@ -44,8 +44,7 @@ public class ServicioDeProveedoresTests
     private static ServicioDeProveedores CrearServicio(string nombreDeBase, int idTenant)
     {
         var contexto = CrearContexto(nombreDeBase, new TenantActualFijo(ModoDeAcceso.Tenant, idTenant));
-        return new ServicioDeProveedores(
-            contexto, new RelojFijo(Ahora), new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+        return FabricaDeServicioDeProveedores.Crear(contexto, new RelojFijo(Ahora), idTenant);
     }
 
     /// <summary>Siembra una baja lógica sin pasar por <see cref="ServicioDeProveedores.EliminarAsync"/>

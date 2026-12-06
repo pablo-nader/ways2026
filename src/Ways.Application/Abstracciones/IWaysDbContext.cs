@@ -62,6 +62,7 @@ public interface IWaysDbContext
     // arriba, sin consumidor de Application todavía).
     DbSet<Cliente> Clientes { get; }
     DbSet<Proveedor> Proveedores { get; }
+    DbSet<ProveedorDiaPedido> ProveedoresDiasPedido { get; }
     DbSet<Personal> Personal { get; }
     DbSet<MovimientoPersonal> MovimientosPersonal { get; }
     DbSet<JornadaPersonal> JornadasPersonal { get; }

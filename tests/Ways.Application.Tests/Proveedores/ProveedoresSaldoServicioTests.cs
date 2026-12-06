@@ -54,8 +54,7 @@ public class ProveedoresSaldoServicioTests
         }
 
         var contexto = CrearContexto(baseDeDatos, new TenantActualFijo(ModoDeAcceso.Tenant, IdTenant));
-        var servicio = new ServicioDeProveedores(
-            contexto, new RelojFijo(), new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+        var servicio = FabricaDeServicioDeProveedores.Crear(contexto, new RelojFijo(), IdTenant);
 
         return (servicio, ids);
     }
