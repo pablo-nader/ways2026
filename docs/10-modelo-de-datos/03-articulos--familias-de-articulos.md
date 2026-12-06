@@ -82,10 +82,10 @@ sugerido es `costo base × (1 + margen / 100)`, con el margen del grupo del art�
 proveedor habitual; sin costo base o sin margen no hay sugerencia (`precioSugerido: null`). El costo base es el
 `costo_nominal` guardado o, si el artículo no lo tiene, el que sale de normalizar `costo_lista` (por unidad, con IVA
 y neto del descuento, con la misma regla de `costo_nominal`); sin unidades por bulto en un costo por bulto, o sin la
-alícuota, tampoco hay costo base. El resultado se redondea al múltiplo más cercano del parámetro
-`redondeo_sugerencia_precio` (decimal, default `100`, a nivel empresa): 2896 se sugiere como 2900 y el empate se
-redondea lejos de cero (2950 → 3000). Si el múltiplo más cercano es cero (el precio no llega a la mitad del múltiplo)
-o el parámetro es menor o igual que cero, se redondea a 2 decimales. `idEmpresa` es opcional: sin él se usa el default
+alícuota, tampoco hay costo base. El precio exacto (a 2 decimales) se lleva SIEMPRE hacia arriba al siguiente múltiplo del parámetro
+`redondeo_sugerencia_precio` (decimal, default `100`, a nivel empresa): 2801 y 2896 se sugieren como 2900, y un precio
+que ya es múltiplo (2900) queda igual. Si el precio exacto es cero, o el parámetro es menor o igual que cero, la
+sugerencia es el precio exacto a 2 decimales. `idEmpresa` es opcional: sin él se usa el default
 del parámetro; con una empresa inexistente o de otro tenant responde `404`. El parámetro no valida rango al guardarse
 (solo que sea un decimal).
 
@@ -108,6 +108,12 @@ si una falla, los miembros siguientes quedan con el valor nuevo y sin reconcilia
 respuesta de la edición) exponen `idFamilia` tal como está guardado, sin tratarlo como `NULL` cuando la fila
 de la familia está dada de baja: los escritores definen la pertenencia por `id_familia` y la baja del propio
 artículo, y un lector que lo anulara discreparía con ellos sobre quién es miembro.
+
+**Guardado completo.** `POST /api/articulos/guardado` y `PUT /api/articulos/{id}/guardado` (solo gestión de catálogo) escriben
+en UNA transacción los datos del artículo (los mismos del alta y la edición), la disponibilidad, las listas de códigos de
+barra y de proveedor y los precios de las listas fijas; un rechazo en cualquier punto no deja nada escrito. Un artículo
+por importe nunca se ofrece en la tienda online: en el alta, `disponibleOnline: true` es `400 articulo_por_importe_no_publicable`
+y sin pedirlo nace con `disponible_online = false`.
 
 **Alta dentro de una familia.** `POST /api/articulos` acepta un `idFamilia` opcional: el artículo nace como
 miembro de esa familia. Entrar es un cambio de pertenencia: el alta toma el lock de membresía **exclusivo**

@@ -561,7 +561,19 @@ public class ServicioDeArticulosTests
         var sugerencia = await servicio.SugerirPrecioAsync(articulo.Id);
 
         // 2000 + 44.8% = 2896 -> 2900.
-        Assert.Equal(2900m, sugerencia.PrecioSugerido);
+        Assert.Equal(new SugerenciaDePrecio(2900m, 2896m, 44.8m, "grupo", 100m), sugerencia);
+    }
+
+    [Fact]
+    public async Task SugerirPrecioSinCostoInformaElMargenYSuOrigenSinPrecio()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var articulo = await SembrarArticuloConMargenAsync(nombreDeBase, margen: 25m, _ => { });
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+
+        var sugerencia = await servicio.SugerirPrecioAsync(articulo.Id);
+
+        Assert.Equal(new SugerenciaDePrecio(null, null, 25m, "grupo", 100m), sugerencia);
     }
 
     [Fact]
@@ -612,7 +624,7 @@ public class ServicioDeArticulosTests
 
     /// <summary>Sin <c>costo_nominal</c> guardado el costo base sale de normalizar el costo de lista: un costo por
     /// bulto de 1200 con 12 unidades, sin IVA (21%) y con 10% de descuento es 100 × 1.21 × 0.9 = 108.90 por unidad.
-    /// Con margen 100% son 217.80, que el múltiplo 100 lleva a 200. Con el cálculo viejo (lista × (1 − descuento)
+    /// Con margen 100% son 217.80, que el múltiplo 100 sube a 300. Con el cálculo viejo (lista × (1 − descuento)
     /// = 1080) la sugerencia sería 2200.</summary>
     [Fact]
     public async Task SugerirPrecioSinCostoNominalNormalizaElCostoDeListaPorBultoSinIva()
@@ -630,7 +642,8 @@ public class ServicioDeArticulosTests
 
         var sugerencia = await servicio.SugerirPrecioAsync(articulo.Id);
 
-        Assert.Equal(200m, sugerencia.PrecioSugerido);
+        Assert.Equal(300m, sugerencia.PrecioSugerido);
+        Assert.Equal(217.80m, sugerencia.PrecioExacto);
     }
 
     [Fact]

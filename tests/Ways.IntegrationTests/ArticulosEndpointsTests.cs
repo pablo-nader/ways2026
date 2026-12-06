@@ -1046,7 +1046,7 @@ public class ArticulosEndpointsTests(WaysApiFixture fixture) : IClassFixture<Way
         var creado = await respuestaAlta.Content.ReadFromJsonAsync<ArticuloListado>(OpcionesJson);
 
         var sinEmpresa = await admin.GetFromJsonAsync<SugerenciaDePrecio>($"/api/articulos/{creado!.Id}/sugerencia-precio");
-        Assert.Equal(2900m, sinEmpresa!.PrecioSugerido);
+        Assert.Equal(new SugerenciaDePrecio(2900m, 2896m, 44.8m, "grupo", 100m), sinEmpresa);
 
         var conEmpresaSinFila = await admin.GetFromJsonAsync<SugerenciaDePrecio>(
             $"/api/articulos/{creado.Id}/sugerencia-precio?idEmpresa={idEmpresa}");

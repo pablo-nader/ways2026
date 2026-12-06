@@ -375,7 +375,7 @@ public class ComprasLifecycleTests(WaysApiFixture fixture) : IClassFixture<WaysA
         var ctx = await PrepararAsync(nameof(ElBorradorCalculaYGuardaElPrecioSugeridoSinAbrirNingunPrecio));
         var creada = await CrearBorradorAsync(ctx, SolicitudSimple(ctx, costoUnitario: 100m));
 
-        // C-FA (discrimina IVA): costoEfectivo = 121; margen proveedor 50% -> 181.5, que con el múltiplo por defecto (100) se sugiere como 200.
+        // C-FA (discrimina IVA): costoEfectivo = 121; margen proveedor 50% -> 181.5, que sube al múltiplo por defecto (100): 200.
         Assert.Equal(200m, creada.Items[0].PrecioSugerido);
 
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
@@ -383,7 +383,7 @@ public class ComprasLifecycleTests(WaysApiFixture fixture) : IClassFixture<WaysA
     }
 
     /// <summary>La compra no tiene empresa propia: el múltiplo de redondeo es el de la empresa de su punto de
-    /// venta. 181.5 (121 + 50%) con múltiplo 25 es 175; con el default (100) es 200.</summary>
+    /// venta. 181.5 (121 + 50%) con múltiplo 30 sube a 210; con el default (100) sube a 200.</summary>
     [Fact]
     public async Task ElPrecioSugeridoDeLaCompraUsaElMultiploDeRedondeoDeLaEmpresaDelPuntoDeVenta()
     {
@@ -397,12 +397,12 @@ public class ComprasLifecycleTests(WaysApiFixture fixture) : IClassFixture<WaysA
 
         var alta = await ctx.Admin.PutAsJsonAsync(
             $"/api/parametros?idEmpresa={idEmpresa}",
-            new Ways.Application.Parametros.ParametroAlta(ParametroConocido.RedondeoSugerenciaPrecio.Clave, "25", null));
+            new Ways.Application.Parametros.ParametroAlta(ParametroConocido.RedondeoSugerenciaPrecio.Clave, "30", null));
         Assert.Equal(HttpStatusCode.OK, alta.StatusCode);
 
         var creada = await CrearBorradorAsync(ctx, SolicitudSimple(ctx, costoUnitario: 100m));
 
-        Assert.Equal(175m, creada.Items[0].PrecioSugerido);
+        Assert.Equal(210m, creada.Items[0].PrecioSugerido);
     }
 
     [Fact]
