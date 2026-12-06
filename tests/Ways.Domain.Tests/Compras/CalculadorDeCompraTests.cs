@@ -191,7 +191,7 @@ public class CalculadorDeCompraTests
         var resultado = CalculadorDeCompra.Calcular(
             [Linea(idArticulo: 1, costoUnitario: 101m)], discriminaIva: false, margenes, multiploDeRedondeo: 100m);
 
-        // costoEfectivo 101 + 50% = 151.5 -> múltiplo 100 más cercano: 200.
+        // costoEfectivo 101 + 50% = 151.5 -> sube al múltiplo 100 siguiente: 200.
         Assert.Equal(200m, resultado.Items[0].PrecioSugerido);
     }
 

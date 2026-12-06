@@ -44,6 +44,12 @@ public class EscriturasSinReintentoEstructuralesTests
         // junto con el UPDATE que los usa — un commit ambiguo reintentado releería el artículo con
         // datos ya actualizados por el intento anterior, mismo riesgo que ServicioDeCatalogo.EliminarAsync.
         { "Ways.Application/Articulos/ServicioDeArticulos.cs", "ActualizarAsync" },
+
+        // Guardado completo del artículo: alta y edición con códigos y precios en una transacción. El alta asigna el
+        // código interno adentro (un reintento daría de alta un segundo artículo) y la edición lee bajo sus locks lo que
+        // un intento anterior pudo haber escrito ya, mismo criterio que CrearAsync y ActualizarAsync.
+        { "Ways.Application/Articulos/ServicioDeArticulos.Guardado.cs", "GuardarAltaAsync" },
+        { "Ways.Application/Articulos/ServicioDeArticulos.Guardado.cs", "GuardarEdicionAsync" },
         { "Ways.Application/Usuarios/ServicioDeUsuarios.cs", "CrearAsync" },
         { "Ways.Application/Precios/ServicioDePrecios.cs", "AbrirNuevoPrecioAsync" },
         { "Ways.Application/Fiscal/ServicioDeCertificados.cs", "RegistrarAsync" },

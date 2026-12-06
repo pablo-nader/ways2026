@@ -78,7 +78,7 @@ def construir_filtro(clases: list[str]) -> str:
 def planificar(
     lista: list[str], fragmento: int, total: int, pesos: dict[str, float] | None = None
 ) -> Plan:
-    lista = [nombre.strip() for nombre in lista if nombre.strip()]
+    lista = sorted({nombre.strip() for nombre in lista if nombre.strip()})
     if not lista:
         raise ErrorDeFragmentacion("La lista de tests está vacía: no hay nada que repartir.")
     if total < 1:

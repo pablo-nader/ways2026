@@ -68,7 +68,7 @@ namespace Ways.Application.Articulos;
 /// su estado de precios con <see cref="ServicioDePrecios"/>, que sigue siendo el único escritor de
 /// <c>precios</c>.
 /// </summary>
-public class ServicioDeArticulos(
+public partial class ServicioDeArticulos(
     IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDeLotes servicioDeLotes,
     GuardaDeReferencias guarda, ServicioDePrecios servicioDePrecios, ServicioDeParametros servicioDeParametros)
 {
@@ -247,36 +247,26 @@ public class ServicioDeArticulos(
             ImpuestoInterno = null
         };
 
-    /// <summary>Asigna <c>codigo_interno</c> de forma atómica (design decision 6) cuando se
-    /// omite, dentro de la misma transacción que el INSERT — igual criterio que
-    /// <see cref="Clientes.ServicioDeClientes.CrearAsync"/>. Cuando se provee, se valida único
-    /// por tenant antes de abrir la transacción (pre-chequeo best-effort, db-error-backstops:
-    /// el backstop real es <c>ux_articulos_codigo_interno</c>).
-    ///
-    /// <para>Con <see cref="AltaArticulo.IdFamilia"/> el artículo entra a una familia (doc 10 §3), en este orden
-    /// dentro de la transacción: lock de membresía EXCLUSIVO como primera sentencia, los 5 chequeos de
-    /// catálogo, la familia viva y activa leída y bloqueada <c>FOR SHARE</c>, la referencia —el miembro vivo
-    /// de menor id, una sola lectura bajo esos locks— y la comparación de los dieciséis campos compartidos del
-    /// pedido; recién entonces el INSERT del artículo y la copia de su estado de precios
-    /// (<see cref="ServicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync"/>), todo en la misma
-    /// transacción y con el mismo "ahora". Los rechazos de los chequeos de catálogo y de la familia ocurren
-    /// antes de insertar. El 409 <c>codigo_proveedor_duplicado</c> y los respaldos de la base (índices únicos y
-    /// claves foráneas) ocurren al insertar o después de haber insertado el artículo: la transacción se revierte
-    /// entera y el contexto suelta lo que esta operación le agregó (<see cref="RastreoDeEntidades"/>). Sin
-    /// <c>IdFamilia</c> no corren los pasos propios de la familia —el lock de membresía, la lectura y el bloqueo de
-    /// la familia, la referencia, la comparación de los campos compartidos y la copia de precios—; los 5 chequeos
-    /// de catálogo, el 409 <c>codigo_proveedor_duplicado</c> cuando el pedido trae <c>codigo_proveedor</c>, los
-    /// respaldos de la base y el rollback con la suelta del contexto son los mismos en todo alta.</para>
-    ///
-    /// <para>Con <see cref="AltaArticulo.NombreFamiliaNueva"/> la misma transacción crea la familia y le da al artículo
-    /// como único miembro: el lock de membresía exclusivo es la primera sentencia, igual que con
-    /// <c>IdFamilia</c>, y la familia se inserta —con su propio <c>SaveChangesAsync</c>, que da el id— justo antes del
-    /// artículo. No hay referencia, ni comparación de campos compartidos, ni copia de precios. El nombre se pre-chequea
-    /// como en <see cref="ServicioDeAgrupacionDeFamilias.CrearAsync"/>; el respaldo real es <c>ux_familias_nombre</c>, que
-    /// responde <c>409 familia_nombre_duplicado</c> y revierte el alta entera. Ni el alta de artículos ni la creación
-    /// de una familia escriben auditoría propia. La única fila de auditoría del alta es la <c>precio.cambio</c> del primer
-    /// precio, y solo cuando el pedido trae <c>PrecioGeneral</c>.</para></summary>
-    public async Task<ArticuloListado> CrearAsync(AltaArticulo datos, CancellationToken ct = default)
+    /// <summary>Lo que el alta validó y normalizó antes de abrir la transacción: el pedido (con el descuento ya
+    /// resuelto), los textos normalizados, el costo nominal calculado y el subconjunto de empresas sin repetidos.</summary>
+    private sealed record AltaPreparada(
+        AltaArticulo Datos, string Nombre, string? Descripcion, string? CodigoInterno, string? CodigoProveedor,
+        string? NombreFamiliaNueva, decimal? CostoNominal, List<int>? IdsEmpresas, string? CodigoBarra = null)
+    {
+        public IReadOnlyList<int> IdsEmpresasDelDetalle =>
+            Datos.DisponibleParaTodas ? Array.Empty<int>() : (IReadOnlyList<int>?)IdsEmpresas ?? Array.Empty<int>();
+    }
+
+    /// <summary>Lo que el alta decidió bajo sus locks: el miembro de referencia de la familia a la que entra (del que copia
+    /// los precios), el costo nominal con el que nace el artículo y la lista General del precio inicial, si el pedido
+    /// trae <c>PrecioGeneral</c>.</summary>
+    private sealed record DecisionDeAlta(int? IdDeLaReferencia, decimal? CostoNominal, int? IdListaGeneral = null);
+
+    /// <summary>Las validaciones del alta que no necesitan transacción, en el orden de siempre: normalización del pedido,
+    /// reglas del artículo por importe y del costo, alícuota de IVA, subconjunto de empresas y los pre-chequeos
+    /// best-effort del código interno, la tecla de atajo y el nombre de la familia nueva. La comparten
+    /// <see cref="CrearAsync"/> y el guardado completo del alta.</summary>
+    private async Task<AltaPreparada> PrepararAltaAsync(AltaArticulo datos, CancellationToken ct)
     {
         // Un descuento sin cargar es 0, nunca nulo: el cálculo y lo guardado coinciden.
         datos = datos with { DescuentoProveedor = datos.DescuentoProveedor ?? 0m };
@@ -338,6 +328,42 @@ public class ServicioDeArticulos(
             await NombreDeFamilia.ExigirDisponibleAsync(db, nombreFamiliaNueva, excluirId: null, ct);
         }
 
+        return new AltaPreparada(
+            datos, nombre, descripcion, codigoInterno, codigoProveedor, nombreFamiliaNueva, costoNominal, idsEmpresas, codigoBarra);
+    }
+
+    /// <summary>Asigna <c>codigo_interno</c> de forma atómica (design decision 6) cuando se
+    /// omite, dentro de la misma transacción que el INSERT — igual criterio que
+    /// <see cref="Clientes.ServicioDeClientes.CrearAsync"/>. Cuando se provee, se valida único
+    /// por tenant antes de abrir la transacción (pre-chequeo best-effort, db-error-backstops:
+    /// el backstop real es <c>ux_articulos_codigo_interno</c>).
+    ///
+    /// <para>Con <see cref="AltaArticulo.IdFamilia"/> el artículo entra a una familia (doc 10 §3), en este orden
+    /// dentro de la transacción: lock de membresía EXCLUSIVO como primera sentencia, los 5 chequeos de
+    /// catálogo, la familia viva y activa leída y bloqueada <c>FOR SHARE</c>, la referencia —el miembro vivo
+    /// de menor id, una sola lectura bajo esos locks— y la comparación de los dieciséis campos compartidos del
+    /// pedido; recién entonces el INSERT del artículo y la copia de su estado de precios
+    /// (<see cref="ServicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync"/>), todo en la misma
+    /// transacción y con el mismo "ahora". Los rechazos de los chequeos de catálogo y de la familia ocurren
+    /// antes de insertar. El 409 <c>codigo_proveedor_duplicado</c> y los respaldos de la base (índices únicos y
+    /// claves foráneas) ocurren al insertar o después de haber insertado el artículo: la transacción se revierte
+    /// entera y el contexto suelta lo que esta operación le agregó (<see cref="RastreoDeEntidades"/>). Sin
+    /// <c>IdFamilia</c> no corren los pasos propios de la familia —el lock de membresía, la lectura y el bloqueo de
+    /// la familia, la referencia, la comparación de los campos compartidos y la copia de precios—; los 5 chequeos
+    /// de catálogo, el 409 <c>codigo_proveedor_duplicado</c> cuando el pedido trae <c>codigo_proveedor</c>, los
+    /// respaldos de la base y el rollback con la suelta del contexto son los mismos en todo alta.</para>
+    ///
+    /// <para>Con <see cref="AltaArticulo.NombreFamiliaNueva"/> la misma transacción crea la familia y le da al artículo
+    /// como único miembro: el lock de membresía exclusivo es la primera sentencia, igual que con
+    /// <c>IdFamilia</c>, y la familia se inserta —con su propio <c>SaveChangesAsync</c>, que da el id— justo antes del
+    /// artículo. No hay referencia, ni comparación de campos compartidos, ni copia de precios. El nombre se pre-chequea
+    /// como en <see cref="ServicioDeAgrupacionDeFamilias.CrearAsync"/>; el respaldo real es <c>ux_familias_nombre</c>, que
+    /// responde <c>409 familia_nombre_duplicado</c> y revierte el alta entera. Ni el alta de artículos ni la creación
+    /// de una familia escriben auditoría propia. La única fila de auditoría del alta es la <c>precio.cambio</c> del primer
+    /// precio, y solo cuando el pedido trae <c>PrecioGeneral</c>.</para></summary>
+    public async Task<ArticuloListado> CrearAsync(AltaArticulo datos, CancellationToken ct = default)
+    {
+        var alta = await PrepararAltaAsync(datos, ct);
         var idTenant = ExigirTenantDeLaSesion();
 
         // Sin reintento: el INSERT no es idempotente y no hay clave de idempotencia — el
@@ -349,58 +375,8 @@ public class ServicioDeArticulos(
         {
             await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
-            var conexion = await ObtenerConexionAbiertaAsync(ct);
-            var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
-
-            // Entrar a una familia es un cambio de PERTENENCIA: el lock de membresía EXCLUSIVO es la primera
-            // sentencia de la transacción, antes que los locks de los catálogos. Excluye a los demás escritores
-            // que toman ese lock —la escritura de precios y la edición de artículos, compartido salvo con "solo
-            // este", y la confirmación de compras, compartido—, así que ninguno está a mitad de camino mientras
-            // se lee la referencia y se copian sus precios. Un alta sin familia no cambia ninguna pertenencia y
-            // no lo toma. Crear una familia nueva con el artículo como único miembro también cambia la pertenencia
-            // y lo toma igual.
-            if (datos.IdFamilia is not null || nombreFamiliaNueva is not null)
-            {
-                await LockDeMembresiaDeFamilias.TomarExclusivoAsync(conexion, transaccionCruda, idTenant, ct);
-            }
-
-            // fix/articulos-lock-referencias: primeras sentencias del lambda —después del lock de membresía,
-            // si hay familia— bajo el lock de GuardaDeReferencias.BloquearSiEstaVivaAsync, no el pre-chequeo
-            // AnyAsync filtrado de antes (ver el doc-comment de la clase). Mismo orden área → categoría →
-            // marca → grupo → proveedor que tenían los pre-chequeos, mismo código/mensaje de error.
-            await ExigirAreaValidaAsync(datos.IdArea, ct);
-            await ExigirCategoriaValidaAsync(datos.IdCategoria, ct);
-            await ExigirMarcaValidaAsync(datos.IdMarca, ct);
-            await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
-            await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
-
-            // La lista del precio inicial se resuelve antes de escribir nada, bloqueada viva como los demás catálogos:
-            // sin lista default activa y fija el alta se rechaza entera y no consume el contador del código interno.
-            int? idListaGeneral = datos.PrecioGeneral is null
-                ? null
-                : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(guarda, ct);
-
-            // La familia se valida DESPUÉS de los catálogos del pedido —una referencia inexistente es un 400
-            // aunque además el pedido difiera de la familia— y ANTES de asignar el código interno y de insertar
-            // nada: un rechazo no deja ni el artículo ni el contador consumido.
-            int? idDeLaReferencia = null;
-            var costoNominalAGuardar = costoNominal;
-
-            if (datos.IdFamilia is { } idFamilia)
-            {
-                var referencia = await ExigirIngresoALaFamiliaAsync(
-                    conexion, transaccionCruda, idFamilia, idTenant, datos, costoNominal, ct);
-                idDeLaReferencia = referencia.Id;
-                costoNominalAGuardar = referencia.CostoNominal;
-            }
-
-            var codigoFinal = codigoInterno;
-            if (codigoFinal is null)
-            {
-                await AsignadorDeCodigoInternoArticulo.AsegurarContadorAsync(db, idTenant, ct);
-                var numero = await AsignadorDeCodigoInternoArticulo.AsignarSiguienteAsync(db, idTenant, ct);
-                codigoFinal = numero.ToString(CultureInfo.InvariantCulture);
-            }
+            var decision = await BloquearYValidarAltaAsync(alta, idTenant, ct);
+            var codigoInterno = await AsignarCodigoInternoAsync(alta, idTenant, ct);
 
             // Desde acá se escribe. Cualquier fallo —también el de un guardado— revierte la transacción pero
             // deja rastreado en el contexto lo que esta operación agregó: el artículo, sus filas hijas, las de
@@ -412,99 +388,22 @@ public class ServicioDeArticulos(
             try
             {
                 var ahora = reloj.Ahora;
-                var idFamiliaDelArticulo = datos.IdFamilia;
+                var articulo = await InsertarAltaAsync(alta, decision, codigoInterno, idTenant, ahora, completar: null, ct);
 
-                // La familia nueva se inserta antes que el artículo, que la referencia por su id, y en la misma
-                // transacción: un nombre tomado en una carrera la rechaza acá con el 23505 de ux_familias_nombre
-                // y no queda ni la familia ni el artículo. El artículo es su único miembro: no hay referencia
-                // contra la que comparar los campos compartidos ni precios que copiar.
-                if (nombreFamiliaNueva is not null)
+                // El proveedor habitual ya quedó bloqueado vivo (ExigirProveedorHabitualValidoAsync): el código se
+                // atribuye a él, en la misma transacción que el artículo.
+                if (alta.CodigoProveedor is not null)
                 {
-                    var familia = new Familia { Nombre = nombreFamiliaNueva, Activo = true, CreatedAt = ahora, UpdatedAt = ahora };
-                    db.Familias.Add(familia);
-                    await db.SaveChangesAsync(ct);
-                    idFamiliaDelArticulo = familia.Id;
-                }
-
-                var articulo = new Articulo
-                {
-                    CodigoInterno = codigoFinal,
-                    Nombre = nombre,
-                    Descripcion = descripcion,
-                    IdArea = datos.IdArea,
-                    IdCategoria = datos.IdCategoria,
-                    IdMarca = datos.IdMarca,
-                    IdGrupo = datos.IdGrupo,
-                    IdProveedorHabitual = datos.IdProveedorHabitual,
-                    IdAlicuotaIva = datos.IdAlicuotaIva,
-                    UnidadVenta = datos.UnidadVenta,
-                    UnidadesPorBulto = datos.UnidadesPorBulto,
-                    EsProducto = datos.EsProducto,
-                    CostoLista = datos.CostoLista,
-                    CostoListaPor = datos.CostoListaPor,
-                    CostoListaIncluyeIva = datos.CostoListaIncluyeIva,
-                    DescuentoProveedor = datos.DescuentoProveedor,
-                    ImpuestoInterno = datos.ImpuestoInterno,
-                    CostoNominal = costoNominalAGuardar,
-                    DisponibleParaTodas = datos.DisponibleParaTodas,
-                    Activo = datos.Activo,
-                    ControlaLote = datos.ControlaLote,
-                    AcumulaEnVenta = AcumulaEnVentaDe(datos),
-                    TeclaAtajo = datos.TeclaAtajo,
-                    IdFamilia = idFamiliaDelArticulo,
-                    CreatedAt = ahora,
-                    UpdatedAt = ahora
-                };
-
-                db.Articulos.Add(articulo);
-                await db.SaveChangesAsync(ct);
-
-                if (!datos.DisponibleParaTodas && idsEmpresas is { Count: > 0 })
-                {
-                    AgregarFilasDeSubset(articulo.Id, idTenant, idsEmpresas);
-                    await db.SaveChangesAsync(ct);
-                }
-
-                // El proveedor habitual ya quedó bloqueado vivo arriba (ExigirProveedorHabitualValidoAsync):
-                // el código se atribuye a él, en la misma transacción que el artículo.
-                if (codigoProveedor is not null)
-                {
-                    await ExigirCodigoProveedorDisponibleAsync(datos.IdProveedorHabitual!.Value, codigoProveedor, ct);
-                    db.CodigosProveedor.Add(NuevoCodigoProveedor(
-                        articulo.Id, datos.IdProveedorHabitual.Value, codigoProveedor));
-                    await db.SaveChangesAsync(ct);
-                }
-
-                // Primer precio en la lista General: ServicioDePrecios sigue siendo el único escritor de precios.
-                if (idListaGeneral is { } idLista)
-                {
-                    await servicioDePrecios.EscribirPrimerPrecioDeUnArticuloNuevoAsync(
-                        articulo.Id, idLista, datos.PrecioGeneral!.Value, idTenant, ahora, ct);
-                    await db.SaveChangesAsync(ct);
-                }
-
-                // El miembro nuevo nace con el estado de precios de la referencia, en esta misma transacción y con
-                // el mismo "ahora" que el artículo. ServicioDePrecios es el único escritor de precios: acá solo se
-                // le pide la copia, y las filas se guardan con este SaveChangesAsync.
-                if (idDeLaReferencia is { } idArticuloDeReferencia)
-                {
-                    await servicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync(
-                        articulo.Id, idArticuloDeReferencia, idTenant, ahora, ct);
+                    await AgregarCodigoProveedorEnLaTransaccionAsync(
+                        articulo.Id, alta.Datos.IdProveedorHabitual!.Value, alta.CodigoProveedor, ahora, ct);
                     await db.SaveChangesAsync(ct);
                 }
 
                 // Código de barras, al final: mismo pre-chequeo que AgregarCodigoBarraAsync; el contrato real es
                 // ux_codigos_barra_codigo_tenant (23505 → 409 codigo_barra_duplicado), que revierte el alta entera.
-                if (codigoBarra is not null)
+                if (alta.CodigoBarra is not null)
                 {
-                    await ExigirCodigoBarraDisponibleAsync(codigoBarra, ct);
-                    db.CodigosBarra.Add(new CodigoBarra
-                    {
-                        IdArticulo = articulo.Id,
-                        Codigo = codigoBarra,
-                        CreatedAt = ahora,
-                        UpdatedAt = ahora
-                    });
+                    await AgregarCodigoBarraEnElContextoAsync(articulo.Id, alta.CodigoBarra, ahora, ct);
                     await db.SaveChangesAsync(ct);
                 }
 
@@ -513,7 +412,7 @@ public class ServicioDeArticulos(
                 // Sin reconciliación acá (a diferencia de ActualizarAsync): un artículo recién creado
                 // no puede tener stock preexistente, así que cualquier corrida sería un no-op —
                 // design decisión 13, el residuo de un par sin fila de stock siempre es cero.
-                return Proyectar(articulo, datos.DisponibleParaTodas ? Array.Empty<int>() : (IReadOnlyList<int>?)idsEmpresas ?? Array.Empty<int>());
+                return Proyectar(articulo, alta.IdsEmpresasDelDetalle);
             }
             catch
             {
@@ -521,6 +420,163 @@ public class ServicioDeArticulos(
                 throw;
             }
         });
+    }
+
+    /// <summary>
+    /// La fase de locks y validaciones del alta, dentro de la transacción del llamador: el lock de membresía EXCLUSIVO
+    /// como primera sentencia si el artículo entra a una familia (existente o nueva), los 5 chequeos de catálogo y, con
+    /// <see cref="AltaArticulo.IdFamilia"/>, el ingreso a la familia (<see cref="ExigirIngresoALaFamiliaAsync"/>). No
+    /// escribe nada: un rechazo no deja ni el artículo ni el contador del código interno consumido.
+    /// </summary>
+    private async Task<DecisionDeAlta> BloquearYValidarAltaAsync(AltaPreparada alta, int idTenant, CancellationToken ct)
+    {
+        var datos = alta.Datos;
+        var nombreFamiliaNueva = alta.NombreFamiliaNueva;
+        var conexion = await ObtenerConexionAbiertaAsync(ct);
+        var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+        // Entrar a una familia es un cambio de PERTENENCIA: el lock de membresía EXCLUSIVO es la primera
+        // sentencia de la transacción, antes que los locks de los catálogos. Excluye a los demás escritores
+        // que toman ese lock —la escritura de precios y la edición de artículos, compartido salvo con "solo
+        // este", y la confirmación de compras, compartido—, así que ninguno está a mitad de camino mientras
+        // se lee la referencia y se copian sus precios. Un alta sin familia no cambia ninguna pertenencia y
+        // no lo toma. Crear una familia nueva con el artículo como único miembro también cambia la pertenencia
+        // y lo toma igual.
+        if (datos.IdFamilia is not null || nombreFamiliaNueva is not null)
+        {
+            await LockDeMembresiaDeFamilias.TomarExclusivoAsync(conexion, transaccionCruda, idTenant, ct);
+        }
+
+        // fix/articulos-lock-referencias: primeras sentencias del lambda —después del lock de membresía,
+        // si hay familia— bajo el lock de GuardaDeReferencias.BloquearSiEstaVivaAsync, no el pre-chequeo
+        // AnyAsync filtrado de antes (ver el doc-comment de la clase). Mismo orden área → categoría →
+        // marca → grupo → proveedor que tenían los pre-chequeos, mismo código/mensaje de error.
+        await ExigirAreaValidaAsync(datos.IdArea, ct);
+        await ExigirCategoriaValidaAsync(datos.IdCategoria, ct);
+        await ExigirMarcaValidaAsync(datos.IdMarca, ct);
+        await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
+        await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
+
+        // La lista del precio inicial se resuelve antes de escribir nada, bloqueada viva como los demás catálogos:
+        // sin lista default activa y fija el alta se rechaza entera y no consume el contador del código interno.
+        int? idListaGeneral = datos.PrecioGeneral is null
+            ? null
+            : await servicioDePrecios.ResolverIdDeLaListaGeneralAsync(guarda, ct);
+
+        // La familia se valida DESPUÉS de los catálogos del pedido —una referencia inexistente es un 400
+        // aunque además el pedido difiera de la familia— y ANTES de asignar el código interno y de insertar
+        // nada: un rechazo no deja ni el artículo ni el contador consumido.
+        if (datos.IdFamilia is { } idFamilia)
+        {
+            var referencia = await ExigirIngresoALaFamiliaAsync(
+                conexion, transaccionCruda, idFamilia, idTenant, datos, alta.CostoNominal, ct);
+
+            return new DecisionDeAlta(referencia.Id, referencia.CostoNominal, idListaGeneral);
+        }
+
+        return new DecisionDeAlta(IdDeLaReferencia: null, alta.CostoNominal, idListaGeneral);
+    }
+
+    /// <summary>El código interno del alta: el provisto o, si se omitió, el siguiente del contador del tenant, dentro de
+    /// la transacción del llamador (design decision 6).</summary>
+    private async Task<string> AsignarCodigoInternoAsync(AltaPreparada alta, int idTenant, CancellationToken ct)
+    {
+        if (alta.CodigoInterno is { } provisto)
+        {
+            return provisto;
+        }
+
+        await AsignadorDeCodigoInternoArticulo.AsegurarContadorAsync(db, idTenant, ct);
+        var numero = await AsignadorDeCodigoInternoArticulo.AsignarSiguienteAsync(db, idTenant, ct);
+
+        return numero.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Las escrituras del alta, dentro de la transacción del llamador y con su "ahora": la familia nueva si la hay, el
+    /// artículo, su subconjunto de empresas y, si entra a una familia existente, la copia del estado de precios de la
+    /// referencia (<see cref="ServicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync"/>). <paramref name="completar"/>
+    /// termina de armar el artículo antes de insertarlo (el guardado completo le fija la disponibilidad). No confirma.
+    /// </summary>
+    private async Task<Articulo> InsertarAltaAsync(
+        AltaPreparada alta, DecisionDeAlta decision, string codigoInterno, int idTenant, DateTimeOffset ahora,
+        Action<Articulo>? completar, CancellationToken ct)
+    {
+        var datos = alta.Datos;
+        var idFamiliaDelArticulo = datos.IdFamilia;
+
+        // La familia nueva se inserta antes que el artículo, que la referencia por su id, y en la misma
+        // transacción: un nombre tomado en una carrera la rechaza acá con el 23505 de ux_familias_nombre
+        // y no queda ni la familia ni el artículo. El artículo es su único miembro: no hay referencia
+        // contra la que comparar los campos compartidos ni precios que copiar.
+        if (alta.NombreFamiliaNueva is { } nombreFamiliaNueva)
+        {
+            var familia = new Familia { Nombre = nombreFamiliaNueva, Activo = true, CreatedAt = ahora, UpdatedAt = ahora };
+            db.Familias.Add(familia);
+            await db.SaveChangesAsync(ct);
+            idFamiliaDelArticulo = familia.Id;
+        }
+
+        var articulo = new Articulo
+        {
+            CodigoInterno = codigoInterno,
+            Nombre = alta.Nombre,
+            Descripcion = alta.Descripcion,
+            IdArea = datos.IdArea,
+            IdCategoria = datos.IdCategoria,
+            IdMarca = datos.IdMarca,
+            IdGrupo = datos.IdGrupo,
+            IdProveedorHabitual = datos.IdProveedorHabitual,
+            IdAlicuotaIva = datos.IdAlicuotaIva,
+            UnidadVenta = datos.UnidadVenta,
+            UnidadesPorBulto = datos.UnidadesPorBulto,
+            EsProducto = datos.EsProducto,
+            CostoLista = datos.CostoLista,
+            CostoListaPor = datos.CostoListaPor,
+            CostoListaIncluyeIva = datos.CostoListaIncluyeIva,
+            DescuentoProveedor = datos.DescuentoProveedor,
+            ImpuestoInterno = datos.ImpuestoInterno,
+            CostoNominal = decision.CostoNominal,
+            DisponibleParaTodas = datos.DisponibleParaTodas,
+            Activo = datos.Activo,
+            ControlaLote = datos.ControlaLote,
+            AcumulaEnVenta = AcumulaEnVentaDe(datos),
+            TeclaAtajo = datos.TeclaAtajo,
+            IdFamilia = idFamiliaDelArticulo,
+            CreatedAt = ahora,
+            UpdatedAt = ahora
+        };
+
+        completar?.Invoke(articulo);
+
+        db.Articulos.Add(articulo);
+        await db.SaveChangesAsync(ct);
+
+        if (!datos.DisponibleParaTodas && alta.IdsEmpresas is { Count: > 0 } idsEmpresas)
+        {
+            AgregarFilasDeSubset(articulo.Id, idTenant, idsEmpresas);
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Primer precio en la lista General: ServicioDePrecios sigue siendo el único escritor de precios.
+        if (decision.IdListaGeneral is { } idLista)
+        {
+            await servicioDePrecios.EscribirPrimerPrecioDeUnArticuloNuevoAsync(
+                articulo.Id, idLista, datos.PrecioGeneral!.Value, idTenant, ahora, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
+        // El miembro nuevo nace con el estado de precios de la referencia, en esta misma transacción y con
+        // el mismo "ahora" que el artículo. ServicioDePrecios es el único escritor de precios: acá solo se
+        // le pide la copia, y las filas se guardan con este SaveChangesAsync.
+        if (decision.IdDeLaReferencia is { } idArticuloDeReferencia)
+        {
+            await servicioDePrecios.CopiarEstadoDePreciosAlNuevoMiembroAsync(
+                articulo.Id, idArticuloDeReferencia, idTenant, ahora, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
+        return articulo;
     }
 
     public async Task<ArticuloListado> ActualizarAsync(int id, EdicionArticulo datos, CancellationToken ct = default)
@@ -550,6 +606,67 @@ public class ServicioDeArticulos(
             throw ErrorDominio.NoEncontrado($"No existe el artículo {id}.");
         }
 
+        var edicion = await PrepararEdicionAsync(id, datos, ct);
+        var idTenant = ExigirTenantDeLaSesion();
+
+        // fix/articulos-lock-referencias (ef-retry-safe-writes, forma (b)): de acá hasta el
+        // SaveChangesAsync corre sin reintento, dentro de una transacción explícita — antes esta
+        // escritura no abría ninguna (el codigo_interno no es editable), pero ahora necesita
+        // envolver los 5 chequeos de referencia LOCKEADOS (GuardaDeReferencias.BloquearSiEstaVivaAsync,
+        // ver el doc-comment de la clase) en la misma transacción que el UPDATE que los usa. Sin
+        // reintento por el mismo motivo que ServicioDeCatalogo.EliminarAsync: un commit ambiguo
+        // reintentado releería el artículo con datos potencialmente ya actualizados por el propio
+        // intento anterior, mismo riesgo que duplicar filas de ArticulosEmpresas.
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+
+        // Asignadas ADENTRO del lambda y leídas después: sirve porque la estrategia es la SIN
+        // reintento, así que el lambda corre exactamente una vez y cualquier fallo se propaga en
+        // vez de dejarlas a medio asignar. Con una estrategia reintentable esto sería una trampa.
+        Articulo? articulo = null;
+        List<int> idsConControlDeLoteActivado = [];
+
+        await estrategia.ExecuteAsync(async () =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+            var decision = await BloquearYValidarEdicionAsync(edicion, idTenant, cambiaPrecios: false, ct);
+            articulo = decision.Bloqueados.Editado;
+
+            // Desde acá solo se escribe. Un solo "ahora" para todos los artículos que se escriben.
+            var ahora = reloj.Ahora;
+            idsConControlDeLoteActivado = await AplicarEdicionAsync(edicion, decision, idTenant, ahora, ct);
+
+            await db.SaveChangesAsync(ct);
+            await transaccion.CommitAsync(ct);
+        });
+
+        await ReconciliarLotesActivadosAsync(idsConControlDeLoteActivado, ct);
+
+        return Proyectar(articulo!, edicion.IdsEmpresasDelDetalle)
+            with { TieneImagen = await db.ImagenesArticulo.AnyAsync(i => i.IdArticulo == id, ct) };
+    }
+
+    /// <summary>Lo que la edición validó y normalizó antes de abrir la transacción.</summary>
+    private sealed record EdicionPreparada(
+        int Id, EdicionArticulo Datos, ModoDeAlcanceDeFamilia Modo, string Nombre, string? Descripcion,
+        decimal PorcentajeIva, List<int>? IdsEmpresas)
+    {
+        public IReadOnlyList<int> IdsEmpresasDelDetalle =>
+            Datos.DisponibleParaTodas ? Array.Empty<int>() : (IReadOnlyList<int>?)IdsEmpresas ?? Array.Empty<int>();
+    }
+
+    /// <summary>Lo que la edición decidió bajo sus locks: los artículos bloqueados y leídos, los dieciséis campos
+    /// compartidos del pedido, el destino de la edición en la familia y si la composición del costo es propia.</summary>
+    private sealed record DecisionDeEdicion(
+        ArticulosBloqueados Bloqueados, ValoresCompartidosDeFamilia Pedido, ResolucionDeAlcanceDeFamilia Resolucion,
+        bool ComposicionPropia);
+
+    /// <summary>Las validaciones de la edición que no necesitan transacción, después del 404 del llamador: el alcance
+    /// (<c>alcance_invalido</c>), la normalización del pedido, las reglas del costo y de la tecla de atajo, la alícuota de
+    /// IVA y el subconjunto de empresas. La comparten <see cref="ActualizarAsync"/> y el guardado completo de la
+    /// edición.</summary>
+    private async Task<EdicionPreparada> PrepararEdicionAsync(int id, EdicionArticulo datos, CancellationToken ct)
+    {
         // alcance_invalido (400): un ordinal fuera del enum no cae en silencio en ningún destino. Es una
         // validación del payload como las de abajo: no abre transacción ni lee nada.
         var modo = ServicioDePrecios.ModoDeLaSolicitud(datos.Alcance);
@@ -591,219 +708,229 @@ public class ServicioDeArticulos(
             await ExigirEmpresasValidasAsync(idsEmpresas!, ct);
         }
 
-        var idTenant = ExigirTenantDeLaSesion();
+        return new EdicionPreparada(id, datos, modo, nombre, descripcion, porcentajeIva, idsEmpresas);
+    }
 
-        // fix/articulos-lock-referencias (ef-retry-safe-writes, forma (b)): de acá hasta el
-        // SaveChangesAsync corre sin reintento, dentro de una transacción explícita — antes esta
-        // escritura no abría ninguna (el codigo_interno no es editable), pero ahora necesita
-        // envolver los 5 chequeos de referencia LOCKEADOS (GuardaDeReferencias.BloquearSiEstaVivaAsync,
-        // ver el doc-comment de la clase) en la misma transacción que el UPDATE que los usa. Sin
-        // reintento por el mismo motivo que ServicioDeCatalogo.EliminarAsync: un commit ambiguo
-        // reintentado releería el artículo con datos potencialmente ya actualizados por el propio
-        // intento anterior, mismo riesgo que duplicar filas de ArticulosEmpresas.
-        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+    /// <summary>
+    /// La fase de locks y validaciones de la edición, dentro de la transacción del llamador: el lock de membresía como
+    /// primera sentencia, las filas de <c>articulos</c> y su única lectura (<see cref="BloquearYLeerAsync"/>), el costo
+    /// nominal, los 5 chequeos de catálogo y la decisión sobre la familia. No muta ninguna entidad: un rechazo no puede
+    /// dejar una mutación rastreada en el contexto del request. <paramref name="cambiaPrecios"/> indica que la misma
+    /// operación escribe precios del artículo: en un miembro, eso también pide el alcance, igual que un cambio de campos
+    /// compartidos.
+    /// </summary>
+    private async Task<DecisionDeEdicion> BloquearYValidarEdicionAsync(
+        EdicionPreparada edicion, int idTenant, bool cambiaPrecios, CancellationToken ct)
+    {
+        var datos = edicion.Datos;
+        var id = edicion.Id;
+        var modo = edicion.Modo;
+        var porcentajeIva = edicion.PorcentajeIva;
+        var conexion = await ObtenerConexionAbiertaAsync(ct);
+        var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        // Asignadas ADENTRO del lambda y leídas después: sirve porque la estrategia es la SIN
-        // reintento, así que el lambda corre exactamente una vez y cualquier fallo se propaga en
-        // vez de dejarlas a medio asignar. Con una estrategia reintentable esto sería una trampa.
-        Articulo? articulo = null;
+        // PRIMERA sentencia de la transacción: el lock de membresía de familias, exclusivo solo cuando
+        // el modo puede sacar al artículo de su familia ("solo este") y compartido en cualquier otro
+        // caso, incluido el artículo sin familia. Se elige antes de leer nada y no se promueve después.
+        //
+        // Orden global de locks de las familias: membresía → filas de articulos ascendentes → pares de
+        // precios. Los 5 chequeos de catálogo de más abajo (FOR KEY SHARE) van DESPUÉS de las filas de
+        // articulos, como siempre: la baja de un catálogo toma el orden inverso —FOR UPDATE sobre el
+        // catálogo y después LEE articulos— pero lo lee SIN lock (InspectorDeUso es read-only), así que
+        // nunca espera por estas filas y no hay ciclo.
+        if (ReglaDeFamilias.RequiereLockExclusivo(modo))
+        {
+            await LockDeMembresiaDeFamilias.TomarExclusivoAsync(conexion, transaccionCruda, idTenant, ct);
+        }
+        else
+        {
+            await LockDeMembresiaDeFamilias.TomarCompartidoAsync(conexion, transaccionCruda, idTenant, ct);
+        }
+
+        // Pertenencia bajo el lock, filas bloqueadas y LA ÚNICA lectura de las entidades, en ese orden
+        // (ver BloquearYLeerAsync). Una segunda lectura no arreglaría nada: con la entidad ya
+        // trackeada, la relectura resuelve contra el identity map y devuelve la MISMA instancia vieja.
+        var bloqueados = await BloquearYLeerAsync(conexion, transaccionCruda, id, idTenant, modo, ct);
+        var editado = bloqueados.Editado;
+
+        // La base del costo de lista y su IVA, si el pedido no los trae, son los guardados: salen de la misma
+        // lectura única bajo los locks, igual que acumula_en_venta. El costo nominal no se recibe del cliente: se
+        // recalcula solo si cambió alguna entrada del cálculo respecto de lo guardado; si no, se conserva el
+        // guardado, que puede ser el costo efectivo que dejó una compra.
+        var costoListaPor = datos.CostoListaPor ?? editado.CostoListaPor;
+        var costoListaIncluyeIva = datos.CostoListaIncluyeIva ?? editado.CostoListaIncluyeIva;
+        var impuestoInterno = datos.ImpuestoInterno ?? editado.ImpuestoInterno;
+        ExigirUnidadesParaCostoPorBulto(costoListaPor, datos.UnidadesPorBulto);
+
+        var porcentajeIvaGuardado = editado.IdAlicuotaIva == datos.IdAlicuotaIva
+            ? porcentajeIva
+            : await LeerPorcentajeDeAlicuotaIvaAsync(editado.IdAlicuotaIva, ct) ?? porcentajeIva;
+        var cambiaElCalculo = CalculadorDeCostoNominal.CambiaAlgunaEntrada(
+            new CalculadorDeCostoNominal.Entradas(
+                editado.CostoLista, editado.CostoListaPor, editado.CostoListaIncluyeIva, editado.UnidadesPorBulto,
+                porcentajeIvaGuardado, editado.DescuentoProveedor, editado.ImpuestoInterno),
+            new CalculadorDeCostoNominal.Entradas(
+                datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
+                datos.DescuentoProveedor, impuestoInterno));
+        var costoNominal = cambiaElCalculo
+            ? CalcularCostoNominal(
+                datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
+                datos.DescuentoProveedor, impuestoInterno)
+            : editado.CostoNominal;
+
+        await ExigirAreaValidaAsync(datos.IdArea, ct);
+        await ExigirCategoriaValidaAsync(datos.IdCategoria, ct);
+        await ExigirMarcaValidaAsync(datos.IdMarca, ct);
+        await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
+        await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
+
+        // Hasta acá todo fue validar (los 5 chequeos de catálogo) y desde acá se decide: ninguna entidad se
+        // muta antes de la última validación, porque un rechazo no puede dejar una mutación rastreada en
+        // el contexto del request — un guardado posterior sobre ese mismo contexto la escribiría por
+        // detrás. Los dieciséis campos compartidos del pedido se comparan con los ACTUALES del artículo,
+        // leídos bajo los locks: leídos antes, la comparación sería sobre un estado que otro escritor
+        // puede haber cambiado. Lo mismo vale para acumula_en_venta, el único campo compartido cuyo nulo en
+        // el pedido significa "conservar el guardado": su valor sale de esa misma lectura, no de otra.
+        var pedido = ValoresCompartidosDe(
+            datos, editado.AcumulaEnVenta, costoListaPor, costoListaIncluyeIva, impuestoInterno, costoNominal);
+        // Con la marca de desglose de costo, la composición del costo es propia del artículo y no cuenta como campo
+        // compartido: una composición nueva que da el mismo costo nominal que la familia se guarda sin pedir alcance.
+        var composicionPropia = bloqueados.PermiteDesglosarCosto;
+        var cambiaCompartidos = ValoresCompartidosDeFamilia.De(editado).CamposDistintos(pedido, composicionPropia).Count > 0;
+        var resolucion = bloqueados.IdFamilia is null
+            ? ResolucionDeAlcanceDeFamilia.SoloElArticulo
+            : ReglaDeFamilias.ResolverEdicionDeMiembro(
+                modo, cambiaCamposCompartidos: cambiaCompartidos || cambiaPrecios);
+
+        if (resolucion == ResolucionDeAlcanceDeFamilia.AlcanceRequerido)
+        {
+            throw cambiaCompartidos
+                ? await ErrorDeAlcanceRequeridoDeLaEdicionAsync(
+                    conexion, transaccionCruda, bloqueados.IdFamilia!.Value, idTenant, composicionPropia,
+                    editado.CostoNominal, pedido.CostoNominal, ct)
+                : await MembresiaDeFamilias.ErrorDeAlcanceRequeridoAsync(
+                    conexion, transaccionCruda, bloqueados.IdFamilia!.Value, idTenant,
+                    "el cambio de precio tiene que indicar si se aplica a toda la familia o solo a este artículo.", ct);
+        }
+
+        // Artículo por importe (sobre el estado resultante, con lo leído bajo los locks): ninguna de estas
+        // validaciones muta nada. Los CHECK de la tabla quedan de respaldo, no de contrato.
+        ReglaDeArticulos.ValidarImporte(pedido.UnidadVenta, pedido.AcumulaEnVenta, datos.TeclaAtajo);
+
+        if (datos.TeclaAtajo is { } teclaPedida && teclaPedida != editado.TeclaAtajo)
+        {
+            await ExigirTeclaAtajoDisponibleAsync(teclaPedida, id, ct);
+        }
+
+        if (resolucion == ResolucionDeAlcanceDeFamilia.TodaLaFamilia && pedido.UnidadVenta != UnidadVenta.Importe)
+        {
+            var conTecla = bloqueados.Miembros.FirstOrDefault(m => m.Id != editado.Id && m.TeclaAtajo is not null);
+
+            if (conTecla is not null)
+            {
+                throw ErrorDominio.Conflicto(
+                    "familia_miembro_con_tecla_atajo",
+                    $"El artículo {conTecla.CodigoInterno} de la familia tiene la tecla de atajo {conTecla.TeclaAtajo}: " +
+                    "la unidad de venta de la familia no puede dejar de ser por importe mientras tenga una.");
+            }
+        }
+
+        return new DecisionDeEdicion(bloqueados, pedido, resolucion, composicionPropia);
+    }
+
+    /// <summary>
+    /// Las escrituras de la edición sobre las entidades que <see cref="BloquearYValidarEdicionAsync"/> leyó, con el "ahora"
+    /// del llamador: los dieciséis campos compartidos (a toda la familia con el alcance <c>Familia</c>), los campos propios
+    /// del editado, la salida de la familia de "solo este" y el subconjunto de empresas. No guarda ni confirma. Devuelve
+    /// los artículos que encendieron el control de lote, que el llamador reconcilia después del commit.
+    /// </summary>
+    private async Task<List<int>> AplicarEdicionAsync(
+        EdicionPreparada edicion, DecisionDeEdicion decision, int idTenant, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var datos = edicion.Datos;
+        var id = edicion.Id;
+        var editado = decision.Bloqueados.Editado;
+        var pedido = decision.Pedido;
         List<int> idsConControlDeLoteActivado = [];
 
-        await estrategia.ExecuteAsync(async () =>
-        {
-            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
-
-            var conexion = await ObtenerConexionAbiertaAsync(ct);
-            var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
-
-            // PRIMERA sentencia de la transacción: el lock de membresía de familias, exclusivo solo cuando
-            // el modo puede sacar al artículo de su familia ("solo este") y compartido en cualquier otro
-            // caso, incluido el artículo sin familia. Se elige antes de leer nada y no se promueve después.
-            //
-            // Orden global de locks de las familias: membresía → filas de articulos ascendentes → pares de
-            // precios. Los 5 chequeos de catálogo de más abajo (FOR KEY SHARE) van DESPUÉS de las filas de
-            // articulos, como siempre: la baja de un catálogo toma el orden inverso —FOR UPDATE sobre el
-            // catálogo y después LEE articulos— pero lo lee SIN lock (InspectorDeUso es read-only), así que
-            // nunca espera por estas filas y no hay ciclo.
-            if (ReglaDeFamilias.RequiereLockExclusivo(modo))
-            {
-                await LockDeMembresiaDeFamilias.TomarExclusivoAsync(conexion, transaccionCruda, idTenant, ct);
-            }
-            else
-            {
-                await LockDeMembresiaDeFamilias.TomarCompartidoAsync(conexion, transaccionCruda, idTenant, ct);
-            }
-
-            // Pertenencia bajo el lock, filas bloqueadas y LA ÚNICA lectura de las entidades, en ese orden
-            // (ver BloquearYLeerAsync). Una segunda lectura no arreglaría nada: con la entidad ya
-            // trackeada, la relectura resuelve contra el identity map y devuelve la MISMA instancia vieja.
-            var bloqueados = await BloquearYLeerAsync(conexion, transaccionCruda, id, idTenant, modo, ct);
-            var editado = bloqueados.Editado;
-            articulo = editado;
-
-            // La base del costo de lista y su IVA, si el pedido no los trae, son los guardados: salen de la misma
-            // lectura única bajo los locks, igual que acumula_en_venta. El costo nominal no se recibe del cliente: se
-            // recalcula solo si cambió alguna entrada del cálculo respecto de lo guardado; si no, se conserva el
-            // guardado, que puede ser el costo efectivo que dejó una compra.
-            var costoListaPor = datos.CostoListaPor ?? editado.CostoListaPor;
-            var costoListaIncluyeIva = datos.CostoListaIncluyeIva ?? editado.CostoListaIncluyeIva;
-            var impuestoInterno = datos.ImpuestoInterno ?? editado.ImpuestoInterno;
-            ExigirUnidadesParaCostoPorBulto(costoListaPor, datos.UnidadesPorBulto);
-
-            var porcentajeIvaGuardado = editado.IdAlicuotaIva == datos.IdAlicuotaIva
-                ? porcentajeIva
-                : await LeerPorcentajeDeAlicuotaIvaAsync(editado.IdAlicuotaIva, ct) ?? porcentajeIva;
-            var cambiaElCalculo = CalculadorDeCostoNominal.CambiaAlgunaEntrada(
-                new CalculadorDeCostoNominal.Entradas(
-                    editado.CostoLista, editado.CostoListaPor, editado.CostoListaIncluyeIva, editado.UnidadesPorBulto,
-                    porcentajeIvaGuardado, editado.DescuentoProveedor, editado.ImpuestoInterno),
-                new CalculadorDeCostoNominal.Entradas(
-                    datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
-                    datos.DescuentoProveedor, impuestoInterno));
-            var costoNominal = cambiaElCalculo
-                ? CalcularCostoNominal(
-                    datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
-                    datos.DescuentoProveedor, impuestoInterno)
-                : editado.CostoNominal;
-
-            await ExigirAreaValidaAsync(datos.IdArea, ct);
-            await ExigirCategoriaValidaAsync(datos.IdCategoria, ct);
-            await ExigirMarcaValidaAsync(datos.IdMarca, ct);
-            await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
-            await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
-
-            // Hasta acá todo fue validar (los 5 chequeos de catálogo) y desde acá se decide: ninguna entidad se
-            // muta antes de la última validación, porque un rechazo no puede dejar una mutación rastreada en
-            // el contexto del request — un guardado posterior sobre ese mismo contexto la escribiría por
-            // detrás. Los dieciséis campos compartidos del pedido se comparan con los ACTUALES del artículo,
-            // leídos bajo los locks: leídos antes, la comparación sería sobre un estado que otro escritor
-            // puede haber cambiado. Lo mismo vale para acumula_en_venta, el único campo compartido cuyo nulo en
-            // el pedido significa "conservar el guardado": su valor sale de esa misma lectura, no de otra.
-            var pedido = ValoresCompartidosDe(
-                datos, editado.AcumulaEnVenta, costoListaPor, costoListaIncluyeIva, impuestoInterno, costoNominal);
-            // Con la marca de desglose de costo, la composición del costo es propia del artículo y no cuenta como campo
-            // compartido: una composición nueva que da el mismo costo nominal que la familia se guarda sin pedir alcance.
-            var composicionPropia = bloqueados.PermiteDesglosarCosto;
-            var resolucion = bloqueados.IdFamilia is null
-                ? ResolucionDeAlcanceDeFamilia.SoloElArticulo
-                : ReglaDeFamilias.ResolverEdicionDeMiembro(
-                    modo,
-                    cambiaCamposCompartidos:
-                        ValoresCompartidosDeFamilia.De(editado).CamposDistintos(pedido, composicionPropia).Count > 0);
-
-            if (resolucion == ResolucionDeAlcanceDeFamilia.AlcanceRequerido)
-            {
-                throw await ErrorDeAlcanceRequeridoDeLaEdicionAsync(
-                    conexion, transaccionCruda, bloqueados.IdFamilia!.Value, idTenant, composicionPropia,
-                    editado.CostoNominal, pedido.CostoNominal, ct);
-            }
-
-            // Artículo por importe (sobre el estado resultante, con lo leído bajo los locks): ninguna de estas
-            // validaciones muta nada. Los CHECK de la tabla quedan de respaldo, no de contrato.
-            ReglaDeArticulos.ValidarImporte(pedido.UnidadVenta, pedido.AcumulaEnVenta, datos.TeclaAtajo);
-
-            if (datos.TeclaAtajo is { } teclaPedida && teclaPedida != editado.TeclaAtajo)
-            {
-                await ExigirTeclaAtajoDisponibleAsync(teclaPedida, id, ct);
-            }
-
-            if (resolucion == ResolucionDeAlcanceDeFamilia.TodaLaFamilia && pedido.UnidadVenta != UnidadVenta.Importe)
-            {
-                var conTecla = bloqueados.Miembros.FirstOrDefault(m => m.Id != editado.Id && m.TeclaAtajo is not null);
-
-                if (conTecla is not null)
-                {
-                    throw ErrorDominio.Conflicto(
-                        "familia_miembro_con_tecla_atajo",
-                        $"El artículo {conTecla.CodigoInterno} de la familia tiene la tecla de atajo {conTecla.TeclaAtajo}: " +
-                        "la unidad de venta de la familia no puede dejar de ser por importe mientras tenga una.");
-                }
-            }
-
-            // Desde acá solo se escribe. Un solo "ahora" para todos los artículos que se escriben.
-            var ahora = reloj.Ahora;
-
-            // Task 4.2 (design: Reconciliation triggers): el valor de controla_lote de cada artículo se
-            // captura ANTES de sobrescribirlo —es el único momento en que "antes" y "después" conviven en
-            // memoria— y sale de la lectura bajo el lock: leído de una foto pre-lock, una edición
-            // concurrente que flipeara controla_lote entre esa foto y el commit hacía que esta detección
-            // de transición viera el "antes" equivocado y saltara (o disparara de más) la reconciliación
-            // de lotes. Con una familia pueden ser varios los artículos que cambian.
-            //
-            // Honestidad sobre la cobertura (judgment-day, los dos jueces): esta detección NO tiene test
-            // de carrera propio. Sale de la MISMA lectura única que sí está probada por la carrera de
-            // `activo`, así que el mecanismo está cubierto; lo que no está afirmado por ningún test de
-            // carrera es la consecuencia observable —que la reconciliación de lotes dispare o no—, porque
-            // el andamiaje de lotes vive en ReconciliacionTests y el de carreras en
-            // ArticulosReferenciasVivasTests, sin colocar. Es deuda declarada, no cobertura supuesta.
-            var conCamposCompartidos = resolucion == ResolucionDeAlcanceDeFamilia.TodaLaFamilia
-                ? bloqueados.Miembros
-                : [editado];
-
-            foreach (var objetivo in conCamposCompartidos)
-            {
-                if (!objetivo.ControlaLote && pedido.ControlaLote)
-                {
-                    idsConControlDeLoteActivado.Add(objetivo.Id);
-                }
-
-                // A los demás miembros de una familia con composición propia solo les llegan los once campos que siguen
-                // compartidos; el editado recibe siempre su composición.
-                pedido.AplicarA(objetivo, conservarComposicion: composicionPropia && objetivo.Id != editado.Id);
-                objetivo.UpdatedAt = ahora;
-            }
-
-            // Los campos propios son siempre del artículo editado: los demás miembros no los tocan.
-            editado.Nombre = nombre;
-            editado.Descripcion = descripcion;
-            editado.IdMarca = datos.IdMarca;
-            editado.DisponibleParaTodas = datos.DisponibleParaTodas;
-            editado.Activo = datos.Activo;
-            editado.TeclaAtajo = datos.TeclaAtajo;
-
-            if (resolucion == ResolucionDeAlcanceDeFamilia.SalirDeLaFamilia)
-            {
-                editado.IdFamilia = null;
-            }
-
-            // Reemplaza el subconjunto entero (INSERT/DELETE físico, sin historial que preservar —
-            // ArticuloEmpresa es PK-only, task 1.4): más simple que calcular un delta, y el
-            // volumen esperado por artículo es bajo (subconjunto de empresas de UN tenant).
-            var filasActuales = await db.ArticulosEmpresas.Where(ae => ae.IdArticulo == id).ToListAsync(ct);
-            db.ArticulosEmpresas.RemoveRange(filasActuales);
-
-            if (!datos.DisponibleParaTodas && idsEmpresas is { Count: > 0 })
-            {
-                AgregarFilasDeSubset(id, idTenant, idsEmpresas);
-            }
-
-            await db.SaveChangesAsync(ct);
-            await transaccion.CommitAsync(ct);
-        });
-
-        // Task 4.2 (design: Reconciliation triggers — "articulos.controla_lote flipped false →
-        // true"): alcance = cada artículo que flipeó, todas las PV (ReconciliarAsync ya filtra a las de
-        // empresas con lotes_habilitado efectivo). Un flip a false no reconcilia nada (spec: "the
-        // false → true transition... a flip to false reconciles nothing").
+        // Task 4.2 (design: Reconciliation triggers): el valor de controla_lote de cada artículo se
+        // captura ANTES de sobrescribirlo —es el único momento en que "antes" y "después" conviven en
+        // memoria— y sale de la lectura bajo el lock: leído de una foto pre-lock, una edición
+        // concurrente que flipeara controla_lote entre esa foto y el commit hacía que esta detección
+        // de transición viera el "antes" equivocado y saltara (o disparara de más) la reconciliación
+        // de lotes. Con una familia pueden ser varios los artículos que cambian.
         //
-        // Contrato de fallo parcial (diseño aceptado, sin transacción ambiente entre el commit de
-        // arriba y estas reconciliaciones): el flip de controla_lote ya quedó COMMITEADO antes de
-        // este punto. Si ReconciliarAsync falla a mitad de camino (algunos pares (artículo, PV) ya
-        // reconciliados, otros no), el request devuelve un 500 genérico y el flip queda commiteado
-        // con reconciliación incompleta. No hay rollback del flip ni señal adicional que distinga
-        // "reconciliación completa" de "parcial" — la recuperación es el self-healing por
-        // construcción de ReconciliarParAsync (residuo recomputado desde el estado actual en la
-        // próxima corrida) o un POST manual a /api/stock/lotes/reconciliacion sobre el mismo
-        // alcance. Cuando el flip alcanza a una familia entera hay una reconciliación por miembro, en
-        // orden ascendente de id: si una falla, los miembros que le siguen quedan con el flip commiteado y
-        // sin reconciliar, con la misma recuperación.
+        // Honestidad sobre la cobertura (judgment-day, los dos jueces): esta detección NO tiene test
+        // de carrera propio. Sale de la MISMA lectura única que sí está probada por la carrera de
+        // `activo`, así que el mecanismo está cubierto; lo que no está afirmado por ningún test de
+        // carrera es la consecuencia observable —que la reconciliación de lotes dispare o no—, porque
+        // el andamiaje de lotes vive en ReconciliacionTests y el de carreras en
+        // ArticulosReferenciasVivasTests, sin colocar. Es deuda declarada, no cobertura supuesta.
+        var conCamposCompartidos = decision.Resolucion == ResolucionDeAlcanceDeFamilia.TodaLaFamilia
+            ? decision.Bloqueados.Miembros
+            : [editado];
+
+        foreach (var objetivo in conCamposCompartidos)
+        {
+            if (!objetivo.ControlaLote && pedido.ControlaLote)
+            {
+                idsConControlDeLoteActivado.Add(objetivo.Id);
+            }
+
+            // A los demás miembros de una familia con composición propia solo les llegan los once campos que siguen
+            // compartidos; el editado recibe siempre su composición.
+            pedido.AplicarA(objetivo, conservarComposicion: decision.ComposicionPropia && objetivo.Id != editado.Id);
+            objetivo.UpdatedAt = ahora;
+        }
+
+        // Los campos propios son siempre del artículo editado: los demás miembros no los tocan.
+        editado.Nombre = edicion.Nombre;
+        editado.Descripcion = edicion.Descripcion;
+        editado.IdMarca = datos.IdMarca;
+        editado.DisponibleParaTodas = datos.DisponibleParaTodas;
+        editado.Activo = datos.Activo;
+        editado.TeclaAtajo = datos.TeclaAtajo;
+
+        if (decision.Resolucion == ResolucionDeAlcanceDeFamilia.SalirDeLaFamilia)
+        {
+            editado.IdFamilia = null;
+        }
+
+        // Reemplaza el subconjunto entero (INSERT/DELETE físico, sin historial que preservar —
+        // ArticuloEmpresa es PK-only, task 1.4): más simple que calcular un delta, y el
+        // volumen esperado por artículo es bajo (subconjunto de empresas de UN tenant).
+        var filasActuales = await db.ArticulosEmpresas.Where(ae => ae.IdArticulo == id).ToListAsync(ct);
+        db.ArticulosEmpresas.RemoveRange(filasActuales);
+
+        if (!datos.DisponibleParaTodas && edicion.IdsEmpresas is { Count: > 0 } idsEmpresas)
+        {
+            AgregarFilasDeSubset(id, idTenant, idsEmpresas);
+        }
+
+        return idsConControlDeLoteActivado;
+    }
+
+    /// <summary>
+    /// Task 4.2 (design: Reconciliation triggers — "articulos.controla_lote flipped false → true"): alcance = cada
+    /// artículo que flipeó, todas las PV (ReconciliarAsync ya filtra a las de empresas con lotes_habilitado efectivo). Un
+    /// flip a false no reconcilia nada (spec: "the false → true transition... a flip to false reconciles nothing").
+    ///
+    /// <para>Contrato de fallo parcial (diseño aceptado, sin transacción ambiente entre el commit de la edición y estas
+    /// reconciliaciones): el flip de controla_lote ya quedó COMMITEADO antes de este punto. Si ReconciliarAsync falla a
+    /// mitad de camino (algunos pares (artículo, PV) ya reconciliados, otros no), el request devuelve un 500 genérico y el
+    /// flip queda commiteado con reconciliación incompleta. No hay rollback del flip ni señal adicional que distinga
+    /// "reconciliación completa" de "parcial" — la recuperación es el self-healing por construcción de
+    /// ReconciliarParAsync (residuo recomputado desde el estado actual en la próxima corrida) o un POST manual a
+    /// /api/stock/lotes/reconciliacion sobre el mismo alcance. Cuando el flip alcanza a una familia entera hay una
+    /// reconciliación por miembro, en orden ascendente de id: si una falla, los miembros que le siguen quedan con el flip
+    /// commiteado y sin reconciliar, con la misma recuperación.</para>
+    /// </summary>
+    private async Task ReconciliarLotesActivadosAsync(IReadOnlyList<int> idsConControlDeLoteActivado, CancellationToken ct)
+    {
         foreach (var idConControlDeLote in idsConControlDeLoteActivado)
         {
             await servicioDeLotes.ReconciliarAsync(idConControlDeLote, idPuntoVenta: null, ct);
         }
-
-        return Proyectar(articulo!, datos.DisponibleParaTodas ? Array.Empty<int>() : (IReadOnlyList<int>?)idsEmpresas ?? Array.Empty<int>())
-            with { TieneImagen = await db.ImagenesArticulo.AnyAsync(i => i.IdArticulo == id, ct) };
     }
 
     /// <summary>Los artículos que una edición tiene bloqueados y leídos: el editado, todos los que ese
@@ -1140,23 +1267,43 @@ public class ServicioDeArticulos(
     {
         var articulo = await BuscarAsync(idArticulo, ct);
 
-        var codigo = NormalizarRequerido(datos.Codigo, "codigo", 50);
+        var codigo = NormalizarCodigoBarra(datos.Codigo);
 
+        var codigoBarra = await AgregarCodigoBarraEnElContextoAsync(articulo.Id, codigo, reloj.Ahora, ct);
+        await db.SaveChangesAsync(ct);
+
+        return new CodigoBarraListado(codigoBarra.Id, codigoBarra.IdArticulo, codigoBarra.Codigo, codigoBarra.Activo);
+    }
+
+    private static string NormalizarCodigoBarra(string? codigo) => NormalizarRequerido(codigo, "codigo", 50);
+
+    /// <summary>El alta de un código de barras sin guardar: el pre-chequeo de duplicado y la fila nueva, agregada al
+    /// contexto. La usan <see cref="AgregarCodigoBarraAsync"/> y el guardado completo del artículo, que la guarda dentro de
+    /// su transacción.</summary>
+    private async Task<CodigoBarra> AgregarCodigoBarraEnElContextoAsync(
+        int idArticulo, string codigo, DateTimeOffset ahora, CancellationToken ct)
+    {
         await ExigirCodigoBarraDisponibleAsync(codigo, ct);
 
-        var ahora = reloj.Ahora;
         var codigoBarra = new CodigoBarra
         {
-            IdArticulo = articulo.Id,
+            IdArticulo = idArticulo,
             Codigo = codigo,
             CreatedAt = ahora,
             UpdatedAt = ahora
         };
 
         db.CodigosBarra.Add(codigoBarra);
-        await db.SaveChangesAsync(ct);
 
-        return new CodigoBarraListado(codigoBarra.Id, codigoBarra.IdArticulo, codigoBarra.Codigo, codigoBarra.Activo);
+        return codigoBarra;
+    }
+
+    /// <summary>La baja lógica de un código de barras (o de proveedor) rastreado: escribe <c>deleted_at</c>, nunca borra
+    /// la fila.</summary>
+    private static void DarDeBaja(EntidadTenant codigo, DateTimeOffset ahora)
+    {
+        codigo.DeletedAt = ahora;
+        codigo.UpdatedAt = ahora;
     }
 
     /// <summary>Lista los códigos de barra activos del artículo (spec: Barcode Add/Remove
@@ -1190,9 +1337,7 @@ public class ServicioDeArticulos(
             ?? throw ErrorDominio.NoEncontrado(
                 $"No existe el código de barras {idCodigoBarra} del artículo {idArticulo}.");
 
-        var ahora = reloj.Ahora;
-        codigoBarra.DeletedAt = ahora;
-        codigoBarra.UpdatedAt = ahora;
+        DarDeBaja(codigoBarra, reloj.Ahora);
 
         await db.SaveChangesAsync(ct);
     }
@@ -1224,34 +1369,81 @@ public class ServicioDeArticulos(
                 throw ErrorDominio.NoEncontrado($"No existe el artículo {idArticulo}.");
             }
 
-            if (!await guarda.BloquearSiEstaVivaAsync<Proveedor>(datos.IdProveedor, ct))
-            {
-                throw ErrorDominio.NoEncontrado($"No existe el proveedor {datos.IdProveedor}.");
-            }
+            await BloquearProveedorDelCodigoAsync(datos.IdProveedor, ct);
 
-            var existente = await db.CodigosProveedor
-                .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.IdProveedor == datos.IdProveedor && c.Codigo == codigo, ct);
-
-            if (existente is not null)
-            {
-                if (existente.IdArticulo != idArticulo)
-                {
-                    throw ErrorDominio.Conflicto(
-                        "codigo_proveedor_duplicado",
-                        $"El código {codigo} ya está asignado a otro artículo para el proveedor {datos.IdProveedor}.");
-                }
-
-                return new ResultadoDeCodigoProveedor(Proyectar(existente), Creado: false);
-            }
-
-            var nuevo = NuevoCodigoProveedor(idArticulo, datos.IdProveedor, codigo);
-            db.CodigosProveedor.Add(nuevo);
+            var (fila, creado) = await AgregarCodigoProveedorEnLaTransaccionAsync(
+                idArticulo, datos.IdProveedor, codigo, reloj.Ahora, ct);
             await db.SaveChangesAsync(ct);
             await transaccion.CommitAsync(ct);
 
-            return new ResultadoDeCodigoProveedor(Proyectar(nuevo), Creado: true);
+            return new ResultadoDeCodigoProveedor(Proyectar(fila), creado);
         });
+    }
+
+    /// <summary>El proveedor de un código, bloqueado vivo (<c>FOR KEY SHARE</c>) hasta el commit: 404 si no existe, es de
+    /// otro tenant o está dado de baja.</summary>
+    private async Task BloquearProveedorDelCodigoAsync(int idProveedor, CancellationToken ct)
+    {
+        if (!await guarda.BloquearSiEstaVivaAsync<Proveedor>(idProveedor, ct))
+        {
+            throw ErrorDominio.NoEncontrado($"No existe el proveedor {idProveedor}.");
+        }
+    }
+
+    /// <summary>La asociación de un código de proveedor sin guardar, con el proveedor ya bloqueado vivo por el llamador:
+    /// si el par (proveedor, código) ya está vivo en el mismo artículo no agrega nada (<c>creado: false</c>); en otro
+    /// artículo es <c>409 codigo_proveedor_duplicado</c>. La usan <see cref="AgregarCodigoProveedorAsync"/>, el alta y el
+    /// guardado completo del artículo, dentro de su transacción.</summary>
+    private async Task<(CodigoProveedor Fila, bool Creado)> AgregarCodigoProveedorEnLaTransaccionAsync(
+        int idArticulo, int idProveedor, string codigo, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var existente = await db.CodigosProveedor
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.IdProveedor == idProveedor && c.Codigo == codigo, ct);
+
+        if (existente is not null)
+        {
+            if (existente.IdArticulo != idArticulo)
+            {
+                throw ErrorDominio.Conflicto(
+                    "codigo_proveedor_duplicado",
+                    $"El código {codigo} ya está asignado a otro artículo para el proveedor {idProveedor}.");
+            }
+
+            return (existente, false);
+        }
+
+        var nuevo = new CodigoProveedor
+        {
+            IdArticulo = idArticulo,
+            IdProveedor = idProveedor,
+            Codigo = codigo,
+            CreatedAt = ahora,
+            UpdatedAt = ahora
+        };
+
+        db.CodigosProveedor.Add(nuevo);
+
+        return (nuevo, true);
+    }
+
+    /// <summary>El cambio del código de una fila rastreada, sin guardar. El pre-chequeo excluye la propia fila, así que
+    /// repetir el valor o cambiar solo mayúsculas/minúsculas es válido; es solo UX, el contrato real es
+    /// <c>ux_codigos_proveedor_proveedor_codigo</c> (23505 → 409 en <c>ManejadorDeErrores</c>).</summary>
+    private async Task CambiarCodigoProveedorAsync(
+        CodigoProveedor codigoProveedor, string codigo, DateTimeOffset ahora, CancellationToken ct)
+    {
+        if (await db.CodigosProveedor.AnyAsync(
+                c => c.IdProveedor == codigoProveedor.IdProveedor && c.Codigo == codigo
+                    && c.Id != codigoProveedor.Id, ct))
+        {
+            throw ErrorDominio.Conflicto(
+                "codigo_proveedor_duplicado",
+                $"El código {codigo} ya está asignado a otro artículo para el proveedor {codigoProveedor.IdProveedor}.");
+        }
+
+        codigoProveedor.Codigo = codigo;
+        codigoProveedor.UpdatedAt = ahora;
     }
 
     /// <summary>Lista los códigos de proveedor vivos del artículo, por id. El filtro global de baja
@@ -1286,17 +1478,7 @@ public class ServicioDeArticulos(
 
             var codigo = ReglaDeCodigoProveedor.NormalizarRequerido(datos.Codigo, "codigo");
 
-            if (await db.CodigosProveedor.AnyAsync(
-                    c => c.IdProveedor == codigoProveedor.IdProveedor && c.Codigo == codigo
-                        && c.Id != idCodigoProveedor, ct))
-            {
-                throw ErrorDominio.Conflicto(
-                    "codigo_proveedor_duplicado",
-                    $"El código {codigo} ya está asignado a otro artículo para el proveedor {codigoProveedor.IdProveedor}.");
-            }
-
-            codigoProveedor.Codigo = codigo;
-            codigoProveedor.UpdatedAt = reloj.Ahora;
+            await CambiarCodigoProveedorAsync(codigoProveedor, codigo, reloj.Ahora, ct);
 
             await db.SaveChangesAsync(ct);
             await transaccion.CommitAsync(ct);
@@ -1317,9 +1499,7 @@ public class ServicioDeArticulos(
 
             var codigoProveedor = await BloquearYBuscarCodigoProveedorAsync(idArticulo, idCodigoProveedor, ct);
 
-            var ahora = reloj.Ahora;
-            codigoProveedor.DeletedAt = ahora;
-            codigoProveedor.UpdatedAt = ahora;
+            DarDeBaja(codigoProveedor, reloj.Ahora);
 
             await db.SaveChangesAsync(ct);
             await transaccion.CommitAsync(ct);
@@ -1395,9 +1575,20 @@ public class ServicioDeArticulos(
             : null;
 
         var costoBase = await CalcularCostoBaseAsync(articulo, ct);
-        var precioSugerido = SugeridorDePrecio.Sugerir(costoBase, margenGrupo, margenProveedor, multiploDeRedondeo);
+        var detalle = SugeridorDePrecio.Detallar(costoBase, margenGrupo, margenProveedor, multiploDeRedondeo);
+        var margen = SugeridorDePrecio.ResolverMargen(margenGrupo, margenProveedor);
 
-        return new SugerenciaDePrecio(precioSugerido);
+        return new SugerenciaDePrecio(
+            detalle?.PrecioSugerido,
+            detalle?.PrecioExacto,
+            margen?.Porcentaje,
+            margen?.Origen switch
+            {
+                OrigenDelMargen.Grupo => "grupo",
+                OrigenDelMargen.Proveedor => "proveedor",
+                _ => null,
+            },
+            multiploDeRedondeo);
     }
 
     /// <summary><c>costo_nominal</c> guardado o, si el artículo no lo tiene, el costo normalizado del costo de
@@ -1742,31 +1933,6 @@ public class ServicioDeArticulos(
         {
             throw ErrorDominio.Conflicto("codigo_barra_duplicado", $"Ya existe el código de barras {codigo} en este tenant.");
         }
-    }
-
-    /// <summary>Pre-chequeo best-effort del alta de artículo (db-error-backstops): el backstop real
-    /// es <c>ux_codigos_proveedor_proveedor_codigo</c>.</summary>
-    private async Task ExigirCodigoProveedorDisponibleAsync(int idProveedor, string codigo, CancellationToken ct)
-    {
-        if (await db.CodigosProveedor.AnyAsync(c => c.IdProveedor == idProveedor && c.Codigo == codigo, ct))
-        {
-            throw ErrorDominio.Conflicto(
-                "codigo_proveedor_duplicado",
-                $"El código {codigo} ya está asignado a otro artículo para el proveedor {idProveedor}.");
-        }
-    }
-
-    private CodigoProveedor NuevoCodigoProveedor(int idArticulo, int idProveedor, string codigo)
-    {
-        var ahora = reloj.Ahora;
-        return new CodigoProveedor
-        {
-            IdArticulo = idArticulo,
-            IdProveedor = idProveedor,
-            Codigo = codigo,
-            CreatedAt = ahora,
-            UpdatedAt = ahora
-        };
     }
 
     private static CodigoProveedorListado Proyectar(CodigoProveedor c) =>

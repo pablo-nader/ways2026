@@ -4,7 +4,9 @@ using Ways.Application.Tests.Infraestructura;
 namespace Ways.Application.Tests.Articulos;
 
 /// <summary>
-/// El orden de las llamadas de <c>ServicioDeArticulos.CrearAsync</c> cuando el pedido trae <c>NombreFamiliaNueva</c>, como
+/// El orden de las llamadas del alta de <c>ServicioDeArticulos</c> —<c>PrepararAltaAsync</c>, <c>CrearAsync</c>,
+/// <c>BloquearYValidarAltaAsync</c> e <c>InsertarAltaAsync</c>, que el guardado completo comparte— cuando el pedido trae
+/// <c>NombreFamiliaNueva</c>, como
 /// aserción sobre el TEXTO FUENTE (mismo criterio que <c>ServicioDeAgrupacionDeFamiliasPosicionDeLocksTests</c>: los locks
 /// son SQL crudo y un interceptor de EF no los ve). La red real, que mira <c>pg_locks</c>, está en
 /// <c>ArticulosAltaConFamiliaNuevaTests</c>; esta fija lo que desde afuera no se ve: que el nombre se valide y se
@@ -19,7 +21,7 @@ public class ServicioDeArticulosAltaConFamiliaNuevaPosicionTests
             File.ReadAllText(Path.Combine(
                 RaizDelRepositorio.Resolver(), "src", "Ways.Application", "Articulos", "ServicioDeArticulos.cs")),
             @"//[^\r\n]*", string.Empty);
-        var inicio = fuente.IndexOf("public async Task<ArticuloListado> CrearAsync(", StringComparison.Ordinal);
+        var inicio = fuente.IndexOf("private async Task<AltaPreparada> PrepararAltaAsync(", StringComparison.Ordinal);
         Assert.True(inicio >= 0);
         var fin = fuente.IndexOf("public async Task<ArticuloListado> ActualizarAsync(", inicio, StringComparison.Ordinal);
         Assert.True(fin > inicio);

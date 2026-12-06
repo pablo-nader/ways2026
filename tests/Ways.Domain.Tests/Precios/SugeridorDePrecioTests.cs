@@ -69,30 +69,39 @@ public class SugeridorDePrecioTests
     }
 
     [Fact]
-    public void RedondeaAlMultiploMasCercano()
+    public void SubeAlMultiploSiguiente()
     {
-        // 2000 * 1.448 = 2896 -> el múltiplo de 100 más cercano es 2900.
+        // 2000 * 1.4005 = 2801 -> con múltiplo 100 sube a 2900, nunca baja a 2800.
         var sugerido = SugeridorDePrecio.Sugerir(
-            costoBase: 2000m, margenGrupo: 44.8m, margenProveedor: null, multiploDeRedondeo: 100m);
+            costoBase: 2000m, margenGrupo: 40.05m, margenProveedor: null, multiploDeRedondeo: 100m);
 
         Assert.Equal(2900m, sugerido);
     }
 
     [Fact]
-    public void ElEmpateDelMultiploSeRedondeaLejosDeCero()
+    public void UnPrecioQueYaEsMultiploNoSube()
     {
         var sugerido = SugeridorDePrecio.Sugerir(
-            costoBase: 2950m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
+            costoBase: 2900m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
 
-        // 2950 está a medio múltiplo de 2900 y de 3000: gana 3000 (con banker's sería 2900).
+        Assert.Equal(2900m, sugerido);
+    }
+
+    [Fact]
+    public void UnCentavoPorEncimaDelMultiploSubeAlSiguiente()
+    {
+        var sugerido = SugeridorDePrecio.Sugerir(
+            costoBase: 2900.01m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
+
         Assert.Equal(3000m, sugerido);
     }
 
     [Fact]
-    public void UnCentavoPorDebajoDelEmpateBajaAlMultiploInferior()
+    public void UnResiduoMenorAMedioCentavoNoSubeElMultiplo()
     {
+        // 2900.004 se redondea a 2900.00 antes de subir al múltiplo: no salta a 3000 por un resto invisible.
         var sugerido = SugeridorDePrecio.Sugerir(
-            costoBase: 2949.99m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
+            costoBase: 2900.004m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
 
         Assert.Equal(2900m, sugerido);
     }
@@ -100,17 +109,17 @@ public class SugeridorDePrecioTests
     [Fact]
     public void ElRedondeoSeAplicaAlPrecioConElMargenYNoAlCosto()
     {
-        // 1000 * 1.5 = 1500 -> con múltiplo 1000 el empate (1.5) sube a 2000; el costo solo ya daría 1000.
+        // 1000 * 1.1 = 1100 -> con múltiplo 1000 sube a 2000; el costo solo quedaría en 1000.
         var sugerido = SugeridorDePrecio.Sugerir(
-            costoBase: 1000m, margenGrupo: 50m, margenProveedor: null, multiploDeRedondeo: 1000m);
+            costoBase: 1000m, margenGrupo: 10m, margenProveedor: null, multiploDeRedondeo: 1000m);
 
         Assert.Equal(2000m, sugerido);
     }
 
     [Theory]
     [InlineData(2896, 50, 2900)]
-    [InlineData(2874, 50, 2850)]
-    [InlineData(2875, 50, 2900)]
+    [InlineData(2851, 50, 2900)]
+    [InlineData(2850, 50, 2850)]
     public void AdmiteUnMultiploDistintoDeCien(decimal costoBase, decimal multiplo, decimal esperado)
     {
         var sugerido = SugeridorDePrecio.Sugerir(
@@ -121,8 +130,8 @@ public class SugeridorDePrecioTests
 
     [Theory]
     [InlineData(10.3, 10.5)]
-    [InlineData(10.2, 10.0)]
-    [InlineData(10.25, 10.5)]
+    [InlineData(10.01, 10.5)]
+    [InlineData(10.0, 10.0)]
     public void AdmiteUnMultiploFraccionario(decimal costoBase, decimal esperado)
     {
         var sugerido = SugeridorDePrecio.Sugerir(
@@ -132,21 +141,41 @@ public class SugeridorDePrecioTests
     }
 
     [Fact]
-    public void UnPrecioPorDebajoDeLaMitadDelMultiploNoSeSugiereEnCero()
+    public void UnPrecioMenorQueElMultiploSubeAlPrimerMultiplo()
     {
-        // 40 está más cerca de 0 que de 100: se conserva el redondeo a 2 decimales.
         var sugerido = SugeridorDePrecio.Sugerir(
             costoBase: 33.333m, margenGrupo: 20m, margenProveedor: null, multiploDeRedondeo: 100m);
 
-        Assert.Equal(40m, sugerido);
+        Assert.Equal(100m, sugerido);
     }
 
     [Fact]
-    public void ElLimiteInferiorDelMultiploYaSeRedondeaAlMultiplo()
+    public void UnPrecioCeroNoSubeAlMultiplo()
     {
         var sugerido = SugeridorDePrecio.Sugerir(
-            costoBase: 50m, margenGrupo: 0m, margenProveedor: null, multiploDeRedondeo: 100m);
+            costoBase: 0m, margenGrupo: 30m, margenProveedor: null, multiploDeRedondeo: 100m);
 
-        Assert.Equal(100m, sugerido);
+        Assert.Equal(0m, sugerido);
+    }
+
+    [Fact]
+    public void ElDetalleInformaPrecioExactoMargenOrigenYMultiplo()
+    {
+        var detalle = SugeridorDePrecio.Detallar(
+            costoBase: 2000m, margenGrupo: null, margenProveedor: 40.05m, multiploDeRedondeo: 100m);
+
+        Assert.NotNull(detalle);
+        Assert.Equal(2801m, detalle.PrecioExacto);
+        Assert.Equal(2900m, detalle.PrecioSugerido);
+        Assert.Equal(new MargenResuelto(40.05m, OrigenDelMargen.Proveedor), detalle.Margen);
+        Assert.Equal(100m, detalle.MultiploDeRedondeo);
+    }
+
+    [Fact]
+    public void ElMargenResueltoPrefiereElGrupo()
+    {
+        Assert.Equal(new MargenResuelto(30m, OrigenDelMargen.Grupo), SugeridorDePrecio.ResolverMargen(30m, 20m));
+        Assert.Equal(new MargenResuelto(20m, OrigenDelMargen.Proveedor), SugeridorDePrecio.ResolverMargen(null, 20m));
+        Assert.Null(SugeridorDePrecio.ResolverMargen(null, null));
     }
 }

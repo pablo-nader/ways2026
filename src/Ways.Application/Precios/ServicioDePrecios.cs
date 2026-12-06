@@ -543,6 +543,176 @@ public class ServicioDePrecios(
         }
     }
 
+    /// <summary>
+    /// Las validaciones de los precios del guardado de un artículo que no necesitan transacción: cada lista aparece una sola
+    /// vez entre <paramref name="escrituras"/> y <paramref name="listasACancelar"/> (<c>400 lista_de_precio_repetida</c>), existe
+    /// y es fija (<c>400 referencia_invalida</c>, <c>400 lista_no_es_fija</c>), el precio entra en la columna
+    /// (<c>400 precio_invalido</c>) y una fecha de inicio no está en el pasado (<c>400 vigente_desde_en_el_pasado</c>, con la
+    /// misma tolerancia que <see cref="ProgramarPrecioAsync"/>).
+    /// </summary>
+    internal async Task ValidarPreciosDelGuardadoAsync(
+        IReadOnlyList<EscrituraDePrecioDeLista> escrituras, IReadOnlyList<int> listasACancelar, CancellationToken ct)
+    {
+        var listas = escrituras.Select(e => e.IdListaPrecio).Concat(listasACancelar).ToList();
+
+        if (listas.Distinct().Count() != listas.Count)
+        {
+            throw new ErrorDominio(
+                "lista_de_precio_repetida",
+                "Cada lista de precios puede aparecer una sola vez entre los precios y los programados a cancelar.",
+                400);
+        }
+
+        foreach (var escritura in escrituras)
+        {
+            await BuscarListaFijaAsync(escritura.IdListaPrecio, ct);
+            ExigirPrecioValido(escritura.Precio);
+
+            if (escritura.VigenteDesde is { } vigenteDesde)
+            {
+                ExigirVigenteDesdeFuturo(vigenteDesde);
+            }
+        }
+
+        foreach (var idLista in listasACancelar)
+        {
+            await BuscarListaFijaAsync(idLista, ct);
+        }
+    }
+
+    /// <summary>
+    /// FASE 1 de los precios del guardado de un artículo, solo lecturas: planifica cada escritura sobre cada artículo de
+    /// <paramref name="idsObjetivo"/> con la MISMA planificación que <see cref="AbrirNuevoPrecioAsync"/>
+    /// (<see cref="PlanificarPrecioDeUnArticuloAsync"/>; sin <c>VigenteDesde</c>, el precio rige desde <paramref name="ahora"/>)
+    /// y, por cada lista a cancelar, la fila pendiente de cada objetivo y su predecesor. Una lista a cancelar sin ningún
+    /// pendiente en los objetivos es <c>409 precio_programado_inexistente</c>; un objetivo sin pendiente en esa lista no tiene
+    /// nada que cancelar y se saltea.
+    ///
+    /// <para>Corre dentro de la transacción del llamador, que ya tiene el lock de membresía, las filas de los objetivos
+    /// bloqueadas y los locks de los pares (<see cref="TomarLocksDeParesAsync"/>), y pasa su "ahora", leído después de
+    /// todos ellos. No escribe nada: un rechazo de cualquier par corta antes de que se escriba ninguno.</para>
+    /// </summary>
+    internal async Task<PlanDePreciosDelGuardado> PlanificarPreciosDelGuardadoAsync(
+        IReadOnlyList<int> idsObjetivo, IReadOnlyList<EscrituraDePrecioDeLista> escrituras,
+        IReadOnlyList<int> listasACancelar, int idTenant, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var esDeFamilia = idsObjetivo.Count > 1;
+        var planesDeEscritura = new List<(EscrituraDePrecioDeLista, IReadOnlyList<PlanDeUnArticulo>)>(escrituras.Count);
+
+        foreach (var escritura in escrituras)
+        {
+            var planes = new List<PlanDeUnArticulo>(idsObjetivo.Count);
+
+            foreach (var idObjetivo in idsObjetivo)
+            {
+                planes.Add(await PlanificarPrecioDeUnArticuloAsync(
+                    idObjetivo, escritura.IdListaPrecio, escritura.VigenteDesde ?? ahora, ahora,
+                    escritura.ConfirmarReemplazo, idTenant, esDeFamilia, ct));
+            }
+
+            planesDeEscritura.Add((escritura, planes));
+        }
+
+        var planesDeCancelacion = new List<(int, IReadOnlyList<PlanDeUnArticulo>)>(listasACancelar.Count);
+
+        foreach (var idLista in listasACancelar)
+        {
+            var planes = new List<PlanDeUnArticulo>(idsObjetivo.Count);
+
+            foreach (var idObjetivo in idsObjetivo)
+            {
+                if (await BuscarFilaAbiertaAsync(idObjetivo, idLista, idTenant, ct) is { } fila && fila.VigenteDesde > ahora)
+                {
+                    var predecesor = await BuscarPredecesorAsync(idObjetivo, idLista, idTenant, fila.Id, fila.VigenteDesde, ct);
+                    planes.Add(new PlanDeUnArticulo(idObjetivo, fila, EsPendiente: true, predecesor));
+                }
+            }
+
+            if (planes.Count == 0)
+            {
+                throw ErrorDominio.Conflicto(
+                    "precio_programado_inexistente", $"No hay un precio programado que cancelar en la lista {idLista}.");
+            }
+
+            planesDeCancelacion.Add((idLista, planes));
+        }
+
+        return new PlanDePreciosDelGuardado(planesDeEscritura, planesDeCancelacion);
+    }
+
+    /// <summary>
+    /// FASE 2 de los precios del guardado de un artículo: escribe lo que <see cref="PlanificarPreciosDelGuardadoAsync"/>
+    /// planificó, sin volver a leer. Una escritura cierra y encola como <see cref="AbrirNuevoPrecioAsync"/>
+    /// (<see cref="CerrarFilasDelPlanAsync"/> y <see cref="EncolarPrecioNuevo"/>). Cancelar un programado lo cierra en su
+    /// propio inicio (ventana vacía, igual que su reemplazo) y reabre su predecesor, que vuelve a ser el vigente: ninguna
+    /// fila cambia de importe ni de inicio, y el cambio queda en la auditoría <c>precio.cambio</c>. No guarda ni confirma:
+    /// las filas nuevas y su auditoría van en el <c>SaveChangesAsync</c> del llamador.
+    /// </summary>
+    internal async Task EscribirPreciosDelGuardadoAsync(
+        PlanDePreciosDelGuardado plan, int idTenant, DateTimeOffset ahora, CancellationToken ct)
+    {
+        foreach (var (escritura, planes) in plan.Escrituras)
+        {
+            foreach (var planDeUnArticulo in planes)
+            {
+                await CerrarFilasDelPlanAsync(planDeUnArticulo, escritura.VigenteDesde ?? ahora, ahora, ct);
+            }
+        }
+
+        foreach (var (idLista, planes) in plan.Cancelaciones)
+        {
+            foreach (var planDeUnArticulo in planes)
+            {
+                var pendiente = planDeUnArticulo.FilaAbierta!.Value;
+
+                await CerrarFilaAsync(pendiente.Id, pendiente.VigenteDesde, ahora, ct);
+
+                if (planDeUnArticulo.Predecesor is { } predecesor)
+                {
+                    await ReabrirFilaAsync(predecesor.Id, ahora, ct);
+                }
+
+                RegistrarCancelacionDeProgramado(
+                    planDeUnArticulo.IdArticulo, idLista, pendiente, planDeUnArticulo.Predecesor, idTenant);
+            }
+        }
+
+        foreach (var (escritura, planes) in plan.Escrituras)
+        {
+            foreach (var planDeUnArticulo in planes)
+            {
+                EncolarPrecioNuevo(
+                    planDeUnArticulo, escritura.IdListaPrecio, escritura.Precio, escritura.VigenteDesde ?? ahora, ahora,
+                    idTenant);
+            }
+        }
+    }
+
+    /// <summary>La auditoría <c>precio.cambio</c> de la cancelación de un programado: el valor anterior es el programado y
+    /// el nuevo, el predecesor que vuelve a regir (importe y fecha <c>null</c> si el programado era el primer precio del
+    /// par), con la marca <c>programado_cancelado</c>.</summary>
+    private void RegistrarCancelacionDeProgramado(
+        int idArticulo, int idListaPrecio, FilaVigente pendiente, FilaVigente? predecesor, int idTenant)
+    {
+        var anterior = new Dictionary<string, object?>
+        {
+            ["id_lista_precio"] = idListaPrecio,
+            ["monto"] = pendiente.Monto,
+            ["vigente_desde"] = pendiente.VigenteDesde
+        };
+
+        var nuevo = new Dictionary<string, object?>
+        {
+            ["id_lista_precio"] = idListaPrecio,
+            ["monto"] = predecesor?.Monto,
+            ["vigente_desde"] = predecesor?.VigenteDesde,
+            ["programado_cancelado"] = true
+        };
+
+        Auditoria.Registrar(new RegistroDeAuditoria(
+            idTenant, idPuntoVenta: null, AccionAuditada.PrecioCambio, idArticulo, anterior, nuevo));
+    }
+
     /// <summary>Lock de membresía de familias del tenant (<see cref="LockDeMembresiaDeFamilias"/>),
     /// PRIMERA sentencia de la transacción: exclusivo solo cuando el modo puede cambiar la pertenencia
     /// (<see cref="ReglaDeFamilias.RequiereLockExclusivo"/>), compartido en los demás. La elección es
@@ -1274,7 +1444,7 @@ public class ServicioDePrecios(
         await using var comando = conexion.CreateCommand();
         comando.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
         comando.CommandText =
-            "SELECT id_precio, vigente_desde FROM precios " +
+            "SELECT id_precio, vigente_desde, precio FROM precios " +
             "WHERE id_articulo = $1 AND id_lista_precio = $2 AND id_tenant = $3 " +
             "AND vigente_hasta = $4 AND id_precio != $5 AND deleted_at IS NULL " +
             "AND vigente_desde <> vigente_hasta " +
@@ -1293,9 +1463,8 @@ public class ServicioDePrecios(
             return null;
         }
 
-        // El predecesor solo se usa para re-cerrar su ventana (CerrarFilaAsync) — nunca alimenta
-        // un payload de auditoría, así que Monto no se proyecta acá (task 2.2, design call site 1).
-        return new FilaVigente(lector.GetInt32(0), lector.GetFieldValue<DateTimeOffset>(1), Monto: 0m);
+        // El importe del predecesor solo lo usa la auditoría de la cancelación de un programado.
+        return new FilaVigente(lector.GetInt32(0), lector.GetFieldValue<DateTimeOffset>(1), lector.GetDecimal(2));
     }
 
     private async Task CerrarFilaAsync(int idPrecio, DateTimeOffset vigenteHasta, DateTimeOffset ahora, CancellationToken ct)
@@ -1307,6 +1476,22 @@ public class ServicioDePrecios(
         comando.CommandText = "UPDATE precios SET vigente_hasta = $1, updated_at = $2 WHERE id_precio = $3";
 
         ParametrosDeComando.Agregar(comando, vigenteHasta);
+        ParametrosDeComando.Agregar(comando, ahora);
+        ParametrosDeComando.Agregar(comando, idPrecio);
+
+        await comando.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>El predecesor de un programado cancelado vuelve a ser la fila abierta del par. Corre después de cerrar el
+    /// programado, así que el par nunca tiene dos filas abiertas (<c>ux_precios_vigente</c>).</summary>
+    private async Task ReabrirFilaAsync(int idPrecio, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var conexion = await ObtenerConexionAbiertaAsync(ct);
+
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        comando.CommandText = "UPDATE precios SET vigente_hasta = NULL, updated_at = $1 WHERE id_precio = $2";
+
         ParametrosDeComando.Agregar(comando, ahora);
         ParametrosDeComando.Agregar(comando, idPrecio);
 
@@ -1325,15 +1510,26 @@ public class ServicioDePrecios(
         return conexion;
     }
 
-    /// <summary><c>Monto</c> es el before-image de <c>precio.cambio</c> (task 2.2) — solo
-    /// significativo cuando la fila viene de <see cref="BuscarFilaAbiertaAsync"/>; el predecesor
-    /// (<see cref="BuscarPredecesorAsync"/>) nunca lo lee.</summary>
+    /// <summary><c>Monto</c> es el before-image de <c>precio.cambio</c> (task 2.2): el de la fila abierta
+    /// (<see cref="BuscarFilaAbiertaAsync"/>) y, en la cancelación de un programado, el del predecesor
+    /// (<see cref="BuscarPredecesorAsync"/>).</summary>
     internal readonly record struct FilaVigente(int Id, DateTimeOffset VigenteDesde, decimal Monto);
 
     /// <summary>Lo que resolvió la lectura de pertenencia bajo el lock de membresía: los artículos que
     /// hay que escribir, ascendentes por <c>id_articulo</c>, y —solo en "solo este"— la familia de la
     /// que sale el artículo pedido.</summary>
     private readonly record struct ObjetivosDeLaEscritura(IReadOnlyList<int> Ids, int? IdFamiliaDeLaQueSale);
+
+    /// <summary>Un precio del guardado de un artículo en una lista fija: <see cref="VigenteDesde"/> <c>null</c> rige
+    /// desde el "ahora" del guardado y una fecha futura lo programa.</summary>
+    internal sealed record EscrituraDePrecioDeLista(
+        int IdListaPrecio, decimal Precio, DateTimeOffset? VigenteDesde, bool ConfirmarReemplazo);
+
+    /// <summary>Lo que la fase 1 del guardado planificó: por cada escritura y por cada lista a cancelar, el plan de cada
+    /// objetivo (en la cancelación, solo los que tienen un programado).</summary>
+    internal sealed record PlanDePreciosDelGuardado(
+        IReadOnlyList<(EscrituraDePrecioDeLista Escritura, IReadOnlyList<PlanDeUnArticulo> Planes)> Escrituras,
+        IReadOnlyList<(int IdListaPrecio, IReadOnlyList<PlanDeUnArticulo> Planes)> Cancelaciones);
 
     /// <summary>Lo que la fase 1 leyó y validó de UN objetivo y la fase 2 necesita para escribirlo: la
     /// fila abierta (<c>null</c> si el par todavía no tiene precio), si era pendiente y, entonces, su
