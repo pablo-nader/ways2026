@@ -6,6 +6,7 @@ import { ShellPos } from './ShellPos'
 import { ErrorApi } from '../api/cliente'
 import { establecerTokenDeSesionBearer, tokenDeSesionBearerActual } from '../api/entornoTauri'
 import { ROL } from '../api/tipos'
+import { CLAVE_DE_TEMA } from '../tema/tema'
 import { cierreDeTurno, facturaDeVenta, notaDeCreditoDeVenta, pulsoDeCajon, ticketDePagoACuenta, ticketDeVenta } from '../impresion/plantillas'
 import type {
   ArticuloEscaneado,
@@ -56,6 +57,16 @@ vi.mock('../api/cliente', () => ({
       super('No se pudo contactar al servidor. Revisá tu conexión.')
       this.causa = causa
     }
+  },
+}))
+
+const obtenerPerfilMock = vi.fn()
+const actualizarPerfilMock = vi.fn()
+vi.mock('../api/perfil', () => ({
+  clienteDePerfil: {
+    obtener: () => obtenerPerfilMock(),
+    actualizar: (datos: unknown) => actualizarPerfilMock(datos),
+    cambiarPassword: vi.fn(),
   },
 }))
 
@@ -345,6 +356,16 @@ async function elegirDeMenu(menu: string, item: string) {
   await userEvent.click(within(lista).getByText(item))
 }
 
+async function abrirMenuDeUsuario(): Promise<HTMLElement> {
+  await userEvent.click(await screen.findByRole('button', { name: 'Menú de jperez' }))
+  return screen.getByRole('menu', { name: 'Usuario' })
+}
+
+async function cerrarSesionDesdeElMenu() {
+  const menu = await abrirMenuDeUsuario()
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Cerrar sesión' }))
+}
+
 function textosDeItems(lista: HTMLElement): string[] {
   return Array.from(lista.querySelectorAll('.dropdown-item')).map((i) => i.textContent ?? '')
 }
@@ -362,6 +383,9 @@ beforeEach(() => {
   apiPostMock.mockReset()
   apiPostMock.mockResolvedValue(undefined)
   abrirConfiguracionMock.mockReset()
+  obtenerPerfilMock.mockReset()
+  actualizarPerfilMock.mockReset()
+  obtenerPerfilMock.mockResolvedValue({ usuario: 'jperez', mail: 'jperez@ways.test', rol: 'Vendedor', ultimaConexion: null, passwordActualizadaEl: null })
   imprimirMock.mockReset()
   imprimirMock.mockResolvedValue({ ok: true })
   escritorioMock = false
@@ -370,22 +394,27 @@ beforeEach(() => {
 })
 
 describe('ShellPos', () => {
-  it('el header muestra la empresa, el PV y el cajero del dispositivo/sesión', async () => {
+  it('el header muestra la marca y el PV, sin el nombre de la empresa ni el usuario junto al PV', async () => {
     renderShell()
-    expect(await screen.findByText('Almacén Demo')).toBeInTheDocument()
-    expect(screen.getByText(/PV 1 — Local Centro · jperez/)).toBeInTheDocument()
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
+    const pv = within(banner).getByText('PV 1 — Local Centro')
+    expect(pv).toBeInTheDocument()
+    expect(pv.textContent).not.toContain('jperez')
+    expect(within(banner).queryByText('Almacén Demo')).not.toBeInTheDocument()
   })
 
-  it('sin escritorio (enEscritorio false), no aparece "Configuración"', async () => {
+  it('sin escritorio (enEscritorio false), no aparece el engranaje "Configuración"', async () => {
     renderShell()
-    await screen.findByText('Almacén Demo')
-    expect(textosDeItems(await abrirMenu('Sistema'))).not.toContain('Configuración')
+    await screen.findByRole('img', { name: 'Ways' })
+    expect(screen.queryByRole('button', { name: 'Configuración' })).not.toBeInTheDocument()
   })
 
-  it('con escritorio, "Configuración" invoca abrirConfiguracion', async () => {
+  it('con escritorio, el engranaje "Configuración" invoca abrirConfiguracion', async () => {
     escritorioMock = true
     renderShell()
-    await elegirDeMenu('Sistema', 'Configuración')
+    const engranaje = await screen.findByRole('button', { name: 'Configuración' })
+    expect(engranaje).toHaveAttribute('title', 'Configuración')
+    await userEvent.click(engranaje)
     expect(abrirConfiguracionMock).toHaveBeenCalledTimes(1)
   })
 
@@ -454,7 +483,7 @@ describe('ShellPos', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    await cerrarSesionDesdeElMenu()
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/auth/logout'))
     await waitFor(() => expect(alCerrarSesion).toHaveBeenCalledTimes(1))
@@ -479,7 +508,7 @@ describe('ShellPos', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    await cerrarSesionDesdeElMenu()
 
     await waitFor(() => expect(tokenDeSesionBearerActual()).toBeNull())
   })
@@ -492,7 +521,7 @@ describe('ShellPos', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    await cerrarSesionDesdeElMenu()
 
     await waitFor(() => expect(terminarSesionLocalDelPosMock).toHaveBeenCalledTimes(1))
   })
@@ -514,7 +543,7 @@ describe('ShellPos — los controles de caja viven en el header, portaleados des
     // del shell se ubica por contenido (el nombre de la empresa, único ahí) en vez de por rol —
     // con varios `<header>` en pantalla, `getByRole('banner')` es ambiguo (`dom-accessibility-api`
     // no aplica la regla contextual de "banner solo fuera de main/article/etc.").
-    const banner = (await screen.findByText('Almacén Demo')).closest('header') as HTMLElement
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
     expect(await within(banner).findByText('Caja abierta')).toBeInTheDocument()
     expect(within(banner).queryByRole('button', { name: 'Cerrar caja' })).not.toBeInTheDocument()
     expect(within(banner).queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument()
@@ -530,7 +559,7 @@ describe('ShellPos — los controles de caja viven en el header, portaleados des
     mockearRutasDePos((ruta) => (ruta === '/caja/turnos/abierto?idPuntoVenta=7' ? Promise.resolve(null) : undefined))
     renderShell()
 
-    const banner = (await screen.findByText('Almacén Demo')).closest('header') as HTMLElement
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
     expect(await within(banner).findByText('Caja cerrada')).toBeInTheDocument()
     expect(within(banner).queryByRole('button', { name: 'Abrir caja' })).not.toBeInTheDocument()
 
@@ -554,7 +583,7 @@ describe('ShellPos — los controles de caja viven en el header, portaleados des
     })
     renderShell()
 
-    const banner = (await screen.findByText('Almacén Demo')).closest('header') as HTMLElement
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
     await within(banner).findByText('Caja abierta')
 
     await esperarAlConsumidorFinal()
@@ -1537,38 +1566,86 @@ describe('ShellPos — aviso de actualización del escritorio', () => {
   })
 })
 
-describe('ShellPos — header en una línea con menús Caja y Sistema', () => {
-  it('muestra empresa y "PV n — nombre · usuario" en la misma línea y, en orden, Vender, Caja y Sistema; sin los botones sueltos ni el campo de intervalo', async () => {
+describe('ShellPos — header en una línea con menú Caja y menú de usuario', () => {
+  it('ordena Vender y Caja en la navegación, sin menú Sistema ni botones sueltos', async () => {
     renderShell()
-    const empresa = await screen.findByText('Almacén Demo')
-    const pv = screen.getByText(/PV 1 — Local Centro · jperez/)
-    const banner = empresa.closest('header') as HTMLElement
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
 
-    expect(empresa.parentElement).toBe(pv.parentElement)
     const navegacion = within(banner).getByRole('navigation', { name: 'Principal' })
     expect(Array.from(navegacion.children).map((n) => n.querySelector('.dropdown-toggle')?.textContent ?? n.textContent)).toEqual([
       'Vender (F1)',
       'Caja',
-      'Sistema',
     ])
     expect(banner).toHaveClass('flex-nowrap')
     await within(banner).findByText('Caja abierta')
-    for (const nombre of ['Sincronizar ahora', 'Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración']) {
+    expect(within(banner).queryByRole('button', { name: 'Sistema' })).not.toBeInTheDocument()
+    for (const nombre of ['Sincronizar ahora', 'Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración', 'Cerrar sesión']) {
       expect(within(banner).queryByRole('button', { name: nombre })).not.toBeInTheDocument()
     }
     expect(within(banner).queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(within(banner).getByText('Sin sincronizar: 0')).toBeInTheDocument()
   })
 
-  it('el menú Sistema ofrece "Sincronizar" deshabilitado mientras no hay una instantánea local, y "Configuración" solo en el escritorio', async () => {
-    escritorioMock = true
+  it('el menú Caja lista, en orden, Ventas del turno, Historial de turnos, Pagos, Retirar efectivo y el estado del turno', async () => {
     renderShell()
-    await screen.findByText('Almacén Demo')
+    await esperarAlConsumidorFinal()
 
-    const lista = await abrirMenu('Sistema')
+    const lista = await abrirMenu('Caja')
 
-    expect(textosDeItems(lista)).toEqual(['Configuración', 'Sincronizar'])
-    expect(within(lista).getByText('Sincronizar')).toBeDisabled()
+    expect(textosDeItems(lista).slice(0, 5)).toEqual(['Ventas del turno', 'Historial de turnos', 'Pagos', 'Retirar efectivo', 'Cerrar turno'])
+    expect(lista.querySelector('.dropdown-divider')).toBeInTheDocument()
+  })
+
+  it('el menú de usuario muestra usuario y rol, perfil, contraseña, tema y cierre de sesión', async () => {
+    renderShell()
+    const menu = await abrirMenuDeUsuario()
+
+    expect(within(menu).getByText('jperez')).toBeInTheDocument()
+    expect(within(menu).getByText('Vendedor')).toBeInTheDocument()
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Mi perfil', 'Cambiar contraseña', 'Cerrar sesión'])
+    expect(within(within(menu).getByRole('group', { name: 'Tema' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Claro', 'Oscuro'])
+  })
+
+  it('"Mi perfil" y "Cambiar contraseña" abren sus modales', async () => {
+    renderShell()
+    const menu = await abrirMenuDeUsuario()
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Mi perfil' }))
+    expect(await screen.findByRole('dialog', { name: 'Mi perfil' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mi perfil' })).not.toBeInTheDocument())
+
+    const otroMenu = await abrirMenuDeUsuario()
+    await userEvent.click(within(otroMenu).getByRole('menuitem', { name: 'Cambiar contraseña' }))
+    expect(await screen.findByRole('dialog', { name: 'Cambiar contraseña' })).toBeInTheDocument()
+  })
+
+  it('guardar "Mi perfil" actualiza el nombre del menú de usuario del header', async () => {
+    const perfil = { usuario: 'jperez', mail: 'jperez@ways.test', rol: 'Vendedor', ultimaConexion: null, passwordActualizadaEl: null }
+    obtenerPerfilMock.mockResolvedValue(perfil)
+    actualizarPerfilMock.mockResolvedValue({ ...perfil, usuario: 'jperez2' })
+    renderShell()
+    const menu = await abrirMenuDeUsuario()
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Mi perfil' }))
+    const campo = await screen.findByLabelText('Usuario')
+    await waitFor(() => expect(campo).toHaveValue('jperez'))
+    await userEvent.clear(campo)
+    await userEvent.type(campo, 'jperez2')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByRole('button', { name: 'Menú de jperez2' })).toBeInTheDocument()
+    expect(actualizarPerfilMock).toHaveBeenCalledExactlyOnceWith({ usuario: 'jperez2', mail: 'jperez@ways.test' })
+  })
+
+  it('el selector de tema del menú de usuario cambia y persiste el tema', async () => {
+    localStorage.clear()
+    renderShell()
+    const menu = await abrirMenuDeUsuario()
+
+    await userEvent.click(within(menu).getByRole('button', { name: 'Oscuro' }))
+
+    expect(localStorage.getItem(CLAVE_DE_TEMA)).toBe('oscuro')
+    expect(within(menu).getByRole('button', { name: 'Oscuro' })).toHaveAttribute('aria-pressed', 'true')
+    localStorage.clear()
   })
 
   it('F1 lleva el foco al input de código sin vaciar el carrito y cancela el comportamiento por defecto', async () => {
@@ -1578,7 +1655,7 @@ describe('ShellPos — header en una línea con menús Caja y Sistema', () => {
     await userEvent.type(campo, '7790001234567')
     await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
     await screen.findByText('Coca Cola 1L')
-    screen.getByRole('button', { name: 'Cerrar sesión' }).focus()
+    screen.getByRole('button', { name: 'Menú de jperez' }).focus()
 
     const noCancelado = fireEvent.keyDown(document.activeElement ?? document.body, { key: 'F1' })
 
@@ -1633,7 +1710,7 @@ describe('ShellPos — header en una línea con menús Caja y Sistema', () => {
   it('mientras el turno es desconocido, el menú Caja no ofrece "Abrir turno": muestra un ítem neutro deshabilitado', async () => {
     mockearRutasDePos((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? new Promise<TurnoResumen | null>(() => {}) : undefined))
     renderShell()
-    await screen.findByText('Almacén Demo')
+    await screen.findByRole('img', { name: 'Ways' })
 
     const lista = await abrirMenu('Caja')
 
