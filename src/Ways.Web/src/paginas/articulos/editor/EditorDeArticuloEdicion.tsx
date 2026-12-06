@@ -17,6 +17,9 @@ import { AltaRapidaCategoria } from '../AltaRapidaCategoria'
 import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
 import { AltaRapidaMarca } from '../AltaRapidaMarca'
 import { AltaRapidaProveedor } from '../AltaRapidaProveedor'
+import { etiquetaDeProveedor } from '../helpers'
+import { mapaDeNombres, type NombresDeCatalogo } from '../../familias/valoresCompartidos'
+import { mensajeDeFalloDeEscritura } from '../../familias/mensajes'
 import { AVISO_DE_FAMILIA_CAMBIO, cambioDeNominalDeDatos, desglosaCostoLaFamilia, textoDeCambioDeNominal, type CambioDeNominal } from '../familia'
 import { aFormulario, type ErrorDeTecla } from '../FormularioArticulo'
 import { rechazoDeTeclaTomada } from '../teclaAtajo'
@@ -38,6 +41,7 @@ import {
 } from './edicionDelEditor'
 import type { CatalogosDeArticulo, SituacionDelEditor } from './EditorDeArticuloNuevo'
 import { costoNominalDelEditor, type EstadoDelEditor } from './estadoDelEditor'
+import { ModalDeUnionAFamilia } from './ModalDeUnionAFamilia'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaFamilia } from './PestanaFamilia'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
@@ -47,6 +51,7 @@ import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
 import { useGrillaDeLaFamilia } from './useGrillaDeLaFamilia'
 import { useMultiploDeRedondeo } from './useMultiploDeRedondeo'
 import { useOfertasYCombos } from './useOfertasYCombos'
+import { useUnionAFamilia } from './useUnionAFamilia'
 import { combosDelArticulo } from './ofertasYCombos'
 import '../../../estilos/editor-articulo.css'
 
@@ -112,6 +117,10 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [reemplazo, setReemplazo] = useState<Reemplazo | null>(null)
   const [salida, setSalida] = useState<{ disparador: HTMLElement } | null>(null)
   const [errorDeSalida, setErrorDeSalida] = useState('')
+  const [uniendo, setUniendo] = useState(false)
+  const [creacion, setCreacion] = useState<{ nombre: string; disparador: HTMLElement | null } | null>(null)
+  const [errorDeUnion, setErrorDeUnion] = useState('')
+  const [errorDeCreacion, setErrorDeCreacion] = useState('')
   const ocupadoRef = useRef(false)
   const tokenRef = useRef(0)
 
@@ -119,6 +128,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const idDeLaFamilia = detalle?.idFamilia ?? null
   const desglosa = desglosaCostoLaFamilia(idDeLaFamilia ?? '', familia)
 
+  const union = useUnionAFamilia()
   const ofertasYCombos = useOfertasYCombos({ idArticulo: idArticulo ?? 0, idFamilia: idDeLaFamilia, habilitado: puedeOfertas && detalle !== null })
   const grilla = useGrillaDeLaFamilia({
     idArticulo: idArticulo ?? 0,
@@ -218,8 +228,15 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           catalogosFallidos: catalogos.erroresCatalogosRequeridos.length > 0,
         })
   const sinGuardar = sucias.size > 0
-  const ocupado = guardando || saliendo || submodalAbierto
+  const escribiendo = guardando || saliendo || uniendo
+  const ocupado = escribiendo || submodalAbierto
   const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !ocupado
+
+  const puedeUnirse = cargado && idDeLaFamilia === null && pestana === 'familia'
+  const recargarLista = union.recargarLista
+  useEffect(() => {
+    if (puedeUnirse) void recargarLista()
+  }, [puedeUnirse, recargarLista])
 
   useEffect(() => {
     onSituacion({ sinGuardar, ocupado })
@@ -251,6 +268,18 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     () => (familia === null || detalle === null ? [] : filasDeMiembros(familia.articulos, catalogos.marcas, grilla, detalle.id)),
     [familia, detalle, catalogos.marcas, grilla],
   )
+
+  const nombresDeCatalogo = useMemo<NombresDeCatalogo>(
+    () => ({
+      areas: mapaDeNombres(catalogos.areas, (a) => a.nombre),
+      categorias: mapaDeNombres(catalogos.categorias, (c) => c.nombre),
+      grupos: mapaDeNombres(catalogos.grupos, (g) => g.nombre),
+      proveedores: mapaDeNombres(catalogos.proveedores, etiquetaDeProveedor),
+      alicuotas: mapaDeNombres(catalogos.alicuotasIva, (a) => a.nombre),
+    }),
+    [catalogos.areas, catalogos.categorias, catalogos.grupos, catalogos.proveedores, catalogos.alicuotasIva],
+  )
+  const nombresDeListas = useMemo(() => mapaDeNombres(listas, (l) => l.nombre), [listas])
 
   function elegirImagen(archivo: File | null) {
     setErrorDeImagen('')
@@ -389,6 +418,106 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     seguimiento?.()
   }
 
+  function elegirFamilia(idFamilia: number) {
+    if (ocupadoRef.current || idArticulo === null) return
+    setErrorDeUnion('')
+    setErrorDeCreacion('')
+    void union.elegir(idArticulo, idFamilia)
+  }
+
+  /** Une al artículo a la familia elegida: alinea sus valores compartidos y sus precios de lista fija con los de su referencia. */
+  async function unirse() {
+    const idFamilia = union.elegida
+    const previsualizacion = union.previsualizacion
+    if (ocupadoRef.current || idArticulo === null || detalle === null || idFamilia === '') return
+    if (previsualizacion === null || previsualizacion.idFamilia !== idFamilia || previsualizacion.problemas.length > 0) return
+    ocupadoRef.current = true
+    const token = (tokenRef.current += 1)
+    const nombreDeLaElegida = union.detalle?.nombre ?? null
+    setUniendo(true)
+    setErrorDeUnion('')
+    let seguimiento: (() => void) | null = null
+
+    try {
+      await clienteDeFamilias.agregarArticulos(idFamilia, { idsArticulos: [idArticulo] })
+      alCambiarLasFamilias()
+      onGuardado()
+      void union.recargarLista()
+      if (tokenRef.current !== token) return
+      toast.exito(nombreDeLaElegida === null ? 'El artículo se unió a la familia.' : `El artículo se unió a la familia "${nombreDeLaElegida}".`)
+      union.cancelar()
+      seguimiento = () => void cargar({})
+    } catch (e) {
+      if (tokenRef.current === token) {
+        union.cancelar()
+        if (e instanceof ErrorApi && e.codigo === 'articulo_en_otra_familia') {
+          void union.recargarLista()
+          seguimiento = () => void cargar({ aviso: AVISO_DE_FAMILIA_CAMBIO })
+        } else {
+          // La previsualización es una foto: lo que el servidor rechaza ya no la respalda.
+          setErrorDeUnion(mensajeDeFalloDeEscritura(e, 'unir el artículo a la familia'))
+          if (e instanceof ErrorApi && (e.estado === 404 || e.codigo === 'familia_inactiva' || e.codigo === 'familia_sin_articulos')) {
+            void union.recargarLista()
+          }
+        }
+      }
+    } finally {
+      ocupadoRef.current = false
+      if (tokenRef.current === token) setUniendo(false)
+    }
+
+    seguimiento?.()
+  }
+
+  function pedirCreacion(nombre: string) {
+    if (ocupadoRef.current) return
+    setErrorDeCreacion('')
+    if (sinGuardar) {
+      setCreacion({ nombre, disparador: document.activeElement instanceof HTMLElement ? document.activeElement : null })
+      return
+    }
+    void crearFamilia(nombre)
+  }
+
+  /** Crea una familia con el artículo como referencia (una escritura atómica en el servidor): conserva sus valores y sus precios. */
+  async function crearFamilia(nombre: string) {
+    if (ocupadoRef.current || idArticulo === null || detalle === null) return
+    ocupadoRef.current = true
+    const token = (tokenRef.current += 1)
+    setUniendo(true)
+    setErrorDeCreacion('')
+    let seguimiento: (() => void) | null = null
+
+    try {
+      const creada = await clienteDeFamilias.crear({ nombre, idArticuloReferencia: idArticulo, idsArticulos: [] })
+      alCambiarLasFamilias()
+      onGuardado()
+      void union.recargarLista()
+      if (tokenRef.current !== token) return
+      toast.exito(`Se creó la familia "${creada.nombre}": este artículo es su referencia.`)
+      setCreacion(null)
+      union.cancelar()
+      seguimiento = () => void cargar({})
+    } catch (e) {
+      if (tokenRef.current === token) {
+        setCreacion(null)
+        if (e instanceof ErrorApi && e.codigo === 'articulo_en_otra_familia') {
+          void union.recargarLista()
+          seguimiento = () => void cargar({ aviso: AVISO_DE_FAMILIA_CAMBIO })
+        } else {
+          // Un nombre en uso puede ser de una familia que la lista no tenía: se vuelve a leer para que la validación lo conozca.
+          if (e instanceof ErrorApi && e.codigo === 'familia_nombre_duplicado') void union.recargarLista()
+          setErrorDeCreacion(mensajeDeFalloDeEscritura(e, 'crear la familia'))
+        }
+      }
+    } finally {
+      ocupadoRef.current = false
+      if (tokenRef.current === token) setUniendo(false)
+    }
+
+    seguimiento?.()
+  }
+
   const nombreDeLaFamilia = detalle?.idFamilia == null ? null : (familia?.nombre ?? null)
   const cantidadDeLaFamilia = familia?.articulos.length ?? null
   const cantidadDeCodigos = base === null ? 0 : base.codigosBarra.length + base.codigosProveedor.length
@@ -402,7 +531,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
   const pie = cargado ? (
     <>
-      <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={onCerrar}>
+      <button type="button" className="btn btn-outline-secondary" disabled={escribiendo} onClick={onCerrar}>
         Cancelar
       </button>
       <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={pedirGuardado}>
@@ -461,7 +590,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
               </div>
             )}
 
-            <fieldset className="ws-ed-contenido" disabled={guardando || saliendo}>
+            <fieldset className="ws-ed-contenido" disabled={escribiendo}>
               <div role="tabpanel" id={idDePanel('ed', pestana)} aria-labelledby={idDePestana('ed', pestana)}>
                 {pestana === 'general' && (
                   <PestanaGeneral
@@ -516,7 +645,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     recargarOfertas={ofertasYCombos.recargarOfertas}
                     recargarCombos={ofertasYCombos.recargarCombos}
                     alAbrirSubmodal={setSubmodalAbierto}
-                    bloqueado={guardando || saliendo}
+                    bloqueado={escribiendo}
                   />
                 )}
                 {pestana === 'familia' && (
@@ -524,7 +653,13 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     familia={detalle.idFamilia === null ? null : { nombre: nombreDeLaFamilia, cantidad: cantidadDeLaFamilia }}
                     miembros={miembros}
                     errorDeFamilia={errorDeFamilia}
-                    bloqueado={guardando || saliendo}
+                    familias={union.familias}
+                    avisoDeUnion={errorDeUnion || union.motivo || union.errorDeLista}
+                    errorDeCreacion={errorDeCreacion}
+                    onElegir={elegirFamilia}
+                    onCrear={pedirCreacion}
+                    onEscribirNombre={() => setErrorDeCreacion('')}
+                    bloqueado={escribiendo}
                     onSacar={(disparador) => {
                       setErrorDeSalida('')
                       setSalida({ disparador })
@@ -571,6 +706,40 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           ocupado={guardando}
           onConfirmar={() => void guardar({ alcance: reemplazo.alcance, confirmarReemplazo: true })}
           onCancelar={() => setReemplazo(null)}
+        />
+      )}
+
+      {union.elegida !== '' && detalle !== null && (
+        <ModalDeUnionAFamilia
+          union={union}
+          articulo={{ id: detalle.id, codigoInterno: detalle.codigoInterno, nombre: detalle.nombre }}
+          nombresDeCatalogo={nombresDeCatalogo}
+          nombresDeListas={nombresDeListas}
+          escribiendo={uniendo}
+          sinGuardar={sinGuardar}
+          onUnir={() => void unirse()}
+          onCancelar={() => {
+            if (!uniendo) union.cancelar()
+          }}
+          onReintentar={() => {
+            if (union.elegida !== '') void union.elegir(detalle.id, union.elegida)
+          }}
+        />
+      )}
+
+      {creacion !== null && (
+        <ConfirmacionDeBaja
+          titulo={`la familia "${creacion.nombre}" con "${detalle?.nombre ?? 'el artículo'}" como referencia`}
+          pregunta="Crear"
+          nota="Se descartan los cambios sin guardar."
+          etiquetaConfirmar="Crear familia"
+          etiquetaEnCurso="Creando…"
+          ocupado={uniendo}
+          disparador={creacion.disparador}
+          onConfirmar={() => void crearFamilia(creacion.nombre)}
+          onCancelar={() => {
+            if (!uniendo) setCreacion(null)
+          }}
         />
       )}
 

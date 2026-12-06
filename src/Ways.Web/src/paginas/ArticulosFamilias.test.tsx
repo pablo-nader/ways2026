@@ -17,6 +17,7 @@ import type {
   GrupoListado,
   ListaPrecioListado,
   PaginaDeGrillaDeArticulos,
+  PrevisualizacionDeAgrupacion,
   PrecioVigente,
   ProveedorListado,
   ValoresCompartidosDeLaFamilia,
@@ -756,5 +757,358 @@ describe('Articulos — familia que permite desglosar el costo: edición de un m
     await guardar()
 
     expect(preguntaDeAlcance()).toHaveTextContent('Cambiaste Unidades por bulto')
+  })
+})
+
+// ---- unir un artículo sin familia a una existente, o crear una nueva -------------------------------------------
+
+describe('Articulos — edición de un artículo sin familia: unir y crear familia', () => {
+  /** Los dieciséis valores del artículo sin familia de las fixtures (`articuloFixture`). */
+  const valoresDelArticulo: ValoresCompartidosDeLaFamilia = {
+    idArea: 1,
+    idCategoria: null,
+    idGrupo: null,
+    idProveedorHabitual: null,
+    idAlicuotaIva: 5,
+    unidadVenta: 'Unidad',
+    unidadesPorBulto: null,
+    esProducto: true,
+    controlaLote: false,
+    acumulaEnVenta: true,
+    costoLista: 100,
+    costoListaPor: 'Unidad',
+    costoListaIncluyeIva: true,
+    descuentoProveedor: null,
+    impuestoInterno: 0,
+    costoNominal: null,
+  }
+
+  function fotoDeUnion(sobrescribir: Partial<PrevisualizacionDeAgrupacion> = {}): PrevisualizacionDeAgrupacion {
+    return {
+      idArticuloReferencia: 31,
+      idFamilia: 7,
+      problemas: [],
+      articulos: [
+        {
+          idArticulo: 1,
+          campos: ['id_categoria', 'unidad_venta', 'costo_lista'],
+          actual: valoresDelArticulo,
+          nuevo: referencia,
+          precios: [{ idListaPrecio: 2, actual: { vigente: 900, pendiente: null }, nuevo: { vigente: 1200, pendiente: null } }],
+        },
+      ],
+      ...sobrescribir,
+    }
+  }
+
+  const resultadoDeUnir = { idFamilia: 7, nombre: 'Sabores', idArticuloReferencia: 31, articulos: [] }
+  const resultadoDeCrear = { idFamilia: 9, nombre: 'Aguas', idArticuloReferencia: 1, articulos: [] }
+  const articuloUnido = articuloFixture({ idFamilia: 7, ...referencia, idArea: 1 })
+
+  type Respuestas = Record<string, (cuerpo: Record<string, unknown>) => Promise<unknown>>
+  function mockearPosts(respuestas: Respuestas) {
+    apiPostMock.mockImplementation((ruta: string, cuerpo: Record<string, unknown>) => {
+      const respuesta = respuestas[ruta]
+      return respuesta ? respuesta(cuerpo) : Promise.reject(new Error(`POST no mockeado en el test: ${ruta}`))
+    })
+  }
+
+  function pedidosA(ruta: string) {
+    return apiPostMock.mock.calls.filter((c) => c[0] === ruta) as [string, Record<string, unknown>][]
+  }
+
+  /** El artículo 1 sin familia y la familia "Sabores" (referencia: el artículo 31). */
+  function escenarioDeUnion(extra: Escenario = {}, respuestas: Respuestas = {}) {
+    mockearApi({
+      articulos: { 1: articuloFixture() },
+      familias: [familiaListado(), familiaListado({ id: 8, nombre: 'Sabores viejos', activo: false }), familiaListado({ id: 9, nombre: 'Aguas', cantidadArticulos: 0 })],
+      detalles: { 7: detalleSabores() },
+      ...extra,
+    })
+    mockearPosts({
+      '/familias/previsualizacion': () => Promise.resolve(fotoDeUnion()),
+      '/familias/7/articulos': () => Promise.resolve(resultadoDeUnir),
+      '/familias': () => Promise.resolve(resultadoDeCrear),
+      ...respuestas,
+    })
+  }
+
+  /** Abre la pestaña y espera a que llegue la lista de familias que se puede buscar (la pantalla lee la suya aparte). */
+  async function abrirPestanaFamilia() {
+    await abrirEdicion(1, 'Articulo Uno')
+    const antes = lecturasDe('/familias')
+    await irA('Familia')
+    await screen.findByRole('heading', { name: 'Unir a una familia' })
+    await waitFor(() => expect(lecturasDe('/familias')).toBe(antes + 1))
+    await act(async () => {})
+  }
+
+  async function buscar(texto: string) {
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar familia' }), texto)
+  }
+
+  async function elegirSabores() {
+    await abrirPestanaFamilia()
+    await buscar('sab')
+    await userEvent.click(await screen.findByRole('button', { name: /Sabores/ }))
+    return screen.findByRole('dialog', { name: 'Unir a la familia' })
+  }
+
+  function crearDesdeLaPestana(nombre: string) {
+    return userEvent
+      .type(screen.getByRole('textbox', { name: 'Nombre de la familia nueva' }), nombre)
+      .then(() => userEvent.click(screen.getByRole('button', { name: 'Crear' })))
+  }
+
+  it('un artículo sin familia ofrece unir y crear, y no muestra tabla de miembros', async () => {
+    escenarioDeUnion()
+
+    await abrirPestanaFamilia()
+
+    expect(screen.getByRole('heading', { name: 'Sin familia' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Crear una familia nueva' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Crear' })).toBeInTheDocument()
+    expect(within(screen.getByRole('tabpanel')).queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sacar de la familia' })).not.toBeInTheDocument()
+  })
+
+  it('con menos de dos letras no se lista ninguna familia; después solo las que coinciden, con su cantidad de artículos', async () => {
+    escenarioDeUnion()
+    await abrirPestanaFamilia()
+
+    await buscar('s')
+    expect(screen.queryByRole('button', { name: /Sabores/ })).not.toBeInTheDocument()
+
+    await buscar('a')
+    const tarjeta = await screen.findByRole('button', { name: /Sabores/ })
+    expect(tarjeta).toHaveTextContent('3 artículos')
+    expect(screen.queryByRole('button', { name: /Sabores viejos/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Aguas/ })).not.toBeInTheDocument()
+  })
+
+  it('elegir una familia no escribe: previsualiza con su referencia y muestra qué cambia', async () => {
+    escenarioDeUnion()
+
+    const dialogo = await elegirSabores()
+
+    expect(await within(dialogo).findByRole('row', { name: /Categoría.*Sin asignar.*Bebidas/ })).toBeInTheDocument()
+    expect(within(dialogo).getByRole('row', { name: /General/ })).toBeInTheDocument()
+    expect(pedidosA('/familias/previsualizacion')).toEqual([['/familias/previsualizacion', { idArticuloReferencia: 31, idsArticulos: [1] }]])
+    expect(pedidosA('/familias/7/articulos')).toHaveLength(0)
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(within(dialogo).getByRole('button', { name: 'Unir' })).toBeEnabled()
+  })
+
+  it('"Cancelar" cierra la confirmación sin escribir', async () => {
+    escenarioDeUnion()
+    const dialogo = await elegirSabores()
+
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Unir a la familia' })).not.toBeInTheDocument()
+    expect(pedidosA('/familias/7/articulos')).toHaveLength(0)
+  })
+
+  /** Cláusula bajo prueba: "Unir" solo se habilita con una previsualización vigente y sin problemas (`puedeUnir` del modal; la guarda
+   * de `unirse` repite la condición y no se alcanza desde la interfaz). Evidencia de mutación (mutation-proof-tests): reducir `puedeUnir` a `!escribiendo` habilita el botón y este test falla;
+   * revertido, vuelve a verde. */
+  it('si la previsualización trae problemas los muestra y no deja unir', async () => {
+    escenarioDeUnion(
+      {},
+      {
+        '/familias/previsualizacion': () =>
+          Promise.resolve(
+            fotoDeUnion({
+              articulos: [],
+              problemas: [{ codigo: 'familia_precio_inalineable', mensaje: 'La lista General no se puede alinear.', idArticulo: 1, idListaPrecio: 2 }],
+            }),
+          ),
+      },
+    )
+
+    const dialogo = await elegirSabores()
+
+    expect(await within(dialogo).findByText('No se puede agrupar así.')).toBeInTheDocument()
+    expect(dialogo).toHaveTextContent('La lista General no se puede alinear.')
+    expect(within(dialogo).getByRole('button', { name: 'Unir' })).toBeDisabled()
+  })
+
+  /** Cláusula bajo prueba: la unión no se ofrece antes de tener la previsualización (`puedeUnir` del modal).
+   * Evidencia de mutación (mutation-proof-tests): reducir `puedeUnir` a `!escribiendo` habilita "Unir" mientras se calcula y este test falla;
+   * revertido, vuelve a verde. */
+  it('mientras la previsualización se calcula no se puede unir', async () => {
+    escenarioDeUnion({}, { '/familias/previsualizacion': () => new Promise(() => {}) })
+
+    const dialogo = await elegirSabores()
+
+    expect(await within(dialogo).findByText('Calculando qué cambia…')).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Unir' })).toBeDisabled()
+  })
+
+  it('una previsualización de otra familia no deja unir', async () => {
+    escenarioDeUnion({}, { '/familias/previsualizacion': () => Promise.resolve(fotoDeUnion({ idFamilia: 99 })) })
+
+    const dialogo = await elegirSabores()
+
+    expect(await within(dialogo).findByText(/La familia cambió desde que se la eligió/)).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Unir' })).toBeDisabled()
+  })
+
+  it('unir escribe con el artículo, avisa y relee el artículo ya miembro con su familia y sus miembros', async () => {
+    escenarioDeUnion({ articuloImpl: (_id, llamada) => (llamada === 1 ? articuloFixture() : articuloUnido) })
+    const dialogo = await elegirSabores()
+    const familiasAntes = lecturasDe('/familias')
+
+    await userEvent.click(await within(dialogo).findByRole('button', { name: 'Unir' }))
+
+    await waitFor(() => expect(pedidosA('/familias/7/articulos')).toEqual([['/familias/7/articulos', { idsArticulos: [1] }]]))
+    expect(await screen.findByText('El artículo se unió a la familia "Sabores".')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Unir a una familia' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Unir a la familia' })).not.toBeInTheDocument()
+    expect(lecturasDe('/articulos/1')).toBe(2)
+    await waitFor(() => expect(lecturasDe('/familias')).toBeGreaterThan(familiasAntes))
+    expect(screen.getByRole('tab', { name: /Familia/ })).toHaveTextContent('3')
+  })
+
+  /** Cláusula bajo prueba: `ocupadoRef` de `unirse`. Evidencia de mutación (mutation-proof-tests): quitar su guarda hace que dos
+   * clics sincrónicos emitan dos POST y este test falle; revertido, vuelve a verde. */
+  it('dos clics sincrónicos en "Unir" emiten un solo POST y la confirmación queda inerte', async () => {
+    escenarioDeUnion({}, { '/familias/7/articulos': () => new Promise(() => {}) })
+    const dialogo = await elegirSabores()
+
+    const unir = await within(dialogo).findByRole('button', { name: 'Unir' })
+    await act(async () => {
+      unir.click()
+      unir.click()
+      await Promise.resolve()
+    })
+
+    expect(pedidosA('/familias/7/articulos')).toHaveLength(1)
+    expect(within(dialogo).getByRole('button', { name: 'Uniendo…' })).toBeDisabled()
+    expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled()
+  })
+
+  it('con cambios sin guardar la confirmación avisa que se descartan', async () => {
+    escenarioDeUnion()
+    await abrirEdicion(1, 'Articulo Uno')
+    await userEvent.type(screen.getByLabelText('Nombre'), ' 2')
+    await irA('Familia')
+    await buscar('sab')
+    await userEvent.click(await screen.findByRole('button', { name: /Sabores/ }))
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Unir a la familia' })
+
+    expect(await within(dialogo).findByText(/Se descartan los cambios sin guardar\./)).toBeInTheDocument()
+  })
+
+  it('un rechazo de la unión cierra la confirmación y se muestra en la pestaña', async () => {
+    escenarioDeUnion(
+      {},
+      { '/familias/7/articulos': () => Promise.reject(new ErrorApi(422, 'familia_precio_inalineable', 'La lista General no se puede alinear.')) },
+    )
+    const dialogo = await elegirSabores()
+
+    await userEvent.click(await within(dialogo).findByRole('button', { name: 'Unir' }))
+
+    expect(await screen.findByText(/La lista General no se puede alinear\./)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Unir a la familia' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Unir a una familia' })).toBeInTheDocument()
+  })
+
+  it('una familia sin referencia no se ofrece a la unión: el motivo se muestra en la pestaña', async () => {
+    escenarioDeUnion({ detalles: { 7: detalleSabores({ articulos: [], valores: null }) } })
+    await abrirPestanaFamilia()
+    await buscar('sab')
+
+    await userEvent.click(await screen.findByRole('button', { name: /Sabores/ }))
+
+    expect(await screen.findByText(/no tiene artículos vivos/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Unir a la familia' })).not.toBeInTheDocument()
+    expect(pedidosA('/familias/previsualizacion')).toHaveLength(0)
+  })
+
+  it('crear una familia envía el artículo como referencia, avisa y relee el artículo ya miembro', async () => {
+    escenarioDeUnion({ articuloImpl: (_id, llamada) => (llamada === 1 ? articuloFixture() : articuloFixture({ idFamilia: 9 })), detalles: { 7: detalleSabores(), 9: detalleSabores({ id: 9, nombre: 'Aguas', articulos: miembros(1) }) } })
+    await abrirPestanaFamilia()
+
+    await crearDesdeLaPestana('  Bebidas frías ')
+
+    await waitFor(() => expect(pedidosA('/familias')).toEqual([['/familias', { nombre: 'Bebidas frías', idArticuloReferencia: 1, idsArticulos: [] }]]))
+    expect(await screen.findByText('Se creó la familia "Aguas": este artículo es su referencia.')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
+    expect(lecturasDe('/articulos/1')).toBe(2)
+  })
+
+  it('un nombre repetido de una familia que la lista conoce se rechaza sin pedir nada', async () => {
+    escenarioDeUnion()
+    await abrirPestanaFamilia()
+
+    await crearDesdeLaPestana('sabores')
+
+    expect(await screen.findByText(/Ya existe una familia con ese nombre/)).toBeInTheDocument()
+    expect(pedidosA('/familias')).toHaveLength(0)
+  })
+
+  it('409 familia_nombre_duplicado del servidor se muestra junto al nombre y vuelve a leer las familias', async () => {
+    escenarioDeUnion({}, { '/familias': () => Promise.reject(new ErrorApi(409, 'familia_nombre_duplicado', 'Ya existe la familia "Nueva".')) })
+    await abrirPestanaFamilia()
+    const antes = lecturasDe('/familias')
+
+    await crearDesdeLaPestana('Nueva')
+
+    expect(await screen.findByText(/Ya existe la familia "Nueva"\./)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Nombre de la familia nueva' })).toHaveValue('Nueva')
+    await waitFor(() => expect(lecturasDe('/familias')).toBe(antes + 1))
+    expect(screen.getByRole('heading', { name: 'Crear una familia nueva' })).toBeInTheDocument()
+  })
+
+  it('crear con cambios sin guardar pide confirmar y avisa que se descartan; cancelar no escribe', async () => {
+    escenarioDeUnion()
+    await abrirEdicion(1, 'Articulo Uno')
+    await userEvent.type(screen.getByLabelText('Nombre'), ' 2')
+    await irA('Familia')
+    await screen.findByRole('heading', { name: 'Unir a una familia' })
+
+    await crearDesdeLaPestana('Aguas nuevas')
+    const confirmacion = await screen.findByRole('alertdialog', { name: 'Crear familia' })
+
+    expect(confirmacion).toHaveTextContent('Se descartan los cambios sin guardar.')
+    expect(pedidosA('/familias')).toHaveLength(0)
+    await userEvent.click(within(confirmacion).getByRole('button', { name: 'Cancelar' }))
+    expect(pedidosA('/familias')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Crear' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Crear familia' })).getByRole('button', { name: 'Crear familia' }))
+    await waitFor(() => expect(pedidosA('/familias')).toHaveLength(1))
+  })
+
+  /** Cláusula bajo prueba: `ocupadoRef` de `pedirCreacion` y de `crearFamilia` (cada una sola alcanza). Evidencia de mutación (mutation-proof-tests): quitar las dos emite
+   * dos POST con dos envíos sincrónicos y este test falla; revertido, vuelve a verde. */
+  it('dos envíos sincrónicos de "Crear" emiten un solo POST', async () => {
+    escenarioDeUnion({}, { '/familias': () => new Promise(() => {}) })
+    await abrirPestanaFamilia()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Nombre de la familia nueva' }), 'Aguas nuevas')
+
+    const crear = screen.getByRole('button', { name: 'Crear' })
+    await act(async () => {
+      crear.click()
+      crear.click()
+      await Promise.resolve()
+    })
+
+    expect(pedidosA('/familias')).toHaveLength(1)
+  })
+
+  it('un miembro sigue viendo "Sacar de la familia" y no ofrece unir ni crear', async () => {
+    escenarioDelMiembro()
+    await abrirEdicion()
+    const antes = lecturasDe('/familias')
+    await irA('Familia')
+
+    expect(await screen.findByRole('button', { name: 'Sacar de la familia' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Unir a una familia' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Crear una familia nueva' })).not.toBeInTheDocument()
+    expect(lecturasDe('/familias')).toBe(antes)
   })
 })

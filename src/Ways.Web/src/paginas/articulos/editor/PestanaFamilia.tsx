@@ -1,6 +1,9 @@
+import { useMemo, useState, type FormEvent } from 'react'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../../componentes/grilla'
 import { formatearImporte } from '../../../formato/importes'
-import { cantidadDeArticulos } from '../familia'
+import type { FamiliaListado } from '../../../api/tipos'
+import { cantidadDeArticulos, validarNombreDeFamilia } from '../familia'
+import { coincidenciasDeFamilias } from './busquedaDeFamilias'
 import type { FilaDeMiembro } from './edicionDelEditor'
 
 const COLUMNAS: ColumnasOrdenables<FilaDeMiembro> = {
@@ -17,17 +20,44 @@ type Props = {
   errorDeFamilia: string
   bloqueado: boolean
   onSacar: (disparador: HTMLElement) => void
+  /** Las familias que se pueden buscar para unir al artículo y contra las que se valida el nombre de una nueva. */
+  familias: readonly FamiliaListado[]
+  /** Por qué no se pudo leer la lista de familias, o por qué la elegida no sirve o la unión fue rechazada. */
+  avisoDeUnion: string
+  /** El rechazo del servidor al crear la familia: se muestra junto al nombre. */
+  errorDeCreacion: string
+  onElegir: (idFamilia: number) => void
+  onCrear: (nombre: string) => void
+  onEscribirNombre: () => void
 }
 
 /** La familia del artículo y sus miembros. Sacar al artículo es una acción propia (membresía), no parte del Guardar. */
-export function PestanaFamilia({ familia, miembros, errorDeFamilia, bloqueado, onSacar }: Props) {
+export function PestanaFamilia({
+  familia,
+  miembros,
+  errorDeFamilia,
+  bloqueado,
+  onSacar,
+  familias,
+  avisoDeUnion,
+  errorDeCreacion,
+  onElegir,
+  onCrear,
+  onEscribirNombre,
+}: Props) {
   const { filas, orden, alternar } = useOrdenamiento(miembros, COLUMNAS)
 
   if (familia === null) {
     return (
-      <div className="ws-ed-columna">
-        <h3 className="ws-ed-titulo-de-seccion">Sin familia</h3>
-      </div>
+      <SinFamilia
+        familias={familias}
+        avisoDeUnion={avisoDeUnion}
+        errorDeCreacion={errorDeCreacion}
+        bloqueado={bloqueado}
+        onElegir={onElegir}
+        onCrear={onCrear}
+        onEscribirNombre={onEscribirNombre}
+      />
     )
   }
 
@@ -75,6 +105,91 @@ export function PestanaFamilia({ familia, miembros, errorDeFamilia, bloqueado, o
           ))}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+type PropsDeSinFamilia = Pick<Props, 'familias' | 'avisoDeUnion' | 'errorDeCreacion' | 'bloqueado' | 'onElegir' | 'onCrear' | 'onEscribirNombre'>
+
+/** Un artículo sin familia: se une a una existente (se busca, nunca se lista todo) o se crea una nueva con él de referencia. */
+function SinFamilia({ familias, avisoDeUnion, errorDeCreacion, bloqueado, onElegir, onCrear, onEscribirNombre }: PropsDeSinFamilia) {
+  const [consulta, setConsulta] = useState('')
+  const [nombre, setNombre] = useState('')
+  const [errorDeNombre, setErrorDeNombre] = useState('')
+  const coincidencias = useMemo(() => coincidenciasDeFamilias(familias, consulta), [familias, consulta])
+
+  function crear(evento: FormEvent) {
+    evento.preventDefault()
+    const motivo = validarNombreDeFamilia(nombre, familias)
+    if (motivo !== '') {
+      setErrorDeNombre(motivo)
+      return
+    }
+    onCrear(nombre.trim())
+  }
+
+  const errorDelNombre = errorDeNombre || errorDeCreacion
+
+  return (
+    <div className="ws-ed-columna ws-ed-angosta">
+      <h3 className="ws-ed-titulo-de-seccion">Sin familia</h3>
+      {avisoDeUnion && (
+        <div role="alert" className="alert alert-warning py-1 px-2 small mb-0">
+          {avisoDeUnion}
+        </div>
+      )}
+
+      <section className="ws-ed-opcion-de-familia" aria-labelledby="ed-unir-familia">
+        <h4 id="ed-unir-familia" className="ws-ed-subtitulo">
+          Unir a una familia
+        </h4>
+        <input
+          type="search"
+          className="form-control"
+          placeholder="Buscar familia"
+          aria-label="Buscar familia"
+          autoComplete="off"
+          value={consulta}
+          disabled={bloqueado}
+          onChange={(e) => setConsulta(e.target.value)}
+        />
+        {coincidencias.map((f) => (
+          <button key={f.id} type="button" className="ws-ed-tarjeta" disabled={bloqueado} onClick={() => onElegir(f.id)}>
+            <span className="ws-ed-tarjeta-nombre">{f.nombre}</span>
+            <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(f.cantidadArticulos)}</span>
+          </button>
+        ))}
+      </section>
+
+      <form className="ws-ed-opcion-de-familia" aria-labelledby="ed-crear-familia" onSubmit={crear}>
+        <h4 id="ed-crear-familia" className="ws-ed-subtitulo">
+          Crear una familia nueva
+        </h4>
+        <div className="d-flex gap-2 align-items-start">
+          <div className="flex-grow-1">
+            <input
+              className={`form-control${errorDelNombre ? ' is-invalid' : ''}`}
+              aria-label="Nombre de la familia nueva"
+              placeholder="Nombre de la familia"
+              value={nombre}
+              disabled={bloqueado}
+              onChange={(e) => {
+                setNombre(e.target.value)
+                setErrorDeNombre('')
+                onEscribirNombre()
+              }}
+            />
+            {errorDelNombre && (
+              <div className="invalid-feedback d-block" role="alert">
+                {errorDelNombre}
+              </div>
+            )}
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={bloqueado || nombre.trim() === ''}>
+            Crear
+          </button>
+        </div>
+      </form>
     </div>
   )
 }
