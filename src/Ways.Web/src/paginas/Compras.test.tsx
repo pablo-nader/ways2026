@@ -757,9 +757,9 @@ describe('Compras — acciones de la fila', () => {
     compraListadaFixture({ id: 4, numeroExterno: 'anulada', estado: 'Anulada', estadoPago: null, saldoPendiente: 0 }),
   ]
 
-  function montarConFilas(filas = FILAS, props: Parameters<typeof Compras>[0] = { onVerPagos: () => {} }) {
+  function montarConFilas(filas = FILAS) {
     mockearRutasBase((ruta) => (ruta.startsWith('/compras?') ? Promise.resolve(paginaFixture(filas)) : undefined))
-    return render(<Compras {...props} />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
+    return render(<Compras />, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
   }
 
   const fila = (nombre: RegExp) => within(screen.getByRole('row', { name: nombre }))
@@ -835,43 +835,36 @@ describe('Compras — acciones de la fila', () => {
   })
 
   it('un clic en una acción no disponible no hace nada', async () => {
-    const onVerPagos = vi.fn()
     const usuario = userEvent.setup()
-    montarConFilas(FILAS, { onVerPagos })
+    montarConFilas()
     await screen.findByText('conf-paga')
 
     await usuario.click(fila(/conf-paga/).getByRole('button', { name: /^Pagar compra conf-paga/ }))
     await usuario.click(fila(/conf-paga/).getByRole('button', { name: /^Ver pagos de la compra conf-paga/ }))
     await usuario.click(fila(/borrador/).getByRole('button', { name: /^Anular compra borrador/ }))
 
-    expect(onVerPagos).not.toHaveBeenCalled()
+    expect(apiGetMock.mock.calls.some((c) => /^\/compras\/\d+\/pagos$/.test(c[0] as string))).toBe(false)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('"Ver pagos" está habilitado solo con pagos y entrega la compra al manejador onVerPagos', async () => {
-    const onVerPagos = vi.fn()
+  it('"Ver pagos" abre el modal de pagos de esa compra y lo pide al servidor', async () => {
     const usuario = userEvent.setup()
-    montarConFilas(FILAS, { onVerPagos })
+    montarConFilas()
     await screen.findByText('conf-pend')
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/compras/1/pagos') return Promise.resolve({ total: 600, pagado: 100, saldoPendiente: 500, pagos: [] })
+      if (ruta.startsWith('/compras?')) return Promise.resolve(paginaFixture(FILAS))
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
 
-    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' }))
-
-    expect(onVerPagos).toHaveBeenCalledTimes(1)
-    expect(onVerPagos.mock.calls[0][0]).toMatchObject({ id: 1, numeroExterno: 'conf-pend' })
-  })
-
-  it('"Ver pagos" sin manejador se muestra no disponible aunque haya pagos, y su clic no abre nada', async () => {
-    const usuario = userEvent.setup()
-    montarConFilas(FILAS, {})
-    await screen.findByText('conf-pend')
-
-    const boton = fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend (Disponible próximamente)' })
-    expect(boton).toHaveAttribute('aria-disabled', 'true')
-    expect(boton).toHaveAttribute('title', 'Disponible próximamente')
+    const boton = fila(/conf-pend/).getByRole('button', { name: 'Ver pagos de la compra conf-pend' })
+    expect(boton).not.toHaveAttribute('aria-disabled')
     await usuario.click(boton)
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagos de la compra conf-pend' })
+    await within(dialogo).findByText('Esta compra no tiene pagos aplicados.')
+    expect(apiGetMock).toHaveBeenCalledWith('/compras/1/pagos')
   })
 
   it('un Vendedor solo ve la compra: ni Pagar, ni Ver pagos, ni Anular, ni Nuevo proveedor', async () => {

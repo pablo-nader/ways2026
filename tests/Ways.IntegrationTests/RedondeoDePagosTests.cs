@@ -638,12 +638,15 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
             await PagarAsync(ctx, idCompra, total - 3.50m, cerrarEnCero: true), HttpStatusCode.Created);
         var aplicacion = Assert.Single(resultado.Aplicaciones);
+        var previsto = Assert.Single(
+            (await ctx.Admin.GetFromJsonAsync<PagosAplicadosALaCompra>($"/api/compras/{idCompra}/pagos", OpcionesJson))!.Pagos);
 
         var desaplicar = await ctx.Admin.DeleteAsync($"/api/pagos/{resultado.Pago!.Id}/aplicaciones/{aplicacion.IdAplicacion}");
         Assert.Equal(HttpStatusCode.NoContent, desaplicar.StatusCode);
 
         Assert.Equal(0m, (await RedondeosAsync(ctx)).Sum(m => m.Importe));
         Assert.Equal(total, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Equal(total, previsto.SaldoTrasQuitarlo);
         Assert.Equal(3.50m, await SaldoDelProveedorAsync(ctx));
     }
 

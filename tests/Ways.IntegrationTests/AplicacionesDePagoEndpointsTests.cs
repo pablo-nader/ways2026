@@ -684,6 +684,8 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
         var aCuenta = lista.Pagos.Single(p => p.IdPago == acuenta.Id);
         Assert.Equal(("Pago a cuenta", 150m, false), (aCuenta.Origen, aCuenta.ImporteAplicado, aCuenta.Conciliado));
         Assert.All(lista.Pagos, p => Assert.True(p.IdAplicacion > 0));
+        Assert.Equal(compra.Total - 150m, deLaCompra.SaldoTrasQuitarlo);
+        Assert.Equal(compra.Total - 300m, aCuenta.SaldoTrasQuitarlo);
     }
 
     [Fact]
