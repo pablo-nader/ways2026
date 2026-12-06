@@ -133,7 +133,8 @@ export function cambiosQueAfectanALaFamilia(
   if (actual.formulario.idFamilia === '') return []
 
   const campos = camposCompartidosModificados(base.formulario, actual.formulario, desglosaCosto).map((c) => c.etiqueta)
-  if (preciosDelGuardado(actual, listas, vigentes).length > 0) campos.push('Precios')
+  // Cancelar un precio programado también escribe precios: el servidor lo cuenta como cambio de la familia.
+  if (preciosDelGuardado(actual, listas, vigentes).length > 0 || (actual.cancelarProgramados?.length ?? 0) > 0) campos.push('Precios')
   return campos
 }
 
@@ -170,10 +171,14 @@ export function construirGuardadoDeEdicion(
   }
 
   const precios = preciosDelGuardado(actual, listas, vigentes, confirmarReemplazo)
-  if (precios.length > 0) guardado.precios = precios
+  // Una lista con precio nuevo no se cancela aparte (el servidor rechaza la lista repetida): el precio nuevo reemplaza al programado.
+  const conPrecioNuevo = new Set(precios.map((p) => p.idListaPrecio))
+  const reemplazados = (actual.cancelarProgramados ?? []).filter((id) => conPrecioNuevo.has(id))
+  const preciosAEnviar = precios.map((p) => (reemplazados.includes(p.idListaPrecio) ? { ...p, confirmarReemplazo: true } : p))
+  if (preciosAEnviar.length > 0) guardado.precios = preciosAEnviar
 
-  const cancelar = actual.cancelarProgramados ?? []
-  if (cancelar.length > 0) guardado.cancelarProgramados = [...cancelar]
+  const cancelar = (actual.cancelarProgramados ?? []).filter((id) => !conPrecioNuevo.has(id))
+  if (cancelar.length > 0) guardado.cancelarProgramados = cancelar
 
   return guardado
 }

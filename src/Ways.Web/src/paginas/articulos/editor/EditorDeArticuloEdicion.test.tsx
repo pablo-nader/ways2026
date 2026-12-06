@@ -628,6 +628,29 @@ describe('EditorDeArticuloEdicion — precios', () => {
     expect(cuerpo).not.toHaveProperty('precios')
   })
 
+  it('un miembro de familia que solo cancela un programado recibe la pregunta de alcance con texto; uno sin familia guarda directo', async () => {
+    const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
+    await irA('Precios')
+    await userEvent.click(within(d).getByRole('button', { name: 'Historial de Minorista' }))
+    await userEvent.click(await cancelarProgramado(d))
+    await userEvent.click(botonGuardar())
+
+    const pregunta = await screen.findByRole('dialog', { name: 'Cambio en la familia' })
+    expect(within(pregunta).getByText(/^Cambiaste Precios/)).toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+  })
+
+  it('un artículo sin familia que cancela un programado guarda sin preguntar el alcance', async () => {
+    const d = await abrirEdicion()
+    await irA('Precios')
+    await userEvent.click(within(d).getByRole('button', { name: 'Historial de Minorista' }))
+    await userEvent.click(await cancelarProgramado(d))
+    await userEvent.click(botonGuardar())
+
+    await waitFor(() => expect(pedidosDeEdicion()).toHaveLength(1))
+    expect(screen.queryByRole('dialog', { name: 'Cambio en la familia' })).not.toBeInTheDocument()
+  })
+
   it('"No cancelar" deshace la anotación y deja el editor sin cambios', async () => {
     const d = await abrirEdicion()
     await irA('Precios')
@@ -682,6 +705,25 @@ describe('EditorDeArticuloEdicion — precios', () => {
 })
 
 // ---- códigos -----------------------------------------------------------------------------------------------
+
+describe('EditorDeArticuloEdicion — relectura posterior al guardado', () => {
+  it('si la relectura falla tras un guardado confirmado, el editor sigue abierto con la respuesta y avisa sin error fatal', async () => {
+    const d = await abrirEdicion()
+    apiPutMock.mockResolvedValue(articulo({ nombre: 'Coca-Cola 3 L' }))
+    const lectura = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) => (ruta === '/articulos/31/precios' ? Promise.reject(new Error('sin red')) : lectura(ruta)))
+
+    await userEvent.type(within(d).getByLabelText('Nombre'), ' x')
+    await userEvent.click(botonGuardar())
+
+    expect(await screen.findByText('No se pudieron actualizar los datos del artículo.')).toBeInTheDocument()
+    expect(screen.queryByText('No se pudo abrir el artículo.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Volver al listado' })).not.toBeInTheDocument()
+    const abierto = screen.getByRole('dialog', { name: 'Coca-Cola 3 L' })
+    expect(within(abierto).getByLabelText('Nombre')).toHaveValue('Coca-Cola 3 L')
+    expect(within(abierto).getByRole('button', { name: 'Guardar' })).toBeDisabled()
+  })
+})
 
 describe('EditorDeArticuloEdicion — códigos', () => {
   it('carga las dos listas con una fila vacía al final de cada una', async () => {

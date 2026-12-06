@@ -18,7 +18,7 @@ import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
 import { AltaRapidaMarca } from '../AltaRapidaMarca'
 import { AltaRapidaProveedor } from '../AltaRapidaProveedor'
 import { AVISO_DE_FAMILIA_CAMBIO, cambioDeNominalDeDatos, desglosaCostoLaFamilia, textoDeCambioDeNominal, type CambioDeNominal } from '../familia'
-import type { ErrorDeTecla } from '../FormularioArticulo'
+import { aFormulario, type ErrorDeTecla } from '../FormularioArticulo'
 import { rechazoDeTeclaTomada } from '../teclaAtajo'
 import {
   cambiosQueAfectanALaFamilia,
@@ -165,7 +165,30 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       setErrorDeGuardado(opciones.aviso ?? '')
     } catch (e) {
       if (tokenRef.current !== token) return
-      setErrorDeDetalle(e instanceof ErrorApi ? e.message : 'No se pudo abrir el artículo.')
+      if (detalle === null) {
+        setErrorDeDetalle(e instanceof ErrorApi ? e.message : 'No se pudo abrir el artículo.')
+        return
+      }
+      // La relectura posterior a un guardado (o a un 409) falló con el editor ya abierto: no lo reemplaza. Si el guardado se
+      // confirmó, el editor queda con la respuesta de ese guardado y sin lo que ya se escribió.
+      if (opciones.detalleYaLeido !== undefined && estado !== null && base !== null) {
+        const guardado = opciones.detalleYaLeido
+        const reiniciado: EstadoDelEditor = {
+          ...estado,
+          formulario: aFormulario(guardado),
+          disponibleVenta: guardado.disponibleVenta,
+          disponibleOnline: guardado.disponibleOnline,
+          precios: {},
+          programados: {},
+          cancelarProgramados: [],
+          imagen: null,
+          quitarImagen: false,
+        }
+        setDetalle(guardado)
+        setEstado(reiniciado)
+        setBase(reiniciado)
+      }
+      setErrorDeGuardado('No se pudieron actualizar los datos del artículo.')
     }
   }
 
@@ -303,7 +326,9 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       if (e.codigo === 'alcance_requerido' && alcance === undefined) {
         // El artículo es miembro de una familia que la pantalla no conocía, o el servidor ve un cambio que ella no: se pregunta ahora.
         const cambioDeNominal = cambioDeNominalDeDatos(e.datos)
-        const campos = base === null ? [] : cambiosQueAfectanALaFamilia(enviado, base, listas, vigentes, desglosa)
+        const vistos = base === null ? [] : cambiosQueAfectanALaFamilia(enviado, base, listas, vigentes, desglosa)
+        // Si la pantalla no ve ningún campo compartido cambiado, la pregunta nunca queda sin texto: lo único que ve el servidor es un precio.
+        const campos = vistos.length > 0 ? vistos : ['Precios']
         setPregunta({ campos, cambioDeNominal })
         return null
       }

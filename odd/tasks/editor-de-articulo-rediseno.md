@@ -107,3 +107,4 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   `ocupadoRef` guard of Guardar.
 - Evidence: `npx tsc -b` clean, `npx oxlint` exit 0; new suites `edicionDelEditor.test.ts`, `ofertasYCombos.test.ts`, `EditorDeArticuloEdicion.test.tsx`
   (48), `ArticulosFamilias.test.tsx` rewritten (26), `Articulos.test.tsx` migrated (111).
+- Judgment-day round 1 (edit editor): F1 cancel of a programmed price counts as a family-affecting `Precios` change (409 fallback never empty); F2 post-save reload failure keeps the editor mounted with an alert; F3 a list with a new price drops from `cancelarProgramados` and sends `confirmarReemplazo`; F4 no change: `/articulos/*` is Admin-only (`App.tsx` `RutaProtegida rolesPermitidos={[ROL.Admin]}`) and `LecturaDeCostos` allows Supervisor and Admin (`Politicas.cs:210-215`), so Admin always sees costs. Mutations killed: F1 rule, F2 guard.
