@@ -70,3 +70,4 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 - Evidence: `dotnet build` 0 errors; Domain 2788/2788; Application 1839/1839 (incl. `DiferenciaDeCodigosTests`);
   integration `ArticulosGuardadoCompletoTests|EscriturasSinReintentoTests` 39/39; every integration class touching
   articles/prices/disponibilidad + `SuperficieDeAutorizacion` + `AislamientoDeTenant`: 997/997.
+- Judgment-day round 1 fixes: F1 alta por importe never online (`DisponibleOnlineDelAlta`; mutants removing the 400 and the default-off both killed by the two new `UnAltaPorImporte*` tests), F2 seven integration tests added (codes null/empty, proveedor/lista rejections, pending replace, family cancel, Vendedor 403), F3 doc 03 now states ceiling rounding. `ArticulosGuardadoCompletoTests` 29/29, Application.Tests Articulos namespace 86/86. Also fixed an ordering flake in two existing code-list asserts (DB collation vs random codes).

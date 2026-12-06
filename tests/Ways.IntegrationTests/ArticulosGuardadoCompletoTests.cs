@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Articulos;
 using Ways.Application.Precios;
+using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
 using Ways.Domain.Precios;
+using Ways.Domain.Usuarios;
 using Ways.Infrastructure.Multitenancy;
 using static Ways.IntegrationTests.ApoyoDeFamilias;
 
@@ -174,7 +176,9 @@ public class ArticulosGuardadoCompletoTests(WaysApiFixture fixture) : IClassFixt
         var articulo = await apoyo.LeerAsync(detalle.Id);
         Assert.Equal((false, false), (articulo.DisponibleVenta, articulo.DisponibleOnline));
 
-        Assert.Equal([barra1, barra2], await Base().CodigosBarraVivosAsync(detalle.Id));
+        Assert.Equal(
+            new[] { barra1, barra2 }.Order(StringComparer.Ordinal).ToList(),
+            (await Base().CodigosBarraVivosAsync(detalle.Id)).Order(StringComparer.Ordinal).ToList());
         Assert.Equal(
             [(e.Proveedores[0], "PX-1", true), (e.Proveedores[1], "PY-1", true)],
             (await Base().CodigosProveedorAsync(detalle.Id)).Select(c => (c.IdProveedor, c.Codigo, c.Vivo)).ToList());
@@ -202,6 +206,37 @@ public class ArticulosGuardadoCompletoTests(WaysApiFixture fixture) : IClassFixt
         Assert.Empty(await Base().CodigosBarraVivosAsync(detalle.Id));
         Assert.Empty(await Base().CodigosProveedorAsync(detalle.Id));
         Assert.Empty(await Base().PreciosAsync(detalle.Id));
+    }
+
+    /// <summary>Cláusula: <c>DisponibleOnlineDelAlta</c>. Un artículo por importe no se publica en la tienda online: pedirlo
+    /// encendido en el alta es 400 y no queda nada escrito.</summary>
+    [Fact]
+    public async Task UnAltaPorImporteQuePideLaTiendaOnlineEs400SinEscribirNada()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnAltaPorImporteQuePideLaTiendaOnlineEs400SinEscribirNada));
+        var porImporte = Alta(e, "importe online") with { UnidadVenta = UnidadVenta.Importe, AcumulaEnVenta = false };
+
+        await AssertProblemaAsync(
+            await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(porImporte, DisponibleOnline: true)),
+            HttpStatusCode.BadRequest, "articulo_por_importe_no_publicable");
+
+        Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "importe online"));
+    }
+
+    /// <summary>Cláusula: <c>DisponibleOnlineDelAlta</c>. Sin pedir nada, un artículo por importe nace fuera de la tienda
+    /// online (y disponible a la venta), no con el <c>true</c> con que nace todo artículo.</summary>
+    [Fact]
+    public async Task UnAltaPorImporteSinDisponibleOnlineNaceFueraDeLaTiendaOnline()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnAltaPorImporteSinDisponibleOnlineNaceFueraDeLaTiendaOnline));
+        var porImporte = Alta(e, "importe sin online") with { UnidadVenta = UnidadVenta.Importe, AcumulaEnVenta = false };
+
+        var detalle = await LeerDetalleAsync(
+            await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(porImporte)), HttpStatusCode.Created);
+
+        Assert.False(detalle.DisponibleOnline);
+        Assert.True(detalle.DisponibleVenta);
+        Assert.Equal((true, false), ((await apoyo.LeerAsync(detalle.Id)).DisponibleVenta, (await apoyo.LeerAsync(detalle.Id)).DisponibleOnline));
     }
 
     /// <summary>Con <c>nombreFamiliaNueva</c> el alta crea la familia, el artículo es su único miembro y los precios del
@@ -356,7 +391,9 @@ public class ArticulosGuardadoCompletoTests(WaysApiFixture fixture) : IClassFixt
             HttpStatusCode.OK);
 
         Assert.Equal(("editado", false, true), (detalle.Nombre, detalle.DisponibleVenta, detalle.DisponibleOnline));
-        Assert.Equal(new[] { sigue, entra }.Order().ToList(), await Base().CodigosBarraVivosAsync(id));
+        Assert.Equal(
+            new[] { sigue, entra }.Order(StringComparer.Ordinal).ToList(),
+            (await Base().CodigosBarraVivosAsync(id)).Order(StringComparer.Ordinal).ToList());
 
         var codigos = await Base().CodigosProveedorAsync(id);
         Assert.Equal(
@@ -585,5 +622,198 @@ public class ArticulosGuardadoCompletoTests(WaysApiFixture fixture) : IClassFixt
             await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(Datos: null!)), HttpStatusCode.BadRequest, "datos_requeridos");
         await AssertProblemaAsync(
             await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(Datos: null!)), HttpStatusCode.BadRequest, "datos_requeridos");
+    }
+
+    // =================================================================================================
+    // Códigos, listas y precios: rechazos y casos límite
+    // =================================================================================================
+
+    /// <summary>Con <c>codigosBarra</c> y <c>codigosProveedor</c> en <c>null</c> la edición no toca los códigos vivos.</summary>
+    [Fact]
+    public async Task UnaEdicionSinListasDeCodigosNoTocaLosCodigosExistentes()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnaEdicionSinListasDeCodigosNoTocaLosCodigosExistentes));
+        var id = await apoyo.SembrarArticuloAsync(e, "con codigos", ValoresBase(e));
+        var barra = Unico("K");
+        await AgregarCodigoBarraAsync(e, id, barra);
+        await AgregarCodigoProveedorAsync(e, id, e.Proveedores[0], "CONSERVADO-1");
+        var codigosAntes = await Base().CodigosProveedorAsync(id);
+
+        await LeerDetalleAsync(
+            await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(
+                Edicion(e, "renombrado"), CodigosBarra: null, CodigosProveedor: null)),
+            HttpStatusCode.OK);
+
+        Assert.Equal("renombrado", (await apoyo.LeerAsync(id)).Nombre);
+        Assert.Equal([barra], await Base().CodigosBarraVivosAsync(id));
+        Assert.Equal(codigosAntes, await Base().CodigosProveedorAsync(id));
+    }
+
+    /// <summary>Las listas vacías son "ninguno": dan de baja lógica todos los códigos vivos, de barra y de proveedor.</summary>
+    [Fact]
+    public async Task UnaEdicionConListasVaciasDaDeBajaTodosLosCodigos()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnaEdicionConListasVaciasDaDeBajaTodosLosCodigos));
+        var id = await apoyo.SembrarArticuloAsync(e, "vaciable", ValoresBase(e));
+        await AgregarCodigoBarraAsync(e, id, Unico("V"));
+        await AgregarCodigoBarraAsync(e, id, Unico("W"));
+        await AgregarCodigoProveedorAsync(e, id, e.Proveedores[0], "BAJA-1");
+        await AgregarCodigoProveedorAsync(e, id, e.Proveedores[1], "BAJA-2");
+
+        await LeerDetalleAsync(
+            await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(Edicion(e, "vaciable"), CodigosBarra: [], CodigosProveedor: [])),
+            HttpStatusCode.OK);
+
+        Assert.Empty(await Base().CodigosBarraVivosAsync(id));
+        var proveedor = await Base().CodigosProveedorAsync(id);
+        Assert.Equal(2, proveedor.Count);
+        Assert.All(proveedor, c => Assert.False(c.Vivo));
+    }
+
+    /// <summary>Un proveedor de otro tenant o dado de baja es 404 en el alta y en la edición, y no queda nada escrito.</summary>
+    [Fact]
+    public async Task UnProveedorAjenoODadoDeBajaEnLosCodigosEs404SinEscribirNada()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnProveedorAjenoODadoDeBajaEnLosCodigosEs404SinEscribirNada));
+        using var otro = await apoyo.PrepararAsync($"{nameof(UnProveedorAjenoODadoDeBajaEnLosCodigosEs404SinEscribirNada)}-otro");
+        var id = await apoyo.SembrarArticuloAsync(e, "intacto", ValoresBase(e));
+        var idProveedorBaja = e.Proveedores[1];
+        await apoyo.DarDeBajaAsync("proveedores", "id_proveedor", idProveedorBaja);
+
+        foreach (var idProveedor in new[] { otro.Proveedores[0], idProveedorBaja })
+        {
+            await AssertProblemaAsync(
+                await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(
+                    Edicion(e, "no queda"), CodigosProveedor: [new(idProveedor, "X-1")])),
+                HttpStatusCode.NotFound, "no_encontrado");
+            Assert.Equal("intacto", (await apoyo.LeerAsync(id)).Nombre);
+            Assert.Empty(await Base().CodigosProveedorAsync(id));
+
+            await AssertProblemaAsync(
+                await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(
+                    Alta(e, "alta rechazada"), CodigosProveedor: [new(idProveedor, "X-1")])),
+                HttpStatusCode.NotFound, "no_encontrado");
+            Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "alta rechazada"));
+        }
+    }
+
+    /// <summary>Una lista de otro tenant es 400 <c>referencia_invalida</c> y una derivada 400 <c>lista_no_es_fija</c>, en el
+    /// precio a escribir y en el programado a cancelar, sin escribir nada.</summary>
+    [Fact]
+    public async Task UnaListaAjenaOQueNoEsFijaEs400SinEscribirNada()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnaListaAjenaOQueNoEsFijaEs400SinEscribirNada));
+        using var otro = await apoyo.PrepararAsync($"{nameof(UnaListaAjenaOQueNoEsFijaEs400SinEscribirNada)}-otro");
+        var id = await apoyo.SembrarArticuloAsync(e, "intacto", ValoresBase(e));
+        var derivada = await apoyo.SembrarListaDerivadaAsync(e, "Derivada", e.IdListaGeneral);
+        var preciosAntes = await Base().ContarPreciosAsync(e.IdTenant);
+
+        var casos = new (GuardadoDeEdicionDeArticulo Pedido, string Codigo)[]
+        {
+            (new(Edicion(e, "no queda"), Precios: [new(otro.IdListaGeneral, 1m)]), "referencia_invalida"),
+            (new(Edicion(e, "no queda"), CancelarProgramados: [otro.IdListaGeneral]), "referencia_invalida"),
+            (new(Edicion(e, "no queda"), Precios: [new(derivada, 1m)]), "lista_no_es_fija"),
+            (new(Edicion(e, "no queda"), CancelarProgramados: [derivada]), "lista_no_es_fija")
+        };
+
+        foreach (var (pedido, codigo) in casos)
+        {
+            await AssertProblemaAsync(await PutAsync(e.Admin, id, pedido), HttpStatusCode.BadRequest, codigo);
+        }
+
+        await AssertProblemaAsync(
+            await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(Alta(e, "alta rechazada"), Precios: [new(otro.IdListaGeneral, 1m)])),
+            HttpStatusCode.BadRequest, "referencia_invalida");
+        await AssertProblemaAsync(
+            await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(Alta(e, "alta rechazada"), Precios: [new(derivada, 1m)])),
+            HttpStatusCode.BadRequest, "lista_no_es_fija");
+
+        Assert.Equal("intacto", (await apoyo.LeerAsync(id)).Nombre);
+        Assert.Equal(preciosAntes, await Base().ContarPreciosAsync(e.IdTenant));
+        Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "alta rechazada"));
+        Assert.Equal(0, await Base().ContarPreciosAsync(otro.IdTenant));
+    }
+
+    /// <summary>Escribir un precio en una lista que ya tiene uno programado pide confirmar el reemplazo: sin
+    /// <c>confirmarReemplazo</c> es 409 <c>precio_pendiente_existe</c> y no se escribe nada; con él, el programado deja de
+    /// regir y el precio nuevo queda abierto.</summary>
+    [Fact]
+    public async Task UnPrecioSobreUnProgramadoPideConfirmarElReemplazo()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnPrecioSobreUnProgramadoPideConfirmarElReemplazo));
+        var id = await apoyo.SembrarArticuloAsync(e, "con programado", ValoresBase(e));
+        await apoyo.SembrarPrecioPendienteAsync(e, id, e.IdListaMayorista, montoVigente: 80m, montoPendiente: 95m);
+        var antes = (await Base().PreciosAsync(id)).Select(p => (p.Monto, p.VigenteDesde, p.VigenteHasta)).ToList();
+
+        await AssertProblemaAsync(
+            await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(
+                Edicion(e, "no queda"), Precios: [new(e.IdListaMayorista, 99m)])),
+            HttpStatusCode.Conflict, "precio_pendiente_existe");
+
+        Assert.Equal("con programado", (await apoyo.LeerAsync(id)).Nombre);
+        Assert.Equal(antes, (await Base().PreciosAsync(id)).Select(p => (p.Monto, p.VigenteDesde, p.VigenteHasta)).ToList());
+
+        await LeerDetalleAsync(
+            await PutAsync(e.Admin, id, new GuardadoDeEdicionDeArticulo(
+                Edicion(e, "queda"), Precios: [new(e.IdListaMayorista, 99m, ConfirmarReemplazo: true)])),
+            HttpStatusCode.OK);
+
+        var despues = await Base().PreciosAsync(id);
+        Assert.Equal([99m], despues.Where(p => p.VigenteHasta == null).Select(p => p.Monto).ToList());
+        var reemplazado = despues.Single(p => p.Monto == 95m);
+        Assert.Equal(reemplazado.VigenteDesde, reemplazado.VigenteHasta);
+        Assert.Equal("queda", (await apoyo.LeerAsync(id)).Nombre);
+    }
+
+    /// <summary>Con alcance Familia, cancelar el programado de una lista solo lo cancela en los miembros que lo tienen: el
+    /// resto no tiene nada que cancelar y no hace fallar el pedido.</summary>
+    [Fact]
+    public async Task CancelarProgramadosConAlcanceFamiliaSoloAfectaALosMiembrosQueLoTienen()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(CancelarProgramadosConAlcanceFamiliaSoloAfectaALosMiembrosQueLoTienen));
+        var (_, editado, otro) = await SembrarFamiliaConPreciosAsync(e);
+        await apoyo.SembrarPrecioPendienteAsync(e, editado, e.IdListaMayorista, montoVigente: 80m, montoPendiente: 95m);
+        var preciosDelOtroAntes = (await Base().PreciosAsync(otro)).Select(p => (p.IdListaPrecio, p.Monto, p.VigenteHasta)).ToList();
+
+        await LeerDetalleAsync(
+            await PutAsync(e.Admin, editado, new GuardadoDeEdicionDeArticulo(
+                Edicion(e, "miembro editado", AlcanceDeFamilia.Familia), CancelarProgramados: [e.IdListaMayorista])),
+            HttpStatusCode.OK);
+
+        var mayorista = (await Base().PreciosAsync(editado)).Where(p => p.IdListaPrecio == e.IdListaMayorista).ToList();
+        Assert.Equal([80m, 95m], mayorista.Select(p => p.Monto).ToList());
+        Assert.Null(mayorista[0].VigenteHasta);
+        Assert.Equal(mayorista[1].VigenteDesde, mayorista[1].VigenteHasta);
+        Assert.Equal(preciosDelOtroAntes, (await Base().PreciosAsync(otro)).Select(p => (p.IdListaPrecio, p.Monto, p.VigenteHasta)).ToList());
+    }
+
+    // =================================================================================================
+    // Autorización
+    // =================================================================================================
+
+    /// <summary>El guardado completo es gestión de catálogo: un Vendedor recibe 403 en el alta y en la edición, y no se
+    /// escribe nada.</summary>
+    [Fact]
+    public async Task UnVendedorEs403EnElAltaYEnLaEdicion()
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnVendedorEs403EnElAltaYEnLaEdicion));
+        var id = await apoyo.SembrarArticuloAsync(e, "intacto", ValoresBase(e));
+        var mail = $"vendedor-{Guid.NewGuid().ToString("N")[..8]}@ways.test";
+        const string password = "vendedor-password-larga";
+        var alta = await e.Admin.PostAsJsonAsync(
+            "/api/usuarios", new CrearUsuario($"vend-{Guid.NewGuid().ToString("N")[..8]}", mail, (int)RolConocido.Vendedor, password));
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+
+        using var vendedor = fixture.CreateClient();
+        var login = await vendedor.PostAsJsonAsync("/api/auth/login", new SolicitudDeLogin(mail, password));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(vendedor, new GuardadoDeAltaDeArticulo(Alta(e, "del vendedor")))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await PutAsync(vendedor, id, new GuardadoDeEdicionDeArticulo(Edicion(e, "del vendedor")))).StatusCode);
+
+        Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "del vendedor"));
+        Assert.Equal("intacto", (await apoyo.LeerAsync(id)).Nombre);
     }
 }

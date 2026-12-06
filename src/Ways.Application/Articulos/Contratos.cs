@@ -212,8 +212,8 @@ public record CodigoProveedorDelGuardado(int IdProveedor, string Codigo);
 /// (<c>400 codigo_proveedor_en_datos</c>): los códigos de proveedor van en <see cref="CodigosProveedor"/>.
 ///
 /// <para><see cref="DisponibleVenta"/> y <see cref="DisponibleOnline"/> <c>null</c> dejan el valor con que nace todo
-/// artículo (<c>true</c>); encender la tienda online de un artículo por importe es
-/// <c>400 articulo_por_importe_no_publicable</c>. <see cref="CodigosBarra"/> y <see cref="CodigosProveedor"/> son los
+/// artículo (<c>true</c>), salvo un artículo por importe, que nace fuera de la tienda online
+/// (<c>false</c>); pedirle <c>true</c> es <c>400 articulo_por_importe_no_publicable</c>. <see cref="CodigosBarra"/> y <see cref="CodigosProveedor"/> son los
 /// códigos con que nace (<c>null</c> = ninguno); un repetido dentro de la lista es <c>400 codigo_barra_repetido</c> o
 /// <c>400 codigo_proveedor_repetido</c>, uno tomado por otro artículo <c>409 codigo_barra_duplicado</c> o
 /// <c>409 codigo_proveedor_duplicado</c>. <see cref="Precios"/> son los precios de las listas fijas; con

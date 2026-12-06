@@ -76,7 +76,7 @@ public partial class ServicioDeArticulos
                 var articulo = await InsertarAltaAsync(
                     alta, decision, codigoInterno, idTenant, ahora,
                     completar: nuevo => ServicioDeCatalogoWeb.AplicarDisponibilidad(
-                        nuevo, pedido.DisponibleVenta, pedido.DisponibleOnline, ahora),
+                        nuevo, pedido.DisponibleVenta, DisponibleOnlineDelAlta(nuevo, pedido.DisponibleOnline), ahora),
                     ct);
 
                 if (escrituras.Count > 0)
@@ -213,6 +213,27 @@ public partial class ServicioDeArticulos
         await ReconciliarLotesActivadosAsync(idsConControlDeLoteActivado, ct);
 
         return await ObtenerAsync(id, ct);
+    }
+
+    /// <summary>El <c>disponible_online</c> con que nace el artículo: un artículo por importe nunca se ofrece en la tienda
+    /// online, así que pedirlo encendido es <c>400 articulo_por_importe_no_publicable</c> y sin pedido nace apagado, no con
+    /// el <c>true</c> con que nace todo artículo.</summary>
+    private static bool? DisponibleOnlineDelAlta(Articulo nuevo, bool? pedido)
+    {
+        if (nuevo.UnidadVenta != UnidadVenta.Importe)
+        {
+            return pedido;
+        }
+
+        if (pedido == true)
+        {
+            throw new ErrorDominio(
+                "articulo_por_importe_no_publicable",
+                $"El artículo {nuevo.CodigoInterno} se vende por importe: no se puede ofrecer en la tienda online.",
+                400);
+        }
+
+        return false;
     }
 
     private static ErrorDominio DatosRequeridos() =>
