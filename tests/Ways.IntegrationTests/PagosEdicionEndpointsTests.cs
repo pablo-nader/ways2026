@@ -87,11 +87,13 @@ public class PagosEdicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
         var proveedor2 = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-otro", IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

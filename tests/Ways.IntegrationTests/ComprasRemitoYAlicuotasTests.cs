@@ -19,7 +19,7 @@ using Ways.Infrastructure.Persistencia;
 namespace Ways.IntegrationTests;
 
 /// <summary>
-/// Remito / comprobante no fiscal (<c>C-RM</c>), <c>discrimina_iva</c> por comprobante y desglose
+/// Remito (<c>C-RM</c>), <c>discrimina_iva</c> por comprobante y desglose
 /// de IVA por alícuota con override del IVA impreso. Todo a través de la API real.
 /// </summary>
 [Collection("Ways.IntegrationTests secuencial")]
@@ -73,6 +73,7 @@ public class ComprasRemitoYAlicuotasTests(WaysApiFixture fixture) : IClassFixtur
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             Margen = 50m, CreatedAt = ahora, UpdatedAt = ahora
         };
@@ -164,7 +165,7 @@ public class ComprasRemitoYAlicuotasTests(WaysApiFixture fixture) : IClassFixtur
         var remito = await db.TiposComprobante.AsNoTracking().SingleAsync(t => t.Id == ctx.IdTipoCRM);
 
         Assert.Equal(ClaseComprobante.Compra, remito.Clase);
-        Assert.Equal("Remito / comprobante no fiscal", remito.Nombre);
+        Assert.Equal("Remito", remito.Nombre);
         Assert.False(remito.RegistraLibroIva);
         Assert.False(remito.DiscriminaIva);
         Assert.False(remito.EsFiscal);

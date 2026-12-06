@@ -117,7 +117,7 @@ function tipoFixture(sobrescribir: Partial<TipoComprobanteListado> = {}): TipoCo
     id: 5,
     clase: 'Compra',
     codigo: 'C-FA',
-    nombre: 'Factura A de compra',
+    nombre: 'Factura A',
     letra: 'A',
     signo: 1,
     discriminaIva: true,
@@ -865,7 +865,7 @@ describe('CompraEditor — compra confirmada', () => {
 /** Elige proveedor, tipo y punto de venta de una compra nueva, esperando los DATOS (no el select). */
 async function completarEncabezadoDeCompraNueva(usuario: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('option', { name: 'Proveedor Uno SA' })
-  await screen.findByRole('option', { name: /Factura A de compra/ })
+  await screen.findByRole('option', { name: /Factura A/ })
   await screen.findByRole('option', { name: 'Casa Central' })
   await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
   await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
@@ -1311,7 +1311,7 @@ describe('CompraEditor — selectores del encabezado', () => {
     mockearReferencia()
     renderEditor('nueva')
 
-    expect(await screen.findByRole('option', { name: 'Factura A de compra' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Factura A' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'C-FA' })).not.toBeInTheDocument()
   })
 
@@ -2261,12 +2261,12 @@ describe('CompraEditor — líneas por concepto', () => {
 })
 
 describe('CompraEditor — remito y desglose de IVA', () => {
-  const tipoFB = () => tipoFixture({ id: 6, codigo: 'C-FB', nombre: 'Factura B de compra', letra: 'B', discriminaIva: false })
+  const tipoFB = () => tipoFixture({ id: 6, codigo: 'C-FB', nombre: 'Factura B', letra: 'B', discriminaIva: false })
   const tipoRM = () =>
     tipoFixture({
       id: 7,
       codigo: 'C-RM',
-      nombre: 'Remito / comprobante no fiscal',
+      nombre: 'Remito',
       letra: 'X',
       discriminaIva: false,
       registraLibroIva: false,
@@ -2277,7 +2277,7 @@ describe('CompraEditor — remito y desglose de IVA', () => {
     renderEditor('nueva')
     // Esperar el DATO (las opciones cargadas), no el select que se renderiza antes del fetch.
     await screen.findByRole('option', { name: 'Proveedor Uno SA' })
-    await screen.findByRole('option', { name: /Remito \/ comprobante no fiscal/ })
+    await screen.findByRole('option', { name: /Remito/ })
     await screen.findByRole('option', { name: 'Casa Central' })
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
     await usuario.selectOptions(screen.getByLabelText('Tipo'), idTipo)

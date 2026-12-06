@@ -138,6 +138,7 @@ public class InvarianteStockYStockLotesTests(WaysApiFixture fixture) : IClassFix
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"Proveedor {nombre}", IdCondicionFiscal = idCondicionFiscalProveedor,
             CreatedAt = ahora, UpdatedAt = ahora
         };

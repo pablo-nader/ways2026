@@ -237,6 +237,7 @@ public class RotacionReporteTests(WaysApiFixture fixture) : IClassFixture<WaysAp
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = ctx.IdTenant, RazonSocial = "Proveedor rotacion", IdCondicionFiscal = idCondicionFiscal,
             CreatedAt = ahora, UpdatedAt = ahora
         };

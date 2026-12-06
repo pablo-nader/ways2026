@@ -463,7 +463,7 @@ public class ConectorMcpArmadoDelBorradorDeCompraTests
     [Fact]
     public void UnTotalImpresoDistintoDelCalculadoMuestraLaDiferenciaYLaAdvierte()
     {
-        var lineas = TextosDelBorradorDeCompra.DescribirCreado(Compra(), "Factura A de compra", "link", totalImpreso: 1210.02m)
+        var lineas = TextosDelBorradorDeCompra.DescribirCreado(Compra(), "Factura A", "link", totalImpreso: 1210.02m)
             .Split(Environment.NewLine);
 
         Assert.Contains("Total impreso: 1210.02 | Diferencia (calculado - impreso): -0.02", lineas);
@@ -476,7 +476,7 @@ public class ConectorMcpArmadoDelBorradorDeCompraTests
     [Fact]
     public void ConElTotalImpresoIgualAlCalculadoYElIvaCalculadoNoHayAdvertencias()
     {
-        var lineas = TextosDelBorradorDeCompra.DescribirCreado(Compra(), "Factura A de compra", "link", totalImpreso: 1210m)
+        var lineas = TextosDelBorradorDeCompra.DescribirCreado(Compra(), "Factura A", "link", totalImpreso: 1210m)
             .Split(Environment.NewLine);
 
         Assert.Equal("Total impreso: 1210.00 | Diferencia (calculado - impreso): 0.00", lineas[^1]);
@@ -497,7 +497,7 @@ public class ConectorMcpArmadoDelBorradorDeCompraTests
             Alicuotas = [new AlicuotaDeCompra(5, 21m, 999.70m, 210.30m)]
         };
 
-        var lineas = TextosDelBorradorDeCompra.DescribirCreado(compra, "Factura A de compra", "link", totalImpreso: null)
+        var lineas = TextosDelBorradorDeCompra.DescribirCreado(compra, "Factura A", "link", totalImpreso: null)
             .Split(Environment.NewLine);
 
         Assert.Equal(
@@ -516,7 +516,7 @@ public class ConectorMcpArmadoDelBorradorDeCompraTests
     {
         var compra = Compra() with { DiscriminaIva = false, IvaTotal = null, Total = 1000m, Alicuotas = [] };
 
-        var lineas = TextosDelBorradorDeCompra.DescribirCreado(compra, "Factura B de compra", "link", totalImpreso: null)
+        var lineas = TextosDelBorradorDeCompra.DescribirCreado(compra, "Factura B", "link", totalImpreso: null)
             .Split(Environment.NewLine);
 
         Assert.Equal("Subtotal: 1000.00 | Descuentos: 0.00 | IVA: no discriminado | Percepciones: 0.00 | Total: 1000.00", lineas[^1]);
