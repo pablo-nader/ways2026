@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { calcularTotalesDeCompra, lineaFormularioACalculo } from '../../api/compras'
+import { calcularTotalesDeCompra, costoDeLineaIncluyeIva, lineaFormularioACalculo } from '../../api/compras'
 import {
   admiteImpuestoInterno,
   cambiosAlElegirArticulo,
@@ -10,6 +10,7 @@ import {
 } from '../../api/lineaDeCompra'
 import type { AlicuotaIvaListado, ArticuloListado } from '../../api/tipos'
 import { AltaDeArticuloDesdeCompra } from './AltaDeArticuloDesdeCompra'
+import { AltaRapidaDeArticuloDeCompra } from './AltaRapidaDeArticuloDeCompra'
 import { FilaDeGrilla } from './FilaDeGrilla'
 import { precargaDeArticuloDesdeLinea } from './precargaDeArticuloDesdeLinea'
 import { useConsultaDeCodigos } from './useConsultaDeCodigos'
@@ -39,6 +40,9 @@ type Props = {
 
 type PedidoDeFoco = { clave: number; celda?: 'codigo' }
 
+/** El alta de la fila abierta: la rápida de siempre, o el formulario completo del ABM al que se pasa desde ella. */
+type AltaEnCurso = { clave: number; modo: 'rapida' | 'completa' }
+
 /** Solo cambiar el Código, el Detalle o el artículo de una fila deja sin efecto su consulta en vuelo. */
 function afectaALaConsulta(cambios: Partial<LineaDeCompraFormulario>): boolean {
   return 'codigoProveedor' in cambios || 'idArticulo' in cambios || 'descripcion' in cambios
@@ -54,7 +58,7 @@ function sonIguales(fila: LineaDeCompraFormulario, cambios: Partial<LineaDeCompr
  * Shift+Tab recorren las celdas en orden de lectura y pasan de fila; Enter en una celda (sin lista
  * de artículos abierta) va al Código de la fila siguiente; el botón de quitar queda fuera del
  * orden de tabulación (Alt+Supr quita la fila donde está el foco). Resuelve el código del proveedor al salir de su celda y el alta
- * de artículo desde la fila, con el formulario completo del ABM en un modal.
+ * de artículo desde la fila: un modal de alta rápida y, desde él, el formulario completo del ABM.
  */
 export function GrillaDeItemsDeCompra({
   lineas,
@@ -75,7 +79,9 @@ export function GrillaDeItemsDeCompra({
   const tablaRef = useRef<HTMLTableElement>(null)
   const lineasRef = useRef(lineas)
   const [foco, setFoco] = useState<PedidoDeFoco | null>(null)
-  const [creando, setCreando] = useState<number | null>(null)
+  const [creando, setCreando] = useState<AltaEnCurso | null>(null)
+  // El "+" de la fila: a donde vuelve el foco si el alta completa se abrió desde la rápida, que ya no está al cerrarla.
+  const botonDeCrearRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     lineasRef.current = lineas
@@ -161,7 +167,33 @@ export function GrillaDeItemsDeCompra({
     if (Number.isFinite(destino)) setFoco({ clave: destino, celda: 'codigo' })
   }
 
-  const filaEnAlta = creando === null ? null : lineas.find((l) => l.clave === creando)
+  function precargaDeLaFila(fila: LineaDeCompraFormulario) {
+    return precargaDeArticuloDesdeLinea({
+      descripcion: fila.descripcion,
+      codigoProveedor: fila.codigoProveedor,
+      idAlicuotaIva: fila.idAlicuotaIva,
+      importe: fila.importe,
+      idProveedor,
+      discriminaIva: modoDePrecios.discriminaIva,
+      preciosFinales: modoDePrecios.preciosIncluyenIva,
+    })
+  }
+
+  function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null) {
+    const fila = lineasRef.current.find((l) => l.clave === clave)
+    if (!fila) return
+    cambiar(fila.clave, {
+      // El costo que el alta guardó es el que queda en la fila, aunque el operador lo haya corregido en el alta.
+      ...cambiosAlElegirArticulo(articulo.costoLista === null ? fila : { ...fila, importe: null }, articulo, alicuotas, 'alta', modoDePrecios),
+      // Sin código asociado a este proveedor la fila conserva el que tenía: el operador lo tipeó para esta compra.
+      codigoProveedor: codigoProveedor ?? fila.codigoProveedor,
+      codigoConsultado: codigoProveedor ?? '',
+    })
+    setCreando(null)
+    setFoco({ clave: fila.clave })
+  }
+
+  const filaEnAlta = creando === null ? null : lineas.find((l) => l.clave === creando.clave)
   const hayAlta = filaEnAlta !== null && filaEnAlta !== undefined && puedeCrearArticulos
   useEffect(() => {
     onCreandoArticulo?.(hayAlta)
@@ -218,39 +250,37 @@ export function GrillaDeItemsDeCompra({
                 onElegir={elegir}
                 onQuitar={quitar}
                 puedeCrearArticulos={puedeCrearArticulos}
-                onCrear={setCreando}
+                onCrear={(clave) => setCreando({ clave, modo: 'rapida' })}
               />
             ))}
           </tbody>
         </table>
       </div>
 
-      {hayAlta && (
+      {hayAlta && creando?.modo === 'rapida' && (
+        <AltaRapidaDeArticuloDeCompra
+          key={filaEnAlta.clave}
+          precarga={precargaDeLaFila(filaEnAlta)}
+          idProveedor={idProveedor}
+          costoIncluyeIva={costoDeLineaIncluyeIva(modoDePrecios.discriminaIva, modoDePrecios.preciosIncluyenIva)}
+          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor)}
+          onCancelar={() => setCreando(null)}
+          onFormularioCompleto={() => {
+            botonDeCrearRef.current =
+              tablaRef.current?.querySelector<HTMLElement>(`tr[data-fila="${filaEnAlta.clave}"] button[aria-label^="Crear artículo"]`) ?? null
+            setCreando({ clave: filaEnAlta.clave, modo: 'completa' })
+          }}
+        />
+      )}
+
+      {hayAlta && creando?.modo === 'completa' && (
         <AltaDeArticuloDesdeCompra
           key={filaEnAlta.clave}
-          precarga={precargaDeArticuloDesdeLinea({
-            descripcion: filaEnAlta.descripcion,
-            codigoProveedor: filaEnAlta.codigoProveedor,
-            idAlicuotaIva: filaEnAlta.idAlicuotaIva,
-            importe: filaEnAlta.importe,
-            idProveedor,
-            discriminaIva: modoDePrecios.discriminaIva,
-            preciosFinales: modoDePrecios.preciosIncluyenIva,
-          })}
+          precarga={precargaDeLaFila(filaEnAlta)}
           idProveedor={idProveedor}
-          onCreado={(articulo, codigoProveedor) => {
-            const fila = lineasRef.current.find((l) => l.clave === filaEnAlta.clave)
-            if (!fila) return
-            cambiar(fila.clave, {
-              ...cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios),
-              // Sin código asociado a este proveedor la fila conserva el que tenía: el operador lo tipeó para esta compra.
-              codigoProveedor: codigoProveedor ?? fila.codigoProveedor,
-              codigoConsultado: codigoProveedor ?? '',
-            })
-            setCreando(null)
-            setFoco({ clave: fila.clave })
-          }}
+          onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor)}
           onCancelar={() => setCreando(null)}
+          focoDeReserva={botonDeCrearRef}
         />
       )}
     </>

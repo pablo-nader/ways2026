@@ -920,6 +920,10 @@ export type AltaArticulo = {
   /** El servidor crea una familia con ese nombre en la misma transacción del alta y el artículo es su referencia. No se
    * manda junto con `idFamilia` (400 `familia_existente_y_nueva`); 409 `familia_nombre_duplicado` si el nombre está en uso. */
   nombreFamiliaNueva?: string | null
+  /** Código de barras con el que nace el artículo (hasta 50 caracteres; en blanco = ninguno). Solo en el alta: 409 `codigo_barra_duplicado`, 400 `codigo_barra_muy_largo`. */
+  codigoBarra?: string | null
+  /** Precio de la lista General con el que nace el artículo, en la misma transacción. Solo `POST /api/articulos`: 400 `precio_invalido`, 400 `precio_general_con_familia` (junto con `idFamilia`), 409 `lista_precio_default_inexistente`, 400 `lista_no_es_fija`. */
+  precioGeneral?: number | null
 }
 
 /** Lo que el cliente elige cuando el artículo escrito pertenece a una familia (espejo de
@@ -932,7 +936,7 @@ export type AlcanceDeFamilia = 'Familia' | 'SoloEste'
  * decide qué se escribe cuando el artículo es miembro de una familia. */
 export type EdicionArticulo = Omit<
   AltaArticulo,
-  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva'
+  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva' | 'codigoBarra' | 'precioGeneral'
 > & {
   /** `null` conserva lo guardado: lo manda quien no ve los costos. */
   costoListaPor: CostoListaPor | null

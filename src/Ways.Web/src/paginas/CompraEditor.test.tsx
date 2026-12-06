@@ -2170,7 +2170,7 @@ describe('CompraEditor — líneas por concepto', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
 
     await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
     await within(dialogo).findByRole('option', { name: 'Almacén' })
 
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()

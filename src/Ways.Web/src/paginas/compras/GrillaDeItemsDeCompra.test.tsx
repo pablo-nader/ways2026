@@ -213,9 +213,16 @@ async function escribirCodigoYSalir(usuario: ReturnType<typeof userEvent.setup>,
   await usuario.tab()
 }
 
+/** El "+" abre el alta rápida; desde ella se pasa al formulario completo del ABM, que es el que ejercitan estas pruebas. */
+async function pasarAlFormularioCompleto(usuario: ReturnType<typeof userEvent.setup>) {
+  const rapida = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
+  return screen.findByRole('dialog', { name: 'Nuevo artículo' })
+}
+
 async function abrirAlta(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+  const dialogo = await pasarAlFormularioCompleto(usuario)
   // Los catálogos del formulario llegan después de que el diálogo se pinta: la opción es la única prueba de que aterrizaron.
   await within(dialogo).findByRole('option', { name: 'Almacén' })
   await within(dialogo).findByRole('option', { name: '21% (21%)' })
@@ -1471,8 +1478,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.keyboard('{Control>}{Enter}{/Control}')
 
-      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-      expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Cosa nueva')
+      const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+      expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Cosa nueva')
     })
 
     it('cancelar el alta deja la fila como estaba y devuelve el foco al "+"', async () => {
@@ -1573,7 +1580,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
 
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+      const dialogo = await pasarAlFormularioCompleto(usuario)
       await within(dialogo).findByRole('option', { name: 'Almacén' })
 
       expect(within(dialogo).getByLabelText('Proveedor habitual')).toHaveValue('')
@@ -1592,7 +1599,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         montar()
         await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
         await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-        return screen.findByRole('dialog', { name: 'Nuevo artículo' })
+        return pasarAlFormularioCompleto(usuario)
       }
 
       it('un catálogo requerido dice que se cierre y reabra el alta, y no que se recargue la página', async () => {
