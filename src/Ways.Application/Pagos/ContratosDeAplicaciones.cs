@@ -1,3 +1,5 @@
+using Ways.Domain.Compras;
+
 namespace Ways.Application.Pagos;
 
 /// <summary>Una parte del pago que se aplica a una compra.</summary>
@@ -12,7 +14,8 @@ public sealed record ComandoDePagoDeCompraConAplicaciones(
     IReadOnlyList<Ways.Domain.Pagos.LineaDePago>? Lineas,
     string? Concepto,
     IReadOnlyList<AplicacionDePagoExistente>? Aplicaciones,
-    bool CerrarEnCero = false);
+    bool CerrarEnCero = false,
+    IReadOnlyList<AplicacionDeNotaDeCreditoExistente?>? NotasDeCredito = null);
 
 /// <summary>Cuerpo de <c>POST /api/pagos/{id}/aplicaciones</c>: de 1 a 20 compras de UN mismo proveedor, cada una una vez.
 /// Todo campo se usa: <c>idComprobanteCompra</c> elige la compra y <c>importe</c> es lo que se aplica.</summary>
@@ -39,3 +42,20 @@ public sealed record PagosAplicables(
     decimal? Total = null,
     decimal? Pagado = null,
     string? ConceptoPorDefecto = null);
+
+/// <summary>Cuerpo de <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>: el importe NUEVO (no un delta) de la aplicación,
+/// positivo y con hasta dos decimales. Para quitarla se usa <c>DELETE</c>.</summary>
+public sealed record SolicitudDeActualizarAplicacion(decimal Importe);
+
+/// <summary>Respuesta de <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>. <c>pago</c> es el pago con sus aplicaciones y su
+/// <c>disponible</c> («sin aplicar») ya actualizados; <c>importe</c> es lo que quedó aplicado a la compra; <c>redondeoAbsorbido</c>
+/// es lo que se pidió de más que el lugar de la compra y entró en la tolerancia: no se aplica a la compra (el total de la compra
+/// es un tope duro) sino que se absorbe como redondeo del lado del pago, igual que <c>cerrarEnCero</c> (0 si no hubo exceso);
+/// <c>saldoPendienteDeLaCompra</c> es el saldo de la compra después del cambio.</summary>
+public sealed record ResultadoDeActualizarAplicacion(
+    PagoDeAdministracionListado Pago,
+    int IdAplicacion,
+    int IdComprobanteCompra,
+    decimal Importe,
+    decimal RedondeoAbsorbido,
+    decimal SaldoPendienteDeLaCompra);

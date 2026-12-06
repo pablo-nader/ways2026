@@ -168,6 +168,30 @@ public static class AuthEndpoints
         })
         .WithSummary("Devuelve el usuario de la sesión en curso.");
 
+        // Autoservicio: siempre la cuenta de la sesión, sin id en la ruta. Cualquier rol, Root incluido,
+        // por la política por defecto (usuario autenticado): no es gestión de usuarios.
+        grupo.MapGet("/perfil", (ServicioDePerfil servicio, CancellationToken ct) =>
+            servicio.ObtenerAsync(ct))
+        .WithSummary("Devuelve el perfil de la cuenta en sesión.");
+
+        grupo.MapPut("/perfil", (
+            ServicioDePerfil servicio, ActualizarPerfil datos, CancellationToken ct) =>
+            servicio.ActualizarAsync(datos, ct))
+        .WithSummary(
+            "Actualiza el usuario y el mail de la cuenta en sesión. 400 usuario_requerido, usuario_muy_largo, " +
+            "mail_requerido, mail_muy_largo; 409 usuario_duplicado (dentro del tenant) y mail_duplicado (global).");
+
+        grupo.MapPost("/cambiar-password", async (
+            ServicioDePerfil servicio, CambiarPasswordPropia datos, CancellationToken ct) =>
+        {
+            await servicio.CambiarPasswordAsync(datos, ct);
+            return Results.NoContent();
+        })
+        .WithSummary(
+            "Cambia la contraseña de la cuenta en sesión. Una contraseña actual incorrecta responde 422 " +
+            "credenciales_invalidas y cuenta como intento fallido (al umbral la cuenta se bloquea y la sesión deja " +
+            "de valer); la nueva con menos de 8 caracteres responde 400 password_debil.");
+
         return app;
     }
 

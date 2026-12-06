@@ -1,0 +1,23 @@
+# nav-rediseno — Rediseño de la barra de navegación (back-office web)
+
+Prototipo aprobado 2026-12-05: https://claude.ai/artifact/CFo79tvWoZxqvW46EeYdeD (tablero "Barra superior", `project/Nav.dc.html`).
+Alcance: solo web back-office. El shell del POS (`pos/ShellPos.tsx`, `CabeceraPos`, build Tauri) NO se toca.
+
+## Decisiones
+- Modelo del menú en `componentes/menu.ts` (`MODELO`): cada ajuste futuro es editar esa tabla.
+- Contraseña mínima: 8 caracteres (aprobado). Mismo hasheador y misma política de bloqueo que el login.
+- Presupuestos, Remitos de venta y Consulta de precios: fuera del menú, código/rutas/endpoints/tests intactos; se documenta en docs/01.
+- "Etiquetas de góndola" no figura en el prototipo: se conserva en Mercadería › Artículos (no se pierde acceso). Consultar al dueño.
+- Colores de PV (naranja local 1, violeta local 2) sin cambios.
+
+## Slices (stacked-to-main)
+- [x] S1 Backend autoservicio: GET/PUT /api/auth/perfil (usuario, mail), POST /api/auth/cambiar-password; unicidad (usuario por tenant, mail global), bloqueo por intentos fallidos al fallar la contraseña actual; unit + integración.
+- [ ] S2 Menú reestructurado + home (Tablero para Supervisor/Admin, Vendedor → Vender) + docs/01 en pausa + barra full-width.
+- [ ] S3 Selector de PV (píldora + dropdown + toast), sin pantalla intermedia; default al entrar (último usado válido, si no el primero); retirar `/punto-de-venta` del flujo.
+- [ ] S4 Menú de usuario + modales Mi perfil y Cambiar contraseña + Tema segmentado.
+
+## Evidencia
+### S1 (commit df86749a)
+- Tests: Ways.Application.Tests 1754 OK; integración Perfil/Superficie/UsuariosYLogin 46 OK; guards 307 OK; web perfil.test + tsc OK.
+- Desvío: contraseña actual incorrecta responde 422 credenciales_invalidas (un 401 desloguea la UI por api/cliente.ts); cuenta bloqueada a los 5 intentos.
+- judgment-day: JUDGMENT: APPROVED (0 CRITICAL confirmados por ambos). Info/seguimientos (WARNING): carrera de lectura-modificación-escritura del contador de intentos (patrón heredado del login); oráculo de existencia de mail abierto a todos los roles; cambio de contraseña no revoca otras sesiones; claim Name viejo tras renombrar; los tests de carrera no prueban el 23505 de forma determinista; PUT sin re-autenticación.

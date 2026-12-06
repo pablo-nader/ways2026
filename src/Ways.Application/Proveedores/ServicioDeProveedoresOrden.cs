@@ -1,5 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Ways.Application.Busqueda;
 using Ways.Application.Listados;
+using Ways.Domain.Common;
 using Ways.Domain.Proveedores;
 
 namespace Ways.Application.Proveedores;
@@ -14,11 +16,13 @@ public enum ColumnaDeOrdenDeProveedores
     Email,
     Margen,
     Estado,
+    Saldo,
 }
 
 /// <summary>Filtros por columna de <c>GET /api/proveedores</c>. Los de texto contienen el valor, sin mayúsculas ni
 /// acentos; el margen es un rango inclusivo y <see cref="Activo"/> es exacto. Todos se combinan con Y. El CUIT
-/// exacto por dígitos es otro parámetro (<c>cuit</c>): este contiene el texto tal como lo muestra la celda.</summary>
+/// exacto por dígitos es otro parámetro (<c>cuit</c>): este contiene el texto tal como lo muestra la celda.
+/// <see cref="Saldo"/> es <c>debo</c> (saldo &gt; 0), <c>a_favor</c> (&lt; 0) o <c>en_cero</c>.</summary>
 public sealed record FiltrosDeProveedores(
     string? RazonSocial = null,
     string? CuitContiene = null,
@@ -26,7 +30,8 @@ public sealed record FiltrosDeProveedores(
     string? Email = null,
     decimal? MargenDesde = null,
     decimal? MargenHasta = null,
-    bool? Activo = null);
+    bool? Activo = null,
+    string? Saldo = null);
 
 public static class OrdenDeProveedores
 {
@@ -40,7 +45,37 @@ public static class OrdenDeProveedores
             ["email"] = ColumnaDeOrdenDeProveedores.Email,
             ["margen"] = ColumnaDeOrdenDeProveedores.Margen,
             ["estado"] = ColumnaDeOrdenDeProveedores.Estado,
+            ["saldo"] = ColumnaDeOrdenDeProveedores.Saldo,
         };
+
+    public const string SaldoDebo = "debo";
+    public const string SaldoAFavor = "a_favor";
+    public const string SaldoEnCero = "en_cero";
+
+    /// <summary>Valida el filtro de saldo (<c>null</c> o en blanco = sin filtro) y devuelve su valor canónico.</summary>
+    public static string? InterpretarSaldo(string? saldo)
+    {
+        if (string.IsNullOrWhiteSpace(saldo))
+        {
+            return null;
+        }
+
+        return saldo switch
+        {
+            SaldoDebo or SaldoAFavor or SaldoEnCero => saldo,
+            _ => throw new ErrorDominio(
+                "saldo_invalido", "El filtro de saldo tiene que ser debo, a_favor o en_cero.", 400),
+        };
+    }
+
+    /// <summary>Suma de saldos positivos y magnitud de los negativos sobre las filas ya filtradas.</summary>
+    public static async Task<(decimal Debo, decimal AFavor)> TotalizarAsync(
+        IQueryable<Proveedor> query, CancellationToken ct)
+    {
+        var debo = await query.Where(p => p.Saldo > 0).SumAsync(p => p.Saldo, ct);
+        var aFavor = -await query.Where(p => p.Saldo < 0).SumAsync(p => p.Saldo, ct);
+        return (debo, aFavor);
+    }
 
     public static OrdenDeListado<ColumnaDeOrdenDeProveedores>? Interpretar(string? orden, string? direccion) =>
         OrdenDeListado.Interpretar(orden, direccion, Claves);
@@ -85,6 +120,14 @@ public static class OrdenDeProveedores
             query = query.Where(p => p.Activo == activo);
         }
 
+        query = InterpretarSaldo(filtros.Saldo) switch
+        {
+            SaldoDebo => query.Where(p => p.Saldo > 0),
+            SaldoAFavor => query.Where(p => p.Saldo < 0),
+            SaldoEnCero => query.Where(p => p.Saldo == 0),
+            _ => query,
+        };
+
         return query;
     }
 
@@ -116,6 +159,9 @@ public static class OrdenDeProveedores
             ColumnaDeOrdenDeProveedores.Margen => desc
                 ? query.OrderBy(p => p.Margen == null).ThenByDescending(p => p.Margen)
                 : query.OrderBy(p => p.Margen == null).ThenBy(p => p.Margen),
+            ColumnaDeOrdenDeProveedores.Saldo => desc
+                ? query.OrderByDescending(p => p.Saldo)
+                : query.OrderBy(p => p.Saldo),
             ColumnaDeOrdenDeProveedores.Estado => desc
                 ? query.OrderBy(p => p.Activo)
                 : query.OrderByDescending(p => p.Activo),

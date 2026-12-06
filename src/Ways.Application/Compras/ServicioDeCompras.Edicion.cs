@@ -529,7 +529,8 @@ public partial class ServicioDeCompras
     /// proveedor o el punto de venta) son TODAS las vivas y se liberan en una sentencia.</summary>
     private sealed record PlanDePagosDeLaEdicion(
         IReadOnlyList<AplicacionRecortada> Recortes, IReadOnlyDictionary<int, int> PagoDeLaAplicacion, bool LiberaTodo,
-        bool RevierteElRedondeo, decimal RedondeoVigente, IReadOnlyList<int> PagosADesvincular)
+        bool RevierteElRedondeo, decimal RedondeoVigente, IReadOnlyList<int> PagosADesvincular,
+        bool LiberaNotasDeCredito = false)
     {
         /// <summary>Pagos cuyas aplicaciones cambian o cuyo vínculo se corta, ascendentes y sin repetir: los que se bloquean.</summary>
         public IReadOnlyList<int> IdsDePagosAfectados =>
@@ -550,9 +551,12 @@ public partial class ServicioDeCompras
     /// <item>Cambia el proveedor o el punto de venta (con él, la empresa): se liberan TODAS las aplicaciones vivas y se
     /// cortan los vínculos de los pagos. El pago conserva su proveedor y todo su asiento de cuenta (el crédito sigue con el
     /// proveedor anterior); lo liberado vuelve a ser disponible de cada pago y nada se reaplica.</item>
-    /// <item>El total baja por debajo de lo aplicado: se recortan las aplicaciones, la más nueva primero
+    /// <item>El total baja por debajo de lo aplicado: se recortan las aplicaciones de pagos, la más nueva primero
     /// (<see cref="RecorteDeAplicaciones"/>, el mismo algoritmo que la edición de un pago) hasta que la suma sea el total
-    /// nuevo.</item>
+    /// nuevo MENOS lo aplicado de notas de crédito, que nunca se recorta solo: si esa parte sola supera el total nuevo la
+    /// edición es <c>409 compra_con_notas_de_credito_aplicadas</c> y hay que liberar antes esas aplicaciones. Con cambio de
+    /// proveedor o de punto de venta se liberan también las aplicaciones de notas (una nota solo se aplica a facturas de
+    /// su proveedor); el crédito vuelve a su nota.</item>
     /// <item>El redondeo del lado de la compra se revierte si cambia el total, el proveedor o el punto de venta
     /// (<see cref="CalculadorDeEdicionDeCompra.RevierteElRedondeo"/>): el cupo se calcula con lo perdonado ya en cero, pero
     /// el asiento de la reversa se escribe con el resto de los proveedores, al final.</item>
@@ -571,13 +575,24 @@ public partial class ServicioDeCompras
             ? await db.Pagos.AsNoTracking().Where(p => p.IdComprobanteCompra == id).Select(p => p.Id).ToListAsync(ct)
             : [];
 
-        var tope = cambiaLaPertenencia ? 0m : totalNuevo;
+        var aplicadoPorNotas = await db.AplicacionesNotaCreditoCompra
+            .AsNoTracking()
+            .Where(a => a.IdComprobanteCompra == id)
+            .SumAsync(a => (decimal?)a.Importe, ct) ?? 0m;
+        if (!cambiaLaPertenencia && aplicadoPorNotas > totalNuevo)
+        {
+            throw new ErrorDominio(
+                "compra_con_notas_de_credito_aplicadas",
+                "El total nuevo es menor que lo aplicado de notas de crédito: liberá primero esas aplicaciones.", 409);
+        }
+
+        var tope = cambiaLaPertenencia ? 0m : totalNuevo - aplicadoPorNotas;
         var recortes = RecorteDeAplicaciones.Planificar(vivas.Select(a => new AplicacionARecortar(a.Id, a.Fecha, a.Importe)), tope);
 
         return new PlanDePagosDeLaEdicion(
             recortes, vivas.ToDictionary(a => a.Id, a => a.IdPago), cambiaLaPertenencia && vivas.Count > 0,
             CalculadorDeEdicionDeCompra.RevierteElRedondeo(redondeoVigente, totalAnterior, totalNuevo, cambiaLaPertenencia),
-            redondeoVigente, [.. vinculados.Order()]);
+            redondeoVigente, [.. vinculados.Order()], cambiaLaPertenencia && aplicadoPorNotas > 0m);
     }
 
     /// <summary>Lock <c>FOR UPDATE</c> de cada pago afectado, ascendentes por id. Sin filtro de baja: un pago con aplicación
@@ -610,6 +625,11 @@ public partial class ServicioDeCompras
         DbConnection conexion, DbTransaction? transaccion, int id, int idTenant, PlanDePagosDeLaEdicion plan,
         int idPuntoVentaAnterior, DateTimeOffset momento, CancellationToken ct)
     {
+        if (plan.LiberaNotasDeCredito)
+        {
+            await LiberarAplicacionesDeNotasDeLaCompraAsync(conexion, transaccion, id, idTenant, momento, ct);
+        }
+
         if (plan.LiberaTodo)
         {
             await LiberarAplicacionesDeLaCompraAsync(conexion, transaccion, id, idTenant, momento, ct);
