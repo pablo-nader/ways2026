@@ -577,6 +577,29 @@ public class AplicacionesDePagoEndpointsTests(WaysApiFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task LosPagosAplicablesTraenTotalPagadoYConceptoPorDefectoDeLaCompra()
+    {
+        var ctx = await PrepararAsync(nameof(LosPagosAplicablesTraenTotalPagadoYConceptoPorDefectoDeLaCompra));
+        var compra = await CrearCompraAsync(ctx);
+        var pago = await AltaAdminAsync(ctx, 30m);
+        await AplicarOkAsync(ctx, pago.Id, (compra.Id, 30m));
+
+        var cuerpo = await ctx.Admin.GetFromJsonAsync<PagosAplicables>(
+            $"/api/compras/{compra.Id}/pagos-aplicables", OpcionesJson);
+
+        Assert.Equal(compra.Total, cuerpo!.Total);
+        Assert.Equal(30m, cuerpo.Pagado);
+        Assert.StartsWith("Pago ", cuerpo.ConceptoPorDefecto);
+        Assert.EndsWith(compra.NumeroExterno ?? $"#{compra.Id}", cuerpo.ConceptoPorDefecto);
+
+        var delProveedor = await ctx.Admin.GetFromJsonAsync<PagosAplicables>(
+            $"/api/proveedores/{ctx.IdProveedor}/pagos-disponibles", OpcionesJson);
+        Assert.Null(delProveedor!.Total);
+        Assert.Null(delProveedor.Pagado);
+        Assert.Null(delProveedor.ConceptoPorDefecto);
+    }
+
+    [Fact]
     public async Task LosPagosDisponiblesDeUnProveedorSonSuCreditoAFavor()
     {
         var ctx = await PrepararAsync(nameof(LosPagosDisponiblesDeUnProveedorSonSuCreditoAFavor));

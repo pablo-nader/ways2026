@@ -34,7 +34,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
 {
     private const int DigitosDelCuit = 11;
 
-    public async Task<PaginaDe<ProveedorListado>> ListarAsync(
+    public async Task<PaginaDeProveedores> ListarAsync(
         string? busqueda = null,
         bool incluirEliminados = false,
         int pagina = 1,
@@ -52,6 +52,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         // no haya filas.
         var digitosDelCuit = cuit is null ? null : ExigirDigitosDeCuit(cuit);
         var ordenPedido = OrdenDeProveedores.Interpretar(orden, direccion);
+        OrdenDeProveedores.InterpretarSaldo(filtros?.Saldo);
 
         var query = db.Proveedores.AsQueryable();
 
@@ -83,6 +84,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         }
 
         var total = await query.CountAsync(ct);
+        var (totalDebo, totalAFavor) = await OrdenDeProveedores.TotalizarAsync(query, ct);
 
         var items = await OrdenDeProveedores.Ordenar(query, ordenPedido)
             .Skip((pagina - 1) * tamanio)
@@ -90,7 +92,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
             .Select(p => Proyectar(p))
             .ToListAsync(ct);
 
-        return new PaginaDe<ProveedorListado>(items, total, pagina, tamanio);
+        return new PaginaDeProveedores(items, total, pagina, tamanio, totalDebo, totalAFavor);
     }
 
     /// <summary>Proveedores vivos cuyo CUIT, comparando solo dígitos, es el pedido: <c>30-71234567-9</c>,
@@ -211,7 +213,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
 
         var razonSocial = NormalizarRequerido(datos.RazonSocial, "razon_social", 150);
         var nombreFantasia = NormalizarOpcional(datos.NombreFantasia, "nombre_fantasia", 150);
-        var cuit = NormalizarCuit(datos.Cuit);
+        var cuit = NormalizarCuit(datos.Cuit, cuitGuardado: proveedor.Cuit);
         var domicilio = NormalizarOpcional(datos.Domicilio, "domicilio", 255);
         var telefono = NormalizarOpcional(datos.Telefono, "telefono", 50);
         var email = NormalizarOpcional(datos.Email, "email", 255);
@@ -365,7 +367,10 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         }
     }
 
-    private static string? NormalizarCuit(string? valor)
+    /// <summary>El dígito verificador se exige al crear y al cambiar el CUIT; si en la edición el CUIT
+    /// normalizado es el mismo que ya estaba guardado no se revalida, para que un proveedor heredado
+    /// con un CUIT inválido siga siendo editable en los demás campos.</summary>
+    private static string? NormalizarCuit(string? valor, string? cuitGuardado = null)
     {
         var limpio = valor?.Trim();
 
@@ -377,6 +382,11 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         if (limpio.Length > 13)
         {
             throw new ErrorDominio("cuit_muy_largo", "El campo cuit no puede superar los 13 caracteres.", 400);
+        }
+
+        if (limpio != cuitGuardado && !ValidadorDeCuit.EsValido(limpio))
+        {
+            throw new ErrorDominio("cuit_invalido", "El CUIT no es válido: el dígito verificador no coincide.", 400);
         }
 
         return limpio;
@@ -421,5 +431,5 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
     private static ProveedorListado Proyectar(Proveedor p) => new(
         p.Id, p.RazonSocial, p.NombreFantasia, p.Cuit, p.IdCondicionFiscal, p.Domicilio, p.Telefono,
         p.Email, p.Vendedor, p.CelularVendedor, p.Supervisor, p.CelularSupervisor, p.Margen,
-        p.Observaciones, p.Activo, p.IdEmpresa, p.PercibeIibb, p.PercibeIva, p.PreciosIncluyenIva);
+        p.Observaciones, p.Activo, p.IdEmpresa, p.PercibeIibb, p.PercibeIva, p.PreciosIncluyenIva, p.Saldo);
 }
