@@ -19,7 +19,7 @@ public class ItemOrdenCompraConfiguration : IEntityTypeConfiguration<ItemOrdenCo
     {
         builder.ToTable("items_orden_compra", t =>
         {
-            // CHECK 3 (proposal §C): mirrors ck_items_comprobante_compra_cantidad_positiva.
+            // CHECK 3 (proposal §C): mirrors ck_items_comprobante_compra_cantidad_no_cero.
             t.HasCheckConstraint("ck_items_orden_compra_cantidad_positiva", "cantidad_pedida > 0");
 
             // CHECK 4 (proposal §C): >= 0, no > 0 — una línea de bonificación es real, y NULL

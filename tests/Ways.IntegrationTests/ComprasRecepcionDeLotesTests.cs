@@ -84,6 +84,7 @@ public class ComprasRecepcionDeLotesTests(WaysApiFixture fixture) : IClassFixtur
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

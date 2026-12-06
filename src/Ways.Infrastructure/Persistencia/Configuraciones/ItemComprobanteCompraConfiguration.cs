@@ -19,15 +19,17 @@ public class ItemComprobanteCompraConfiguration : IEntityTypeConfiguration<ItemC
     {
         builder.ToTable("items_comprobante_compra", t =>
         {
-            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_positiva", "cantidad > 0");
+            // Una línea puede ser negativa (devolución o ajuste dentro de la misma factura); cero no tiene sentido.
+            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_no_cero", "cantidad <> 0");
 
             // >= 0, no > 0: una línea de bonificación (costo cero) es real (design decisión 4;
             // Table Shapes — B).
             t.HasCheckConstraint("ck_items_comprobante_compra_costo_no_negativo", "costo_unitario >= 0");
 
+            // El total de una línea negativa es negativo, así que solo el descuento queda acotado.
             t.HasCheckConstraint(
-                "ck_items_comprobante_compra_importes_no_negativos",
-                "descuento >= 0 AND total >= 0");
+                "ck_items_comprobante_compra_descuento_no_negativo",
+                "descuento >= 0");
 
             // Etapa 12 (proposal gate §G): un código de lote sin vencimiento nunca puede
             // resolver a una fila válida de `lotes` — se rechaza en la puerta.

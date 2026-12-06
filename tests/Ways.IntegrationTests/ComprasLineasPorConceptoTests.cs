@@ -72,6 +72,7 @@ public class ComprasLineasPorConceptoTests(WaysApiFixture fixture) : IClassFixtu
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             Margen = 50m, CreatedAt = ahora, UpdatedAt = ahora
         };

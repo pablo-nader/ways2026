@@ -73,6 +73,7 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         await plataforma.SaveChangesAsync();
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicion.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

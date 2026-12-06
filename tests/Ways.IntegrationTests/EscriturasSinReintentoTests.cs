@@ -882,6 +882,7 @@ public class EscriturasSinReintentoTests(WaysApiFixture fixture) : IClassFixture
         {
             var proveedor = new Ways.Domain.Proveedores.Proveedor
             {
+                Cuit = CuitsDePrueba.Siguiente(),
                 IdTenant = s.IdTenant, RazonSocial = $"Proveedor {Guid.NewGuid().ToString("N")[..8]}",
                 IdCondicionFiscal = s.IdCondicionFiscal, Margen = 50m, CreatedAt = Ahora, UpdatedAt = Ahora
             };

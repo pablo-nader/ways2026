@@ -88,7 +88,7 @@ public static class EscriturasDeOrdenDeCompra
             "    NOT EXISTS (SELECT 1 FROM pedido p " +
             "                LEFT JOIN recibido r ON r.id_articulo = p.id_articulo " +
             "                WHERE p.pedida > COALESCE(r.recibida, 0)) AS completa, " +
-            "    COALESCE((SELECT SUM(recibida) FROM recibido), 0) > 0 AS algo_recibido";
+            "    EXISTS (SELECT 1 FROM recibido WHERE recibida > 0) AS algo_recibido";
 
         ParametrosDeComando.Agregar(comando, idOrdenCompra);
         ParametrosDeComando.Agregar(comando, idTenant);

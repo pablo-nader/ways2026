@@ -77,6 +77,7 @@ public class PagosApiConLineasTests(WaysApiFixture fixture) : IClassFixture<Ways
         await plataforma.SaveChangesAsync();
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicion.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
@@ -517,6 +518,7 @@ public class PagosApiConLineasTests(WaysApiFixture fixture) : IClassFixture<Ways
         var idCondicion = await plataforma.CondicionesFiscales.Select(c => c.Id).FirstAsync();
         var otro = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = ctx.IdTenant, RazonSocial = $"{ctx.Nombre} Otro", IdCondicionFiscal = idCondicion,
             CreatedAt = ahora, UpdatedAt = ahora
         };

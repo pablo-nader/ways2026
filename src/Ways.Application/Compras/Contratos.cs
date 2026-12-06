@@ -15,6 +15,12 @@ namespace Ways.Application.Compras;
 /// rechaza con 400, nunca se descarta en silencio). <see cref="ActualizaCosto"/> nulo significa
 /// "el default de la línea": <c>true</c> para un artículo, <c>false</c> para un concepto.
 ///
+/// La cantidad de la línea (unidades + bultos × unidades por bulto) puede ser negativa, nunca cero: en un artículo saca
+/// stock y en un concepto resta del total. Una línea negativa no admite descuento ni impuesto interno (400), nunca
+/// actualiza el costo del artículo ni sugiere precio: <see cref="ActualizaCosto"/> verdadero (o el default) se guarda y se
+/// devuelve en <c>false</c>. El total del comprobante con líneas tiene que ser mayor a cero
+/// (400 <c>total_de_compra_no_positivo</c>): para un total negativo se carga una nota de crédito.
+///
 /// <see cref="CodigoProveedor"/> es el código que el proveedor imprimió para la línea: se recorta,
 /// vacío equivale a ninguno y más de 50 caracteres es 400. Se guarda en toda línea que lo trae; al
 /// confirmar, una línea con artículo lo asocia a ese artículo y al proveedor de la compra si el

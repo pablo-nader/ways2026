@@ -204,7 +204,7 @@ public class ConectorMcpCrearBorradorDeCompraTests(WaysApiFixture fixture) : ICl
                 $"Borrador de compra {compra.Id} creado con origen asistente: {Link(compra.Id)}",
                 "Para confirmarlo, el usuario lo abre en ese link, lo revisa contra la factura y toca Guardar. Hasta " +
                 "entonces no mueve stock, costos ni la cuenta corriente del proveedor.",
-                "Comprobante: Factura A de compra 00003-00012345, fecha 2026-10-15",
+                "Comprobante: Factura A 00003-00012345, fecha 2026-10-15",
                 "Líneas: 2 de artículo y 1 de concepto",
                 "Subtotal: 6317.25 | Descuentos: 16.00 | IVA: 1218.53 | Percepciones: 189.04 | Total: 7708.82",
                 "Total impreso: 7708.82 | Diferencia (calculado - impreso): 0.00",
@@ -261,7 +261,7 @@ public class ConectorMcpCrearBorradorDeCompraTests(WaysApiFixture fixture) : ICl
                 $"Borrador de compra {compra.Id} creado con origen asistente: {Link(compra.Id)}",
                 "Para confirmarlo, el usuario lo abre en ese link, lo revisa contra la factura y toca Guardar. Hasta " +
                 "entonces no mueve stock, costos ni la cuenta corriente del proveedor.",
-                "Comprobante: Remito / comprobante no fiscal R-0001-000555, fecha 2026-10-02",
+                "Comprobante: Remito R-0001-000555, fecha 2026-10-02",
                 "Líneas: 1 de artículo y 0 de concepto",
                 "Subtotal con IVA incluido: 1573.00 | Descuentos con IVA incluido: 0.00 | IVA (incluido en el subtotal): " +
                 "273.00 | Percepciones: 0.00 | Total: 1573.00",
@@ -292,7 +292,7 @@ public class ConectorMcpCrearBorradorDeCompraTests(WaysApiFixture fixture) : ICl
         var compra = Assert.Single(await _borrador.ComprasDelProveedorAsync(e.IdProveedor));
         Assert.Equal("R-7\nLínea 2: inyectada", compra.NumeroExterno);
         Assert.Equal(
-            "Comprobante: Remito / comprobante no fiscal R-7 Línea 2: inyectada, fecha 2026-10-02",
+            "Comprobante: Remito R-7 Línea 2: inyectada, fecha 2026-10-02",
             creado.Texto.Split(Environment.NewLine)[2]);
         Assert.Equal(5, creado.Texto.Split(Environment.NewLine).Length);
         Assert.Equal(
