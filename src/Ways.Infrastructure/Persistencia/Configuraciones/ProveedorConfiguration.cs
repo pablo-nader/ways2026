@@ -15,7 +15,8 @@ public class ProveedorConfiguration : IEntityTypeConfiguration<Proveedor>
 {
     public void Configure(EntityTypeBuilder<Proveedor> builder)
     {
-        builder.ToTable("proveedores");
+        builder.ToTable("proveedores", t => t.HasCheckConstraint(
+            "ck_proveedores_demora_entrega", "demora_entrega_dias IN (0, 1, 2, 3, 5, 7)"));
 
         builder.HasKey(p => p.Id);
 
@@ -104,6 +105,13 @@ public class ProveedorConfiguration : IEntityTypeConfiguration<Proveedor>
         builder.Property(p => p.PercibeIva).HasColumnName("percibe_iva").HasDefaultValue(false).IsRequired();
         builder.Property(p => p.PreciosIncluyenIva).HasColumnName("precios_incluyen_iva").HasDefaultValue(false).IsRequired();
 
+        // ValueGeneratedNever: sin él EF toma el valor por defecto de CLR (false, 0) por "no informado" y manda el DEFAULT
+        // de la base, así que una demora de 0 días quedaría guardada como 1.
+        builder.Property(p => p.SePideCualquierDia)
+            .HasColumnName("se_pide_cualquier_dia").HasDefaultValue(true).ValueGeneratedNever().IsRequired();
+        builder.Property(p => p.DemoraEntregaDias)
+            .HasColumnName("demora_entrega_dias").HasColumnType("smallint").HasDefaultValue(1).ValueGeneratedNever().IsRequired();
+
         // stage-15-cc-proveedores-ledger, Slice 1 (gate §C): cache mantenida por
         // EscriturasDeCuentaCorrienteProveedor — el libro es movimientos_cuenta_corriente_proveedor
         // (mismo criterio que Cliente.Saldo, doc-10:169-170). Sin CHECK: un saldo negativo es un
@@ -138,6 +146,14 @@ public class ProveedorConfiguration : IEntityTypeConfiguration<Proveedor>
             .WithMany()
             .HasForeignKey(p => p.IdTenant)
             .HasConstraintName("fk_proveedores_tenant")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Los días de pedido se borran de a uno (baja lógica) y nunca en cascada: el proveedor tampoco se borra físico.
+        builder.HasMany(p => p.DiasDePedido)
+            .WithOne()
+            .HasForeignKey(d => new { d.IdProveedor, d.IdTenant })
+            .HasPrincipalKey(p => new { p.Id, p.IdTenant })
+            .HasConstraintName("fk_proveedores_dias_pedido_proveedor")
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Empresa>()

@@ -39,9 +39,24 @@ proveedores (                 -- [catálogo]
     percibe_iibb        boolean NOT NULL DEFAULT false,  -- sus facturas suelen traer percepción
     percibe_iva         boolean NOT NULL DEFAULT false,
     precios_incluyen_iva boolean NOT NULL DEFAULT false, -- sus precios ya traen el IVA
+    se_pide_cualquier_dia boolean NOT NULL DEFAULT true, -- true: se le pide cualquier día y no tiene filas en
+                                             -- proveedores_dias_pedido; false: solo los días cargados
+    demora_entrega_dias smallint NOT NULL DEFAULT 1,     -- CHECK ck_proveedores_demora_entrega: 0, 1, 2, 3, 5 o 7;
+                                             -- solo la usa el que se pide cualquier día
     saldo numeric(14,2) NOT NULL DEFAULT 0  -- cache; el libro es
                                              -- movimientos_cuenta_corriente_proveedor (§8, Etapa 15)
 );
+
+proveedores_dias_pedido (     -- [catálogo] hijo de proveedores: pedidos y entregas
+    id_proveedor_dia_pedido, id_tenant, id_proveedor,   -- FK (id_proveedor, id_tenant) -> proveedores (Restrict)
+    dia_pedido   smallint NOT NULL,          -- ISO: 1 = lunes … 7 = domingo; CHECK 1..7
+    dia_entrega  smallint NOT NULL,          -- ISO, cualquier día: la entrega es la próxima ocurrencia de ese día
+                                             -- después del pedido, y el mismo día significa entrega el mismo día
+    created_at, updated_at, deleted_at       -- EntidadBase
+);
+-- UNIQUE (id_proveedor, id_tenant, dia_pedido) WHERE deleted_at IS NULL;  -- ux_proveedores_dias_pedido_proveedor_dia
+-- CHECK (dia_pedido BETWEEN 1 AND 7)  -- ck_proveedores_dias_pedido_dia_pedido; ídem dia_entrega (..._dia_entrega)
+-- RLS por id_tenant con FORCE, como el resto de las tablas de tenant.
 
 personal (                    -- [catálogo]
     id_personal,
@@ -61,5 +76,14 @@ personal (                    -- [catálogo]
 -- `id_empleado` ya significa el usuario que opera. Unicidad: `ux_personal_usuario` y
 -- `ux_personal_cliente`, parciales `WHERE deleted_at IS NULL`.
 ```
+
+**Pedidos y entregas de un proveedor.** `ReglaDePedidos` (dominio puro) valida el conjunto: con `se_pide_cualquier_dia`
+no hay filas y la demora es una de 0, 1, 2, 3, 5 o 7 (`demora_entrega_invalida`, `dias_pedido_no_corresponden`); sin él
+hay al menos una fila, ningún `dia_pedido` repetido y todos los días entre 1 y 7 (`dias_pedido_requeridos`,
+`dia_pedido_repetido`, `dia_invalido`). La edición reemplaza el conjunto en una transacción bajo el `FOR UPDATE` del
+proveedor: da de baja las filas que ya no están, corrige el `dia_entrega` de las que siguen y agrega las nuevas. Un
+proveedor coincide con el día D (filtro `diaPedido` del listado) si se le pide cualquier día o tiene una fila viva con
+`dia_pedido = D`; `hoy` es el día ISO en la zona horaria de la empresa. La baja del proveedor no se bloquea por sus días:
+los da de baja con él.
 
 ---

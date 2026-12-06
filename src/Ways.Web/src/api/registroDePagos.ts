@@ -4,6 +4,7 @@
  * en el cuerpo (mismo criterio que `clienteDeCaja.abrir`).
  */
 import { api, ErrorApi } from './cliente'
+import { agregarOrdenAlQuery, type OrdenDeServidor } from './reportes'
 import {
   aLineasDeSolicitud,
   errorDeLineasDePago,
@@ -65,10 +66,36 @@ export type FiltrosDePagosDeAdministracion = {
   categoria: CategoriaPago | null
   origenFondos: OrigenFondosPago | null
   idProveedor: number | null
+  /** Empleado de un pago nacido de personal. */
+  idPersonal: number | null
+  idMedioPago: number | null
+  /** Texto que contiene el concepto, sin distinguir mayúsculas; vacío = sin filtro. */
+  concepto: string
   desde: string
   hasta: string
   pagina: number
   tamanio: number
+}
+
+/** Claves de `orden` que acepta `GET /api/pagos/administracion`: una por cada columna de datos de la grilla. */
+export const COLUMNAS_ORDENABLES_DE_PAGOS = [
+  'fecha',
+  'destinatario',
+  'categoria',
+  'concepto',
+  'medio',
+  'origen',
+  'puntoVenta',
+  'importe',
+  'sinAplicar',
+] as const
+
+export type ColumnaOrdenableDePagos = (typeof COLUMNAS_ORDENABLES_DE_PAGOS)[number]
+
+export type OrdenDePagos = OrdenDeServidor<ColumnaOrdenableDePagos>
+
+export function esColumnaOrdenableDePagos(columna: string): columna is ColumnaOrdenableDePagos {
+  return (COLUMNAS_ORDENABLES_DE_PAGOS as readonly string[]).includes(columna)
 }
 
 export function filtrosDePagosDeAdministracionVacios(): FiltrosDePagosDeAdministracion {
@@ -78,6 +105,9 @@ export function filtrosDePagosDeAdministracionVacios(): FiltrosDePagosDeAdminist
     categoria: null,
     origenFondos: null,
     idProveedor: null,
+    idPersonal: null,
+    idMedioPago: null,
+    concepto: '',
     desde: '',
     hasta: '',
     pagina: 1,
@@ -85,15 +115,22 @@ export function filtrosDePagosDeAdministracionVacios(): FiltrosDePagosDeAdminist
   }
 }
 
-export function construirQueryDePagosDeAdministracion(filtros: FiltrosDePagosDeAdministracion): string {
+export function construirQueryDePagosDeAdministracion(
+  filtros: FiltrosDePagosDeAdministracion,
+  orden: OrdenDePagos = null,
+): string {
   const parametros = new URLSearchParams()
   if (filtros.idEmpresa !== null) parametros.set('idEmpresa', String(filtros.idEmpresa))
   if (filtros.idPuntoVenta !== null) parametros.set('idPuntoVenta', String(filtros.idPuntoVenta))
   if (filtros.categoria !== null) parametros.set('categoria', filtros.categoria)
   if (filtros.origenFondos !== null) parametros.set('origenFondos', filtros.origenFondos)
   if (filtros.idProveedor !== null) parametros.set('idProveedor', String(filtros.idProveedor))
+  if (filtros.idPersonal !== null) parametros.set('idPersonal', String(filtros.idPersonal))
+  if (filtros.idMedioPago !== null) parametros.set('idMedioPago', String(filtros.idMedioPago))
+  if (filtros.concepto.trim() !== '') parametros.set('concepto', filtros.concepto.trim())
   if (filtros.desde) parametros.set('desde', fechaIsoConOffset(filtros.desde, '00:00:00'))
   if (filtros.hasta) parametros.set('hasta', fechaIsoConOffset(filtros.hasta, '23:59:59.999'))
+  agregarOrdenAlQuery(parametros, orden)
   parametros.set('pagina', String(filtros.pagina))
   parametros.set('tamanio', String(filtros.tamanio))
   return `?${parametros.toString()}`
@@ -101,8 +138,8 @@ export function construirQueryDePagosDeAdministracion(filtros: FiltrosDePagosDeA
 
 /** Contrato con líneas por medio (`/api/pagos/administracion`): cada pago lleva su reparto en `lineas`. */
 export const clienteDePagosDeAdministracion = {
-  listar: (filtros: FiltrosDePagosDeAdministracion) =>
-    api.get<PaginaDePagosDeAdministracion>(`/pagos/administracion${construirQueryDePagosDeAdministracion(filtros)}`),
+  listar: (filtros: FiltrosDePagosDeAdministracion, orden: OrdenDePagos = null) =>
+    api.get<PaginaDePagosDeAdministracion>(`/pagos/administracion${construirQueryDePagosDeAdministracion(filtros, orden)}`),
   registrar: (solicitud: SolicitudDePagoDeAdministracion) => api.post<PagoConLineas>('/pagos/administracion', solicitud),
   /** stage-gasto-a-compra (PR4), judgment follow-up: `GET /api/pagos/administracion/{id}` — un
    * solo pago, mismo shape que el listado. Usado por `CompraEditor.tsx` para prefillear desde

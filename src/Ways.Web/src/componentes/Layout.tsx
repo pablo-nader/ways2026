@@ -1,69 +1,38 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
-import type { Location } from 'react-router'
 import { puedeOperarPos } from '../api/tipos'
 import type { PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { ProveedorDeBorradoresDeTicket } from '../pos/BorradorDeTicketContext'
 import { colorDePuntoVenta } from '../puntoVenta/colorDePuntoVenta'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
-import { BotonDeTema } from '../tema/BotonDeTema'
+import { MenuDeUsuario } from './MenuDeUsuario'
 import { MenuDesplegable } from './MenuDesplegable'
+import { SelectorDePuntoDeVenta } from './SelectorDePuntoDeVenta'
 import { construirMenu, esRutaActiva } from './menu'
-
-const RUTA_DE_CAMBIO_DE_PUNTO_VENTA = '/punto-de-venta'
-
-// El botón principal anuncia la ruta actual solo con `aria-current`: la clase `active` de
-// Bootstrap lo pintaría como "presionado".
-function claseDeEnlace(principal: boolean | undefined, activo: boolean) {
-  if (principal) return 'btn btn-success fw-bold me-2'
-  return activo ? 'nav-link active' : 'nav-link'
-}
 
 type PropsDeInsignia = {
   usuario: UsuarioAutenticado
   puntoVenta: PuntoVentaListado | null
   puntosVenta: PuntoVentaListado[]
-  ubicacion: Location
+  alElegir: (id: number) => void
 }
 
-function InsigniaDePuntoVenta({ usuario, puntoVenta, puntosVenta, ubicacion }: PropsDeInsignia) {
+function InsigniaDePuntoVenta({ usuario, puntoVenta, puntosVenta, alElegir }: PropsDeInsignia) {
   if (!puedeOperarPos(usuario.rolId)) return null
 
   if (!puntoVenta) {
     return <span className="text-warning small">Sin punto de venta</span>
   }
 
-  if (puntosVenta.length <= 1) {
-    return <span className="text-body small">Punto de venta: {puntoVenta.nombre}</span>
-  }
-
-  if (ubicacion.pathname === RUTA_DE_CAMBIO_DE_PUNTO_VENTA) {
-    return (
-      <span className="text-body small" aria-current="page">
-        Punto de venta: {puntoVenta.nombre}
-      </span>
-    )
-  }
-
-  return (
-    <Link
-      to={RUTA_DE_CAMBIO_DE_PUNTO_VENTA}
-      state={{ desde: ubicacion }}
-      className="btn btn-outline-secondary btn-sm"
-      aria-label={`Punto de venta ${puntoVenta.nombre}, cambiar`}
-    >
-      {puntoVenta.nombre}
-    </Link>
-  )
+  return <SelectorDePuntoDeVenta puntoVenta={puntoVenta} puntosVenta={puntosVenta} alElegir={alElegir} />
 }
 
 export function Layout() {
   const { usuario, cerrarSesion } = useAuth()
-  const { puntoVenta, puntosVenta } = usePuntoVenta()
+  const { puntoVenta, puntosVenta, elegir } = usePuntoVenta()
   const navegar = useNavigate()
-  const ubicacion = useLocation()
-  const { pathname } = ubicacion
+  const { pathname } = useLocation()
   const idColapso = useId()
   const [colapsoAbierto, setColapsoAbierto] = useState(false)
   const [grupoAbierto, setGrupoAbierto] = useState<string | null>(null)
@@ -97,8 +66,8 @@ export function Layout() {
       <div id="top">
         <nav className={`ways-nav ${colorDePuntoVenta(puntoVenta, puntosVenta)}`} />
 
-        <nav className="navbar navbar-expand-lg bg-body border-top-0 ways-navbar">
-          <div className="container">
+        <nav className="navbar navbar-expand-lg bg-body border-top-0 ways-navbar ways-navbar-admin">
+          <div className="ways-navbar-interior">
             <Link className="navbar-brand ways-brand" to="/" aria-label="Ways, ir al inicio">
               Ways
             </Link>
@@ -133,6 +102,7 @@ export function Layout() {
                           setGrupoAbierto((previo) => (previo === entrada.etiqueta ? null : entrada.etiqueta))
                         }
                         alCerrar={() => setGrupoAbierto((previo) => (previo === entrada.etiqueta ? null : previo))}
+                        alElegir={dejarBarraEnReposo}
                       />
                     )
                   }
@@ -143,7 +113,7 @@ export function Layout() {
                           alcanza para cerrar la barra: lo hace el propio clic. */}
                       <Link
                         to={entrada.a}
-                        className={claseDeEnlace(entrada.principal, activo)}
+                        className={activo ? 'nav-link active' : 'nav-link'}
                         aria-current={activo ? 'page' : undefined}
                         onClick={dejarBarraEnReposo}
                       >
@@ -156,26 +126,15 @@ export function Layout() {
             </div>
 
             <div className="d-flex align-items-center gap-3">
-              <span className="text-body small">
-                {usuario?.usuario} <span className="text-body-secondary">· {usuario?.rol}</span>
-              </span>
               {usuario && (
                 <InsigniaDePuntoVenta
                   usuario={usuario}
                   puntoVenta={puntoVenta}
                   puntosVenta={puntosVenta}
-                  ubicacion={ubicacion}
+                  alElegir={elegir}
                 />
               )}
-              <BotonDeTema />
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                title="Salir"
-                onClick={salir}
-              >
-                Salir
-              </button>
+              {usuario && <MenuDeUsuario usuario={usuario} alSalir={salir} />}
             </div>
           </div>
         </nav>

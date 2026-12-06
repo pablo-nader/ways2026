@@ -27,6 +27,9 @@ public static class ProveedoresEndpoints
             decimal? margenHasta,
             bool? activo,
             string? saldo,
+            string? diaPedido,
+            int? idEmpresa,
+            int? idPuntoVenta,
             string? orden,
             string? direccion,
             CancellationToken ct) =>
@@ -36,9 +39,11 @@ public static class ProveedoresEndpoints
                 pagina ?? 1,
                 tamanio ?? 25,
                 cuit,
-                new FiltrosDeProveedores(razonSocial, cuitContiene, telefono, email, margenDesde, margenHasta, activo, saldo),
+                new FiltrosDeProveedores(razonSocial, cuitContiene, telefono, email, margenDesde, margenHasta, activo, saldo, diaPedido),
                 orden,
                 direccion,
+                idEmpresa,
+                idPuntoVenta,
                 ct))
         .WithSummary(
             "Lista proveedores con búsqueda y paginado. cuit filtra por igualdad exacta comparando solo " +
@@ -46,10 +51,15 @@ public static class ProveedoresEndpoints
             "dígitos responde 400 cuit_invalido. Filtros por columna: razonSocial (también mira el nombre de " +
             "fantasía), cuitContiene, telefono y email contienen el texto; margenDesde y margenHasta son un rango " +
             "inclusivo; activo es exacto; saldo es debo, a_favor o en_cero (otro valor responde 400 saldo_invalido). " +
-            "La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
-            "orden (razonSocial, cuit, telefono, email, margen, estado, saldo) y direccion " +
+            "diaPedido (hoy o un día ISO del 1, lunes, al 7, domingo; otro valor responde 400 dia_pedido_invalido) deja " +
+            "los proveedores a los que se les puede pedir ese día: los de cualquier día y los que lo tienen cargado. " +
+            "hoy se resuelve en la zona horaria de la empresa: idPuntoVenta (que fija su empresa), si no idEmpresa, " +
+            "si no la zona por defecto. Cada proveedor trae pedidos { cualquierDia, demoraDias, dias[{ diaPedido, " +
+            "diaEntrega }] }. La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
+            "orden (razonSocial, cuit, telefono, email, margen, estado, saldo, pedido) y direccion " +
             "(ascendente, descendente) ordenan todo el resultado antes de paginar; un valor desconocido responde " +
-            "400 orden_invalido o direccion_invalida.");
+            "400 orden_invalido o direccion_invalida. El orden pedido va primero los de cualquier día y después por el " +
+            "día de pedido más temprano de la semana, con la razón social de desempate.");
 
         grupo.MapGet("/{id:int}", (ServicioDeProveedores servicio, int id, CancellationToken ct) =>
             servicio.ObtenerAsync(id, ct))
@@ -61,12 +71,21 @@ public static class ProveedoresEndpoints
             var creado = await servicio.CrearAsync(datos, ct);
             return Results.Created($"/api/proveedores/{creado.Id}", creado);
         })
-        .WithSummary("Crea un proveedor. El cuit, si se provee, es único por tenant.");
+        .WithSummary(
+            "Crea un proveedor. El cuit, si se provee, es único por tenant. pedidos (opcional; omitido = se pide " +
+            "cualquier día, entrega a 1 día) lleva cualquierDia, demoraDias (0, 1, 2, 3, 5 o 7; omitida = 1, un 0 " +
+            "explícito es entrega el mismo día) y dias " +
+            "[{ diaPedido, diaEntrega }] de 1 a 7: con cualquierDia dias va vacío, sin cualquierDia trae al menos un " +
+            "día y ningún diaPedido repetido (400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
+            "dias_pedido_requeridos, dia_invalido, dia_pedido_repetido).");
 
         grupo.MapPut("/{id:int}", (
             ServicioDeProveedores servicio, int id, EdicionProveedor datos, CancellationToken ct) =>
             servicio.ActualizarAsync(id, datos, ct))
-        .WithSummary("Actualiza un proveedor.");
+        .WithSummary(
+            "Actualiza un proveedor. pedidos omitido deja los pedidos y entregas como están; con pedidos reemplaza " +
+            "todo el conjunto (mismas reglas que el alta, con demoraDias omitida = 1) en la misma transacción que el " +
+            "resto de los campos.");
 
         grupo.MapDelete("/{id:int}", async (
             ServicioDeProveedores servicio, int id, CancellationToken ct) =>
