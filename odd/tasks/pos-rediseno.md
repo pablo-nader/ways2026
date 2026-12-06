@@ -14,6 +14,6 @@ Regla del dueño: sin leyendas ni textos de ayuda; tooltips cortos.
 - [x] S2 Indicador de sync: botón único (ok/atrasado/pendientes/offline), mapeo puro + tests; reemplaza chips "Sin sincronizar"/"Precios de". (commit bd40c5b9)
 - [x] S3 Ventas en espera: lógica pura + persistencia local por dispositivo, F3 con las mismas reglas que las otras teclas, chips info, canje, tope 2, limpieza al cerrar turno; tests. (commits 9eb696fa, 7c8baa8b)
 - [x] S4 Configuración: restyle Tauri `ui` (ambos temas, cabecera, primera vez, acentos en JS/HTML/Rust). (commits 99eaf894, 6c399c95)
-- [ ] S5 Release: bump Ways.Desktop (tauri.conf.json, Cargo.toml); sin tag sin OK del dueño.
+- [x] S5 Release: bump Ways.Desktop a 0.25.0 (package.json, lock, tauri.conf.json, Cargo.toml, Cargo.lock); tag `pos-v0.25.0` NO publicado: requiere OK del dueño.
 
 Cada slice: judgment-day → PR → auto-merge + Auto-fix.
