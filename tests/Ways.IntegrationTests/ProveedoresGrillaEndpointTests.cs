@@ -192,4 +192,103 @@ public class ProveedoresGrillaEndpointTests(WaysApiFixture fixture) : IClassFixt
         Assert.Empty(ordenado.Intersect(idsAjenos));
         Assert.Empty(IdsDe(filtrado).Intersect(idsAjenos));
     }
+
+    /// <summary>Saldos por índice: Alfa -50, Beta 0, Cima 200, Delta 100, Eco -25 y Fox 500 (dado de baja lógica).</summary>
+    private async Task<int[]> SembrarConSaldosAsync(Escenario e)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        var ahora = DateTimeOffset.UtcNow;
+        var ids = new List<int>();
+
+        (string Razon, decimal Saldo, bool Baja)[] filas =
+            [("Alfa", -50m, false), ("Beta", 0m, false), ("Cima", 200m, false), ("Delta", 100m, false), ("Eco", -25m, false), ("Fox", 500m, true)];
+        foreach (var f in filas)
+        {
+            var proveedor = new Proveedor
+            {
+                IdTenant = e.IdTenant, RazonSocial = f.Razon, Saldo = f.Saldo,
+                IdCondicionFiscal = e.IdCondicionFiscalCf, CreatedAt = ahora, UpdatedAt = ahora,
+                DeletedAt = f.Baja ? ahora : null
+            };
+            db.Proveedores.Add(proveedor);
+            await db.SaveChangesAsync();
+            ids.Add(proveedor.Id);
+        }
+
+        return [.. ids];
+    }
+
+    [Theory]
+    [InlineData("saldo=debo", "2,3")]
+    [InlineData("saldo=a_favor", "0,4")]
+    [InlineData("saldo=en_cero", "1")]
+    [InlineData("saldo=debo&busqueda=delta", "3")]
+    public async Task ElFiltroDeSaldoSeparaLosQueSeDebenLosAFavorYLosEnCero(string query, string esperado)
+    {
+        var e = await AprovisionarAsync($"ProvSaldo{query.Replace("=", string.Empty).Replace("&", string.Empty)}", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var ids = await SembrarConSaldosAsync(e);
+
+        var pagina = await PedirAsync(admin, Ruta, query);
+
+        Assert.Equal(PorIndice(ids, esperado).Order().ToList(), IdsDe(pagina).Order().ToList());
+    }
+
+    [Theory]
+    [InlineData("ascendente", "0,4,1,3,2")]
+    [InlineData("descendente", "2,3,1,4,0")]
+    public async Task ElOrdenPorSaldoAtraviesaLasPaginas(string direccion, string esperado)
+    {
+        var e = await AprovisionarAsync($"ProvOrdenSaldo{direccion}", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var ids = await SembrarConSaldosAsync(e);
+
+        var obtenido = await RecorrerAsync(admin, Ruta, $"orden=saldo&direccion={direccion}");
+
+        Assert.Equal(PorIndice(ids, esperado), obtenido);
+    }
+
+    [Fact]
+    public async Task LosTotalesDeSaldoCubrenTodoElConjuntoFiltradoAunqueLaPaginaSeaChica()
+    {
+        var e = await AprovisionarAsync(nameof(LosTotalesDeSaldoCubrenTodoElConjuntoFiltradoAunqueLaPaginaSeaChica), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        await SembrarConSaldosAsync(e);
+
+        var chica = await PedirAsync(admin, Ruta, "tamanio=1");
+        var soloAFavor = await PedirAsync(admin, Ruta, "saldo=a_favor&tamanio=1");
+
+        Assert.Equal(300m, chica.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(75m, chica.GetProperty("totalAFavor").GetDecimal());
+        Assert.Equal(0m, soloAFavor.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(75m, soloAFavor.GetProperty("totalAFavor").GetDecimal());
+        Assert.Equal(-50m, (await PedirAsync(admin, Ruta, "orden=saldo&direccion=ascendente&tamanio=1"))
+            .GetProperty("items")[0].GetProperty("saldo").GetDecimal());
+    }
+
+    [Fact]
+    public async Task LosTotalesDeSaldoExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados()
+    {
+        var e = await AprovisionarAsync(nameof(LosTotalesDeSaldoExcluyenLosDadosDeBajaYLosIncluyenConIncluirEliminados), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        await SembrarConSaldosAsync(e);
+
+        var vivos = await PedirAsync(admin, Ruta, "tamanio=1");
+        var conBajas = await PedirAsync(admin, Ruta, "incluirEliminados=true&tamanio=1");
+
+        Assert.Equal(300m, vivos.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(800m, conBajas.GetProperty("totalDebo").GetDecimal());
+        Assert.Equal(75m, conBajas.GetProperty("totalAFavor").GetDecimal());
+    }
+
+    [Fact]
+    public async Task UnSaldoFueraDeLaListaSeRechazaConCuatrocientos()
+    {
+        var e = await AprovisionarAsync(nameof(UnSaldoFueraDeLaListaSeRechazaConCuatrocientos), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+
+        var respuesta = await admin.GetAsync($"{Ruta}?saldo=deudor");
+
+        Assert.Equal("saldo_invalido", await CodigoDeRechazoAsync(respuesta));
+    }
 }

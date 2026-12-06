@@ -137,6 +137,39 @@ describe('prepararPagoDeCompra', () => {
     )
   })
 
+  describe('lo aplicado por encima del saldo con tolerancia', () => {
+    const sinMedio = linea({ idMedioPago: '', importe: null })
+    const aplicando = (importe: number, cerrarEnCero?: boolean) =>
+      formulario({ lineas: [sinMedio], aplicaciones: [{ idPago: 5, importe }], cerrarEnCero })
+
+    it('con «Cerrar en cero» acepta aplicar hasta justo la tolerancia y lo manda', () => {
+      expect(prepararPagoDeCompra(aplicando(1500, true), 1000, HOY, 500)).toEqual({
+        solicitud: { fecha: HOY, lineas: [], concepto: null, aplicaciones: [{ idPago: 5, importe: 1500 }], cerrarEnCero: true },
+      })
+    })
+
+    it('un centavo más allá de la tolerancia lo rechaza aunque esté tildado', () => {
+      const resultado = prepararPagoDeCompra(aplicando(1500.01, true), 1000, HOY, 500)
+      expect(resultado).toEqual({ error: expect.stringMatching(/más de \$\s500,00 de tolerancia/) })
+    })
+
+    it('sin «Cerrar en cero» dentro de la tolerancia pide tildarlo', () => {
+      expect(prepararPagoDeCompra(aplicando(1500), 1000, HOY, 500)).toEqual({
+        error: 'Lo aplicado supera el saldo pendiente: tildá "Cerrar en cero" o bajá el importe a aplicar.',
+      })
+    })
+
+    it('sin tolerancia conocida mantiene el rechazo de siempre', () => {
+      expect(prepararPagoDeCompra(aplicando(1000.01, true), 1000, HOY)).toEqual({
+        error: 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.',
+      })
+    })
+
+    it('aplicar exactamente el saldo no necesita tolerancia ni tilde', () => {
+      expect('solicitud' in prepararPagoDeCompra(aplicando(1000), 1000, HOY, 500)).toBe(true)
+    })
+  })
+
   it('rechaza una fecha vacía y una fecha futura', () => {
     expect(error(formulario({ fecha: '' }))).toBe('Elegí la fecha del pago.')
     expect(error(formulario({ fecha: '2026-10-04' }))).toBe('La fecha del pago no puede ser futura.')
