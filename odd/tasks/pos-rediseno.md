@@ -7,7 +7,7 @@ Regla del dueño: sin leyendas ni textos de ayuda; tooltips cortos.
 - Configuración se queda como HTML estático reestilizado: corre en una ventana Tauri local aparte (`main`), sin sesión, sin token y sin servidor en la primera ejecución; el React del POS no está disponible ahí.
 - Los modales Mi perfil / Cambiar contraseña son los de #663 (`ModalMiPerfil`, `ModalCambiarContrasena`); S1 se apila sobre `pnader/nav-s2-menu` y se reapunta a main al mergear #663.
 - Precios se recalculan al retomar una venta en espera (decisión del dueño).
-- Cerrar turno con ventas en espera: advertir; bloquear/descartar queda pendiente de respuesta del dueño.
+- Cerrar turno con ventas en espera: BLOQUEA el cierre (decisión del dueño, 2026-12-06); el cajero retoma o descarta cada una. Cada chip lleva una acción corta "Descartar" y el cierre muestra por qué está bloqueado. Test propio en S3.
 
 ## Slices (stacked-to-main)
 - [x] S1 Cabecera: logo, "PV n — nombre" sin usuario, engranaje Configuración (enEscritorio), Caja intacta, menú de usuario (perfil, contraseña, tema, cerrar sesión); sin Sistema/BotonDeTema. (commit de8899d0)

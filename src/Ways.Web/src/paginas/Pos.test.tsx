@@ -7267,14 +7267,6 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
     await userEvent.type(campoImporte, importe)
   }
 
-  describe('badge "Sin sincronizar" (goal C: siempre visible)', () => {
-    it('está visible desde el primer render, en 0, incluso antes de que la instantánea cargue', async () => {
-      renderPos()
-      await esperarAlConsumidorFinal()
-      expect(await screen.findByText('Sin sincronizar: 0')).toBeInTheDocument()
-    })
-  })
-
   /** Monta `Pos` con la instantánea local ya cargada en el hook. El botón "Sincronizar ahora"
    * solo existe con una instantánea en memoria, así que es la señal de que el DATO llegó (no solo
    * la pantalla) — y el Consumidor Final ya quedó elegido. */
@@ -7908,7 +7900,6 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       expect((llamadasPost('/ventas')[0][1] as { numeroPreasignado: number }).numeroPreasignado).toBe(500)
 
       await userEvent.click(screen.getByRole('button', { name: /Aceptar/ }))
-      expect(await screen.findByText('Sin sincronizar: 1')).toBeInTheDocument()
     })
 
     it('una venta encolada pide el lote de facturación recién cuando el drenado la envió al servidor', async () => {
@@ -8425,7 +8416,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
 
       renderPos()
       await esperarAlConsumidorFinal()
-      await screen.findByText('Sin sincronizar: 1')
+      await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
 
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
 
@@ -8498,7 +8489,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
 
       await waitFor(() => expect(screen.queryByText('1 venta necesita atención')).not.toBeInTheDocument())
-      await screen.findByText('Sin sincronizar: 1')
+      await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
     })
 
     it('"Descartar" abre un modal de confirmación que nombra la venta y deja el foco en Cancelar — "Cancelar" no cambia nada', async () => {
@@ -8897,7 +8888,6 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
     it('si el drenado previo al cierre falla, "Cerrar caja" vuelve a quedar operable y un segundo intento cierra', async () => {
       renderPos()
       await esperarAlConsumidorFinal()
-      await screen.findByText('Sin sincronizar: 0')
 
       controlDeOutbox.fallarLectura = true
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
@@ -8954,7 +8944,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
 
       renderPos()
       await esperarAlConsumidorFinal()
-      await screen.findByText('Sin sincronizar: 1')
+      await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
       await waitFor(() => expect(enviosDeVentas).toBe(1))
 
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))

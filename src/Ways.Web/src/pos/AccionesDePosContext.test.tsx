@@ -15,6 +15,7 @@ function estadoFixture(sobrescribir: Partial<EstadoDeAccionesDePos> = {}): Estad
     retiroOfrecido: true,
     puedeSincronizar: true,
     sincronizando: false,
+    sincronizacion: { ultimaEn: null, pendientes: 0, enLinea: true },
     habilitadas: { abrirTurno: false, cerrarTurno: true, retirar: true, sincronizar: true },
     ...sobrescribir,
   }

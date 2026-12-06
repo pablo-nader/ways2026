@@ -24,6 +24,8 @@ export type EstadoDeAccionesDePos = {
   /** Hay una instantánea local de este punto de venta: sincronizar tiene algo que hacer. */
   puedeSincronizar: boolean
   sincronizando: boolean
+  /** Lo que el indicador del header muestra de la sincronización. */
+  sincronizacion: { ultimaEn: string | null; pendientes: number; enLinea: boolean }
   habilitadas: Record<AccionDePos, boolean>
 }
 
