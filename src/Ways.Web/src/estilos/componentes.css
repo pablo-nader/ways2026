@@ -825,7 +825,7 @@
   color: var(--ws-ink-muted);
 }
 
-.ws-pos-sync:hover:not(:disabled) {
+.ws-pos-sync:hover:not([aria-disabled='true']) {
   background-color: var(--ws-surface-sunken);
 }
 
@@ -834,7 +834,7 @@
   outline-offset: 2px;
 }
 
-.ws-pos-sync:disabled {
+.ws-pos-sync[aria-disabled='true'] {
   cursor: default;
 }
 

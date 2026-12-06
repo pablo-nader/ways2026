@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estadoDeSincronizacion, formatearHaceCuanto, UMBRAL_DE_ATRASO_EN_MS } from './estadoDeSincronizacion'
+import { estadoDeSincronizacion, formatearHaceCuanto, pendientesSinSincronizar, UMBRAL_DE_ATRASO_EN_MS } from './estadoDeSincronizacion'
 
 const AHORA = new Date('2026-12-06T12:00:00.000Z')
 const haceMs = (ms: number) => new Date(AHORA.getTime() - ms).toISOString()
@@ -73,5 +73,14 @@ describe('estadoDeSincronizacion', () => {
 
   it('un reloj atrasado (última sincronización en el futuro) cuenta como al día', () => {
     expect(calcular(-10 * MIN, 0, true)).toEqual({ tipo: 'ok', pendientes: 0, descripcion: 'Última sincronización hace menos de 1 min' })
+  })
+})
+
+describe('pendientesSinSincronizar', () => {
+  it('suma la cola de salida y las ventas rechazadas, sin contar dos veces', () => {
+    expect(pendientesSinSincronizar(0, 0)).toBe(0)
+    expect(pendientesSinSincronizar(3, 0)).toBe(3)
+    expect(pendientesSinSincronizar(0, 2)).toBe(2)
+    expect(pendientesSinSincronizar(3, 2)).toBe(5)
   })
 })

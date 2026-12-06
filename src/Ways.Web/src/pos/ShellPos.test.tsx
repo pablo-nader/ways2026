@@ -1579,7 +1579,7 @@ describe('ShellPos — header en una línea con menú Caja y menú de usuario', 
     expect(banner).toHaveClass('flex-nowrap')
     await within(banner).findByText('Caja abierta')
     expect(within(banner).queryByRole('button', { name: 'Sistema' })).not.toBeInTheDocument()
-    for (const nombre of ['Sincronizar ahora', 'Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración', 'Cerrar sesión']) {
+    for (const nombre of ['Cerrar caja', 'Retirar', 'Abrir caja', 'Configuración', 'Cerrar sesión']) {
       expect(within(banner).queryByRole('button', { name: nombre })).not.toBeInTheDocument()
     }
     expect(within(banner).queryByRole('spinbutton')).not.toBeInTheDocument()

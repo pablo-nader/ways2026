@@ -54,3 +54,10 @@ export function estadoDeSincronizacion({ ultimaEn, pendientes, enLinea, ahora }:
   const atrasado = ultimaEn === null || ahora.getTime() - new Date(ultimaEn).getTime() > UMBRAL_DE_ATRASO_EN_MS
   return { tipo: atrasado ? 'atrasado' : 'ok', pendientes: 0, descripcion: capitalizar(ultima) }
 }
+
+/** Ventas locales sin sincronizar: la cola de salida más las rechazadas por el servidor (que siguen
+ * sin sincronizar y bloquean el cierre de caja). Los cobros de Mercado Pago apartados no son
+ * ventas y no se cuentan. */
+export function pendientesSinSincronizar(enCola: number, conError: number): number {
+  return enCola + conError
+}

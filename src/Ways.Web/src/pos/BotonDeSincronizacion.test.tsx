@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -46,19 +46,26 @@ describe('BotonDeSincronizacion', () => {
     expect(alSincronizar).toHaveBeenCalledTimes(2)
   })
 
-  it('sincronizando: gira, queda deshabilitado y lo dice en el tooltip', async () => {
+  it('sincronizando: gira, queda inactivo (sin perder el foco) y el nombre accesible no ofrece sincronizar', async () => {
     const alSincronizar = vi.fn()
     render(<BotonDeSincronizacion estado={estado('ok', 0, 'Última sincronización hace 1 min')} sincronizando deshabilitado={false} alSincronizar={alSincronizar} />)
-    const boton = screen.getByRole('button', { name: 'Sincronizando…. Sincronizar ahora' })
-    expect(boton).toBeDisabled()
+    const boton = screen.getByRole('button', { name: 'Sincronizando…' })
+    expect(boton).toHaveAttribute('aria-disabled', 'true')
+    expect(boton).not.toBeDisabled()
+    boton.focus()
+    expect(boton).toHaveFocus()
     expect(boton).toHaveClass('ws-pos-sync--girando')
     await userEvent.click(boton)
     expect(alSincronizar).not.toHaveBeenCalled()
   })
 
-  it('deshabilitado por la acción no disponible', () => {
-    render(<BotonDeSincronizacion estado={estado('ok', 0, 'x')} sincronizando={false} deshabilitado alSincronizar={() => {}} />)
-    expect(screen.getByRole('button')).toBeDisabled()
+  it('deshabilitado por la acción no disponible', async () => {
+    const alSincronizar = vi.fn()
+    render(<BotonDeSincronizacion estado={estado('ok', 0, 'x')} sincronizando={false} deshabilitado alSincronizar={alSincronizar} />)
+    const boton = screen.getByRole('button')
+    expect(boton).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(boton)
+    expect(alSincronizar).not.toHaveBeenCalled()
   })
 })
 
@@ -118,6 +125,44 @@ describe('IndicadorDeSincronizacion', () => {
 
   it('con la acción no habilitada queda deshabilitado', async () => {
     montar(estadoDePos({ habilitadas: { abrirTurno: false, cerrarTurno: true, retirar: true, sincronizar: false } }))
-    expect(await screen.findByRole('button')).toBeDisabled()
+    expect(await screen.findByRole('button')).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  describe('refresco cada 30 s', () => {
+    function montarConReloj(ultimaEn: string) {
+      return montar(estadoDePos({ sincronizacion: { ultimaEn, pendientes: 0, enLinea: true } }))
+    }
+
+    it('el tooltip actualiza la antigüedad y pasa de al día a atrasado a los 5 minutos sin nueva publicación', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      montarConReloj(new Date(Date.now() - 2 * 60_000).toISOString())
+      expect(screen.getByRole('button')).toHaveAttribute('title', 'Última sincronización hace 2 min')
+      expect(screen.getByRole('button')).toHaveClass('ws-pos-sync--ok')
+
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+      expect(screen.getByRole('button')).toHaveAttribute('title', 'Última sincronización hace 3 min')
+      expect(screen.getByRole('button')).toHaveClass('ws-pos-sync--ok')
+
+      act(() => {
+        vi.advanceTimersByTime(3 * 60_000)
+      })
+      expect(screen.getByRole('button')).toHaveClass('ws-pos-sync--atrasado')
+    })
+
+    it('al desmontar limpia el intervalo: no queda ningún timer', () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      const { unmount } = render(
+        <MemoryRouter>
+          <ProveedorDeAccionesDePos>
+            <IndicadorDeSincronizacion />
+          </ProveedorDeAccionesDePos>
+        </MemoryRouter>,
+      )
+      expect(vi.getTimerCount()).toBe(1)
+      unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 })

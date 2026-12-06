@@ -14,7 +14,7 @@ export function IndicadorDeSincronizacion() {
     const id = setInterval(() => setAhora(new Date()), REFRESCO_DEL_INDICADOR_MS)
     return () => clearInterval(id)
   }, [])
-  if (!estado?.puedeSincronizar) return null
+  if (!estado?.puedeSincronizar || !estado.sincronizacion) return null
   const { ultimaEn, pendientes, enLinea } = estado.sincronizacion
   return (
     <BotonDeSincronizacion

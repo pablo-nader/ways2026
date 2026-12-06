@@ -46,6 +46,7 @@ import { esSaldoEstimado, nombreCompletoDeCliente, saldosDeUnPagoACuenta } from 
 import { corriendoEnTauri, establecerTokenDeSesionBearer } from '../api/entornoTauri'
 import { terminarSesionLocalDelPos } from '../pos/finDeSesionLocal'
 import { PrecioUnitarioDeLinea } from '../pos/PrecioUnitarioDeLinea'
+import { pendientesSinSincronizar } from '../pos/estadoDeSincronizacion'
 import { importeDeEnvioAplicado, importeDeEnvioVigente, mensajeDeRechazoDeEnvio, motivoDeEnvioPendiente } from '../pos/envio'
 import { clienteDeOfertas } from '../api/ofertas'
 import {
@@ -3308,7 +3309,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     sincronizando: sincronizacionOffline.sincronizando,
     sincronizacion: {
       ultimaEn: sincronizacionOffline.verificadaEn ?? sincronizacionOffline.instantanea?.momento ?? null,
-      pendientes: sincronizacionOffline.outboxCount,
+      pendientes: pendientesSinSincronizar(sincronizacionOffline.outboxCount, sincronizacionOffline.ventasConError.length),
       enLinea: sincronizacionOffline.enLinea,
     },
   }
