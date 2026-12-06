@@ -1054,15 +1054,43 @@ describe('EditorDeArticuloEdicion — ofertas y combos', () => {
       await waitFor(() => expect(lecturasDe('/combos')).toBeGreaterThan(lecturasAntes))
     })
 
-    it('con la confirmación abierta el editor queda inerte: Escape no lo cierra', async () => {
+    it('con la confirmación abierta el editor queda inerte, y vuelve a operar al cancelar', async () => {
       const d = await abrirOfertas()
+      const cerrar = () => within(dialogo()).getByRole('button', { name: 'Cerrar' })
+      expect(cerrar()).toBeEnabled()
+
       await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
-      await screen.findByRole('alertdialog')
+      const puerta = await screen.findByRole('alertdialog')
+      expect(cerrar()).toBeDisabled()
 
-      await userEvent.keyboard('{Escape}')
-
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Cancelar' }))
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      expect(screen.getByRole('dialog', { name: 'Coca-Cola 2,25 L' })).toBeInTheDocument()
+      expect(cerrar()).toBeEnabled()
+    })
+
+    it('mientras la baja está en vuelo, un segundo clic en Confirmar baja no envía otro DELETE', async () => {
+      const d = await abrirOfertas()
+      let liberar: () => void = () => {}
+      apiDeleteMock.mockReturnValue(new Promise<void>((resolver) => (liberar = resolver)))
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      const confirmar = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar baja' })
+      await userEvent.dblClick(confirmar)
+
+      expect(apiDeleteMock).toHaveBeenCalledTimes(1)
+      liberar()
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    })
+
+    it('si la baja del combo falla con otro error, la confirmación sigue abierta con el motivo', async () => {
+      const d = await abrirOfertas()
+      apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'combo_en_uso', 'El combo está en uso.'))
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja Fernet + Coca' }))
+      const puerta = await screen.findByRole('alertdialog')
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Confirmar baja' }))
+
+      expect(await within(puerta).findByText('El combo está en uso.')).toBeInTheDocument()
     })
   })
 })
