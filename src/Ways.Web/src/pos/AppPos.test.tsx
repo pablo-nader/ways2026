@@ -348,7 +348,7 @@ describe('AppPos — máquina de estados del POS de escritorio (stage-desktop-po
     )
   })
 
-  it('con sesión llega al shell: header con empresa/PV/cajero y "Vender" ya montado (Pos con el PV fijo)', async () => {
+  it('con sesión llega al shell: header con marca/PV/menú del cajero y "Vender" ya montado (Pos con el PV fijo)', async () => {
     mockearRutasComunes((ruta) => (ruta === '/dispositivos/actual' ? Promise.resolve(DISPOSITIVO) : undefined))
     apiPostMock.mockImplementation((ruta: string) =>
       ruta === '/auth/login-dispositivo' ? Promise.resolve(usuarioFixture()) : Promise.reject(new Error(`ruta no mockeada: ${ruta}`)),
@@ -361,8 +361,9 @@ describe('AppPos — máquina de estados del POS de escritorio (stage-desktop-po
     await userEvent.click(screen.getByRole('button', { name: 'Ingresar' }))
 
     expect(await screen.findByRole('link', { name: 'Vender' })).toBeInTheDocument()
-    expect(screen.getByText('Almacén Demo')).toBeInTheDocument()
-    expect(screen.getByText(/PV 1 — Local Centro · jperez/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Ways' })).toBeInTheDocument()
+    expect(screen.getByText('PV 1 — Local Centro')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Menú de jperez' })).toBeInTheDocument()
     // Prueba que el PV fijo llegó de verdad a `Pos.tsx` vía `usePuntoVenta()`: el efecto de
     // parámetros de pago consulta el `idEmpresa`/`idPuntoVenta` del PV RESUELTO
     // (`puntoVentaFixture()`, id 7 / idEmpresa 3), nunca uno sintético armado desde el dispositivo.
@@ -499,8 +500,9 @@ describe('AppPos — restart sin red con una sesión local cacheada (judgment-da
     render(<AppPos />)
 
     expect(await screen.findByRole('link', { name: 'Vender' })).toBeInTheDocument()
-    expect(screen.getByText('Almacén Demo')).toBeInTheDocument()
-    expect(screen.getByText(/PV 1 — Local Centro · jperez/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Ways' })).toBeInTheDocument()
+    expect(screen.getByText('PV 1 — Local Centro')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Menú de jperez' })).toBeInTheDocument()
     // El camino offline NUNCA llama a `/auth/me` ni a `/puntos-venta` — se reconstruye entero
     // desde el snapshot cacheado, sin ninguna llamada de red adicional.
     expect(apiGetMock).not.toHaveBeenCalledWith('/auth/me')
@@ -594,7 +596,8 @@ describe('AppPos — logout explícito + restart sin red NUNCA re-admite al caje
     const primerMontaje = render(<AppPos />)
     await screen.findByRole('link', { name: 'Vender' })
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Menú de jperez' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Cerrar sesión' }))
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/auth/logout'))
     await waitFor(() => expect(limpiarSesionDeCajeroPersistidaMock).toHaveBeenCalled())
     // Confirma el logout del lado del cliente: vuelve a la pantalla de login, nunca se queda "a
