@@ -124,3 +124,11 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 - Tests: `ArticulosFamilias.test.tsx` (+18) and `busquedaDeFamilias.test.ts`. Mutations killed, reverted: `puedeUnir` reduced to `!escribiendo` (3 tests),
   `ocupadoRef` of `unirse` (1 test), both `ocupadoRef` guards of the create path (1 test).
 - Judgment-day round 1 on the Familia tab: a join/create whose reread fails now shows an alert with "Reintentar" instead of the join/create forms (mutation of the `sinRelectura` branch killed 2 tests, reverted); `coincidenciasDeFamilias` no longer caps at 10 and the list scrolls.
+
+### S5-T1 (route: inline, web) — Baja of ofertas and combos from the Ofertas tab
+- [x] Owner decision: every oferta and combo row of the Ofertas tab gets a "Dar de baja" icon (`BotonIcono` `eliminar`, tooltip) that opens the shared
+  `ConfirmacionDeBaja` alertdialog (same door as the grid pages), reusing `DELETE /ofertas/{id}` and `DELETE /combos/{id}`. No backend change.
+- Shares `ocupadoRef` with the other writes, makes the editor inert while open (`levantar`/`soltar`), re-reads the list on success, keeps the door open with the
+  server message on failure, and closes + re-reads on a combo 404. The tab is already gated by `puedeGestionarCatalogos`.
+- Tests: `EditorDeArticuloEdicion.test.tsx` (+6: confirm/DELETE/reread, cancel, combo, failure keeps door, combo 404, inert editor).
+- Evidence: `tsc -b` clean, oxlint clean, `vitest run src/paginas/articulos` 975 passed.
