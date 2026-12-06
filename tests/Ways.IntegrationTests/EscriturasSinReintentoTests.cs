@@ -290,6 +290,46 @@ public class EscriturasSinReintentoTests(WaysApiFixture fixture) : IClassFixture
         Assert.Equal(1, await ContarArticulosAsync(s.IdTenant, nombre));
     }
 
+    /// <summary>El guardado completo del alta: el INSERT que falla es el del código de barras, el último, después del
+    /// artículo. Sin reintento el error llega tal cual, el artículo se revierte con él y un segundo pedido crea uno solo.</summary>
+    [Fact]
+    public async Task ElGuardadoCompletoDelAltaNoSeReintentaYNoDejaElArticuloSiFallaElUltimoInsert()
+    {
+        var s = await AprovisionarAsync("sin-reintento-guardado-alta");
+        var nombre = $"Guardado {Guid.NewGuid().ToString("N")[..10]}";
+        var pedido = new GuardadoDeAltaDeArticulo(
+            new AltaArticulo(
+                CodigoInterno: null, Nombre: nombre, Descripcion: null, IdArea: s.IdArea, IdCategoria: null,
+                IdMarca: null, IdGrupo: null, IdProveedorHabitual: null, IdAlicuotaIva: s.IdAlicuotaIva,
+                UnidadVenta: UnidadVenta.Unidad, UnidadesPorBulto: null, EsProducto: true, CostoLista: null,
+                DescuentoProveedor: null),
+            CodigosBarra: [$"G{Guid.NewGuid().ToString("N")[..12]}"]);
+
+        var interceptor = new InterceptorQueRompeLaPrimeraEscritura("codigos_barra", SqlStateTransitorio);
+
+        await using (var db = ContextoConReintentos(s, interceptor))
+        {
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => ServicioDeArticulosSobre(db, s).GuardarAltaAsync(pedido));
+            AfirmarFallaSinReintento(error, interceptor);
+        }
+
+        Assert.Equal(0, await ContarArticulosAsync(s.IdTenant, nombre));
+
+        await using (var db = ContextoConReintentos(s))
+        {
+            await ServicioDeArticulosSobre(db, s).GuardarAltaAsync(pedido);
+        }
+
+        Assert.Equal(1, await ContarArticulosAsync(s.IdTenant, nombre));
+    }
+
+    private static ServicioDeArticulos ServicioDeArticulosSobre(WaysDbContext db, Sembrado s) =>
+        new(
+            db, Reloj(), ContextoAdmin(s), new ServicioDeLotes(db, Reloj(), ContextoAdmin(s)),
+            new GuardaDeReferencias(db, new InspectorDeUso(db)),
+            new ServicioDePrecios(db, Reloj(), ContextoAdmin(s)),
+            new Ways.Application.Parametros.ServicioDeParametros(db, Reloj(), new ServicioDeLotes(db, Reloj(), ContextoAdmin(s))));
+
     private async Task<int> ContarArticulosAsync(int idTenant, string nombre)
     {
         await using var db = ContextoDePlataforma();

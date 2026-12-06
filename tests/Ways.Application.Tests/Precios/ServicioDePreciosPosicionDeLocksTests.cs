@@ -270,20 +270,86 @@ public class ServicioDePreciosPosicionDeLocksTests
 
     /// <summary>El único modo de poner una fila en <c>precios</c> es <c>EncolarFilaDePrecio</c>, que registra la
     /// auditoría y agrega la fila juntas: ni <c>AbrirNuevoPrecioAsync</c> ni la copia agregan una fila de precio
-    /// ni de auditoría por su cuenta.</summary>
+    /// ni de auditoría por su cuenta. La otra auditoría de precios es la de cancelar un programado
+    /// (<c>RegistrarCancelacionDeProgramado</c>), que no agrega ninguna fila: reabre el predecesor.</summary>
     [Fact]
     public void LasFilasDePrecioYSuAuditoriaSoloSeEncolanPorLaParejaCompartida()
     {
         var fuente = FuenteSinComentarios();
         var pareja = CuerpoDe(fuente, "private void EncolarFilaDePrecio(");
+        var cancelacion = CuerpoDe(fuente, "private void RegistrarCancelacionDeProgramado(");
 
         Assert.Contains("Auditoria.Registrar(", pareja, StringComparison.Ordinal);
         Assert.Contains("db.Precios.Add(", pareja, StringComparison.Ordinal);
+        Assert.Contains("Auditoria.Registrar(", cancelacion, StringComparison.Ordinal);
+        Assert.DoesNotContain("db.Precios.Add(", cancelacion, StringComparison.Ordinal);
 
-        var fuenteSinLaPareja = fuente.Replace(pareja, string.Empty, StringComparison.Ordinal);
+        var fuenteSinLasDos = fuente
+            .Replace(pareja, string.Empty, StringComparison.Ordinal)
+            .Replace(cancelacion, string.Empty, StringComparison.Ordinal);
 
-        Assert.DoesNotContain("db.Precios.Add(", fuenteSinLaPareja, StringComparison.Ordinal);
-        Assert.DoesNotContain("Auditoria.Registrar(", fuenteSinLaPareja, StringComparison.Ordinal);
+        Assert.DoesNotContain("db.Precios.Add(", fuenteSinLasDos, StringComparison.Ordinal);
+        Assert.DoesNotContain("Auditoria.Registrar(", fuenteSinLasDos, StringComparison.Ordinal);
+    }
+
+    // =================================================================================================
+    // Los precios del guardado completo del artículo
+    // =================================================================================================
+
+    /// <summary>La planificación de los precios del guardado es la fase 1: solo lee, con la misma planificación por par
+    /// que un cambio de precio. No toma locks (el llamador ya los tomó, antes de leer el reloj), no lee el reloj, no
+    /// cierra ni reabre filas, no encola ni guarda.</summary>
+    [Fact]
+    public void LaPlanificacionDeLosPreciosDelGuardadoSoloLee()
+    {
+        var cuerpo = CuerpoDe(FuenteSinComentarios(), "internal async Task<PlanDePreciosDelGuardado> PlanificarPreciosDelGuardadoAsync(");
+
+        Assert.Contains("PlanificarPrecioDeUnArticuloAsync(", cuerpo, StringComparison.Ordinal);
+
+        foreach (var ajeno in new[]
+        {
+            "TomarLockDelParAsync(", "reloj.Ahora", "CerrarFilaAsync(", "CerrarFilasDelPlanAsync(", "ReabrirFilaAsync(",
+            "EncolarPrecioNuevo(", "EncolarFilaDePrecio(", "Auditoria.Registrar(", "SaveChangesAsync(", "ExecuteNonQueryAsync("
+        })
+        {
+            Assert.DoesNotContain(ajeno, cuerpo, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>La escritura de los precios del guardado es la fase 2: primero cierra (y, al cancelar un programado,
+    /// reabre su predecesor) y después encola lo nuevo, sin leer precios ni el reloj, sin tomar locks y sin guardar ni
+    /// abrir una transacción: es del llamador.</summary>
+    [Fact]
+    public void LaEscrituraDeLosPreciosDelGuardadoCierraPrimeroEncolaDespuesYNoLeeNiGuarda()
+    {
+        var cuerpo = CuerpoDe(FuenteSinComentarios(), "internal async Task EscribirPreciosDelGuardadoAsync(");
+
+        var cierre = Posicion(cuerpo, "CerrarFilasDelPlanAsync(");
+        var reapertura = Posicion(cuerpo, "ReabrirFilaAsync(");
+        var encolado = Posicion(cuerpo, "EncolarPrecioNuevo(");
+
+        Assert.True(cierre < encolado && reapertura < encolado, "Primero se cierra y se reabre, después se encola lo nuevo.");
+
+        foreach (var ajeno in new[]
+        {
+            "db.", "reloj.Ahora", "SaveChangesAsync(", "BeginTransactionAsync(", "CommitAsync(", "TomarLockDelParAsync(",
+            "PlanificarPrecioDeUnArticuloAsync(", "BuscarFilaAbiertaAsync(", "BuscarPredecesorAsync("
+        })
+        {
+            Assert.DoesNotContain(ajeno, cuerpo, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>Cancelar un programado cierra la fila pendiente ANTES de reabrir su predecesor: al revés, el par tendría
+    /// dos filas abiertas a la vez y <c>ux_precios_vigente</c> rechazaría la reapertura.</summary>
+    [Fact]
+    public void LaCancelacionCierraElProgramadoAntesDeReabrirElPredecesor()
+    {
+        var cuerpo = CuerpoDe(FuenteSinComentarios(), "internal async Task EscribirPreciosDelGuardadoAsync(");
+
+        Assert.True(
+            Posicion(cuerpo, "CerrarFilaAsync(pendiente.Id, pendiente.VigenteDesde, ahora, ct)")
+                < Posicion(cuerpo, "ReabrirFilaAsync(predecesor.Id, ahora, ct)"));
     }
 
     // =================================================================================================

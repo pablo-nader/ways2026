@@ -21,7 +21,7 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 
 ## Tasks
 - [x] S1-T1 — `SugeridorDePrecio` rounds UP (ceiling) + tests. Route: delegated writer.
-- [ ] S1-T2 — Atomic save: one transaction for General + costo + precios (incl. programados /
+- [x] S1-T2 — Atomic save: one transaction for General + costo + precios (incl. programados /
       cancelar programado) + códigos de barra + códigos de proveedor + disponibilidad; alta and
       edición; alcance Familia/SoloEste; NombreFamiliaNueva; integration + structural tests.
 - [ ] S2-T1 — Web: tabs shell, footer, dirty dots, discard guard, single-save client, Familia step (alta).
@@ -48,3 +48,25 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   tests/Ways.Application.Tests` 1822/1822; integration `ArticulosCostoOcultoAlVendedorTests|ComprasConFamiliasTests|
   ComprasLifecycleTests|ComprasCostoOcultoAlVendedorTests|ComprasLineasPorConceptoTests|ComprasNotaDeCreditoTests|
   ArticulosEndpointsTests.LaSugerencia*` 88/88.
+
+### S1-T2 (route: delegated writer)
+- Endpoints (policy `GestionDeCatalogo`): `POST /api/articulos/guardado` (201) and `PUT /api/articulos/{id}/guardado`
+  (200), both returning the `GET /{id}` detail (`ArticuloListado`). One transaction, `FabricaDeEstrategiaSinReintento`.
+- Refactor (one implementation per rule): `CrearAsync` = `PrepararAltaAsync` + `BloquearYValidarAltaAsync` +
+  `AsignarCodigoInternoAsync` + `InsertarAltaAsync`; `ActualizarAsync` = `PrepararEdicionAsync` +
+  `BloquearYValidarEdicionAsync` + `AplicarEdicionAsync`; barcode/provider-code sub-endpoints share their add/change/
+  soft-delete cores; `ServicioDeCatalogoWeb.AplicarDisponibilidad` shared with `CambiarDisponibilidadAsync`;
+  `ServicioDePrecios` gained `ValidarPreciosDelGuardadoAsync` / `PlanificarPreciosDelGuardadoAsync` /
+  `EscribirPreciosDelGuardadoAsync` built on the existing per-pair planner, closer and enqueuer
+  (`AbrirNuevoPrecioAsync` unchanged). New: cancel a programmed price = close it in its own start (empty window) +
+  reopen its predecessor + `precio.cambio` audit with `programado_cancelado: true`.
+- Guards updated: `EscriturasSinReintentoEstructuralesTests` (+`GuardarAltaAsync`, `GuardarEdicionAsync`),
+  `ServicioDePreciosPosicionDeLocksTests` (cancel audit allowed; new phase tests), the alta textual-order test and the
+  agrupación catalog-order test now read the extracted methods. Writers guard unchanged (orchestration lives in
+  `ServicioDeArticulos.Guardado.cs` with no article-writer shape); no doc 10 change, no migration.
+- Mutation evidence (rollback clause): committing `GuardarAltaAsync`'s transaction right after inserting the article
+  made `UnCodigoDeBarraDuplicadoRevierteElAltaEnteraConSuFamiliaYSusPrecios` fail (articles expected 0, actual 1);
+  reverted, green. A first mutant (dropping `BeginTransactionAsync`) was confounded: it failed with 500 before writing.
+- Evidence: `dotnet build` 0 errors; Domain 2788/2788; Application 1839/1839 (incl. `DiferenciaDeCodigosTests`);
+  integration `ArticulosGuardadoCompletoTests|EscriturasSinReintentoTests` 39/39; every integration class touching
+  articles/prices/disponibilidad + `SuperficieDeAutorizacion` + `AislamientoDeTenant`: 997/997.

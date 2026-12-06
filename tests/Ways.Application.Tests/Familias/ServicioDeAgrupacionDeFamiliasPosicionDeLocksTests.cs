@@ -261,12 +261,16 @@ public class ServicioDeAgrupacionDeFamiliasPosicionDeLocksTests
 
     /// <summary>Los chequeos de catálogo de la referencia van en el orden de la edición de artículos, y son los mismos que
     /// ella: la alícuota de IVA, el área, la categoría, el grupo y el proveedor habitual (la marca no es un campo
-    /// compartido). El orden de la edición sale del texto de <c>ActualizarAsync</c>; el de agrupar, de la lista única que
+    /// compartido). El orden de la edición sale del texto de <c>PrepararEdicionAsync</c> (la alícuota) seguido del de
+    /// <c>BloquearYValidarEdicionAsync</c> (los catálogos bajo lock), las dos fases que comparten <c>ActualizarAsync</c> y el
+    /// guardado completo; el de agrupar, de la lista única que
     /// el pedido real y la previsualización recorren (<c>CatalogosDeLaReferencia</c>).</summary>
     [Fact]
     public void LosCatalogosDeLaReferenciaVanEnElOrdenDeLaEdicionDeArticulos()
     {
-        var edicion = CuerpoDe(FuenteDeArticulosSinComentarios(), "public async Task<ArticuloListado> ActualizarAsync(");
+        var edicion =
+            CuerpoDe(FuenteDeArticulosSinComentarios(), "private async Task<EdicionPreparada> PrepararEdicionAsync(")
+            + CuerpoDe(FuenteDeArticulosSinComentarios(), "private async Task<DecisionDeEdicion> BloquearYValidarEdicionAsync(");
 
         var enLaEdicion = Regex.Matches(
                 edicion, @"Exigir(AlicuotaIva|Area|Categoria|Marca|Grupo|ProveedorHabitual)Valid[ao]Async\(", RegexOptions.None, TimeSpan.FromSeconds(5))

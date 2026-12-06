@@ -159,6 +159,28 @@ public static class ArticulosEndpoints
             "Actualiza un artículo, incluida su disponibilidad por empresa. En un miembro de una familia, "
                 + "un cambio de campos compartidos exige el alcance (Familia o SoloEste).");
 
+        grupo.MapPost("/guardado", async (
+            ServicioDeArticulos servicio, GuardadoDeAltaDeArticulo pedido, CancellationToken ct) =>
+        {
+            var creado = await servicio.GuardarAltaAsync(pedido, ct);
+            return Results.Created($"/api/articulos/{creado.Id}", creado);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Alta completa de un artículo en una sola transacción: datos, disponibilidad, códigos de barra, códigos de "
+                + "proveedor y precios de las listas fijas (vigentes o programados). Cualquier rechazo no escribe nada. "
+                + "Devuelve el detalle del artículo.");
+
+        grupo.MapPut("/{id:int}/guardado", (
+            ServicioDeArticulos servicio, int id, GuardadoDeEdicionDeArticulo pedido, CancellationToken ct) =>
+            servicio.GuardarEdicionAsync(id, pedido, ct))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Edición completa de un artículo en una sola transacción: datos, disponibilidad, listas completas de códigos "
+                + "de barra y de proveedor, precios a escribir y programados a cancelar. En un miembro de una familia, "
+                + "cambiar campos compartidos o precios exige el alcance (Familia o SoloEste). Cualquier rechazo no "
+                + "escribe nada. Devuelve el detalle del artículo.");
+
         grupo.MapDelete("/{id:int}", async (
             ServicioDeArticulos servicio, int id, CancellationToken ct) =>
         {
