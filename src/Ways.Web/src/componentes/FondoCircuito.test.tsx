@@ -39,8 +39,16 @@ describe('FondoCircuito', () => {
 
   it('apaga las animaciones con prefers-reduced-motion', () => {
     const bloque = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
-    expect(bloque).toContain('.fc-pulso-traza')
-    expect(bloque).toContain('.fc-nodo-caliente')
+    expect(bloque).toContain('.fondo-circuito--animado .fc-pulso-traza')
+    expect(bloque).toContain('.fondo-circuito--animado .fc-nodo-caliente')
     expect(bloque).toContain('animation: none')
+  })
+
+  it('solo se anima cuando se pide y se oculta al imprimir', () => {
+    const { getByTestId, rerender } = render(<FondoCircuito />)
+    expect(getByTestId('fondo-circuito').className).not.toContain('fondo-circuito--animado')
+    rerender(<FondoCircuito animado />)
+    expect(getByTestId('fondo-circuito').className).toContain('fondo-circuito--animado')
+    expect(css).toMatch(/@media print\s*\{\s*\.fondo-circuito\s*\{\s*display: none/)
   })
 })

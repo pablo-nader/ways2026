@@ -5,11 +5,12 @@ const CIRCUITO = generarCircuito()
 
 type Props = {
   intensidad?: number
+  animado?: boolean
 }
 
-export function FondoCircuito({ intensidad = 1 }: Props) {
+export function FondoCircuito({ intensidad = 1, animado = false }: Props) {
   return (
-    <div className="fondo-circuito" aria-hidden="true" data-testid="fondo-circuito" style={{ opacity: intensidad }}>
+    <div className={animado ? 'fondo-circuito fondo-circuito--animado' : 'fondo-circuito'} aria-hidden="true" data-testid="fondo-circuito" style={{ opacity: intensidad }}>
       <div className="fondo-circuito-brillo" />
       <svg viewBox={`0 0 ${ANCHO} ${ALTO}`} preserveAspectRatio="xMidYMid slice" focusable="false">
         <path className="fc-frio" d={CIRCUITO.frio} />

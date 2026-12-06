@@ -97,7 +97,7 @@ export function Login() {
 
   return (
     <div className="login position-relative d-flex align-items-center justify-content-center min-vh-100">
-      <FondoCircuito />
+      <FondoCircuito animado />
       <div className="position-absolute top-0 end-0 m-3">
         <BotonDeTema />
       </div>

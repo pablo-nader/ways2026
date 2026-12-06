@@ -55,7 +55,7 @@
   height: 960px;
   right: -360px;
   top: -480px;
-  background: radial-gradient(closest-side, rgb(247 148 29 / var(--fc-brillo)), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ws-brand) calc(var(--fc-brillo) * 100%), transparent), transparent);
 }
 
 .fondo-circuito-vineta {
@@ -95,24 +95,37 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-dasharray: 40 416;
-  animation: fc-trazo 5.5s linear infinite;
 }
 
 .fc-nodo-caliente {
   fill: var(--ws-brand);
   fill-opacity: 0.9;
+}
+
+/* Solo se anima donde hay un único elemento protagonista (login): en la app queda estático. */
+.fondo-circuito--animado .fc-pulso-traza {
+  animation: fc-trazo 5.5s linear infinite;
+}
+
+.fondo-circuito--animado .fc-nodo-caliente {
   animation: fc-respiro 4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fc-pulso-traza,
-  .fc-nodo-caliente {
+  .fondo-circuito--animado .fc-pulso-traza,
+  .fondo-circuito--animado .fc-nodo-caliente {
     animation: none;
   }
 }
 
+@media print {
+  .fondo-circuito {
+    display: none;
+  }
+}
+
 /* Login: tarjeta translúcida sobre el fondo. */
-.login .form-signin {
+div.login .form-signin {
   position: relative;
   z-index: 1;
   background-color: color-mix(in srgb, var(--ws-surface-raised) 82%, transparent);
@@ -120,17 +133,11 @@
 }
 
 /* App: el fondo solo asoma por los costados; paneles y grillas siguen sólidos. */
+/* Sin z-index propio: #top y #content no crean contextos de apilado, así los tooltips fijos
+   de la página siguen por encima de la barra. El orden del DOM los deja sobre el fondo. */
 #wrap > #top,
 #wrap > #content {
   position: relative;
-}
-
-#wrap > #top {
-  z-index: 2;
-}
-
-#wrap > #content {
-  z-index: 1;
 }
 
 #wrap.con-fondo {
