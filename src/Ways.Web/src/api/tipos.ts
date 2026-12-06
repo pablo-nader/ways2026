@@ -955,13 +955,21 @@ export type CodigoProveedorListado = { idCodigoProveedor: number; idArticulo: nu
 /** Contexto del filtro de oferta vigente de la grilla: la oferta depende de la empresa del punto de venta y de la lista. */
 export type OfertaVigenteDeGrilla = { idPuntoVenta: number; idListaPrecio: number }
 
+/** `con` = stock total mayor a cero, `sin` = igual a cero (incluye sin filas de stock), `negativo` = menor a cero. */
+export type FiltroDeStockDeGrilla = 'con' | 'sin' | 'negativo'
+
 export type FiltrosDeGrillaDeArticulos = {
   codigo: string
   nombre: string
-  precioDesde: number | null
-  precioHasta: number | null
+  /** La grilla ya no filtra por precio; el servidor todavía lo acepta. */
+  precioDesde?: number | null
+  precioHasta?: number | null
   idProveedor: number | null
   sinProveedor: boolean
+  /** `idFamilia` y `sinFamilia` son excluyentes en el servidor (400 `filtro_familia_ambiguo`). */
+  idFamilia: number | null
+  sinFamilia: boolean
+  stock: FiltroDeStockDeGrilla | null
   activo: boolean | null
   /** Ausente o `null` = sin filtro de oferta. */
   ofertaVigente?: OfertaVigenteDeGrilla | null
@@ -987,6 +995,11 @@ export type FilaDeGrillaDeArticulos = {
   disponibleOnline: boolean
   disponibleVenta: boolean
   tieneImagen: boolean
+  /** Familia viva del artículo; `null` sin familia o con la familia dada de baja. */
+  idFamilia: number | null
+  familia: string | null
+  /** Stock total sumado entre sucursales; 0 sin filas de stock. */
+  stock: number
 }
 
 /** `nombreListaPrecio: null` cuando el tenant no tiene lista de precio default configurada — en
