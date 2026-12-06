@@ -11,7 +11,7 @@ Regla del dueño: sin leyendas ni textos de ayuda; tooltips cortos.
 
 ## Slices (stacked-to-main)
 - [x] S1 Cabecera: logo, "PV n — nombre" sin usuario, engranaje Configuración (enEscritorio), Caja intacta, menú de usuario (perfil, contraseña, tema, cerrar sesión); sin Sistema/BotonDeTema. (commit de8899d0)
-- [ ] S2 Indicador de sync: botón único (ok/atrasado/pendientes/offline), mapeo puro + tests; reemplaza chips "Sin sincronizar"/"Precios de".
+- [x] S2 Indicador de sync: botón único (ok/atrasado/pendientes/offline), mapeo puro + tests; reemplaza chips "Sin sincronizar"/"Precios de". (commit bd40c5b9)
 - [ ] S3 Ventas en espera: lógica pura + persistencia local por dispositivo, F3 con las mismas reglas que las otras teclas, chips info, canje, tope 2, limpieza al cerrar turno; tests.
 - [ ] S4 Configuración: restyle Tauri `ui` (ambos temas, cabecera, primera vez, acentos en JS/HTML/Rust).
 - [ ] S5 Release: bump Ways.Desktop (tauri.conf.json, Cargo.toml); sin tag sin OK del dueño.
