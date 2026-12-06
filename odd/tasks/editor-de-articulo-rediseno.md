@@ -26,8 +26,8 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
       edición; alcance Familia/SoloEste; NombreFamiliaNueva; integration + structural tests.
 - [x] S2-T1 — Web: tabs shell, footer, dirty dots, discard guard, single-save client, Familia step (alta).
 - [x] S2-T2 — Web: General / Códigos tabs, shared-field locking, alta rápida.
-- [ ] S3-T1 — Web: Precios tab (costo order, sugerencia, lista table, programar, historial inline).
-- [ ] S3-T2 — Web: edición header, Ofertas/Combos tab (combo prefill entry), Familia tab, alcance question.
+- [x] S3-T1 — Web: Precios tab (costo order, sugerencia, lista table, programar, historial inline).
+- [x] S3-T2 — Web: edición header, Ofertas/Combos tab (combo prefill entry), Familia tab, alcance question.
 
 ## Acceptance
 - A single request persists everything atomically; any failure leaves nothing written.
@@ -88,3 +88,22 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   costo, alta familia selector and rejections); the alta-rapida, defaults and catalog-alert tests now run through the new editor.
 
 - Judgment-day ronda 1 (alta): corregidos F1 (editorOcupado no se liberaba tras Guardar), F2 (aria-controls solo en la pestaña activa), F3 (múltiplo de redondeo nulo/vacío cae al default 100); suite completa 366 archivos / 11387 tests en verde.
+
+### S3-T1 / S3-T2 (route: single writer, web edición)
+- `/articulos/edit/:id` mounts `EditorDeArticuloEdicion` (`paginas/articulos/editor/`); `Articulos.tsx` no longer uses `useFormularioDeArticulo`
+  / `ModalDeArticulo`. The purchase alta (`AltaDeArticuloDesdeCompra`) still uses them, so `FormularioArticulo` and every legacy section stay (rg proof:
+  each legacy section is imported only by `FormularioArticulo.tsx`): nothing was deletable.
+- Header: estado pill, familia chip, "Código", "Stock N" (total, from `GET /articulos/grilla` by familia or by code). **Gaps, not invented:** per-sucursal
+  stock ("Centro 40 · Norte 8") and "Última compra" have no existing REST endpoint (the ficha service only serves the MCP connector); report only.
+- Tabs General / Precios / Códigos / Ofertas (admin only) / Familia with dirty dots and counts. One `PUT /articulos/{id}/guardado` with only the dirty parts
+  (pure `edicionDelEditor.ts`): changed prices only, programmed prices with `vigenteDesde`, lists only when touched, availability only when changed,
+  `cancelarProgramados` (cancel is saved with Guardar), image upload/delete after the save; one "Cambio en la familia" question (also on 409
+  `alcance_requerido`) and the `precio_pendiente_existe` replace confirmation.
+- Ofertas tab: offers via `GET /ofertas?idArticulo`, combos via `GET /combos` filtered client-side (no server filter; the tenant list is small). Offer and
+  combo saves are their own writes over stacked `ModalDeOferta` / `ModalDeCombo`. Familia tab: members (marca from the catalog, precio and stock from the grid
+  by familia) and the confirmed "Sacar de la familia" (an immediate action; with unsaved changes the confirmation says they are discarded).
+- Removed (no entry point in the approved prototype): "unir un artículo existente a una familia" and "crear familia desde la edición" of the legacy form.
+- Mutation evidence (killed, reverted): dropping the unchanged-price skip, always sending `codigosBarra`, asking the alcance for non-members, dropping the
+  `ocupadoRef` guard of Guardar.
+- Evidence: `npx tsc -b` clean, `npx oxlint` exit 0; new suites `edicionDelEditor.test.ts`, `ofertasYCombos.test.ts`, `EditorDeArticuloEdicion.test.tsx`
+  (48), `ArticulosFamilias.test.tsx` rewritten (26), `Articulos.test.tsx` migrated (111).
