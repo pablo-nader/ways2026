@@ -14,6 +14,7 @@ import {
   type FiltroDeEstadoPagoDeCompras,
   type FiltrosDeCompras,
   type OrdenDeCompras,
+  textoDePagoRegistrado,
 } from '../api/compras'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { api, ErrorApi } from '../api/cliente'
@@ -25,6 +26,7 @@ import type {
   PaginaDe,
   PaginaDeCompras,
   ProveedorListado,
+  ResultadoDePagoDeCompra,
   SaldoDeProveedor,
   TipoComprobanteListado,
 } from '../api/tipos'
@@ -341,9 +343,9 @@ export function Compras() {
     }
   }
 
-  function alPagar() {
+  function alPagar(resultado: ResultadoDePagoDeCompra) {
     setPagando(null)
-    setAviso('Pago registrado.')
+    setAviso(textoDePagoRegistrado(resultado, formatearMoneda))
     setVersionDeSaldo((v) => v + 1)
     void cargar()
   }

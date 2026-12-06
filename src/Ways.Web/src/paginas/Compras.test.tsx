@@ -10,12 +10,13 @@ import type { ProveedorListado, SaldoDeProveedor, TipoComprobanteListado, Usuari
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
+let resultadoDelPagoSimulado: unknown = { pago: { importe: 500 }, disponibleDelPago: 0, redondeo: null }
 
 vi.mock('../componentes/ModalDePagoDeCompra', () => ({
   ModalDePagoDeCompra: (props: { idCompra: number; etiquetaDeLaCompra: string; saldoPendiente: number; onCerrar: () => void; onPagado: (r: unknown) => void }) => (
     <div role="dialog" aria-label="Pagar compra">
       <span>{`Pago de ${props.etiquetaDeLaCompra} (#${props.idCompra}) saldo ${props.saldoPendiente}`}</span>
-      <button type="button" onClick={() => props.onPagado({})}>
+      <button type="button" onClick={() => props.onPagado(resultadoDelPagoSimulado)}>
         Registrar pago simulado
       </button>
       <button type="button" onClick={props.onCerrar}>
@@ -168,6 +169,7 @@ function mockearRutasBase(sobrescribir?: (ruta: string) => Promise<unknown> | un
 beforeEach(() => {
   apiGetMock.mockReset()
   apiPostMock.mockReset()
+  resultadoDelPagoSimulado = { pago: { importe: 500 }, disponibleDelPago: 0, redondeo: null }
   usuarioActual = usuarioFixture()
 })
 
@@ -892,7 +894,19 @@ describe('Compras — acciones de la fila', () => {
 
     await waitFor(() => expect(consultas()).toBe(antes + 1))
     expect(screen.queryByRole('dialog', { name: 'Pagar compra' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Pago registrado.')
+    expect(screen.getByRole('status')).toHaveTextContent('Pago registrado: $ 500,00.')
+  })
+
+  it('un pago solo con crédito avisa el crédito aplicado y el redondeo perdonado, no un pago', async () => {
+    resultadoDelPagoSimulado = { pago: null, disponibleDelPago: null, redondeo: 25 }
+    const usuario = userEvent.setup()
+    montarConFilas()
+    await screen.findByText('conf-pend')
+
+    await usuario.click(fila(/conf-pend/).getByRole('button', { name: 'Pagar compra conf-pend' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Registrar pago simulado' }))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Crédito aplicado a la compra. Se perdonaron $ 25,00 de redondeo.'))
   })
 
   it('el orden de tabulación de una fila va de Editar a Pagar, Ver pagos y Anular', async () => {
