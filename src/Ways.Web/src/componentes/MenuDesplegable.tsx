@@ -72,8 +72,14 @@ export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar, 
     function ajustar() {
       if (!lista) return
       lista.style.setProperty('--ways-menu-desplazamiento', '0px')
-      const { left, right } = lista.getBoundingClientRect()
-      const desplazamiento = desplazamientoParaQuedarDentro(left, right, window.innerWidth, MARGEN_DEL_VIEWPORT)
+      const { left, right, width } = lista.getBoundingClientRect()
+      if (width === 0) return
+      const desplazamiento = desplazamientoParaQuedarDentro(
+        left,
+        right,
+        document.documentElement.clientWidth,
+        MARGEN_DEL_VIEWPORT,
+      )
       lista.style.setProperty('--ways-menu-desplazamiento', `${desplazamiento}px`)
     }
     ajustar()

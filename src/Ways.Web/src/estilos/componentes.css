@@ -346,8 +346,13 @@
   --bs-dropdown-padding-x: var(--ws-space-2);
   --bs-dropdown-padding-y: var(--ws-space-2);
   max-width: calc(100vw - 2rem);
+}
+
+@media (min-width: 992px) {
   /* Lo fija MenuDesplegable al abrir para que el panel no se salga del viewport. */
-  transform: translateX(var(--ways-menu-desplazamiento, 0px));
+  .ways-navbar-admin .dropdown-menu.ways-menu {
+    transform: translateX(var(--ways-menu-desplazamiento, 0px));
+  }
 }
 
 .ways-navbar-admin .dropdown-menu.ways-menu.show {
