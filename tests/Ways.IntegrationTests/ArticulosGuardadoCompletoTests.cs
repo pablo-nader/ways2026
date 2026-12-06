@@ -305,6 +305,26 @@ public class ArticulosGuardadoCompletoTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "viejo"));
     }
 
+    /// <summary>Los campos <c>datos.codigoBarra</c> y <c>datos.precioGeneral</c> son del alta simple: el guardado completo
+    /// los toma de <c>codigosBarra</c> y <c>precios</c>, así que no se aceptan en <c>datos</c> ni se descartan en silencio.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnAltaConCodigoDeBarraOPrecioGeneralDentroDeLosDatosSeRechaza(bool conCodigoDeBarra)
+    {
+        using var e = await apoyo.PrepararAsync(nameof(UnAltaConCodigoDeBarraOPrecioGeneralDentroDeLosDatosSeRechaza) + conCodigoDeBarra);
+
+        var datos = conCodigoDeBarra
+            ? Alta(e, "viejo-cb") with { CodigoBarra = "7790001112223" }
+            : Alta(e, "viejo-cb") with { PrecioGeneral = 10m };
+
+        await AssertProblemaAsync(
+            await PostAsync(e.Admin, new GuardadoDeAltaDeArticulo(datos)),
+            HttpStatusCode.BadRequest, "codigo_barra_o_precio_en_datos");
+
+        Assert.Equal(0, await Base().ContarArticulosAsync(e.IdTenant, "viejo-cb"));
+    }
+
     /// <summary>Cláusula: la transacción única del alta. El código de barras ya tomado por otro artículo se detecta
     /// DESPUÉS de insertar el artículo, la familia nueva y sus precios; el 409 tiene que revertirlos. Mutante verificado:
     /// confirmar la transacción de <c>GuardarAltaAsync</c> apenas insertado el artículo (y seguir en otra) deja el artículo
