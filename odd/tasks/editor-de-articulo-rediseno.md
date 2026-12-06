@@ -86,3 +86,5 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   `recargarOpciones`, dropping the in-flight check of the URL effect, and the 2-letter minimum of the familia search.
 - Legacy alta tests of `Articulos.test.tsx` / `ArticulosFamilias.test.tsx` removed where the editor tests cover them (alta -> edit URL, alta
   costo, alta familia selector and rejections); the alta-rapida, defaults and catalog-alert tests now run through the new editor.
+
+- Judgment-day ronda 1 (alta): corregidos F1 (editorOcupado no se liberaba tras Guardar), F2 (aria-controls solo en la pestaña activa), F3 (múltiplo de redondeo nulo/vacío cae al default 100); suite completa 366 archivos / 11387 tests en verde.

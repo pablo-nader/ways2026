@@ -4,9 +4,16 @@
  * edición, donde la sugerencia se lee del artículo guardado. Función pura, sin React ni fetch.
  */
 import { productoRedondeado, redondearImporte } from '../../../formato/importes'
+import { parsearNumeroDecimal } from '../../../formato/numeros'
 
 /** Default declarado de `redondeo_sugerencia_precio` (`ParametroConocido`), el múltiplo cuando la empresa no lo pudo informar. */
 export const MULTIPLO_DE_REDONDEO_POR_DEFECTO = 100
+
+/** Valor del parámetro → múltiplo. Vacío, nulo o inválido (texto, negativo) usa el default; un "0" explícito es "sin redondeo". */
+export function multiploDeRedondeoDelParametro(valor: string | null | undefined): number {
+  const multiplo = parsearNumeroDecimal(valor ?? '')
+  return multiplo === null ? MULTIPLO_DE_REDONDEO_POR_DEFECTO : multiplo
+}
 
 export type OrigenDelMargen = 'grupo' | 'proveedor'
 

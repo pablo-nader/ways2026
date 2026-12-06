@@ -140,6 +140,7 @@ export function Articulos() {
     destinoModalRef.current = null
     editorSinGuardarRef.current = false
     editorOcupadoRef.current = false
+    setEditorOcupado(false)
     setDestinoMostrado(null)
     articulo.descartar()
   }

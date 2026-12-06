@@ -51,7 +51,7 @@ export function Tabs({ pestanas, activa, onCambiar, etiqueta, idBase }: Props) {
             role="tab"
             id={idDePestana(idBase, pestana.clave)}
             aria-selected={seleccionada}
-            aria-controls={idDePanel(idBase, pestana.clave)}
+            aria-controls={seleccionada ? idDePanel(idBase, pestana.clave) : undefined}
             tabIndex={seleccionada ? 0 : -1}
             className="ws-tab"
             onClick={() => onCambiar(pestana.clave)}

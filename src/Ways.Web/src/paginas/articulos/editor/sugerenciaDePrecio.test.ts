@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcularSugerenciaDePrecio, MULTIPLO_DE_REDONDEO_POR_DEFECTO } from './sugerenciaDePrecio'
+import { calcularSugerenciaDePrecio, MULTIPLO_DE_REDONDEO_POR_DEFECTO, multiploDeRedondeoDelParametro } from './sugerenciaDePrecio'
 
 const base = { costoNominal: 1000, margenDelGrupo: 50, margenDelProveedor: 30, multiplo: 100 }
 
@@ -41,5 +41,21 @@ describe('calcularSugerenciaDePrecio', () => {
 
   it('el default declarado del múltiplo es 100', () => {
     expect(MULTIPLO_DE_REDONDEO_POR_DEFECTO).toBe(100)
+  })
+})
+
+describe('multiploDeRedondeoDelParametro', () => {
+  it.each([
+    [null, MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    [undefined, MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    ['', MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    ['   ', MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    ['abc', MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    ['-5', MULTIPLO_DE_REDONDEO_POR_DEFECTO],
+    ['100', 100],
+    ['100,00', 100],
+    ['0', 0],
+  ])('%j -> %j', (valor, esperado) => {
+    expect(multiploDeRedondeoDelParametro(valor)).toBe(esperado)
   })
 })

@@ -449,6 +449,17 @@ describe('Editor de alta — guardado único', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo artículo' })).not.toBeInTheDocument())
   })
 
+  it('tras un Guardar exitoso la pantalla vuelve a estar libre: "Nuevo artículo" habilitado y el editor cerrado', async () => {
+    await abrirAlta()
+    await sinFamilia()
+    await esperarDefaults()
+    await escribirNombre()
+    await userEvent.click(guardar())
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo artículo' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nuevo artículo' })).toBeEnabled())
+  })
+
   it('Guardar está deshabilitado sin cambios y sin los mínimos, y se habilita con el nombre', async () => {
     await abrirAlta()
     await sinFamilia()

@@ -44,7 +44,7 @@ import { PasoDeFamilia } from './PasoDeFamilia'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
 import { PestanaPrecios } from './PestanaPrecios'
-import { calcularSugerenciaDePrecio, MULTIPLO_DE_REDONDEO_POR_DEFECTO } from './sugerenciaDePrecio'
+import { calcularSugerenciaDePrecio, MULTIPLO_DE_REDONDEO_POR_DEFECTO, multiploDeRedondeoDelParametro } from './sugerenciaDePrecio'
 import '../../../estilos/editor-articulo.css'
 
 export type CatalogosDeArticulo = ReturnType<typeof useCatalogosDeArticulo>
@@ -94,8 +94,7 @@ function useMultiploDeRedondeo(idEmpresa: number | null): number | null {
     clienteDeParametros
       .resolver('redondeo_sugerencia_precio', idEmpresa, null)
       .then((parametro) => {
-        const multiplo = Number(parametro.valor)
-        if (vigente) setLeido({ idEmpresa, multiplo: Number.isFinite(multiplo) ? multiplo : MULTIPLO_DE_REDONDEO_POR_DEFECTO })
+        if (vigente) setLeido({ idEmpresa, multiplo: multiploDeRedondeoDelParametro(parametro.valor) })
       })
       .catch(() => {
         if (vigente) setLeido({ idEmpresa, multiplo: MULTIPLO_DE_REDONDEO_POR_DEFECTO })

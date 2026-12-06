@@ -26,6 +26,12 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'false')
   })
 
+  it('solo la pestaña seleccionada referencia su panel: las demás no apuntan a ids ausentes', () => {
+    montar('precios')
+    expect(screen.getByRole('tab', { name: 'General' })).not.toHaveAttribute('aria-controls')
+    expect(screen.getByRole('tab', { name: 'Códigos' })).not.toHaveAttribute('aria-controls')
+  })
+
   it('el punto de cambios aparece solo en las pestañas sucias', () => {
     montar()
     expect(screen.getAllByRole('img', { name: 'con cambios' })).toHaveLength(1)
