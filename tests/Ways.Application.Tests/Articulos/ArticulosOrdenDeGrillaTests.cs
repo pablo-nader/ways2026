@@ -13,6 +13,8 @@ public class ArticulosOrdenDeGrillaTests
     [InlineData("costo", ColumnaDeOrdenDeGrilla.Costo)]
     [InlineData("precio", ColumnaDeOrdenDeGrilla.Precio)]
     [InlineData("proveedor", ColumnaDeOrdenDeGrilla.Proveedor)]
+    [InlineData("familia", ColumnaDeOrdenDeGrilla.Familia)]
+    [InlineData("stock", ColumnaDeOrdenDeGrilla.Stock)]
     [InlineData("disponibilidad", ColumnaDeOrdenDeGrilla.Disponibilidad)]
     [InlineData("estado", ColumnaDeOrdenDeGrilla.Estado)]
     public void CadaColumnaDeLaGrillaTieneSuClave(string clave, ColumnaDeOrdenDeGrilla esperada)
@@ -84,9 +86,51 @@ public class ArticulosOrdenDeGrillaTests
     [Fact]
     public void QuienNoVeCostosSiPuedeOrdenarPorLasDemasColumnas()
     {
-        foreach (var clave in new[] { "codigo", "nombre", "precio", "proveedor", "disponibilidad", "estado" })
+        foreach (var clave in new[] { "codigo", "nombre", "precio", "proveedor", "familia", "stock", "disponibilidad", "estado" })
         {
             Assert.NotNull(OrdenDeGrillaDeArticulos.Interpretar(clave, null, puedeVerCostos: false));
         }
+    }
+
+    [Fact]
+    public void ElMensajeDeUnaClaveInvalidaListaFamiliaYStock()
+    {
+        var error = Assert.Throws<ErrorDominio>(() => OrdenDeGrillaDeArticulos.Interpretar("acciones", null, puedeVerCostos: true));
+
+        Assert.Contains("familia", error.Message);
+        Assert.Contains("stock", error.Message);
+    }
+
+    [Theory]
+    [InlineData("con")]
+    [InlineData("sin")]
+    [InlineData("negativo")]
+    [InlineData(null)]
+    public void ElFiltroDeStockAceptaSoloLosTresValores(string? stock)
+    {
+        var filtros = FiltrosDeGrilla.Armar(null, null, null, false, null, null, false, stock);
+
+        Assert.Equal(stock is null, filtros.Stock is null);
+    }
+
+    [Theory]
+    [InlineData("todos")]
+    [InlineData("Con")]
+    [InlineData("")]
+    public void UnFiltroDeStockDesconocidoSeRechaza(string stock)
+    {
+        var error = Assert.Throws<ErrorDominio>(() => FiltrosDeGrilla.Armar(null, null, null, false, null, null, false, stock));
+
+        Assert.Equal("filtro_stock_invalido", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Fact]
+    public void IdFamiliaYSinFamiliaJuntosSeRechazan()
+    {
+        var error = Assert.Throws<ErrorDominio>(() => FiltrosDeGrilla.Armar(null, null, null, false, null, 3, true, null));
+
+        Assert.Equal("filtro_familia_ambiguo", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
     }
 }

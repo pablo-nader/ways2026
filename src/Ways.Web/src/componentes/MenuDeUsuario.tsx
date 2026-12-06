@@ -8,6 +8,10 @@ import { ModalMiPerfil } from './ModalMiPerfil'
 type Props = {
   usuario: UsuarioAutenticado
   alSalir: () => void
+  /** Texto del ítem de salida; el back-office usa "Salir". */
+  etiquetaSalir?: string
+  /** La salida está en curso: el ítem queda deshabilitado. */
+  saliendo?: boolean
 }
 
 type ModalAbierto = 'perfil' | 'contrasena' | null
@@ -29,7 +33,7 @@ const ATRIBUTOS_ICONO = {
  * selector de punto de venta; los modales se abren con el foco puesto en el disparador para que
  * vuelva a él al cerrarse.
  */
-export function MenuDeUsuario({ usuario, alSalir }: Props) {
+export function MenuDeUsuario({ usuario, alSalir, etiquetaSalir = 'Salir', saliendo = false }: Props) {
   const idMenu = useId()
   const [abierto, setAbierto] = useState(false)
   const [modal, setModal] = useState<ModalAbierto>(null)
@@ -147,6 +151,7 @@ export function MenuDeUsuario({ usuario, alSalir }: Props) {
             type="button"
             role="menuitem"
             className="ws-usuario-item ws-usuario-salir"
+            disabled={saliendo}
             onClick={() => {
               setAbierto(false)
               alSalir()
@@ -156,7 +161,7 @@ export function MenuDeUsuario({ usuario, alSalir }: Props) {
               <path d="M15 4h4v16h-4" />
               <path d="M10 8l-4 4 4 4M6 12h10" />
             </svg>
-            Salir
+            {etiquetaSalir}
           </button>
         </div>
       )}
