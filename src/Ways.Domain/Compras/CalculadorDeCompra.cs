@@ -19,10 +19,12 @@ public sealed record LineaDeCompra(
 /// <summary>Una línea ya calculada (design: Compra Arithmetic) — <see cref="CostoEfectivo"/> es
 /// lo que <c>ServicioDeCompras.ConfirmarAsync</c> escribe en <c>articulos.costo_nominal</c>
 /// (design decisión 4); <see cref="PrecioSugerido"/> es la sugerencia vía <see
-/// cref="SugeridorDePrecio"/>, nunca aplicada por el cálculo en sí.</summary>
+/// cref="SugeridorDePrecio"/>, nunca aplicada por el cálculo en sí. <see cref="ActualizaCosto"/> es lo que
+/// efectivamente se guarda en <c>actualiza_costo</c>: una línea de cantidad negativa nunca actualiza el costo del
+/// artículo, aunque el pedido lo pidiera (o lo diera por defecto).</summary>
 public sealed record ItemCalculado(
     int Orden, int? IdArticulo, decimal Cantidad, decimal Total,
-    decimal CostoEfectivo, decimal? PrecioSugerido);
+    decimal CostoEfectivo, decimal? PrecioSugerido, bool ActualizaCosto);
 
 /// <summary>El costo nuevo que una compra confirmada le escribe a un artículo suelto o a toda una familia
 /// (<see cref="CalculadorDeCompra.ResolverActualizacionesDeCosto"/>): con <see cref="IdFamilia"/> <c>null</c> es
@@ -43,7 +45,9 @@ public sealed record AlicuotaCalculada(int IdAlicuotaIva, decimal Porcentaje, de
 /// las <see cref="Percepciones"/> tal como las informó el proveedor. Con precios finales,
 /// <see cref="Subtotal"/> y <see cref="DescuentoTotal"/> ya traen el IVA y <see cref="Total"/> es
 /// <c>subtotal − descuento + impuestos internos + percepciones</c>. <see cref="ImpuestosInternos"/> es la suma de los
-/// importes impresos por línea: integra el total fuera de la base del IVA.</summary>
+/// importes impresos por línea: integra el total fuera de la base del IVA. Una línea puede tener cantidad negativa (una
+/// devolución o un ajuste dentro de la misma factura), pero el total del comprobante con líneas nunca queda en cero ni
+/// negativo: eso es una nota de crédito.</summary>
 public sealed record CompraCalculada(
     decimal Subtotal, decimal DescuentoTotal, decimal? IvaTotal, decimal Total,
     IReadOnlyList<ItemCalculado> Items, IReadOnlyList<AlicuotaCalculada> Alicuotas,
@@ -61,6 +65,8 @@ public static class CalculadorDeCompra
     /// para una alícuota: absorbe el redondeo por línea contra el redondeo por alícuota sin dejar
     /// pasar un importe que ya no es una diferencia de centavos.</summary>
     public const decimal ToleranciaDeIvaImpreso = 1.00m;
+
+    public const string CodigoDeTotalNoPositivo = "total_de_compra_no_positivo";
 
     /// <summary>
     /// <paramref name="discriminaIva"/> viene del comprobante (<c>comprobantes_compra.
@@ -126,11 +132,13 @@ public static class CalculadorDeCompra
 
             var cantidad = Redondear(linea.Unidades + (linea.Bultos ?? 0m) * (linea.UnidadesPorBulto ?? 0m), 3);
 
-            if (cantidad <= 0m)
+            if (cantidad == 0m)
             {
                 throw new ErrorDominio(
-                    "cantidad_de_item_invalida", "La cantidad de un ítem de compra tiene que ser positiva.", 400);
+                    "cantidad_de_item_invalida", "La cantidad de un ítem de compra tiene que ser distinta de cero.", 400);
             }
+
+            var esLineaNegativa = cantidad < 0m;
 
             if (linea.CostoUnitario < 0m)
             {
@@ -158,6 +166,14 @@ public static class CalculadorDeCompra
                     400);
             }
 
+            if (esLineaNegativa && linea.ImpuestoInterno != 0m)
+            {
+                throw new ErrorDominio(
+                    "impuesto_interno_invalido",
+                    "Una línea con cantidad negativa no admite impuesto interno.",
+                    400);
+            }
+
             if (linea.ImpuestoInterno > 0m && !discriminaIva)
             {
                 throw new ErrorDominio(
@@ -168,7 +184,15 @@ public static class CalculadorDeCompra
 
             var bruto = Redondear(cantidad * linea.CostoUnitario, 2);
 
-            if (linea.Descuento > bruto)
+            // Un descuento sobre una línea negativa no tiene un sentido que el sistema pueda fijar sin adivinar (¿achica
+            // lo devuelto o lo agranda?): se rechaza en vez de interpretarlo.
+            if (esLineaNegativa && linea.Descuento != 0m)
+            {
+                throw new ErrorDominio(
+                    "descuento_de_item_invalido", "Una línea con cantidad negativa no admite descuento.", 400);
+            }
+
+            if (!esLineaNegativa && linea.Descuento > bruto)
             {
                 throw new ErrorDominio(
                     "descuento_de_item_invalido", "El descuento de un ítem no puede superar su importe bruto.", 400);
@@ -186,8 +210,10 @@ public static class CalculadorDeCompra
             var costoEfectivo = CalcularCostoEfectivo(
                 total, cantidad, linea.PorcentajeIva, discriminaIva, preciosIncluyenIva, linea.ImpuestoInterno);
 
+            // Una línea negativa saca mercadería: no sugiere precio ni actualiza el costo del artículo.
+            var actualizaCosto = linea.ActualizaCosto && !esLineaNegativa;
             decimal? precioSugerido = null;
-            if (linea.IdArticulo is { } idArticulo)
+            if (linea.IdArticulo is { } idArticulo && !esLineaNegativa)
             {
                 var (margenGrupo, margenProveedor) = margenes.TryGetValue(idArticulo, out var margen)
                     ? margen
@@ -195,7 +221,8 @@ public static class CalculadorDeCompra
                 precioSugerido = SugeridorDePrecio.Sugerir(costoEfectivo, margenGrupo, margenProveedor, multiploDeRedondeo);
             }
 
-            items.Add(new ItemCalculado(linea.Orden, linea.IdArticulo, cantidad, total, costoEfectivo, precioSugerido));
+            items.Add(new ItemCalculado(
+                linea.Orden, linea.IdArticulo, cantidad, total, costoEfectivo, precioSugerido, actualizaCosto));
 
             subtotal += bruto;
             descuentoTotal += linea.Descuento;
@@ -212,6 +239,16 @@ public static class CalculadorDeCompra
             ? subtotal - descuentoTotal
             : subtotal - descuentoTotal + (ivaTotal ?? 0m);
         var totalComprobante = montoSinPercepciones + impuestosInternos + percepcionesDelComprobante.Sum(p => p.Importe);
+
+        // Sin líneas es un borrador vacío (no se puede confirmar); con líneas, una compra nunca queda en cero ni en
+        // negativo: para eso existe la nota de crédito. Rige igual para una nota, que se guarda en positivo.
+        if (items.Count > 0 && totalComprobante <= 0m)
+        {
+            throw new ErrorDominio(
+                CodigoDeTotalNoPositivo,
+                "El total de la compra tiene que ser mayor a cero. Para un total negativo cargá una nota de crédito.",
+                400);
+        }
 
         return new CompraCalculada(
             subtotal, descuentoTotal, ivaTotal, totalComprobante, items, alicuotas, percepcionesDelComprobante,
@@ -256,7 +293,9 @@ public static class CalculadorDeCompra
                         400);
                 }
 
-                if (impreso < 0m || Math.Abs(impreso - calculado) > ToleranciaDeIvaImpreso)
+                // El IVA impreso tiene el signo del monto de su alícuota: una alícuota con más líneas negativas que
+                // positivas tiene un neto y un IVA negativos.
+                if ((monto >= 0m ? impreso < 0m : impreso > 0m) || Math.Abs(impreso - calculado) > ToleranciaDeIvaImpreso)
                 {
                     throw new ErrorDominio(
                         "iva_impreso_fuera_de_tolerancia",
@@ -270,7 +309,7 @@ public static class CalculadorDeCompra
 
             var neto = preciosIncluyenIva ? monto - iva : monto;
 
-            if (neto < 0m)
+            if (monto >= 0m ? neto < 0m : neto > 0m)
             {
                 throw new ErrorDominio(
                     "iva_impreso_fuera_de_tolerancia",

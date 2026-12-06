@@ -1,5 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Ways.Application.Busqueda;
 using Ways.Application.Listados;
+using Ways.Domain.Common;
 using Ways.Domain.Proveedores;
 
 namespace Ways.Application.Proveedores;
@@ -14,11 +16,15 @@ public enum ColumnaDeOrdenDeProveedores
     Email,
     Margen,
     Estado,
+    Saldo,
+    Pedido,
 }
 
 /// <summary>Filtros por columna de <c>GET /api/proveedores</c>. Los de texto contienen el valor, sin mayúsculas ni
 /// acentos; el margen es un rango inclusivo y <see cref="Activo"/> es exacto. Todos se combinan con Y. El CUIT
-/// exacto por dígitos es otro parámetro (<c>cuit</c>): este contiene el texto tal como lo muestra la celda.</summary>
+/// exacto por dígitos es otro parámetro (<c>cuit</c>): este contiene el texto tal como lo muestra la celda.
+/// <see cref="Saldo"/> es <c>debo</c> (saldo &gt; 0), <c>a_favor</c> (&lt; 0) o <c>en_cero</c>. <see cref="DiaPedido"/> es
+/// <c>hoy</c> o un día ISO del <c>1</c> al <c>7</c>: deja los proveedores a los que se les puede pedir ese día.</summary>
 public sealed record FiltrosDeProveedores(
     string? RazonSocial = null,
     string? CuitContiene = null,
@@ -26,7 +32,9 @@ public sealed record FiltrosDeProveedores(
     string? Email = null,
     decimal? MargenDesde = null,
     decimal? MargenHasta = null,
-    bool? Activo = null);
+    bool? Activo = null,
+    string? Saldo = null,
+    string? DiaPedido = null);
 
 public static class OrdenDeProveedores
 {
@@ -40,12 +48,64 @@ public static class OrdenDeProveedores
             ["email"] = ColumnaDeOrdenDeProveedores.Email,
             ["margen"] = ColumnaDeOrdenDeProveedores.Margen,
             ["estado"] = ColumnaDeOrdenDeProveedores.Estado,
+            ["saldo"] = ColumnaDeOrdenDeProveedores.Saldo,
+            ["pedido"] = ColumnaDeOrdenDeProveedores.Pedido,
         };
+
+    public const string SaldoDebo = "debo";
+    public const string SaldoAFavor = "a_favor";
+    public const string SaldoEnCero = "en_cero";
+
+    /// <summary>Valida el filtro de saldo (<c>null</c> o en blanco = sin filtro) y devuelve su valor canónico.</summary>
+    public static string? InterpretarSaldo(string? saldo)
+    {
+        if (string.IsNullOrWhiteSpace(saldo))
+        {
+            return null;
+        }
+
+        return saldo switch
+        {
+            SaldoDebo or SaldoAFavor or SaldoEnCero => saldo,
+            _ => throw new ErrorDominio(
+                "saldo_invalido", "El filtro de saldo tiene que ser debo, a_favor o en_cero.", 400),
+        };
+    }
+
+    public const string DiaPedidoHoy = "hoy";
+
+    /// <summary>Valida el filtro de día de pedido (<c>null</c> o en blanco = sin filtro): <c>hoy</c> o un día ISO del 1 al
+    /// 7. Devuelve el valor canónico.</summary>
+    public static string? InterpretarDiaPedido(string? diaPedido)
+    {
+        if (string.IsNullOrWhiteSpace(diaPedido))
+        {
+            return null;
+        }
+
+        return diaPedido is DiaPedidoHoy or "1" or "2" or "3" or "4" or "5" or "6" or "7"
+            ? diaPedido
+            : throw new ErrorDominio(
+                "dia_pedido_invalido", "El filtro de día de pedido tiene que ser hoy o un día del 1 (lunes) al 7 (domingo).", 400);
+    }
+
+    /// <summary>Suma de saldos positivos y magnitud de los negativos sobre las filas ya filtradas.</summary>
+    public static async Task<(decimal Debo, decimal AFavor)> TotalizarAsync(
+        IQueryable<Proveedor> query, CancellationToken ct)
+    {
+        var debo = await query.Where(p => p.Saldo > 0).SumAsync(p => p.Saldo, ct);
+        var aFavor = -await query.Where(p => p.Saldo < 0).SumAsync(p => p.Saldo, ct);
+        return (debo, aFavor);
+    }
 
     public static OrdenDeListado<ColumnaDeOrdenDeProveedores>? Interpretar(string? orden, string? direccion) =>
         OrdenDeListado.Interpretar(orden, direccion, Claves);
 
-    public static IQueryable<Proveedor> Filtrar(IQueryable<Proveedor> query, FiltrosDeProveedores filtros)
+    /// <summary><paramref name="diaDePedido"/> es el día ISO ya resuelto del filtro <c>diaPedido</c> (<c>hoy</c> lo
+    /// resuelve el servicio en la zona de la empresa). Un proveedor coincide con el día D si se le pide cualquier día o
+    /// tiene una fila viva con ese día de pedido.</summary>
+    public static IQueryable<Proveedor> Filtrar(
+        IQueryable<Proveedor> query, FiltrosDeProveedores filtros, IQueryable<ProveedorDiaPedido> dias, int? diaDePedido)
     {
         if (FiltrosDeListado.PatronONulo(filtros.RazonSocial) is { } razonSocial)
         {
@@ -85,13 +145,28 @@ public static class OrdenDeProveedores
             query = query.Where(p => p.Activo == activo);
         }
 
+        query = InterpretarSaldo(filtros.Saldo) switch
+        {
+            SaldoDebo => query.Where(p => p.Saldo > 0),
+            SaldoAFavor => query.Where(p => p.Saldo < 0),
+            SaldoEnCero => query.Where(p => p.Saldo == 0),
+            _ => query,
+        };
+
+        if (diaDePedido is int dia)
+        {
+            query = query.Where(p => p.SePideCualquierDia || dias.Any(d => d.IdProveedor == p.Id && d.DiaPedido == dia));
+        }
+
         return query;
     }
 
     /// <summary>Orden de SQL, aplicado antes de paginar. Sin orden pedido: razón social. Una celda vacía va al final
-    /// en las dos direcciones. "Estado" ordena por su etiqueta: Activo antes que Inactivo en ascendente.</summary>
+    /// en las dos direcciones. "Estado" ordena por su etiqueta: Activo antes que Inactivo en ascendente. "Pedido" ordena por el
+    /// primer día de pedido: en ascendente primero los que se piden cualquier día y después por el día de pedido más
+    /// temprano de la semana; el desempate es la razón social.</summary>
     public static IOrderedQueryable<Proveedor> Ordenar(
-        IQueryable<Proveedor> query, OrdenDeListado<ColumnaDeOrdenDeProveedores>? orden)
+        IQueryable<Proveedor> query, OrdenDeListado<ColumnaDeOrdenDeProveedores>? orden, IQueryable<ProveedorDiaPedido> dias)
     {
         if (orden is null)
         {
@@ -116,9 +191,19 @@ public static class OrdenDeProveedores
             ColumnaDeOrdenDeProveedores.Margen => desc
                 ? query.OrderBy(p => p.Margen == null).ThenByDescending(p => p.Margen)
                 : query.OrderBy(p => p.Margen == null).ThenBy(p => p.Margen),
+            ColumnaDeOrdenDeProveedores.Saldo => desc
+                ? query.OrderByDescending(p => p.Saldo)
+                : query.OrderBy(p => p.Saldo),
             ColumnaDeOrdenDeProveedores.Estado => desc
                 ? query.OrderBy(p => p.Activo)
                 : query.OrderByDescending(p => p.Activo),
+            ColumnaDeOrdenDeProveedores.Pedido => desc
+                ? query.OrderBy(p => p.SePideCualquierDia)
+                    .ThenByDescending(p => dias.Where(d => d.IdProveedor == p.Id).Min(d => (int?)d.DiaPedido))
+                    .ThenBy(p => p.RazonSocial)
+                : query.OrderByDescending(p => p.SePideCualquierDia)
+                    .ThenBy(p => dias.Where(d => d.IdProveedor == p.Id).Min(d => (int?)d.DiaPedido))
+                    .ThenBy(p => p.RazonSocial),
             _ => query.OrderBy(p => p.RazonSocial),
         };
 

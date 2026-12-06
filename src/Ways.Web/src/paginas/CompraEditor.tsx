@@ -77,6 +77,7 @@ import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
+import { textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
 import {
   hayCambiosSinGuardar,
@@ -1256,6 +1257,10 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const esBorrador = esNuevo || compra?.estado === 'Borrador'
   const esEditable = esBorrador || editando
   const esConfirmada = compra?.estado === 'Confirmada'
+  const proveedorDeLaCompra = proveedores?.find((p) => p.id === compra?.idProveedor)
+  const etiquetaDelProveedorDeLaCompra = proveedorDeLaCompra
+    ? etiquetaDeProveedor(proveedorDeLaCompra)
+    : `Proveedor #${compra?.idProveedor}`
   const tienePreciosSugeridos = compra?.items.some((i) => i.precioSugerido !== null) ?? false
   const tieneArticulos = compra?.items.some((i) => i.idArticulo !== null) ?? false
   // Un rol sin escritura ve el borrador existente en la tabla de solo lectura: el formulario
@@ -1807,7 +1812,11 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
                   {panelAnularAbierto && (
                     <ModalDeAnulacionDeCompra
-                      tieneArticulos={tieneArticulos}
+                      numero={compra.numeroExterno ?? `#${compra.id}`}
+                      proveedor={etiquetaDelProveedorDeLaCompra}
+                      total={compra.total}
+                      textoDePagos={textoDePagosDeLaAnulacion(null, compra.pagado)}
+                      revierteStock={tieneArticulos}
                       anulando={anulando}
                       bloqueado={ocupado}
                       error={errorAnular}

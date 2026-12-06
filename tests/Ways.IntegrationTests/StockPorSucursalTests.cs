@@ -110,6 +110,7 @@ public class StockPorSucursalTests(WaysApiFixture fixture) : IClassFixture<WaysA
         };
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = $"Proveedor {nombre}", IdCondicionFiscal = idCondicionFiscal, Margen = 50m,
             CreatedAt = ahora, UpdatedAt = ahora
         };

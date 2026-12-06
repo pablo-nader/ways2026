@@ -49,6 +49,7 @@ public static class DependencyInjection
 
         services.AddScoped<ServicioDeAutenticacion>();
         services.AddScoped<ServicioDeUsuarios>();
+        services.AddScoped<ServicioDePerfil>();
 
         // stage-desktop-pos: pairing/resolución de dispositivos de escritorio.
         services.AddScoped<ServicioDeDispositivos>();

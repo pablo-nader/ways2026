@@ -5,6 +5,7 @@ export type IconoDeAccion =
   | 'eliminar'
   | 'anular'
   | 'editar'
+  | 'duplicar'
   | 'agregar'
   | 'ajuste'
   | 'cerrar'
@@ -12,11 +13,18 @@ export type IconoDeAccion =
   | 'detalle'
   | 'imprimir'
   | 'limpiar'
+  | 'aplicar'
+  | 'compras'
+  | 'pagar'
+  | 'verPagos'
+  | 'asistente'
+  | 'reactivar'
 
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
   anular: 'Anular',
   editar: 'Editar',
+  duplicar: 'Duplicar',
   agregar: 'Agregar',
   ajuste: 'Ajuste manual',
   cerrar: 'Cerrar',
@@ -24,12 +32,19 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   detalle: 'Detalle',
   imprimir: 'Imprimir',
   limpiar: 'Limpiar filtros',
+  aplicar: 'Aplicar',
+  compras: 'Ver compras',
+  pagar: 'Pagar',
+  verPagos: 'Ver pagos',
+  asistente: 'Cargada por el asistente',
+  reactivar: 'Reactivar',
 }
 
 const VARIANTE: Record<IconoDeAccion, string> = {
   eliminar: 'btn-outline-danger',
   anular: 'btn-outline-danger',
   editar: 'btn-outline-primary',
+  duplicar: 'btn-outline-secondary',
   agregar: 'btn-primary',
   ajuste: 'btn-outline-secondary',
   cerrar: 'btn-outline-secondary',
@@ -37,6 +52,12 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   detalle: 'btn-outline-secondary',
   imprimir: 'btn-outline-secondary',
   limpiar: 'btn-outline-secondary',
+  aplicar: 'btn-outline-secondary',
+  compras: 'btn-outline-secondary',
+  pagar: 'btn-outline-secondary',
+  verPagos: 'btn-outline-secondary',
+  asistente: 'btn-outline-secondary',
+  reactivar: 'btn-outline-success',
 }
 
 const PAPELERA = (
@@ -50,12 +71,24 @@ const PAPELERA = (
 )
 
 const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
+  reactivar: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </>
+  ),
   eliminar: PAPELERA,
   anular: PAPELERA,
   editar: (
     <>
       <path d="M4 20h4L18.5 9.5a2.828 2.828 0 1 0-4-4L4 16v4" />
       <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+  duplicar: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
     </>
   ),
   agregar: (
@@ -102,6 +135,39 @@ const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
     <>
       <path d="M3 4h18l-7 8v6l-4 2v-8L3 4z" />
       <path d="M4 20L20 4" />
+    </>
+  ),
+  aplicar: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </>
+  ),
+  pagar: (
+    <>
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 10v4M18 10v4" />
+    </>
+  ),
+  compras: (
+    <>
+      <path d="M6 2h9l5 5v15H6Z" />
+      <path d="M14 2v6h6" />
+      <path d="M9 13h7M9 17h5" />
+    </>
+  ),
+  verPagos: (
+    <>
+      <path d="M6 2h9l5 5v15H6Z" />
+      <path d="M14 2v6h6" />
+      <path d="M9 13h7M9 17h5" />
+    </>
+  ),
+  asistente: (
+    <>
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" />
+      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" />
     </>
   ),
 }

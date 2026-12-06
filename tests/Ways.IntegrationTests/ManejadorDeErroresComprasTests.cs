@@ -110,16 +110,6 @@ public class ManejadorDeErroresComprasTests
     }
 
     [Fact]
-    public async Task CkAlicuotasComprobanteCompraImportesNoNegativosSeTraduceA400AlicuotaDeCompraInvalida()
-    {
-        var postgres = CrearExcepcion("23514", "ck_alicuotas_comprobante_compra_importes_no_negativos");
-        var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
-
-        Assert.Equal(StatusCodes.Status400BadRequest, estado);
-        Assert.Equal("alicuota_de_compra_invalida", codigo);
-    }
-
-    [Fact]
     public async Task UxPercepcionesComprobanteCompraTipoSeTraduceA409PercepcionDeCompraDuplicada()
     {
         var postgres = CrearExcepcion("23505", "ux_percepciones_comprobante_compra_tipo");
@@ -165,9 +155,9 @@ public class ManejadorDeErroresComprasTests
     }
 
     [Fact]
-    public async Task CkComprobantesCompraTotalesNoNegativosSeTraduceA400TotalesDeCompraInvalidos()
+    public async Task CkComprobantesCompraTotalNoNegativoSeTraduceA400TotalesDeCompraInvalidos()
     {
-        var postgres = CrearExcepcion("23514", "ck_comprobantes_compra_totales_no_negativos");
+        var postgres = CrearExcepcion("23514", "ck_comprobantes_compra_total_no_negativo");
         var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
 
         Assert.Equal(StatusCodes.Status400BadRequest, estado);
@@ -175,9 +165,9 @@ public class ManejadorDeErroresComprasTests
     }
 
     [Fact]
-    public async Task CkItemsComprobanteCompraCantidadPositivaSeTraduceA400CantidadDeItemInvalida()
+    public async Task CkItemsComprobanteCompraCantidadNoCeroSeTraduceA400CantidadDeItemInvalida()
     {
-        var postgres = CrearExcepcion("23514", "ck_items_comprobante_compra_cantidad_positiva");
+        var postgres = CrearExcepcion("23514", "ck_items_comprobante_compra_cantidad_no_cero");
         var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
 
         Assert.Equal(StatusCodes.Status400BadRequest, estado);
@@ -195,9 +185,9 @@ public class ManejadorDeErroresComprasTests
     }
 
     [Fact]
-    public async Task CkItemsComprobanteCompraImportesNoNegativosSeTraduceA400ImportesDeItemInvalidos()
+    public async Task CkItemsComprobanteCompraDescuentoNoNegativoSeTraduceA400ImportesDeItemInvalidos()
     {
-        var postgres = CrearExcepcion("23514", "ck_items_comprobante_compra_importes_no_negativos");
+        var postgres = CrearExcepcion("23514", "ck_items_comprobante_compra_descuento_no_negativo");
         var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
 
         Assert.Equal(StatusCodes.Status400BadRequest, estado);

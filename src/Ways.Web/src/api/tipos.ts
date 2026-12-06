@@ -955,13 +955,21 @@ export type CodigoProveedorListado = { idCodigoProveedor: number; idArticulo: nu
 /** Contexto del filtro de oferta vigente de la grilla: la oferta depende de la empresa del punto de venta y de la lista. */
 export type OfertaVigenteDeGrilla = { idPuntoVenta: number; idListaPrecio: number }
 
+/** `con` = stock total mayor a cero, `sin` = igual a cero (incluye sin filas de stock), `negativo` = menor a cero. */
+export type FiltroDeStockDeGrilla = 'con' | 'sin' | 'negativo'
+
 export type FiltrosDeGrillaDeArticulos = {
   codigo: string
   nombre: string
-  precioDesde: number | null
-  precioHasta: number | null
+  /** La grilla ya no filtra por precio; el servidor todavía lo acepta. */
+  precioDesde?: number | null
+  precioHasta?: number | null
   idProveedor: number | null
   sinProveedor: boolean
+  /** `idFamilia` y `sinFamilia` son excluyentes en el servidor (400 `filtro_familia_ambiguo`). */
+  idFamilia: number | null
+  sinFamilia: boolean
+  stock: FiltroDeStockDeGrilla | null
   activo: boolean | null
   /** Ausente o `null` = sin filtro de oferta. */
   ofertaVigente?: OfertaVigenteDeGrilla | null
@@ -987,6 +995,11 @@ export type FilaDeGrillaDeArticulos = {
   disponibleOnline: boolean
   disponibleVenta: boolean
   tieneImagen: boolean
+  /** Familia viva del artículo; `null` sin familia o con la familia dada de baja. */
+  idFamilia: number | null
+  familia: string | null
+  /** Stock total sumado entre sucursales; 0 sin filas de stock. */
+  stock: number
 }
 
 /** `nombreListaPrecio: null` cuando el tenant no tiene lista de precio default configurada — en
@@ -1941,6 +1954,29 @@ export type SolicitudDePagoDeAdministracion = {
   numeroFactura: string | null
   lineas: LineaDePagoSolicitud[]
   idComprobanteCompra: number | null
+  /** Solo con categoría proveedor y proveedor explícito, y sin `idComprobanteCompra`: se aplican en la misma transacción del alta. */
+  aplicaciones?: AplicacionSolicitada[]
+}
+
+/** Una compra y el importe del pago que se le aplica (espejo de `AplicacionSolicitada`). */
+export type AplicacionSolicitada = {
+  idComprobanteCompra: number
+  importe: number
+}
+
+/** Cuerpo de `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}`: el importe NUEVO de la aplicación (espejo de `SolicitudDeActualizarAplicacion`). */
+export type SolicitudDeActualizarAplicacion = {
+  importe: number
+}
+
+/** Respuesta de `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}` (espejo de `ResultadoDeActualizarAplicacion`). */
+export type ResultadoDeActualizarAplicacion = {
+  pago: PagoDeAdministracionListado
+  idAplicacion: number
+  idComprobanteCompra: number
+  importe: number
+  redondeoAbsorbido: number
+  saldoPendienteDeLaCompra: number
 }
 
 /** Pago recién persistido del contrato con líneas (espejo de `PagoConLineas`): sin medio en la cabecera. */
@@ -1960,6 +1996,11 @@ export type PagoConLineas = {
   idComprobanteCompra: number | null
   origenFondos: OrigenFondosPago
   lineas: LineaDePagoListada[]
+  /** Solo en el alta de administración: aplicaciones vivas con las que quedó el pago y lo que le sobra («sin aplicar»). */
+  aplicaciones?: AplicacionDePagoListada[] | null
+  disponible?: number | null
+  /** Solo en el alta de administración: lo pedido de más que el saldo de las compras que entró en la tolerancia (se absorbe como redondeo del pago). */
+  redondeoAbsorbido?: number | null
 }
 
 /** Fila de `GET /api/pagos/administracion` — espejo de `PagoDeAdministracionListado`, con
@@ -1998,6 +2039,15 @@ export type PagoDeAdministracionListado = {
   /** Crédito del pago: lo que queda sin aplicar. `null` si no es un pago de proveedor (no se aplica a compras). */
   disponible?: number | null
   aplicaciones?: AplicacionDePagoListada[]
+  /** Empleado de un pago nacido de personal (`idMovimientoPersonal` no nulo); `null` en el resto. */
+  idPersonal?: number | null
+  nombrePersonal?: string | null
+  /** Compras distintas con una aplicación viva. */
+  cantidadDeCompras?: number
+  /** Número externo de la compra aplicada, solo cuando es una única y lo tiene. */
+  numeroDeCompraAplicada?: string | null
+  /** La marca de conciliación de la empresa cubre la fecha con la que el pago cuenta para el libro: no se edita, ni se da de baja, ni se desaplica. */
+  conciliado?: boolean
 }
 
 /** Una aplicación viva de un pago a una compra. `numeroCompra` es el número externo de la compra, si lo tiene. */
@@ -2046,6 +2096,10 @@ export type PaginaDePagosDeAdministracion = {
   total: number
   pagina: number
   tamanio: number
+  /** Suma del importe de TODO el conjunto filtrado, no solo de la página. */
+  totalImporte?: number
+  /** Suma de `disponible` ("sin aplicar") de todo el conjunto filtrado. */
+  totalSinAplicar?: number
 }
 
 // --- Cuentas de tesorería (lectura) — espejo de `Ways.Application.Caja.ContratosDeCuentasTesoreria`.
@@ -2851,6 +2905,11 @@ export type CompraListada = {
   fechaComprobante: string | null
   /** `null` si la compra no está confirmada; una parcial cuenta como `Pendiente`. */
   estadoPago: 'Pagada' | 'Pendiente' | null
+  /** Aplicaciones vivas de pagos a la compra (las que lista `GET /api/compras/{id}/pagos`); no cuenta lo perdonado por redondeo. */
+  cantidadDePagos: number
+  importePagado: number
+  /** `true` si alguna línea es de artículo (las de concepto no mueven stock). */
+  tieneArticulos: boolean
 }
 
 /** Fila de `GET /api/compras/duplicados` (espejo de `CompraDuplicada`): una compra no anulada del mismo
@@ -2975,7 +3034,38 @@ export type PagoAplicable = {
 
 /** Respuesta de `GET /api/compras/{id}/pagos-aplicables` (espejo de `PagosAplicables`). `toleranciaRedondeo` es la tolerancia
  * de redondeo vigente para esa compra (ausente o `null` en la lista de un proveedor, que no tiene compra de referencia). */
-export type PagosAplicables = { pagos: PagoAplicable[]; toleranciaRedondeo?: number | null }
+export type PagosAplicables = {
+  pagos: PagoAplicable[]
+  toleranciaRedondeo?: number | null
+  /** Total de la compra, lo ya pagado (aplicado) y el concepto que se registra si no se escribe uno: solo en la lista de una compra. */
+  total?: number | null
+  pagado?: number | null
+  conceptoPorDefecto?: string | null
+}
+
+/** Un pago aplicado a una compra (espejo de `PagoAplicadoALaCompra`). `idAplicacion` + `idPago` alcanzan para quitarlo de la
+ * compra. `origen` es "Tesorería", "Caja del turno" o "Pago a cuenta"; `conciliado` es que la tesorería ya está conciliada
+ * hasta la fecha del pago y entonces no se quita. */
+export type PagoAplicadoALaCompra = {
+  idAplicacion: number
+  idPago: number
+  fecha: string
+  concepto: string
+  medios: string[]
+  origen: string
+  importeAplicado: number
+  conciliado: boolean
+  /** Saldo pendiente de la compra una vez quitado este pago: el servidor lo calcula con la regla del quitar (el redondeo perdonado se revierte). */
+  saldoTrasQuitarlo: number
+}
+
+/** Respuesta de `GET /api/compras/{id}/pagos` (espejo de `PagosAplicadosALaCompra`): mismo pagado y saldo que el listado. */
+export type PagosAplicadosALaCompra = {
+  total: number
+  pagado: number
+  saldoPendiente: number
+  pagos: PagoAplicadoALaCompra[]
+}
 
 /** Página de resultados de `GET /api/compras` (espejo de `PaginaDeCompras`). */
 export type PaginaDeCompras = {

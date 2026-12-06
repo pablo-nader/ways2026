@@ -30,7 +30,7 @@ function tipo(sobrescribir: Partial<TipoComprobanteListado> = {}): TipoComproban
     id: 1,
     clase: 'Compra',
     codigo: 'C-FA',
-    nombre: 'Factura A de compra',
+    nombre: 'Factura A',
     letra: 'A',
     signo: 1,
     discriminaIva: true,

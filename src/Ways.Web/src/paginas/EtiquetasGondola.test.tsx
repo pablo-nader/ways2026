@@ -90,6 +90,9 @@ function filaDeGrilla(id: number): FilaDeGrillaDeArticulos {
     disponibleOnline: false,
     disponibleVenta: true,
     tieneImagen: false,
+    idFamilia: null,
+    familia: null,
+    stock: 0,
   }
 }
 
@@ -112,6 +115,7 @@ beforeEach(() => {
   apiPostMock.mockReset()
   apiGetMock.mockImplementation((ruta: string) => {
     if (ruta === '/listas-precio') return Promise.resolve(listas)
+    if (ruta === '/familias') return Promise.resolve([{ id: 5, nombre: 'Gaseosas', activo: true, cantidadArticulos: 2 }])
     if (ruta.startsWith('/proveedores')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
     if (ruta.startsWith('/articulos/grilla')) return Promise.resolve(grillaDe(ruta))
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
@@ -141,12 +145,25 @@ async function renderYEsperarGrilla() {
 describe('EtiquetasGondola', () => {
   it('lista los artículos con la grilla de artículos: columnas, filtros y selección, sin acciones', async () => {
     await renderYEsperarGrilla()
-    expect(screen.getByLabelText('Filtrar por código')).toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por código o código de barras')).toBeInTheDocument()
     expect(screen.getByLabelText('Filtrar por proveedor')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /Costo/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /Stock/ })).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Duplicar/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Exportar' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Seleccionar Artículo 1')).toBeInTheDocument()
-    expect(rutasDeGrilla()[0]).toBe('/articulos/grilla?pagina=1&tamanio=25')
+    expect(rutasDeGrilla()[0]).toBe('/articulos/grilla?activo=true&pagina=1&tamanio=25')
+  })
+
+  it('el filtro de familia ofrece las familias que cargó la pantalla y manda idFamilia', async () => {
+    await renderYEsperarGrilla()
+    // Espera el DATO (la familia cargada), no el select que se rinde antes.
+    await screen.findByRole('option', { name: 'Gaseosas' })
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por familia'), 'Gaseosas')
+
+    await waitFor(() => expect(rutasDeGrilla().at(-1)).toContain('idFamilia=5'))
   })
 
   it('elige la lista por defecto y pide los precios con ella', async () => {
@@ -251,7 +268,7 @@ describe('EtiquetasGondola', () => {
     await userEvent.click(screen.getByLabelText('Ofertas'))
 
     await waitFor(() => expect(screen.queryByText('Artículo 1')).not.toBeInTheDocument())
-    expect(rutasDeGrilla().at(-1)).toBe('/articulos/grilla?conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=25')
+    expect(rutasDeGrilla().at(-1)).toBe('/articulos/grilla?activo=true&conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=25')
     expect(screen.getByText('Artículo 10')).toBeInTheDocument()
     expect(screen.getByText('Artículo 20')).toBeInTheDocument()
     expect(screen.getByText('Artículo 30')).toBeInTheDocument()

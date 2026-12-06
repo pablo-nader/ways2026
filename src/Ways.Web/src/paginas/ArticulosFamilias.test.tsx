@@ -172,6 +172,9 @@ function filaGrilla(sobrescribir: Partial<FilaDeGrillaDeArticulos> = {}): FilaDe
     idProveedorHabitual: null,
     proveedor: null,
     activo: true,
+    idFamilia: null,
+    familia: null,
+    stock: 0,
     ...sobrescribir,
   }
 }
@@ -1200,7 +1203,7 @@ describe('Articulos — edición: la pertenencia a una familia', () => {
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     expect(screen.queryByText(/^Familia "/)).not.toBeInTheDocument()
@@ -2109,7 +2112,7 @@ describe('Articulos — abrir un artículo mientras el anterior todavía espera 
     const filaOtro = (await screen.findByText('Otro')).closest('tr')
     if (!filaOtro) throw new Error('No se encontró la fila del artículo 5')
 
-    await userEvent.click(within(filaOtro).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaOtro).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0005')
     await act(async () => {
       familiaDelMiembro.resolver(detalleSabores())

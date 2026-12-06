@@ -107,6 +107,22 @@ public class ServicioDeAplicacionesDeNotasDeCredito(
     }
 
     /// <summary>
+    /// Sin lock, ANTES de la transacción del pago de la factura: cada nota pedida tiene que ser una nota de crédito confirmada
+    /// (<c>409 nota_de_credito_no_confirmada</c>), igual que <see cref="AplicarAsync"/>. La confirmación de una nota bloquea
+    /// la nota y después la factura, así que no puede decidirse con la factura ya bloqueada; el chequeo bajo locks de
+    /// <see cref="AplicarParesBajoLocksAsync"/> se mantiene como autoridad.
+    /// </summary>
+    internal async Task ExigirNotasPedidasConfirmadasAsync(
+        IReadOnlyList<AplicacionDeNotaDeCreditoExistente> pedidas, CancellationToken ct)
+    {
+        foreach (var id in pedidas.Select(p => p.IdNotaDeCredito).Distinct().Order())
+        {
+            var nota = await LeerCompraAsync(id, ct);
+            ReglaDeAplicacionDeNotaDeCredito.ExigirNota(nota.Estado, nota.Signo);
+        }
+    }
+
+    /// <summary>
     /// El cuerpo de aplicar, dentro de una transacción ya abierta por el llamador, que la comitea: aplicar una nota a
     /// facturas (<see cref="AplicarAsync"/>) y consumir crédito de notas al pagar una factura
     /// (<c>ServicioDePagos.PagarCompraConAplicacionesAsync</c>, que ya tiene la factura bloqueada y los pagos que aplica).

@@ -15,12 +15,8 @@ public class AlicuotaComprobanteCompraConfiguration : IEntityTypeConfiguration<A
 {
     public void Configure(EntityTypeBuilder<AlicuotaComprobanteCompra> builder)
     {
-        builder.ToTable("alicuotas_comprobante_compra", t =>
-        {
-            t.HasCheckConstraint(
-                "ck_alicuotas_comprobante_compra_importes_no_negativos",
-                "neto >= 0 AND iva >= 0");
-        });
+        // Sin CHECK de signo: una alícuota con más líneas negativas que positivas tiene un neto y un IVA negativos.
+        builder.ToTable("alicuotas_comprobante_compra");
 
         builder.HasKey(a => a.Id).HasName("pk_alicuotas_comprobante_compra");
 

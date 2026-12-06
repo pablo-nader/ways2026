@@ -3,17 +3,19 @@ import {
   clienteDeArticulos,
   esColumnaOrdenableDeArticulos,
   filtrosDeGrillaDeArticulosVacios,
+  rutaDeExportacionDeArticulos,
   type OrdenDeGrillaDeArticulos,
 } from '../../api/articulos'
 import { ErrorApi } from '../../api/cliente'
 import type {
+  FamiliaListado,
   FilaDeGrillaDeArticulos,
+  FiltroDeStockDeGrilla,
   FiltrosDeGrillaDeArticulos,
   OfertaVigenteDeGrilla,
   PaginaDeGrillaDeArticulos,
   ProveedorListado,
 } from '../../api/tipos'
-import { CampoImporte } from '../../componentes/CampoImporte'
 import { Cargando } from '../../componentes/Cargando'
 import { EncabezadoOrdenable } from '../../componentes/grilla'
 import { siguienteOrden } from '../../componentes/grilla/ordenamiento'
@@ -24,16 +26,39 @@ import { pluralizar } from '../../formato/pluralizar'
 
 const DEMORA_DEBOUNCE_MS = 300
 const TAMANIOS_DE_PAGINA = [25, 50, 100]
-const AVISO_SIN_LISTA_DE_PRECIO = 'La cuenta no tiene una lista de precio por defecto configurada.'
 
-type BorradorDeTexto = Pick<FiltrosDeGrillaDeArticulos, 'codigo' | 'nombre' | 'precioDesde' | 'precioHasta'>
+/** Una columna de datos: una sola fila de la tabla, con el ancho fijo que reparte el `colgroup` (Nombre toma el resto). */
+type ColumnaDeGrilla = { clave: string; titulo: string; ancho?: string; numerica?: boolean }
+
+const COLUMNAS: readonly ColumnaDeGrilla[] = [
+  { clave: 'codigo', titulo: 'Código', ancho: '100px' },
+  { clave: 'nombre', titulo: 'Nombre' },
+  { clave: 'familia', titulo: 'Familia', ancho: '180px' },
+  { clave: 'proveedor', titulo: 'Proveedor', ancho: '160px' },
+  { clave: 'costo', titulo: 'Costo', ancho: '115px', numerica: true },
+  { clave: 'precio', titulo: 'Precio', ancho: '115px', numerica: true },
+  { clave: 'stock', titulo: 'Stock', ancho: '90px', numerica: true },
+  { clave: 'estado', titulo: 'Estado', ancho: '100px' },
+]
+
+const ESTILO_NUMERICO = { fontVariantNumeric: 'tabular-nums' } as const
+const ALTO_DE_FILA = 40
+
+type BorradorDeTexto = Pick<FiltrosDeGrillaDeArticulos, 'codigo' | 'nombre'>
 
 function borradorVacio(): BorradorDeTexto {
-  return { codigo: '', nombre: '', precioDesde: null, precioHasta: null }
+  return { codigo: '', nombre: '' }
 }
 
 function formatearPrecio(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
+}
+
+/** Entero sin decimales, con fracción siempre 3 decimales; "." de miles y "," decimal sin depender de ICU. */
+function formatearCantidad(valor: number): string {
+  const [parteEntera, decimales] = Math.abs(valor).toFixed(Number.isInteger(valor) ? 0 : 3).split('.')
+  const miles = parteEntera.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  return `${valor < 0 ? '-' : ''}${miles}${decimales ? `,${decimales}` : ''}`
 }
 
 /** Modo de selección de la grilla: columna de casillas al principio y sin la columna de acciones (Editar/Baja). */
@@ -55,6 +80,13 @@ type Props = {
   pedidoDeRefresco?: number
   /** `disparador` es el botón que se pulsó, capturado en su `onClick`: no depende de que el navegador lo enfoque. */
   onEliminar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
+  /** Reactiva una fila inactiva, sin confirmación. */
+  onReactivar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
+  /** Las familias que ofrece el filtro; las carga el padre. Sin ellas el filtro queda con "Todas" y "Sin familia". */
+  familias?: readonly FamiliaListado[]
+  /** Avisa la ruta de exportación a Excel de lo que la grilla muestra (mismos filtros y orden, sin paginar) cada vez
+   * que cambian. Solo la pide quien muestra un botón Exportar. */
+  onRutaDeExportacion?: (ruta: string) => void
   /** Con selección, la grilla no muestra Editar/Baja: `onEliminar` no se usa. */
   seleccion?: SeleccionDeGrilla
   /** Deja solo los artículos con oferta vigente para ese punto de venta y lista (filtro del servidor). */
@@ -72,9 +104,12 @@ type Props = {
  */
 export function GrillaDeArticulos({
   proveedores,
+  familias = [],
   ocupado = false,
   pedidoDeRefresco = 0,
   onEliminar,
+  onReactivar,
+  onRutaDeExportacion,
   seleccion,
   ofertaVigente = null,
 }: Props) {
@@ -104,6 +139,10 @@ export function GrillaDeArticulos({
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    onRutaDeExportacion?.(rutaDeExportacionDeArticulos(filtros, orden))
+  }, [filtros, orden, onRutaDeExportacion])
 
   const cargar = useCallback(() => {
     const generacion = (generacionRef.current += 1)
@@ -214,23 +253,21 @@ export function GrillaDeArticulos({
     if (ocupado && esClicSimple) evento.preventDefault()
   }
 
-  const nombreListaPrecio = pagina?.nombreListaPrecio ?? null
-  // Antes de la primera respuesta no se sabe si hay lista default: el filtro arranca habilitado y
-  // solo se deshabilita si la respuesta real confirma que no hay una.
-  const precioDeshabilitado = pagina !== null && nombreListaPrecio === null
-  const tituloColumnaPrecio = nombreListaPrecio ? `Precio (${nombreListaPrecio})` : 'Precio'
   const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
   const hayFiltros =
     filtros.codigo !== '' ||
     filtros.nombre !== '' ||
-    filtros.precioDesde !== null ||
-    filtros.precioHasta !== null ||
+    filtros.idFamilia !== null ||
+    filtros.sinFamilia ||
     filtros.idProveedor !== null ||
     filtros.sinProveedor ||
-    filtros.activo !== null
+    filtros.stock !== null ||
+    filtros.activo !== true
   const filasDeLaPagina = pagina?.items ?? []
   const paginaMarcada = seleccion !== undefined && filasDeLaPagina.length > 0 && filasDeLaPagina.every((fila) => seleccion.ids.has(fila.id))
-  const valorSelectProveedor =filtros.sinProveedor ? 'sin-proveedor' : (filtros.idProveedor?.toString() ?? '')
+  const valorSelectProveedor = filtros.sinProveedor ? 'sin-proveedor' : (filtros.idProveedor?.toString() ?? '')
+  const valorSelectFamilia = filtros.sinFamilia ? 'sin-familia' : (filtros.idFamilia?.toString() ?? '')
+  const cantidadDeColumnas = COLUMNAS.length + 1
 
   return (
     <>
@@ -248,11 +285,18 @@ export function GrillaDeArticulos({
       ) : (
         <>
           <div className="table-responsive">
-            <table className="table table-striped table-hover table-bordered align-middle">
+            <table className="table table-hover align-middle" style={{ tableLayout: 'fixed', minWidth: 1100 }}>
+              <colgroup>
+                {seleccion && <col style={{ width: '48px' }} />}
+                {COLUMNAS.map((c) => (
+                  <col key={c.clave} style={c.ancho ? { width: c.ancho } : undefined} />
+                ))}
+                {!seleccion && <col style={{ width: '120px' }} />}
+              </colgroup>
               <thead>
                 <tr>
                   {seleccion && (
-                    <th scope="col" style={{ width: '2.5rem' }}>
+                    <th scope="col">
                       <input
                         type="checkbox"
                         className="form-check-input"
@@ -263,27 +307,11 @@ export function GrillaDeArticulos({
                       />
                     </th>
                   )}
-                  <EncabezadoOrdenable columna="codigo" orden={orden} onAlternar={alternarOrden}>
-                    Código
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="nombre" orden={orden} onAlternar={alternarOrden}>
-                    Nombre
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="costo" orden={orden} onAlternar={alternarOrden}>
-                    Costo
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="precio" orden={orden} onAlternar={alternarOrden}>
-                    {tituloColumnaPrecio}
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="proveedor" orden={orden} onAlternar={alternarOrden}>
-                    Proveedor
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="disponibilidad" orden={orden} onAlternar={alternarOrden}>
-                    Disponibilidad
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="estado" orden={orden} onAlternar={alternarOrden}>
-                    Estado
-                  </EncabezadoOrdenable>
+                  {COLUMNAS.map((c) => (
+                    <EncabezadoOrdenable key={c.clave} columna={c.clave} orden={orden} onAlternar={alternarOrden} className={c.numerica ? 'text-end' : undefined}>
+                      {c.titulo}
+                    </EncabezadoOrdenable>
+                  ))}
                   {!seleccion && (
                     <th scope="col" className="text-end">
                       Acciones
@@ -291,12 +319,16 @@ export function GrillaDeArticulos({
                   )}
                 </tr>
                 <tr>
-                  {seleccion && <th scope="col" />}
+                  {seleccion && (
+                    <th scope="col">
+                      <BotonIcono icono="limpiar" etiqueta="Limpiar" title="Limpiar" onClick={limpiarFiltros} />
+                    </th>
+                  )}
                   <th scope="col">
                     <input
                       type="search"
                       className="form-control form-control-sm"
-                      aria-label="Filtrar por código"
+                      aria-label="Filtrar por código o código de barras"
                       placeholder="Código"
                       value={borrador.codigo}
                       onChange={(e) => programarCambioDeTexto({ codigo: e.target.value })}
@@ -312,28 +344,26 @@ export function GrillaDeArticulos({
                       onChange={(e) => programarCambioDeTexto({ nombre: e.target.value })}
                     />
                   </th>
-                  <th scope="col" />
                   <th scope="col">
-                    <div className="d-flex gap-1">
-                      <CampoImporte
-                        aria-label="Precio desde"
-                        placeholder="Desde"
-                        className="form-control form-control-sm"
-                        valor={borrador.precioDesde}
-                        onChange={(valor) => programarCambioDeTexto({ precioDesde: valor })}
-                        disabled={precioDeshabilitado}
-                        title={precioDeshabilitado ? AVISO_SIN_LISTA_DE_PRECIO : undefined}
-                      />
-                      <CampoImporte
-                        aria-label="Precio hasta"
-                        placeholder="Hasta"
-                        className="form-control form-control-sm"
-                        valor={borrador.precioHasta}
-                        onChange={(valor) => programarCambioDeTexto({ precioHasta: valor })}
-                        disabled={precioDeshabilitado}
-                        title={precioDeshabilitado ? AVISO_SIN_LISTA_DE_PRECIO : undefined}
-                      />
-                    </div>
+                    <select
+                      className="form-select form-select-sm"
+                      aria-label="Filtrar por familia"
+                      value={valorSelectFamilia}
+                      onChange={(e) => {
+                        const valor = e.target.value
+                        if (valor === '') cambiarFiltroInmediato({ idFamilia: null, sinFamilia: false })
+                        else if (valor === 'sin-familia') cambiarFiltroInmediato({ idFamilia: null, sinFamilia: true })
+                        else cambiarFiltroInmediato({ idFamilia: Number(valor), sinFamilia: false })
+                      }}
+                    >
+                      <option value="">Todas</option>
+                      <option value="sin-familia">Sin familia</option>
+                      {familias.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.nombre}
+                        </option>
+                      ))}
+                    </select>
                   </th>
                   <th scope="col">
                     <select
@@ -347,7 +377,7 @@ export function GrillaDeArticulos({
                         else cambiarFiltroInmediato({ idProveedor: Number(valor), sinProveedor: false })
                       }}
                     >
-                      <option value="">Todos los proveedores</option>
+                      <option value="">Todos</option>
                       <option value="sin-proveedor">Sin proveedor</option>
                       {proveedores.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -357,27 +387,34 @@ export function GrillaDeArticulos({
                     </select>
                   </th>
                   <th scope="col" />
+                  <th scope="col" />
                   <th scope="col">
-                    <div className="d-flex gap-1">
-                      <select
-                        className="form-select form-select-sm"
-                        aria-label="Filtrar por estado"
-                        value={filtros.activo === null ? '' : String(filtros.activo)}
-                        onChange={(e) => {
-                          const valor = e.target.value
-                          cambiarFiltroInmediato({ activo: valor === '' ? null : valor === 'true' })
-                        }}
-                      >
-                        <option value="">Todos los estados</option>
-                        <option value="true">Activos</option>
-                        <option value="false">Inactivos</option>
-                      </select>
-                      {seleccion && (
-                        <button type="button" className="btn btn-sm btn-outline-secondary" onClick={limpiarFiltros}>
-                          Limpiar
-                        </button>
-                      )}
-                    </div>
+                    <select
+                      className="form-select form-select-sm"
+                      aria-label="Filtrar por stock"
+                      value={filtros.stock ?? ''}
+                      onChange={(e) => cambiarFiltroInmediato({ stock: e.target.value === '' ? null : (e.target.value as FiltroDeStockDeGrilla) })}
+                    >
+                      <option value="">Todos</option>
+                      <option value="con">Con stock</option>
+                      <option value="sin">Sin stock</option>
+                      <option value="negativo">Negativo</option>
+                    </select>
+                  </th>
+                  <th scope="col">
+                    <select
+                      className="form-select form-select-sm"
+                      aria-label="Filtrar por estado"
+                      value={filtros.activo === null ? '' : String(filtros.activo)}
+                      onChange={(e) => {
+                        const valor = e.target.value
+                        cambiarFiltroInmediato({ activo: valor === '' ? null : valor === 'true' })
+                      }}
+                    >
+                      <option value="true">Activos</option>
+                      <option value="false">Inactivos</option>
+                      <option value="">Todos</option>
+                    </select>
                   </th>
                   {!seleccion && (
                     <th scope="col" className="text-end">
@@ -390,7 +427,7 @@ export function GrillaDeArticulos({
               </thead>
               <tbody style={cargando ? { opacity: 0.6 } : undefined}>
                 {filasDeLaPagina.map((a) => (
-                  <tr key={a.id}>
+                  <tr key={a.id} style={{ height: ALTO_DE_FILA }}>
                     {seleccion && (
                       <td>
                         <input
@@ -402,46 +439,75 @@ export function GrillaDeArticulos({
                         />
                       </td>
                     )}
-                    <td className="text-body-secondary small">{a.codigoInterno}</td>
-                    <td className="fw-semibold">{a.nombre}</td>
-                    <td>{formatearPrecio(a.costoNominal)}</td>
-                    <td>{formatearPrecio(a.precio)}</td>
-                    <td>{a.proveedor ?? '—'}</td>
-                    <td className="text-nowrap">
-                      {!a.disponibleVenta && <span className="badge text-bg-warning me-1">No se vende</span>}
-                      {a.disponibleOnline && a.disponibleVenta && a.activo && <span className="badge text-bg-primary me-1">Online</span>}
-                      {a.tieneImagen && <span className="badge text-bg-secondary">Con imagen</span>}
+                    <td className="text-truncate text-body-secondary" style={ESTILO_NUMERICO} title={a.codigoInterno}>
+                      {a.codigoInterno}
                     </td>
-                    <td>
+                    <td className="text-truncate fw-semibold" title={a.nombre}>
+                      {a.nombre}
+                    </td>
+                    <td className={`text-truncate${a.familia ? '' : ' text-body-secondary'}`} title={a.familia ?? '—'}>
+                      {a.familia ?? '—'}
+                    </td>
+                    <td className="text-truncate text-body-secondary" title={a.proveedor ?? '—'}>
+                      {a.proveedor ?? '—'}
+                    </td>
+                    <td className="text-end text-nowrap" style={ESTILO_NUMERICO}>
+                      {formatearPrecio(a.costoNominal)}
+                    </td>
+                    <td className="text-end text-nowrap fw-semibold" style={ESTILO_NUMERICO}>
+                      {formatearPrecio(a.precio)}
+                    </td>
+                    <td
+                      className={`text-end text-nowrap${a.stock < 0 ? ' text-danger fw-semibold' : a.stock === 0 ? ' text-body-secondary' : ''}`}
+                      style={ESTILO_NUMERICO}
+                    >
+                      {formatearCantidad(a.stock)}
+                    </td>
+                    <td className="text-nowrap">
                       <span className={`badge ${a.activo ? 'text-bg-success' : 'text-bg-secondary'}`}>
                         {a.activo ? 'Activo' : 'Inactivo'}
                       </span>
                     </td>
                     {!seleccion && (
                       <td className="text-end text-nowrap">
-                        {/* <Link> real (no un botón con navigate): permite click-del-medio/Ctrl-click
-                            para abrir en pestaña nueva, con la navegación en ESTA pestaña bloqueada
-                            mientras `ocupado` — ver `alClickearEditar`. */}
-                        <EnlaceIcono
-                          icono="editar"
-                          to={`/articulos/edit/${a.id}`}
-                          className="me-1"
-                          style={ocupado ? { opacity: 0.65 } : undefined}
-                          aria-disabled={ocupado}
-                          onClick={alClickearEditar}
-                        />
-                        <BotonIcono
-                          icono="eliminar"
-                          disabled={ocupado}
-                          onClick={(evento) => onEliminar?.(a, evento.currentTarget)}
-                        />
+                        <div className="d-inline-flex gap-1">
+                          {/* <Link> real (no un botón con navigate): permite click-del-medio/Ctrl-click
+                              para abrir en pestaña nueva, con la navegación en ESTA pestaña bloqueada
+                              mientras `ocupado` — ver `alClickearEditar`. */}
+                          <EnlaceIcono
+                            icono="editar"
+                            etiqueta={`Editar ${a.nombre}`}
+                            to={`/articulos/edit/${a.id}`}
+                            style={ocupado ? { opacity: 0.65 } : undefined}
+                            aria-disabled={ocupado}
+                            onClick={alClickearEditar}
+                          />
+                          <BotonIcono icono="duplicar" etiqueta={`Duplicar ${a.nombre}`} title="Duplicar" disabled aria-disabled="true" />
+                          {a.activo ? (
+                            <BotonIcono
+                              icono="eliminar"
+                              etiqueta={`Dar de baja ${a.nombre}`}
+                              title="Dar de baja"
+                              disabled={ocupado}
+                              onClick={(evento) => onEliminar?.(a, evento.currentTarget)}
+                            />
+                          ) : (
+                            <BotonIcono
+                              icono="reactivar"
+                              etiqueta={`Reactivar ${a.nombre}`}
+                              title="Reactivar"
+                              disabled={ocupado}
+                              onClick={(evento) => onReactivar?.(a, evento.currentTarget)}
+                            />
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
                 ))}
                 {pagina !== null && pagina.items.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="text-center text-muted py-4">
+                    <td colSpan={cantidadDeColumnas} className="text-center text-muted py-4">
                       {hayFiltros ? (
                         <>
                           <p className="mb-2">No hay artículos que coincidan con los filtros.</p>

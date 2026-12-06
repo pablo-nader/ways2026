@@ -1,8 +1,11 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
 using Ways.Application.Bajas;
+using Ways.Application.Parametros;
 using Ways.Application.Usuarios;
+using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
 using Ways.Domain.Proveedores;
 using static Ways.Application.Busqueda.BusquedaSinAcentos;
@@ -30,11 +33,15 @@ namespace Ways.Application.Proveedores;
 /// no reutiliza porque <see cref="Proveedor"/> no extiende <c>CatalogoSimple</c> (design decision
 /// 1 de arriba).
 /// </summary>
-public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, GuardaDeReferencias guarda)
+public class ServicioDeProveedores(
+    IWaysDbContext db, IRelojDelSistema reloj, GuardaDeReferencias guarda, ServicioDeParametros parametros)
 {
     private const int DigitosDelCuit = 11;
 
-    public async Task<PaginaDe<ProveedorListado>> ListarAsync(
+    private static readonly IReadOnlySet<string> TablasQueSeDanDeBajaConElProveedor =
+        new HashSet<string>(StringComparer.Ordinal) { "proveedores_dias_pedido" };
+
+    public async Task<PaginaDeProveedores> ListarAsync(
         string? busqueda = null,
         bool incluirEliminados = false,
         int pagina = 1,
@@ -43,6 +50,8 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         FiltrosDeProveedores? filtros = null,
         string? orden = null,
         string? direccion = null,
+        int? idEmpresa = null,
+        int? idPuntoVenta = null,
         CancellationToken ct = default)
     {
         pagina = Math.Max(pagina, 1);
@@ -52,6 +61,8 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         // no haya filas.
         var digitosDelCuit = cuit is null ? null : ExigirDigitosDeCuit(cuit);
         var ordenPedido = OrdenDeProveedores.Interpretar(orden, direccion);
+        OrdenDeProveedores.InterpretarSaldo(filtros?.Saldo);
+        var diaPedido = OrdenDeProveedores.InterpretarDiaPedido(filtros?.DiaPedido);
 
         var query = db.Proveedores.AsQueryable();
 
@@ -79,18 +90,64 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
 
         if (filtros is not null)
         {
-            query = OrdenDeProveedores.Filtrar(query, filtros);
+            var diaDePedido = await ResolverDiaDePedidoAsync(diaPedido, idEmpresa, idPuntoVenta, ct);
+            query = OrdenDeProveedores.Filtrar(query, filtros, DiasVivos(), diaDePedido);
         }
 
         var total = await query.CountAsync(ct);
+        var (totalDebo, totalAFavor) = await OrdenDeProveedores.TotalizarAsync(query, ct);
 
-        var items = await OrdenDeProveedores.Ordenar(query, ordenPedido)
+        var proveedoresDeLaPagina = await OrdenDeProveedores.Ordenar(query, ordenPedido, DiasVivos())
             .Skip((pagina - 1) * tamanio)
             .Take(tamanio)
-            .Select(p => Proyectar(p))
+            .AsNoTracking()
             .ToListAsync(ct);
 
-        return new PaginaDe<ProveedorListado>(items, total, pagina, tamanio);
+        return new PaginaDeProveedores(
+            await ProyectarAsync(proveedoresDeLaPagina, ct), total, pagina, tamanio, totalDebo, totalAFavor);
+    }
+
+    /// <summary>Día ISO que pide el filtro <c>diaPedido</c>: un número del 1 al 7 tal cual, u <c>hoy</c> visto en la zona
+    /// horaria de la empresa (punto de venta → empresa → default, el mismo parámetro <c>zona_horaria</c> que usan los
+    /// demás listados). Sin filtro, <c>null</c>.</summary>
+    private async Task<int?> ResolverDiaDePedidoAsync(string? diaPedido, int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
+    {
+        if (diaPedido is null)
+        {
+            return null;
+        }
+
+        if (diaPedido != OrdenDeProveedores.DiaPedidoHoy)
+        {
+            return int.Parse(diaPedido, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var zona = TimeZoneInfo.FindSystemTimeZoneById(await ResolverIdDeZonaAsync(idEmpresa, idPuntoVenta, ct));
+        return ReglaDePedidos.DiaIsoDeLaSemana(reloj.Ahora, zona);
+    }
+
+    private async Task<string> ResolverIdDeZonaAsync(int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
+    {
+        if (idPuntoVenta is { } idPv)
+        {
+            var empresaDelPuntoVenta = await db.PuntosVenta
+                .Where(pv => pv.Id == idPv)
+                .Select(pv => (int?)pv.IdEmpresa)
+                .FirstOrDefaultAsync(ct)
+                ?? throw ErrorDominio.NoEncontrado($"No existe el punto de venta {idPv}.");
+
+            var resuelto = await parametros.ResolverAsync(
+                ParametroConocido.ZonaHoraria.Clave, idEmpresa ?? empresaDelPuntoVenta, idPv, ct);
+            return JsonSerializer.Deserialize<string>(resuelto.Valor)!;
+        }
+
+        if (idEmpresa is { } idEmp)
+        {
+            var resuelto = await parametros.ResolverAsync(ParametroConocido.ZonaHoraria.Clave, idEmp, null, ct);
+            return JsonSerializer.Deserialize<string>(resuelto.Valor)!;
+        }
+
+        return JsonSerializer.Deserialize<string>(ParametroConocido.ZonaHoraria.ValorPorDefecto)!;
     }
 
     /// <summary>Proveedores vivos cuyo CUIT, comparando solo dígitos, es el pedido: <c>30-71234567-9</c>,
@@ -101,10 +158,12 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
     {
         var digitos = ExigirDigitosDeCuit(cuit);
 
-        return await ConCuit(db.Proveedores.AsQueryable(), digitos)
+        var encontrados = await ConCuit(db.Proveedores.AsQueryable(), digitos)
             .OrderBy(p => p.RazonSocial)
-            .Select(p => Proyectar(p))
+            .AsNoTracking()
             .ToListAsync(ct);
+
+        return await ProyectarAsync(encontrados, ct);
     }
 
     /// <summary>Igualdad sobre los dígitos del CUIT guardado, traducida a <c>cuit ~ patrón</c>. No se usa
@@ -145,7 +204,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
     public async Task<ProveedorListado> ObtenerAsync(int id, CancellationToken ct = default)
     {
         var proveedor = await BuscarAsync(id, ct);
-        return Proyectar(proveedor);
+        return (await ProyectarAsync([proveedor], ct))[0];
     }
 
     public async Task<ProveedorListado> CrearAsync(AltaProveedor datos, CancellationToken ct = default)
@@ -161,6 +220,7 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         var supervisor = NormalizarOpcional(datos.Supervisor, "supervisor", 150);
         var celularSupervisor = NormalizarOpcional(datos.CelularSupervisor, "celular_supervisor", 50);
         var observaciones = NormalizarOpcional(datos.Observaciones, "observaciones", null);
+        var pedidos = ValidarPedidos(datos.Pedidos);
 
         ExigirIdRequerido(datos.IdCondicionFiscal, "id_condicion_fiscal");
         ExigirMargenValido(datos.Margen);
@@ -195,61 +255,181 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
             PercibeIibb = datos.PercibeIibb,
             PercibeIva = datos.PercibeIva,
             PreciosIncluyenIva = datos.PreciosIncluyenIva,
+            SePideCualquierDia = pedidos.CualquierDia,
+            DemoraEntregaDias = pedidos.DemoraDias,
             CreatedAt = ahora,
             UpdatedAt = ahora
         };
 
+        // Un solo guardado: EF inserta el proveedor y sus días en la misma transacción.
+        foreach (var dia in pedidos.Dias)
+        {
+            proveedor.DiasDePedido.Add(new ProveedorDiaPedido
+            {
+                DiaPedido = dia.DiaPedido, DiaEntrega = dia.DiaEntrega, CreatedAt = ahora, UpdatedAt = ahora
+            });
+        }
+
         db.Proveedores.Add(proveedor);
         await db.SaveChangesAsync(ct);
 
-        return Proyectar(proveedor);
+        return Proyectar(proveedor, pedidos.Dias);
     }
 
+    /// <summary>Con <c>pedidos</c> omitido solo cambian los datos del proveedor y sus días de pedido quedan como están.
+    /// Con <c>pedidos</c> se reemplaza el conjunto completo junto con el resto de los campos, en una transacción y bajo el
+    /// <c>FOR UPDATE</c> del proveedor (<see cref="ActualizarConPedidosAsync"/>).</summary>
     public async Task<ProveedorListado> ActualizarAsync(int id, EdicionProveedor datos, CancellationToken ct = default)
     {
+        if (datos.Pedidos is not null)
+        {
+            return await ActualizarConPedidosAsync(id, datos, ct);
+        }
+
         var proveedor = await BuscarAsync(id, ct);
 
-        var razonSocial = NormalizarRequerido(datos.RazonSocial, "razon_social", 150);
-        var nombreFantasia = NormalizarOpcional(datos.NombreFantasia, "nombre_fantasia", 150);
-        var cuit = NormalizarCuit(datos.Cuit);
-        var domicilio = NormalizarOpcional(datos.Domicilio, "domicilio", 255);
-        var telefono = NormalizarOpcional(datos.Telefono, "telefono", 50);
-        var email = NormalizarOpcional(datos.Email, "email", 255);
-        var vendedor = NormalizarOpcional(datos.Vendedor, "vendedor", 150);
-        var celularVendedor = NormalizarOpcional(datos.CelularVendedor, "celular_vendedor", 50);
-        var supervisor = NormalizarOpcional(datos.Supervisor, "supervisor", 150);
-        var celularSupervisor = NormalizarOpcional(datos.CelularSupervisor, "celular_supervisor", 50);
-        var observaciones = NormalizarOpcional(datos.Observaciones, "observaciones", null);
+        await ValidarEdicionAsync(datos, proveedor.Cuit, id, ct);
+        AplicarEdicion(proveedor, datos);
+
+        await db.SaveChangesAsync(ct);
+
+        return (await ProyectarAsync([proveedor], ct))[0];
+    }
+
+    /// <summary>Forma (b) de <c>ef-retry-safe-writes</c>: sin reintento, porque el reintento de un commit ambiguo
+    /// releería el conjunto de días ya reemplazado por el intento anterior. El proveedor se lee UNA vez, bajo el lock
+    /// (<c>single-read-under-lock</c>); el 404 de un id inexistente, dado de baja o de otro tenant sale de esa lectura,
+    /// antes de validar el cuerpo (<c>update-404-first</c>).</summary>
+    private async Task<ProveedorListado> ActualizarConPedidosAsync(int id, EdicionProveedor datos, CancellationToken ct)
+    {
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+
+        var proveedor = await estrategia.ExecuteAsync(async () =>
+        {
+            // Un contexto reusado no arrastra entidades de una escritura anterior: la lectura bajo el lock es la única.
+            db.ChangeTracker.Clear();
+
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+            await guarda.BloquearFilaAsync<Proveedor>(id, ct);
+
+            var existente = await BuscarAsync(id, ct);
+
+            var pedidos = ValidarPedidos(datos.Pedidos);
+            await ValidarEdicionAsync(datos, existente.Cuit, id, ct);
+            AplicarEdicion(existente, datos);
+
+            existente.SePideCualquierDia = pedidos.CualquierDia;
+            existente.DemoraEntregaDias = pedidos.DemoraDias;
+            await ReemplazarDiasAsync(existente, pedidos.Dias, ct);
+
+            await db.SaveChangesAsync(ct);
+            await transaccion.CommitAsync(ct);
+
+            return existente;
+        });
+
+        return (await ProyectarAsync([proveedor], ct))[0];
+    }
+
+    /// <summary>Deja los días vivos del proveedor iguales a <paramref name="nuevos"/> tocando lo mínimo: da de baja los
+    /// que ya no están, corrige el día de entrega de los que cambian y agrega los nuevos. Se lee bajo el lock del
+    /// proveedor, así que es el estado ya comiteado por la escritura anterior.</summary>
+    private async Task ReemplazarDiasAsync(Proveedor proveedor, IReadOnlyList<DiaDePedidoValidado> nuevos, CancellationToken ct)
+    {
+        var ahora = reloj.Ahora;
+        var vivos = await db.ProveedoresDiasPedido.Where(d => d.IdProveedor == proveedor.Id).ToListAsync(ct);
+        var pedidoPorDia = nuevos.ToDictionary(d => d.DiaPedido);
+
+        foreach (var vivo in vivos)
+        {
+            if (!pedidoPorDia.TryGetValue(vivo.DiaPedido, out var nuevo))
+            {
+                vivo.DeletedAt = ahora;
+                vivo.UpdatedAt = ahora;
+            }
+            else if (vivo.DiaEntrega != nuevo.DiaEntrega)
+            {
+                vivo.DiaEntrega = nuevo.DiaEntrega;
+                vivo.UpdatedAt = ahora;
+            }
+        }
+
+        var existentes = vivos.Select(d => d.DiaPedido).ToHashSet();
+
+        foreach (var nuevo in nuevos.Where(n => !existentes.Contains(n.DiaPedido)))
+        {
+            db.ProveedoresDiasPedido.Add(new ProveedorDiaPedido
+            {
+                IdTenant = proveedor.IdTenant,
+                IdProveedor = proveedor.Id,
+                DiaPedido = nuevo.DiaPedido,
+                DiaEntrega = nuevo.DiaEntrega,
+                CreatedAt = ahora,
+                UpdatedAt = ahora
+            });
+        }
+    }
+
+    private static (bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
+        PedidosSolicitados? pedidos)
+    {
+        if (pedidos is null)
+        {
+            return (true, ReglaDePedidos.DemoraPorDefecto, []);
+        }
+
+        var demora = pedidos.DemoraDias ?? ReglaDePedidos.DemoraPorDefecto;
+
+        // Un renglón nulo se valida como día 0: dia_invalido en vez de una NullReferenceException.
+        var dias = ReglaDePedidos.Validar(
+            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList());
+
+        return (pedidos.CualquierDia, demora, dias);
+    }
+
+    private async Task ValidarEdicionAsync(EdicionProveedor datos, string? cuitGuardado, int id, CancellationToken ct)
+    {
+        _ = NormalizarRequerido(datos.RazonSocial, "razon_social", 150);
+        _ = NormalizarOpcional(datos.NombreFantasia, "nombre_fantasia", 150);
+        var cuit = NormalizarCuit(datos.Cuit, cuitGuardado);
+        _ = NormalizarOpcional(datos.Domicilio, "domicilio", 255);
+        _ = NormalizarOpcional(datos.Telefono, "telefono", 50);
+        _ = NormalizarOpcional(datos.Email, "email", 255);
+        _ = NormalizarOpcional(datos.Vendedor, "vendedor", 150);
+        _ = NormalizarOpcional(datos.CelularVendedor, "celular_vendedor", 50);
+        _ = NormalizarOpcional(datos.Supervisor, "supervisor", 150);
+        _ = NormalizarOpcional(datos.CelularSupervisor, "celular_supervisor", 50);
+        _ = NormalizarOpcional(datos.Observaciones, "observaciones", null);
 
         ExigirIdRequerido(datos.IdCondicionFiscal, "id_condicion_fiscal");
         ExigirMargenValido(datos.Margen);
         await ExigirCondicionFiscalValidaAsync(datos.IdCondicionFiscal, ct);
         await ExigirEmpresaValidaAsync(datos.IdEmpresa, ct);
         await ExigirCuitDisponibleAsync(cuit, excluirId: id, ct);
+    }
 
-        proveedor.RazonSocial = razonSocial;
-        proveedor.NombreFantasia = nombreFantasia;
-        proveedor.Cuit = cuit;
+    private void AplicarEdicion(Proveedor proveedor, EdicionProveedor datos)
+    {
+        proveedor.RazonSocial = NormalizarRequerido(datos.RazonSocial, "razon_social", 150);
+        proveedor.NombreFantasia = NormalizarOpcional(datos.NombreFantasia, "nombre_fantasia", 150);
+        proveedor.Cuit = NormalizarCuit(datos.Cuit, cuitGuardado: proveedor.Cuit);
         proveedor.IdCondicionFiscal = datos.IdCondicionFiscal;
-        proveedor.Domicilio = domicilio;
-        proveedor.Telefono = telefono;
-        proveedor.Email = email;
-        proveedor.Vendedor = vendedor;
-        proveedor.CelularVendedor = celularVendedor;
-        proveedor.Supervisor = supervisor;
-        proveedor.CelularSupervisor = celularSupervisor;
+        proveedor.Domicilio = NormalizarOpcional(datos.Domicilio, "domicilio", 255);
+        proveedor.Telefono = NormalizarOpcional(datos.Telefono, "telefono", 50);
+        proveedor.Email = NormalizarOpcional(datos.Email, "email", 255);
+        proveedor.Vendedor = NormalizarOpcional(datos.Vendedor, "vendedor", 150);
+        proveedor.CelularVendedor = NormalizarOpcional(datos.CelularVendedor, "celular_vendedor", 50);
+        proveedor.Supervisor = NormalizarOpcional(datos.Supervisor, "supervisor", 150);
+        proveedor.CelularSupervisor = NormalizarOpcional(datos.CelularSupervisor, "celular_supervisor", 50);
         proveedor.Margen = datos.Margen;
-        proveedor.Observaciones = observaciones;
+        proveedor.Observaciones = NormalizarOpcional(datos.Observaciones, "observaciones", null);
         proveedor.IdEmpresa = datos.IdEmpresa;
         proveedor.Activo = datos.Activo;
         proveedor.PercibeIibb = datos.PercibeIibb;
         proveedor.PercibeIva = datos.PercibeIva;
         proveedor.PreciosIncluyenIva = datos.PreciosIncluyenIva;
         proveedor.UpdatedAt = reloj.Ahora;
-
-        await db.SaveChangesAsync(ct);
-
-        return Proyectar(proveedor);
     }
 
     /// <summary>Baja lógica: escribe <c>deleted_at</c>, no borra la fila. Sin guard de fila
@@ -271,11 +451,19 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
             var proveedor = await BuscarAsync(id, ct);
 
             await guarda.ExigirSinReferenciasAsync(
-                proveedor, "proveedor_en_uso", "el proveedor", etiquetasPropias: null, ct);
+                proveedor, "proveedor_en_uso", "el proveedor", etiquetasPropias: null, ct,
+                tablasQueNoBloquean: TablasQueSeDanDeBajaConElProveedor);
 
             var ahora = reloj.Ahora;
             proveedor.DeletedAt = ahora;
             proveedor.UpdatedAt = ahora;
+
+            // Los días de pedido son parte del proveedor: no lo bloquean, se dan de baja con él.
+            foreach (var dia in await db.ProveedoresDiasPedido.Where(d => d.IdProveedor == id).ToListAsync(ct))
+            {
+                dia.DeletedAt = ahora;
+                dia.UpdatedAt = ahora;
+            }
 
             await db.SaveChangesAsync(ct);
             await transaccion.CommitAsync(ct);
@@ -365,7 +553,10 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         }
     }
 
-    private static string? NormalizarCuit(string? valor)
+    /// <summary>El dígito verificador se exige al crear y al cambiar el CUIT; si en la edición el CUIT
+    /// normalizado es el mismo que ya estaba guardado no se revalida, para que un proveedor heredado
+    /// con un CUIT inválido siga siendo editable en los demás campos.</summary>
+    private static string? NormalizarCuit(string? valor, string? cuitGuardado = null)
     {
         var limpio = valor?.Trim();
 
@@ -377,6 +568,11 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         if (limpio.Length > 13)
         {
             throw new ErrorDominio("cuit_muy_largo", "El campo cuit no puede superar los 13 caracteres.", 400);
+        }
+
+        if (limpio != cuitGuardado && !ValidadorDeCuit.EsValido(limpio))
+        {
+            throw new ErrorDominio("cuit_invalido", "El CUIT no es válido: el dígito verificador no coincide.", 400);
         }
 
         return limpio;
@@ -418,8 +614,41 @@ public class ServicioDeProveedores(IWaysDbContext db, IRelojDelSistema reloj, Gu
         return limpio;
     }
 
-    private static ProveedorListado Proyectar(Proveedor p) => new(
+    /// <summary>Proyecta proveedores con sus días de pedido vivos en una sola consulta, sin una por proveedor.</summary>
+    private async Task<List<ProveedorListado>> ProyectarAsync(IReadOnlyList<Proveedor> proveedores, CancellationToken ct)
+    {
+        if (proveedores.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = proveedores.Select(p => p.Id).ToList();
+
+        var filas = await db.ProveedoresDiasPedido
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.IdProveedor))
+            .OrderBy(d => d.DiaPedido)
+            .Select(d => new { d.IdProveedor, d.DiaPedido, d.DiaEntrega })
+            .ToListAsync(ct);
+
+        var diasPorProveedor = filas
+            .GroupBy(f => f.IdProveedor)
+            .ToDictionary(g => g.Key, g => g.Select(f => new DiaDePedidoValidado(f.DiaPedido, f.DiaEntrega)).ToList());
+
+        return [.. proveedores.Select(p => Proyectar(
+            p, diasPorProveedor.TryGetValue(p.Id, out var dias) ? dias : []))];
+    }
+
+    /// <summary>Días de pedido vivos: filtro y orden por día no deben ver las bajas aunque <c>incluirEliminados</c> haya
+    /// levantado la baja lógica de la consulta principal.</summary>
+    private IQueryable<ProveedorDiaPedido> DiasVivos() => db.ProveedoresDiasPedido.Where(d => d.DeletedAt == null);
+
+    private static ProveedorListado Proyectar(Proveedor p, IReadOnlyList<DiaDePedidoValidado> dias) => new(
         p.Id, p.RazonSocial, p.NombreFantasia, p.Cuit, p.IdCondicionFiscal, p.Domicilio, p.Telefono,
         p.Email, p.Vendedor, p.CelularVendedor, p.Supervisor, p.CelularSupervisor, p.Margen,
-        p.Observaciones, p.Activo, p.IdEmpresa, p.PercibeIibb, p.PercibeIva, p.PreciosIncluyenIva);
+        p.Observaciones, p.Activo, p.IdEmpresa, p.PercibeIibb, p.PercibeIva, p.PreciosIncluyenIva, p.Saldo,
+        new PedidosDeProveedor(
+            p.SePideCualquierDia,
+            p.DemoraEntregaDias,
+            [.. p.SePideCualquierDia ? [] : dias.Select(d => new DiaDePedido(d.DiaPedido, d.DiaEntrega))]));
 }

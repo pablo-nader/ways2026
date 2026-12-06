@@ -230,7 +230,9 @@ public record SugerenciaDePrecio(decimal? PrecioSugerido);
 /// <c>RazonSocial</c>. <see cref="CostoNominal"/> es el costo real de reposición y solo lo reciben
 /// admin y supervisor; para el vendedor viaja <c>null</c>, igual que un artículo sin costo cargado.
 /// <see cref="DisponibleOnline"/>, <see cref="DisponibleVenta"/> y <see cref="TieneImagen"/> son el estado del
-/// artículo en la tienda online y en la venta: si se ofrece online, si se puede vender y si tiene una imagen viva.</summary>
+/// artículo en la tienda online y en la venta: si se ofrece online, si se puede vender y si tiene una imagen viva.
+/// <see cref="IdFamilia"/> y <see cref="Familia"/> viajan juntos y son <c>null</c> sin familia o con una familia dada de
+/// baja (mismo criterio que el proveedor). <see cref="Stock"/> es la suma de la cantidad de todas las sucursales (0 sin filas).</summary>
 public record ArticuloGrillaFila(
     int Id,
     string CodigoInterno,
@@ -242,7 +244,10 @@ public record ArticuloGrillaFila(
     bool Activo,
     bool DisponibleOnline = true,
     bool DisponibleVenta = true,
-    bool TieneImagen = false);
+    bool TieneImagen = false,
+    int? IdFamilia = null,
+    string? Familia = null,
+    decimal Stock = 0);
 
 /// <summary>Respuesta de <c>GET /api/articulos/grilla</c> — mismo shape que
 /// <c>Usuarios.PaginaDe&lt;T&gt;</c> (<c>Items</c>/<c>Total</c>/<c>Pagina</c>/<c>Tamanio</c>)

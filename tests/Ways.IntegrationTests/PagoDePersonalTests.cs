@@ -1364,6 +1364,7 @@ public class PagoDePersonalTests(WaysApiFixture fixture) : IClassFixture<WaysApi
 
         var proveedor = new Ways.Domain.Proveedores.Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = ctx.IdTenant, RazonSocial = "Proveedor", IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

@@ -15,6 +15,7 @@ import {
   type CategoriaListado,
   type CondicionFiscalListado,
   type EmpresaListado,
+  type FamiliaListado,
   type FilaDeGrillaDeArticulos,
   type GrupoListado,
   type MarcaListado,
@@ -27,6 +28,7 @@ const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
 const apiPutMock = vi.fn()
 const apiDeleteMock = vi.fn()
+const apiDescargarMock = vi.fn()
 
 vi.mock('../api/cliente', () => ({
   api: {
@@ -34,6 +36,7 @@ vi.mock('../api/cliente', () => ({
     post: (...args: unknown[]) => apiPostMock(...(args as [string, unknown?])),
     put: (...args: unknown[]) => apiPutMock(...(args as [string, unknown])),
     delete: (...args: unknown[]) => apiDeleteMock(...(args as [string])),
+    descargar: (...args: unknown[]) => apiDescargarMock(...(args as [string])),
   },
   ErrorApi: class ErrorApiMock extends Error {
     estado: number
@@ -97,6 +100,9 @@ function filaGrillaFixture(sobrescribir: Partial<FilaDeGrillaDeArticulos> = {}):
     idProveedorHabitual: null,
     proveedor: null,
     activo: true,
+    idFamilia: null,
+    familia: null,
+    stock: 0,
     ...sobrescribir,
   }
 }
@@ -252,6 +258,8 @@ type CatalogosDeTest = {
   /** Override completo del fetch de detalle por id (p.ej. para simular una respuesta lenta que
    * llega tarde) — cuando está presente, gana sobre la resolución por defecto. */
   detalleImpl?: (id: number) => Promise<ArticuloListado>
+  /** Respuesta de `GET /api/familias`; por defecto, ninguna. */
+  familias?: FamiliaListado[]
   /** Respuesta fija de `GET /api/articulos/grilla` — por defecto, las dos filas de siempre. */
   grilla?: PaginaDeGrillaDeArticulos
   /** Override completo del fetch de áreas (p.ej. para simular un rechazo o una respuesta tardía)
@@ -314,7 +322,7 @@ function mockearApiGet(catalogos: CatalogosDeTest = {}) {
     if (ruta === '/catalogos/listas-precio') return Promise.resolve([])
     // Familias (doc 10 §3): estos tests no usan familias, y sin familias el alta no ofrece el selector. Las
     // pruebas del selector, de la pertenencia y del alcance viven en `ArticulosFamilias.test.tsx`.
-    if (ruta === '/familias') return Promise.resolve([])
+    if (ruta === '/familias') return Promise.resolve(catalogos.familias ?? [])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
@@ -388,7 +396,7 @@ describe('Articulos — reseteo de estado por artículo (key de FormularioArticu
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
     await screen.findByText('Editando artículo A0001')
     await userEvent.click(await screen.findByRole('button', { name: 'Calcular sugerencia de precio' }))
@@ -398,7 +406,7 @@ describe('Articulos — reseteo de estado por artículo (key de FormularioArticu
     // `key={formulario.id ?? 'nuevo'}` documentado junto a <FormularioArticulo>.
     const filaDos = screen.getByText('Articulo Dos').closest('tr')
     if (!filaDos) throw new Error('No se encontró la fila del artículo dos')
-    await userEvent.click(within(filaDos).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaDos).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0002')
 
     await waitFor(() => {
@@ -415,7 +423,7 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
     await screen.findByText('Editando artículo A0001')
     expect(screen.getByLabelText('Controla lote / vencimiento')).not.toBeChecked()
@@ -428,7 +436,7 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
     await screen.findByText('Editando artículo A0001')
     await userEvent.click(screen.getByLabelText('Controla lote / vencimiento'))
@@ -446,7 +454,7 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
     await screen.findByText('Editando artículo A0001')
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -462,7 +470,7 @@ describe('Articulos — toggle acumulaEnVenta', () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
   }
 
@@ -497,7 +505,7 @@ describe('Articulos — artículo por importe', () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
   }
 
@@ -1232,8 +1240,8 @@ describe('Articulos — rutas del modal', () => {
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     const filaDos = screen.getByText('Articulo Dos').closest('tr')
     if (!filaUno || !filaDos) throw new Error('No se encontraron las filas')
-    expect(within(filaUno).getByRole('link', { name: 'Editar' })).toHaveAttribute('href', '/articulos/edit/1')
-    expect(within(filaDos).getByRole('link', { name: 'Editar' })).toHaveAttribute('href', '/articulos/edit/2')
+    expect(within(filaUno).getByRole('link', { name: /^Editar/ })).toHaveAttribute('href', '/articulos/edit/1')
+    expect(within(filaDos).getByRole('link', { name: /^Editar/ })).toHaveAttribute('href', '/articulos/edit/2')
   })
 
   it('un id no numérico en /articulos/edit/... muestra un error dentro del modal, sin crashear, con vuelta al listado', async () => {
@@ -1461,7 +1469,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     // El artículo carga con idsEmpresas = [1, 2] (ambas ya tildadas). Destildar la empresa 1 y
@@ -1581,7 +1589,7 @@ describe('Articulos — restauración de foco al cerrar el modal', () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    const linkEditar = within(filaUno).getByRole('link', { name: 'Editar' })
+    const linkEditar = within(filaUno).getByRole('link', { name: /^Editar/ })
 
     await userEvent.click(linkEditar)
     await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
@@ -1597,6 +1605,59 @@ describe('Articulos — restauración de foco al cerrar el modal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
     expect(screen.getByRole('button', { name: 'Nuevo artículo' })).toHaveFocus()
+  })
+})
+
+describe('Articulos — Reactivar un artículo desde la grilla', () => {
+  const filaInactiva = filaGrillaFixture({ id: 3, codigoInterno: 'A0003', nombre: 'Articulo Tres', activo: false })
+
+  it('Reactivar hace POST, muestra el aviso y refresca la grilla con los datos nuevos', async () => {
+    apiPostMock.mockResolvedValue(undefined)
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+    const filaTres = (await screen.findByText('Articulo Tres')).closest('tr')
+    if (!filaTres) throw new Error('No se encontró la fila del artículo tres')
+
+    // Tras reactivar, el servidor devuelve la fila activa: solo un refresco real la muestra con "Dar de baja".
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, { ...filaInactiva, activo: true }]) })
+    await userEvent.click(within(filaTres).getByRole('button', { name: 'Reactivar Articulo Tres' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Articulo Tres reactivado.')
+    expect(apiPostMock).toHaveBeenCalledWith('/articulos/3/reactivar')
+    expect(await screen.findByRole('button', { name: 'Dar de baja Articulo Tres' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reactivar Articulo Tres' })).not.toBeInTheDocument()
+  })
+
+  it('un doble clic sincrónico en Reactivar emite un solo POST y deja inertes las demás acciones mientras escribe', async () => {
+    let resolver: () => void = () => {}
+    apiPostMock.mockReturnValue(new Promise<void>((r) => (resolver = r)))
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+    const boton = await screen.findByRole('button', { name: 'Reactivar Articulo Tres' })
+
+    act(() => {
+      boton.click()
+      boton.click()
+    })
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dar de baja Articulo Uno' })).toBeDisabled())
+    expect(boton).toBeDisabled()
+
+    await act(async () => resolver())
+    await screen.findByText('Articulo Tres reactivado.')
+  })
+
+  it('un Reactivar rechazado muestra el error y ningún aviso de éxito', async () => {
+    apiPostMock.mockRejectedValue(new ErrorApi(404, 'articulo_no_encontrado', 'El artículo no existe.'))
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Reactivar Articulo Tres' }))
+
+    expect(await screen.findByText('El artículo no existe.')).toBeInTheDocument()
+    expect(screen.queryByText(/reactivado\./)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reactivar Articulo Tres' })).toBeEnabled())
   })
 })
 
@@ -1619,7 +1680,7 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     // desaparecer es que la grilla haya vuelto a pedir el listado.
     mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaDos]) })
 
-    await userEvent.click(within(filaUno).getByRole('button', { name: 'Eliminar' }))
+    await userEvent.click(within(filaUno).getByRole('button', { name: /^Dar de baja/ }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dar de baja' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('Artículo "Articulo Uno" dado de baja.')
@@ -1629,26 +1690,26 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('Eliminar abre una confirmación que nombra el artículo y no escribe hasta confirmar', async () => {
+  it('Dar de baja abre una confirmación que nombra el artículo y no escribe hasta confirmar', async () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
 
-    await userEvent.click(within(filaUno).getByRole('button', { name: 'Eliminar' }))
+    await userEvent.click(within(filaUno).getByRole('button', { name: /^Dar de baja/ }))
 
     const confirmacion = await screen.findByRole('alertdialog')
-    expect(confirmacion).toHaveTextContent('¿Dar de baja el artículo "Articulo Uno"?')
-    expect(confirmacion).toHaveTextContent(
-      'Deja de aparecer en la tienda online y, en cada caja, desde su próxima sincronización. Las ventas registradas no cambian.',
-    )
+    expect(confirmacion).toHaveAccessibleName('Dar de baja')
+    expect(confirmacion).toHaveTextContent('Articulo Uno deja de aparecer en el POS y en las compras.')
+    expect(within(confirmacion).getByText('Articulo Uno', { selector: 'strong' })).toBeInTheDocument()
+    expect(within(confirmacion).getByRole('button', { name: 'Cancelar' })).toHaveFocus()
     expect(apiDeleteMock).not.toHaveBeenCalled()
   })
 
-  it('cancelar la confirmación no da de baja y devuelve el foco al botón Eliminar', async () => {
+  it('cancelar la confirmación no da de baja y devuelve el foco al botón Dar de baja', async () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    const eliminar = within(filaUno).getByRole('button', { name: 'Eliminar' })
+    const eliminar = within(filaUno).getByRole('button', { name: /^Dar de baja/ })
 
     await userEvent.click(eliminar)
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
@@ -1666,7 +1727,7 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    const eliminar = within(filaUno).getByRole('button', { name: 'Eliminar' })
+    const eliminar = within(filaUno).getByRole('button', { name: /^Dar de baja/ })
 
     fireEvent.click(eliminar)
     expect(eliminar).not.toHaveFocus()
@@ -1685,7 +1746,7 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('button', { name: 'Eliminar' }))
+    await userEvent.click(within(filaUno).getByRole('button', { name: /^Dar de baja/ }))
     const confirmacion = await screen.findByRole('alertdialog')
     const confirmar = within(confirmacion).getByRole('button', { name: 'Dar de baja' })
 
@@ -1714,7 +1775,7 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
 
-    await userEvent.click(within(filaUno).getByRole('button', { name: 'Eliminar' }))
+    await userEvent.click(within(filaUno).getByRole('button', { name: /^Dar de baja/ }))
     const confirmacion = await screen.findByRole('alertdialog')
     await userEvent.click(within(confirmacion).getByRole('button', { name: 'Dar de baja' }))
 
@@ -1722,7 +1783,101 @@ describe('Articulos — Baja de un artículo desde la grilla', () => {
     expect(screen.getAllByText('El artículo está en uso y no se puede dar de baja.')).toHaveLength(1)
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     expect(screen.queryByText(/dado de baja\./)).not.toBeInTheDocument()
+    expect(within(filaUno).getByText('Articulo Uno')).toBeInTheDocument()
+  })
+})
+
+describe('Articulos — filtro de familia de la grilla', () => {
+  it('ofrece las familias que cargó la pantalla y filtra la grilla por la elegida', async () => {
+    mockearApiGet({ familias: [{ id: 7, nombre: 'Sabores', activo: true, cantidadArticulos: 3 }] })
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    // Espera el DATO (la familia cargada), no el select que se rinde antes.
+    await screen.findByRole('option', { name: 'Sabores' })
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por familia'), 'Sabores')
+
+    await waitFor(() => expect(apiGetMock.mock.calls.at(-1)?.[0]).toContain('idFamilia=7'))
+  })
+})
+
+describe('Articulos — Exportar', () => {
+  beforeEach(() => {
+    apiDescargarMock.mockReset()
+  })
+
+  async function botonExportar() {
+    const boton = await screen.findByRole('button', { name: 'Exportar' })
+    // Espera el DATO: la ruta de exportación recién llega con el primer render de la grilla.
+    await waitFor(() => expect(boton).toBeEnabled())
+    return boton
+  }
+
+  it('el encabezado ofrece Exportar y Nuevo artículo', async () => {
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+
+    expect(await botonExportar()).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nuevo artículo' })).toBeInTheDocument()
+  })
+
+  it('descarga el Excel de lo que muestra la grilla: mismos filtros y orden, sin paginar, formato xlsx', async () => {
+    apiDescargarMock.mockResolvedValue(undefined)
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por stock'), 'Negativo')
+    await userEvent.click(screen.getByRole('button', { name: /^Stock/ }))
+    await waitFor(() => expect(apiGetMock.mock.calls.at(-1)?.[0]).toContain('orden=stock'))
+
+    await userEvent.click(await botonExportar())
+
+    await waitFor(() => expect(apiDescargarMock).toHaveBeenCalledTimes(1))
+    const ruta = apiDescargarMock.mock.calls[0][0] as string
+    expect(ruta.startsWith('/articulos/grilla/export?')).toBe(true)
+    const consulta = new URLSearchParams(ruta.split('?')[1])
+    expect(consulta.get('stock')).toBe('negativo')
+    expect(consulta.get('activo')).toBe('true')
+    expect(consulta.get('orden')).toBe('stock')
+    expect(consulta.get('direccion')).toBe('ascendente')
+    expect(consulta.get('formato')).toBe('xlsx')
+    expect(consulta.has('pagina')).toBe(false)
+    expect(consulta.has('tamanio')).toBe(false)
+  })
+
+  it('mientras descarga queda deshabilitado, y un doble clic sincrónico pide un solo archivo', async () => {
+    let terminar: () => void = () => {}
+    apiDescargarMock.mockReturnValue(new Promise<void>((r) => (terminar = r)))
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    const boton = await botonExportar()
+
+    act(() => {
+      boton.click()
+      boton.click()
+    })
+
+    expect(apiDescargarMock).toHaveBeenCalledTimes(1)
+    expect(boton).toBeDisabled()
+    await act(async () => {
+      terminar()
+    })
+    await waitFor(() => expect(boton).toBeEnabled())
+  })
+
+  it('un fallo de la descarga se muestra como alerta y no rompe la grilla; el siguiente intento la limpia', async () => {
+    apiDescargarMock.mockRejectedValueOnce(new ErrorApi(400, 'exportacion_excede_tope', 'Hay demasiados artículos para exportar.'))
+    apiDescargarMock.mockResolvedValueOnce(undefined)
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    const boton = await botonExportar()
+
+    await userEvent.click(boton)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hay demasiados artículos para exportar.')
     expect(screen.getByText('Articulo Uno')).toBeInTheDocument()
+
+    await waitFor(() => expect(boton).toBeEnabled())
+    await userEvent.click(boton)
+    await waitFor(() => expect(screen.queryByText('Hay demasiados artículos para exportar.')).not.toBeInTheDocument())
   })
 })
 
@@ -1770,10 +1925,10 @@ describe('Articulos — Editar deshabilitado mientras la pantalla está ocupada'
     renderArticulos()
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('button', { name: 'Eliminar' }))
+    await userEvent.click(within(filaUno).getByRole('button', { name: /^Dar de baja/ }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dar de baja' }))
 
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await act(async () => {
@@ -2246,7 +2401,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
     renderDesde('/articulos')
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
-    await userEvent.click(within(filaUno).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
     return screen.findByRole('dialog', { name: 'Editando artículo A0001' })
   }
 
@@ -2590,7 +2745,7 @@ describe('Articulos — catálogos inactivos en el formulario', () => {
 
       const fila = (await screen.findByText('Articulo Uno')).closest('tr')
       if (!fila) throw new Error('No se encontró la fila del artículo')
-      await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+      await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
       await screen.findByText('Editando artículo A0001')
 
       const select = screen.getByLabelText(selectLabel) as HTMLSelectElement
@@ -2633,7 +2788,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
 
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -2654,7 +2809,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
 
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -2727,7 +2882,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
 
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     // Los catálogos siguen sin resolver acá adentro. mutation-proof-tests regla 7: resolver DENTRO
@@ -2766,7 +2921,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
 
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
     await screen.findByText('Editando artículo A0001')
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
@@ -3003,7 +3158,7 @@ describe('Articulos — sección Costos', () => {
     renderArticulos()
     const fila = (await screen.findByText(articulo.nombre)).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: 'Editar' }))
+    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
     await screen.findByText(`Editando artículo ${articulo.codigoInterno}`)
     await waitFor(() => expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue(String(articulo.idAlicuotaIva)))
   }
@@ -3234,14 +3389,17 @@ describe('Articulos — disponibilidad del artículo', () => {
     renderArticulos('/articulos/edit/1', ROL.Admin)
     const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
     const interruptor = await within(dialogo).findByRole('switch', { name: 'Disponible a la venta' })
-    expect(screen.queryByText('No se vende', { selector: '.badge' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Familia refrescada')).not.toBeInTheDocument()
     mockearApiGet({
-      grilla: paginaGrillaFixture([filaGrillaFixture({ id: 1, nombre: 'Articulo Uno', disponibleVenta: false }), filaGrillaDos]),
+      grilla: paginaGrillaFixture([
+        filaGrillaFixture({ id: 1, nombre: 'Articulo Uno', disponibleVenta: false, idFamilia: 9, familia: 'Familia refrescada' }),
+        filaGrillaDos,
+      ]),
     })
 
     await userEvent.click(interruptor)
 
-    expect(await screen.findByText('No se vende', { selector: '.badge' })).toBeInTheDocument()
+    expect(await screen.findByText('Familia refrescada', { selector: 'td' })).toBeInTheDocument()
   })
 
   it('el PUT de la edición del artículo no lleva la disponibilidad', async () => {

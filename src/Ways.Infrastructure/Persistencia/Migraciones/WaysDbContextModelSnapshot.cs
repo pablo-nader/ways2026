@@ -2372,10 +2372,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdComprobanteCompra", "IdTenant")
                         .HasDatabaseName("ix_alicuotas_comprobante_compra_comprobante");
 
-                    b.ToTable("alicuotas_comprobante_compra", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_alicuotas_comprobante_compra_importes_no_negativos", "neto >= 0 AND iva >= 0");
-                        });
+                    b.ToTable("alicuotas_comprobante_compra", (string)null);
                 });
 
             modelBuilder.Entity("Ways.Domain.Compras.AplicacionNotaCreditoCompra", b =>
@@ -2601,7 +2598,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         {
                             t.HasCheckConstraint("ck_comprobantes_compra_confirmada_completa", "estado = 'borrador' OR (numero_externo IS NOT NULL AND fecha_comprobante IS NOT NULL AND fecha_recepcion IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_comprobantes_compra_totales_no_negativos", "subtotal >= 0 AND descuento_total >= 0 AND total >= 0 AND (iva_total IS NULL OR iva_total >= 0)");
+                            t.HasCheckConstraint("ck_comprobantes_compra_total_no_negativo", "descuento_total >= 0 AND total >= 0");
                         });
                 });
 
@@ -2738,7 +2735,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.ToTable("items_comprobante_compra", null, t =>
                         {
-                            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_positiva", "cantidad > 0");
+                            t.HasCheckConstraint("ck_items_comprobante_compra_cantidad_no_cero", "cantidad <> 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_codigo_proveedor_normalizado", "codigo_proveedor IS NULL OR (codigo_proveedor = btrim(codigo_proveedor) AND codigo_proveedor <> '')");
 
@@ -2746,7 +2743,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_costo_no_negativo", "costo_unitario >= 0");
 
-                            t.HasCheckConstraint("ck_items_comprobante_compra_importes_no_negativos", "descuento >= 0 AND total >= 0");
+                            t.HasCheckConstraint("ck_items_comprobante_compra_descuento_no_negativo", "descuento >= 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_compra_lote_input", "(codigo_lote IS NULL AND fecha_vencimiento IS NULL) OR fecha_vencimiento IS NOT NULL");
                         });
@@ -5843,6 +5840,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
 
+                    b.Property<short>("DemoraEntregaDias")
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("demora_entrega_dias");
+
                     b.Property<string>("Domicilio")
                         .HasMaxLength(255)
                         .HasColumnType("citext")
@@ -5908,6 +5910,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasDefaultValue(0m)
                         .HasColumnName("saldo");
 
+                    b.Property<bool>("SePideCualquierDia")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("se_pide_cualquier_dia");
+
                     b.Property<string>("Supervisor")
                         .HasMaxLength(150)
                         .HasColumnType("citext")
@@ -5946,7 +5953,65 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasDatabaseName("ux_proveedores_cuit")
                         .HasFilter("deleted_at IS NULL AND cuit IS NOT NULL");
 
-                    b.ToTable("proveedores", (string)null);
+                    b.ToTable("proveedores", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_proveedores_demora_entrega", "demora_entrega_dias IN (0, 1, 2, 3, 5, 7)");
+                        });
+                });
+
+            modelBuilder.Entity("Ways.Domain.Proveedores.ProveedorDiaPedido", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_proveedor_dia_pedido");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<short>("DiaEntrega")
+                        .HasColumnType("smallint")
+                        .HasColumnName("dia_entrega");
+
+                    b.Property<short>("DiaPedido")
+                        .HasColumnType("smallint")
+                        .HasColumnName("dia_pedido");
+
+                    b.Property<int>("IdProveedor")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_proveedor");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_proveedores_dias_pedido_tenant");
+
+                    b.HasIndex("IdProveedor", "IdTenant", "DiaPedido")
+                        .IsUnique()
+                        .HasDatabaseName("ux_proveedores_dias_pedido_proveedor_dia")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("proveedores_dias_pedido", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_proveedores_dias_pedido_dia_entrega", "dia_entrega BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("ck_proveedores_dias_pedido_dia_pedido", "dia_pedido BETWEEN 1 AND 7");
+                        });
                 });
 
             modelBuilder.Entity("Ways.Domain.Stock.Lote", b =>
@@ -9345,6 +9410,24 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasConstraintName("fk_proveedores_empresa");
                 });
 
+            modelBuilder.Entity("Ways.Domain.Proveedores.ProveedorDiaPedido", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_proveedores_dias_pedido_tenant");
+
+                    b.HasOne("Ways.Domain.Proveedores.Proveedor", null)
+                        .WithMany("DiasDePedido")
+                        .HasForeignKey("IdProveedor", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_proveedores_dias_pedido_proveedor");
+                });
+
             modelBuilder.Entity("Ways.Domain.Stock.Lote", b =>
                 {
                     b.HasOne("Ways.Domain.Organizacion.Tenant", null)
@@ -9943,6 +10026,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_reservas_numeracion_punto_venta");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Proveedores.Proveedor", b =>
+                {
+                    b.Navigation("DiasDePedido");
                 });
 
             modelBuilder.Entity("Ways.Domain.Usuarios.Rol", b =>

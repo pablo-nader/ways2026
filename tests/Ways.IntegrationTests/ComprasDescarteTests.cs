@@ -73,6 +73,7 @@ public class ComprasDescarteTests(WaysApiFixture fixture) : IClassFixture<WaysAp
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             Margen = 50m, CreatedAt = ahora, UpdatedAt = ahora
         };

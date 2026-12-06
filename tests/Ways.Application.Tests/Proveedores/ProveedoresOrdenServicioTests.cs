@@ -4,6 +4,7 @@ using Ways.Application.Bajas;
 using Ways.Application.Organizacion;
 using Ways.Application.Proveedores;
 using Ways.Application.Tests.Listados;
+using Ways.Application.Usuarios;
 using Ways.Domain.Common;
 using Ways.Domain.Proveedores;
 using Ways.Infrastructure.Multitenancy;
@@ -61,8 +62,7 @@ public class ProveedoresOrdenServicioTests
         }
 
         var contexto = CrearContexto(baseDeDatos, new TenantActualFijo(ModoDeAcceso.Tenant, IdTenant));
-        var servicio = new ServicioDeProveedores(
-            contexto, new RelojFijo(), new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+        var servicio = FabricaDeServicioDeProveedores.Crear(contexto, new RelojFijo(), IdTenant);
 
         return (servicio, ids);
     }
@@ -70,8 +70,12 @@ public class ProveedoresOrdenServicioTests
     private static Task<List<int>> RecorrerAsync(
         ServicioDeProveedores servicio, string? orden, string? direccion, FiltrosDeProveedores? filtros = null) =>
         RecorridoDePaginas.RecorrerAsync(
-            async (pagina, tamanio) => await servicio.ListarAsync(
-                pagina: pagina, tamanio: tamanio, filtros: filtros, orden: orden, direccion: direccion),
+            async (pagina, tamanio) =>
+            {
+                var respuesta = await servicio.ListarAsync(
+                    pagina: pagina, tamanio: tamanio, filtros: filtros, orden: orden, direccion: direccion);
+                return new PaginaDe<ProveedorListado>(respuesta.Items, respuesta.Total, respuesta.Pagina, respuesta.Tamanio);
+            },
             (ProveedorListado p) => p.Id);
 
     [Theory]
@@ -140,7 +144,7 @@ public class ProveedoresOrdenServicioTests
     public void LasClavesDeOrdenSonLasColumnasDeDatosDeLaGrilla()
     {
         Assert.Equal(
-            ["cuit", "email", "estado", "margen", "razonSocial", "telefono"],
+            ["cuit", "email", "estado", "margen", "pedido", "razonSocial", "saldo", "telefono"],
             OrdenDeProveedores.Claves.Keys.Order(StringComparer.Ordinal).ToList());
     }
 }

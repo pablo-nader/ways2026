@@ -52,7 +52,7 @@ function tipo(sobrescribir: Partial<TipoComprobanteListado>): TipoComprobanteLis
     id: ID_FACTURA,
     clase: 'Compra',
     codigo: 'C-FA',
-    nombre: 'Factura A de compra',
+    nombre: 'Factura A',
     letra: 'A',
     signo: 1,
     discriminaIva: true,
@@ -67,8 +67,8 @@ function tipo(sobrescribir: Partial<TipoComprobanteListado>): TipoComprobanteLis
 
 const TIPOS = [
   tipo({}),
-  tipo({ id: ID_NOTA, codigo: 'C-NCA', nombre: 'Nota de crédito A de compra', signo: -1 }),
-  tipo({ id: ID_OTRA_NOTA, codigo: 'C-NCB', nombre: 'Nota de crédito B de compra', signo: -1 }),
+  tipo({ id: ID_NOTA, codigo: 'C-NCA', nombre: 'Nota de crédito A', signo: -1 }),
+  tipo({ id: ID_OTRA_NOTA, codigo: 'C-NCB', nombre: 'Nota de crédito B', signo: -1 }),
 ]
 
 function proveedor(id: number, razonSocial: string): ProveedorListado {
@@ -185,6 +185,9 @@ const FACTURA_ASOCIABLE: CompraListada = {
   nombreProveedor: 'Proveedor Uno SA',
   fechaComprobante: '2026-07-01',
   estadoPago: 'Pagada',
+  cantidadDePagos: 0,
+  importePagado: 0,
+  tieneArticulos: true,
 }
 
 function mockearApi(detalle: CompraDetalle) {
@@ -232,7 +235,7 @@ describe('CompraEditor — nota de crédito', () => {
     renderEditor()
 
     const tipoSelect = await screen.findByLabelText('Tipo')
-    expect(await screen.findByRole('option', { name: 'Nota de crédito A de compra' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Nota de crédito A' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Factura asociada (opcional)')).not.toBeInTheDocument()
 
     await usr.selectOptions(tipoSelect, String(ID_NOTA))

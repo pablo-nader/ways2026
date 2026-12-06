@@ -103,6 +103,7 @@ public partial class ServicioDePagos(
         ExigirConceptoValido(solicitud.Concepto);
         ExigirCategoriaCoherenteConLaCompra(solicitud.Categoria, solicitud.IdComprobanteCompra is not null);
         ExigirPuntoVentaParaElPagoAProveedor(solicitud.Categoria, solicitud.IdPuntoVenta);
+        var aplicaciones = ExigirAplicacionesDelAlta(solicitud);
 
         // judgment-day PR3 follow-up: mismo guard 404 que RegistrarAsync arriba — ver ese
         // doc-comment para el análisis completo.
@@ -110,6 +111,8 @@ public partial class ServicioDePagos(
         {
             await ResolverProveedorAsync(idProveedorSolicitado, ct);
         }
+
+        await ExigirComprasExistentesAsync(aplicaciones.Select(a => a.IdComprobanteCompra), ct);
 
         var empresa = await ResolverEmpresaAsync(solicitud.IdEmpresa, ct);
         if (solicitud.IdPuntoVenta is { } idPuntoVenta)
@@ -126,9 +129,44 @@ public partial class ServicioDePagos(
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         var pago = await estrategia.ExecuteAsync(async () =>
             await InsertarPagoDeAdministracionAsync(
-                idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, idEmpleado, momento, ct));
+                idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, aplicaciones, idEmpleado, momento, ct));
 
         return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
+    }
+
+    /// <summary>dto-contract-honesty: las aplicaciones del alta se usan o se rechazan. Una lista vacía equivale a ninguna; con
+    /// aplicaciones, el pago tiene que ser de categoría proveedor con un proveedor explícito (<c>400
+    /// aplicaciones_requieren_proveedor</c>), no puede traer además <c>idComprobanteCompra</c> (<c>400
+    /// aplicaciones_con_compra_ligada</c>: esa compra ya recibe la aplicación del pago) y cada entrada cumple las reglas de
+    /// <c>POST /api/pagos/{id}/aplicaciones</c> (de 1 a 20, sin repetidas, importes positivos de hasta dos decimales). A
+    /// diferencia de ese endpoint, el alta admite aplicar de más que el saldo de una compra dentro de la tolerancia de redondeo:
+    /// se aplica hasta el saldo y el resto se absorbe como redondeo del lado del pago (igual que
+    /// <c>PUT /api/pagos/{id}/aplicaciones/{idAplicacion}</c>). La tolerancia es por pago: lo absorbido en todas las compras del
+    /// pedido, sumado, no puede superarla; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>.</summary>
+    private static IReadOnlyList<AplicacionSolicitada> ExigirAplicacionesDelAlta(ComandoDePagoDeAdministracion solicitud)
+    {
+        if (solicitud.Aplicaciones is null || solicitud.Aplicaciones.Count == 0)
+        {
+            return [];
+        }
+
+        if (solicitud.Categoria != CategoriaPago.Proveedor || solicitud.IdProveedor is null)
+        {
+            throw new ErrorDominio(
+                "aplicaciones_requieren_proveedor",
+                "Solo un pago de categoría proveedor, con proveedor, se aplica a compras al darlo de alta.", 400);
+        }
+
+        if (solicitud.IdComprobanteCompra is not null)
+        {
+            throw new ErrorDominio(
+                "aplicaciones_con_compra_ligada",
+                "Un pago ligado a una compra ya se aplica a ella: indicá la compra o las aplicaciones, no las dos.", 400);
+        }
+
+        var pedidas = ExigirAplicacionesSolicitadas(new SolicitudDeAplicarPago(solicitud.Aplicaciones));
+        ExigirImportesDeAplicacionValidos(pedidas);
+        return pedidas;
     }
 
     /// <summary>Paga una compra confirmada en UNA transacción: crea el pago administrativo (categoría
@@ -785,7 +823,8 @@ public partial class ServicioDePagos(
 
         // El pago cuenta para el libro en su fecha; el cierre de su turno, en la del cierre (normalmente la fecha del pago es
         // anterior, y la menor de las dos es la que decide).
-        var fechaQueCuentaParaElLibro = turnoCerrado?.FechaCierre is { } cierre && cierre < pago.Fecha ? cierre : pago.Fecha;
+        var fechaQueCuentaParaElLibro =
+            ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(pago.Fecha, turnoCerrado?.FechaCierre);
         await GuardaDeConciliacion.ExigirNoConciliadoAsync(db, idTenant, pago.IdEmpresa, fechaQueCuentaParaElLibro, ct);
 
         // Los ítems vivos se leen UNA vez, después del lock del pago (single-read-under-lock): la edición los reutiliza
@@ -1215,61 +1254,6 @@ public partial class ServicioDePagos(
         return (await ProyeccionesDePago.ConLineasAsync(db, [fila], ct))[0];
     }
 
-    /// <summary>Historial de gestión (design: API Surface, <c>GET /api/pagos/administracion</c>)
-    /// — filtros amplios (empresa, punto de venta, categoría, origen de fondos, proveedor) y
-    /// proyección con nombres resueltos. <c>desde</c>/<c>hasta</c> viajan como <see
-    /// cref="DateTimeOffset"/> (mismo shape que <see cref="ListarAsync"/>, el filtro sobre
-    /// <c>Fecha</c> es directo) — el picker de fecha de negocio es cosa del formulario de alta,
-    /// no de este filtro de rango.
-    ///
-    /// dangling-fk-read-models: proveedor/área/medio de pago se resuelven con una subquery
-    /// correlacionada equivalente a un LEFT JOIN (nunca un <c>Include</c>/join que dependa de que
-    /// la fila exista) — un catálogo dado de baja lógica nunca hace desaparecer el pago de
-    /// <c>items</c> ni desalinea <c>total</c>; el nombre sale <c>null</c> y el filtro
-    /// <c>idProveedor</c> exige la fila VISIBLE (regla 2) para no matchear un id ya invisible por
-    /// baja lógica.</summary>
-    public async Task<PaginaDePagosDeAdministracion> ListarDeAdministracionAsync(
-        int? idEmpresa = null,
-        int? idPuntoVenta = null,
-        DateTimeOffset? desde = null,
-        DateTimeOffset? hasta = null,
-        CategoriaPago? categoria = null,
-        OrigenFondosPago? origenFondos = null,
-        int? idProveedor = null,
-        int pagina = 1,
-        int tamanio = 25,
-        CancellationToken ct = default)
-    {
-        pagina = Math.Max(pagina, 1);
-        tamanio = Math.Clamp(tamanio, 1, 200);
-
-        var query = db.Pagos.AsQueryable();
-
-        if (idEmpresa is { } e) query = query.Where(g => g.IdEmpresa == e);
-        if (idPuntoVenta is { } pv) query = query.Where(g => g.IdPuntoVenta == pv);
-        if (desde is { } d) query = query.Where(g => g.Fecha >= d);
-        if (hasta is { } h) query = query.Where(g => g.Fecha <= h);
-        if (categoria is { } c) query = query.Where(g => g.Categoria == c);
-        if (origenFondos is { } o) query = query.Where(g => g.OrigenFondos == o);
-        if (idProveedor is { } idp)
-        {
-            // regla 2 (dangling-fk-read-models): matchea solo si el proveedor sigue VISIBLE — un
-            // id de un proveedor ya dado de baja no puede matchear nada.
-            query = query.Where(g => g.IdProveedor == idp && db.Proveedores.Any(p => p.Id == idp));
-        }
-
-        var total = await query.CountAsync(ct);
-
-        var items = await query
-            .OrderByDescending(g => g.Fecha).ThenByDescending(g => g.Id)
-            .Skip((pagina - 1) * tamanio)
-            .Take(tamanio)
-            .Select(ProyeccionDeAdministracion())
-            .ToListAsync(ct);
-
-        return new PaginaDePagosDeAdministracion(await ProyeccionesDePago.ConLineasAsync(db, items, ct), total, pagina, tamanio);
-    }
-
     /// <summary>stage-gasto-a-compra (PR4), judgment follow-up: <c>GET
     /// /api/pagos/administracion/{id}</c> — mismo shape/joins que <see
     /// cref="ListarDeAdministracionAsync"/> (dangling-fk-read-models), pero de una sola fila. Nace
@@ -1284,6 +1268,11 @@ public partial class ServicioDePagos(
 
         return (await ProyeccionesDePago.ConLineasAsync(db, [fila], ct))[0];
     }
+
+    /// <summary>Lo que el pago absorbió como redondeo de su lado (positivo): lo que se pidió aplicar de más que el saldo de las compras
+    /// y entró en la tolerancia.</summary>
+    public async Task<decimal> RedondeoAbsorbidoDelPagoAsync(int idPago, CancellationToken ct = default) =>
+        (await LectorDeDisponiblePorPago.LeerRedondeoAsync(db, [idPago], ct)).GetValueOrDefault(idPago, 0m);
 
     /// <summary>Respuesta del contrato nuevo: el pago ya persistido con sus líneas vivas leídas de los ítems.</summary>
     public async Task<PagoConLineas> ConLineasAsync(PagoRegistrado pago, CancellationToken ct = default)
@@ -1632,7 +1621,8 @@ public partial class ServicioDePagos(
     /// autoría) y por eso sí lleva la fecha real elegida por el admin.</summary>
     private async Task<Pago> InsertarPagoDeAdministracionAsync(
         int idTenant, int idEmpresa, DateTimeOffset fechaDeNegocio, ComandoDePagoDeAdministracion solicitud,
-        PlanDeLineasDePago plan, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        PlanDeLineasDePago plan, IReadOnlyList<AplicacionSolicitada> aplicaciones, int idEmpleado, DateTimeOffset momento,
+        CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -1646,8 +1636,24 @@ public partial class ServicioDePagos(
             idProveedor = compra.IdProveedor;
         }
 
+        // Con aplicaciones las compras se bloquean ANTES de insertar el pago (mismo orden que el alta ligada: compras →
+        // proveedor → tesorería) y se aplican después de persistirlo, en esta misma transacción: un fallo deshace también el pago.
+        Dictionary<int, CompraBloqueada>? comprasAAplicar = null;
+        var idProveedorDeLasCompras = 0;
+        if (aplicaciones.Count > 0)
+        {
+            (comprasAAplicar, idProveedorDeLasCompras) = await BloquearComprasDeLasAplicacionesAsync(aplicaciones, idTenant, ct);
+        }
+
         var pago = await PersistirPagoDeAdministracionAsync(
             idTenant, idEmpresa, fechaDeNegocio, solicitud, plan, idProveedor, compra, idEmpleado, momento, ct);
+
+        if (comprasAAplicar is not null)
+        {
+            await AplicarSobreComprasBloqueadasAsync(
+                idTenant, pago, comprasAAplicar, idProveedorDeLasCompras, aplicaciones, fechaDeNegocio, momento, idEmpleado,
+                absorbeRedondeo: true, ct);
+        }
 
         await transaccion.CommitAsync(ct);
 

@@ -264,7 +264,7 @@ public class ComprasSchemaBackstopTests(WaysApiFixture fixture) : IClassFixture<
         Assert.Equal("ck_comprobantes_compra_confirmada_completa", excepcion.ConstraintName);
     }
 
-    // ---- ck_comprobantes_compra_totales_no_negativos -------------------------------------------
+    // ---- ck_comprobantes_compra_total_no_negativo -------------------------------------------
 
     [Fact]
     public async Task UnaCompraConTotalNegativoViolaLaCheckDeTotalesNoNegativos()
@@ -285,15 +285,15 @@ public class ComprasSchemaBackstopTests(WaysApiFixture fixture) : IClassFixture<
 
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
         Assert.Equal("23514", excepcion.SqlState);
-        Assert.Equal("ck_comprobantes_compra_totales_no_negativos", excepcion.ConstraintName);
+        Assert.Equal("ck_comprobantes_compra_total_no_negativo", excepcion.ConstraintName);
     }
 
     // ---- las tres CHECKs de items_comprobante_compra --------------------------------------------
 
     [Fact]
-    public async Task UnItemConCantidadCeroViolaLaCheckDeCantidadPositiva()
+    public async Task UnItemConCantidadCeroViolaLaCheckDeCantidadNoCero()
     {
-        var p = await SembrarPrerequisitosAsync(nameof(UnItemConCantidadCeroViolaLaCheckDeCantidadPositiva));
+        var p = await SembrarPrerequisitosAsync(nameof(UnItemConCantidadCeroViolaLaCheckDeCantidadNoCero));
 
         await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", p.IdTenant);
         var idComprobante = await InsertarComprobanteAsync(cruda, p, "borrador", null);
@@ -310,7 +310,7 @@ public class ComprasSchemaBackstopTests(WaysApiFixture fixture) : IClassFixture<
 
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
         Assert.Equal("23514", excepcion.SqlState);
-        Assert.Equal("ck_items_comprobante_compra_cantidad_positiva", excepcion.ConstraintName);
+        Assert.Equal("ck_items_comprobante_compra_cantidad_no_cero", excepcion.ConstraintName);
     }
 
     private static async Task InsertarConceptoAsync(
@@ -441,26 +441,67 @@ public class ComprasSchemaBackstopTests(WaysApiFixture fixture) : IClassFixture<
     }
 
     [Fact]
-    public async Task UnItemConTotalNegativoViolaLaCheckDeImportesNoNegativos()
+    public async Task UnItemConDescuentoNegativoViolaLaCheckDeDescuentoNoNegativo()
     {
-        var p = await SembrarPrerequisitosAsync(nameof(UnItemConTotalNegativoViolaLaCheckDeImportesNoNegativos));
+        var p = await SembrarPrerequisitosAsync(nameof(UnItemConDescuentoNegativoViolaLaCheckDeDescuentoNoNegativo));
 
         await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", p.IdTenant);
         var idComprobante = await InsertarComprobanteAsync(cruda, p, "borrador", null);
 
+        var excepcion = await Assert.ThrowsAsync<PostgresException>(
+            () => InsertarItemAsync(cruda, p, idComprobante, cantidad: 1, descuento: -1, total: 11));
+
+        Assert.Equal("23514", excepcion.SqlState);
+        Assert.Equal("ck_items_comprobante_compra_descuento_no_negativo", excepcion.ConstraintName);
+    }
+
+    [Fact]
+    public async Task UnItemConCantidadYTotalNegativosEsValido()
+    {
+        var p = await SembrarPrerequisitosAsync(nameof(UnItemConCantidadYTotalNegativosEsValido));
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", p.IdTenant);
+        var idComprobante = await InsertarComprobanteAsync(cruda, p, "borrador", null);
+
+        Assert.Equal(1, await InsertarItemAsync(cruda, p, idComprobante, cantidad: -2, descuento: 0, total: -20));
+    }
+
+    [Fact]
+    public async Task UnComprobanteConSubtotalEIvaNegativosEsValidoMientrasElTotalNoLoSea()
+    {
+        var p = await SembrarPrerequisitosAsync(nameof(UnComprobanteConSubtotalEIvaNegativosEsValidoMientrasElTotalNoLoSea));
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", p.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText =
+            "INSERT INTO comprobantes_compra (id_tenant, id_proveedor, id_tipo_comprobante, id_punto_venta, " +
+            "id_empleado, subtotal, descuento_total, iva_total, total, estado, created_at, updated_at, discrimina_iva) " +
+            "VALUES ($1, $2, $3, $4, $5, -50, 0, -10.5, 39.5, 'borrador', now(), now(), true)";
+        comando.Parameters.Add(new NpgsqlParameter { Value = p.IdTenant });
+        comando.Parameters.Add(new NpgsqlParameter { Value = p.IdProveedor });
+        comando.Parameters.Add(new NpgsqlParameter { Value = p.IdTipoComprobanteCompra });
+        comando.Parameters.Add(new NpgsqlParameter { Value = p.IdPuntoVenta });
+        comando.Parameters.Add(new NpgsqlParameter { Value = p.IdEmpleado });
+
+        Assert.Equal(1, await comando.ExecuteNonQueryAsync());
+    }
+
+    private static async Task<int> InsertarItemAsync(
+        NpgsqlConnection cruda, Prerequisitos p, int idComprobante, decimal cantidad, decimal descuento, decimal total)
+    {
         await using var comando = cruda.CreateCommand();
         comando.CommandText =
             "INSERT INTO items_comprobante_compra (id_tenant, id_comprobante_compra, orden, id_articulo, " +
             "descripcion, cantidad, costo_unitario, descuento, id_alicuota_iva, porcentaje_iva, total, " +
-            "created_at, updated_at) VALUES ($1, $2, 1, $3, 'item', 1, 10, 0, $4, 21, -10, now(), now())";
+            "created_at, updated_at) VALUES ($1, $2, 1, $3, 'item', $4, 10, $5, $6, 21, $7, now(), now())";
         comando.Parameters.Add(new NpgsqlParameter { Value = p.IdTenant });
         comando.Parameters.Add(new NpgsqlParameter { Value = idComprobante });
         comando.Parameters.Add(new NpgsqlParameter { Value = p.IdArticulo });
+        comando.Parameters.Add(new NpgsqlParameter { Value = cantidad });
+        comando.Parameters.Add(new NpgsqlParameter { Value = descuento });
         comando.Parameters.Add(new NpgsqlParameter { Value = p.IdAlicuotaIva });
-
-        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
-        Assert.Equal("23514", excepcion.SqlState);
-        Assert.Equal("ck_items_comprobante_compra_importes_no_negativos", excepcion.ConstraintName);
+        comando.Parameters.Add(new NpgsqlParameter { Value = total });
+        return await comando.ExecuteNonQueryAsync();
     }
 
     // ---- FKs de comprobantes_compra -------------------------------------------------------------
@@ -798,17 +839,13 @@ public class ComprasSchemaBackstopTests(WaysApiFixture fixture) : IClassFixture<
     [Theory]
     [InlineData(-1, 21)]
     [InlineData(100, -1)]
-    public async Task UnaAlicuotaConImporteNegativoViolaLaCheckDeImportes(int neto, int iva)
+    public async Task UnaAlicuotaConImporteNegativoEsValida(int neto, int iva)
     {
-        var p = await SembrarPrerequisitosAsync($"{nameof(UnaAlicuotaConImporteNegativoViolaLaCheckDeImportes)}{neto}{iva}");
+        var p = await SembrarPrerequisitosAsync($"{nameof(UnaAlicuotaConImporteNegativoEsValida)}{neto}{iva}");
         await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", p.IdTenant);
         var idComprobante = await InsertarComprobanteAsync(cruda, p, "borrador", null);
 
-        var excepcion = await Assert.ThrowsAsync<PostgresException>(
-            () => InsertarAlicuotaAsync(cruda, p.IdTenant, idComprobante, p.IdAlicuotaIva, neto, iva));
-
-        Assert.Equal("23514", excepcion.SqlState);
-        Assert.Equal("ck_alicuotas_comprobante_compra_importes_no_negativos", excepcion.ConstraintName);
+        await InsertarAlicuotaAsync(cruda, p.IdTenant, idComprobante, p.IdAlicuotaIva, neto, iva);
     }
 
     [Fact]

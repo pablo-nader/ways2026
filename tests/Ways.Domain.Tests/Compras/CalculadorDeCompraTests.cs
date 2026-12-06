@@ -49,7 +49,7 @@ public class CalculadorDeCompraTests
     }
 
     [Fact]
-    public void UnaCantidadCeroOMenorEsRechazada()
+    public void UnaCantidadCeroEsRechazada()
     {
         var error = Assert.Throws<ErrorDominio>(() =>
             CalculadorDeCompra.Calcular([Linea(unidades: 0m)], discriminaIva: false, SinMargenes));
@@ -75,10 +75,11 @@ public class CalculadorDeCompraTests
     public void UnDescuentoIgualAlBrutoEsAceptadoYDaTotalCero()
     {
         var resultado = CalculadorDeCompra.Calcular(
-            [Linea(costoUnitario: 100m, descuento: 100m)], discriminaIva: false, SinMargenes);
+            [Linea(orden: 1, costoUnitario: 100m, descuento: 100m), Linea(orden: 2, idArticulo: 2, costoUnitario: 50m)],
+            discriminaIva: false, SinMargenes);
 
         Assert.Equal(0m, resultado.Items[0].Total);
-        Assert.Equal(0m, resultado.Total);
+        Assert.Equal(50m, resultado.Total);
     }
 
     [Fact]
@@ -159,7 +160,8 @@ public class CalculadorDeCompraTests
     public void UnaLineaDeBonificacionConCostoCeroEsAceptadaYDaCostoEfectivoCero()
     {
         var resultado = CalculadorDeCompra.Calcular(
-            [Linea(costoUnitario: 0m)], discriminaIva: false, SinMargenes);
+            [Linea(orden: 1, costoUnitario: 0m), Linea(orden: 2, idArticulo: 2, costoUnitario: 10m)],
+            discriminaIva: false, SinMargenes);
 
         Assert.Equal(0m, resultado.Items[0].Total);
         Assert.Equal(0m, resultado.Items[0].CostoEfectivo);
@@ -418,5 +420,140 @@ public class CalculadorDeCompraTests
         Assert.Equal(0m, resultado.DescuentoTotal);
         Assert.Equal(0m, resultado.IvaTotal);
         Assert.Equal(0m, resultado.Total);
+    }
+
+    // ---- cantidades negativas y total positivo ------------------------------------------------------
+
+    [Fact]
+    public void UnaLineaNegativaDeArticuloRestaDelTotalYConservaSuSigno()
+    {
+        var resultado = CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, idArticulo: 1, unidades: 10m, costoUnitario: 100m), Linea(orden: 2, idArticulo: 2, unidades: -2m, costoUnitario: 50m)],
+            discriminaIva: false, SinMargenes);
+
+        Assert.Equal(-2m, resultado.Items[1].Cantidad);
+        Assert.Equal(-100m, resultado.Items[1].Total);
+        Assert.Equal(900m, resultado.Total);
+    }
+
+    [Fact]
+    public void UnaLineaNegativaDeConceptoEsValida()
+    {
+        var concepto = Linea(orden: 2, idArticulo: null, unidades: -1m, costoUnitario: 30m, actualizaCosto: false);
+
+        var resultado = CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, unidades: 1m, costoUnitario: 100m), concepto], discriminaIva: false, SinMargenes);
+
+        Assert.Equal(-30m, resultado.Items[1].Total);
+        Assert.Equal(70m, resultado.Total);
+    }
+
+    [Fact]
+    public void LaCantidadNegativaPorBultosTambienEsNegativa()
+    {
+        var resultado = CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, unidades: 100m, costoUnitario: 1m), Linea(orden: 2, idArticulo: 2, unidades: 0m, bultos: -2m, unidadesPorBulto: 12m, costoUnitario: 1m)],
+            discriminaIva: false, SinMargenes);
+
+        Assert.Equal(-24m, resultado.Items[1].Cantidad);
+    }
+
+    [Fact]
+    public void UnaLineaNegativaNuncaActualizaElCostoNiSugierePrecioAunqueLoPida()
+    {
+        var margenes = new Dictionary<int, (decimal?, decimal?)> { [2] = (50m, null) };
+
+        var resultado = CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, idArticulo: 1, unidades: 5m, costoUnitario: 100m), Linea(orden: 2, idArticulo: 2, unidades: -1m, costoUnitario: 10m, actualizaCosto: true)],
+            discriminaIva: false, margenes);
+
+        Assert.True(resultado.Items[0].ActualizaCosto);
+        Assert.False(resultado.Items[1].ActualizaCosto);
+        Assert.Null(resultado.Items[1].PrecioSugerido);
+    }
+
+    [Fact]
+    public void UnaLineaNegativaConDescuentoEsRechazada()
+    {
+        var error = Assert.Throws<ErrorDominio>(() => CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, unidades: 5m, costoUnitario: 100m), Linea(orden: 2, idArticulo: 2, unidades: -1m, costoUnitario: 10m, descuento: 1m)],
+            discriminaIva: false, SinMargenes));
+
+        Assert.Equal("descuento_de_item_invalido", error.Codigo);
+    }
+
+    [Fact]
+    public void UnTotalNegativoEsRechazadoYSugiereUnaNotaDeCredito()
+    {
+        var error = Assert.Throws<ErrorDominio>(() => CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, unidades: 1m, costoUnitario: 10m), Linea(orden: 2, idArticulo: 2, unidades: -3m, costoUnitario: 10m)],
+            discriminaIva: false, SinMargenes));
+
+        Assert.Equal("total_de_compra_no_positivo", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+        Assert.Contains("nota de crédito", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnTotalEnCeroConLineasEsRechazado()
+    {
+        var error = Assert.Throws<ErrorDominio>(() => CalculadorDeCompra.Calcular(
+            [Linea(orden: 1, unidades: 2m, costoUnitario: 10m), Linea(orden: 2, idArticulo: 2, unidades: -2m, costoUnitario: 10m)],
+            discriminaIva: false, SinMargenes));
+
+        Assert.Equal("total_de_compra_no_positivo", error.Codigo);
+    }
+
+    [Fact]
+    public void UnaAlicuotaConMasLineasNegativasQuePositivasTieneNetoEIvaNegativosYElTotalSigueSiendoPositivo()
+    {
+        // 21%: 100 - 200 = -100 neto, -21 de IVA. 0%: 500. Total = 500 - 100 - 21 = 379.
+        var resultado = CalculadorDeCompra.Calcular(
+            [
+                Linea(orden: 1, idArticulo: 1, unidades: 1m, costoUnitario: 100m, idAlicuotaIva: 1, porcentajeIva: 21m),
+                Linea(orden: 2, idArticulo: 2, unidades: -2m, costoUnitario: 100m, idAlicuotaIva: 1, porcentajeIva: 21m),
+                Linea(orden: 3, idArticulo: 3, unidades: 1m, costoUnitario: 500m, idAlicuotaIva: 2, porcentajeIva: 0m)
+            ],
+            discriminaIva: true, SinMargenes);
+
+        var gravada = resultado.Alicuotas.Single(a => a.IdAlicuotaIva == 1);
+        Assert.Equal(-100m, gravada.Neto);
+        Assert.Equal(-21m, gravada.Iva);
+        Assert.Equal(-21m, resultado.IvaTotal);
+        Assert.Equal(379m, resultado.Total);
+    }
+
+    [Fact]
+    public void ElIvaImpresoDeUnaAlicuotaNegativaTieneQueSerNegativo()
+    {
+        var lineas = new[]
+        {
+            Linea(orden: 1, idArticulo: 1, unidades: -1m, costoUnitario: 100m, idAlicuotaIva: 1, porcentajeIva: 21m),
+            Linea(orden: 2, idArticulo: 2, unidades: 1m, costoUnitario: 500m, idAlicuotaIva: 2, porcentajeIva: 0m)
+        };
+
+        var resultado = CalculadorDeCompra.Calcular(
+            lineas, discriminaIva: true, SinMargenes, new Dictionary<int, decimal> { [1] = -21m });
+        Assert.Equal(-21m, resultado.Alicuotas.Single(a => a.IdAlicuotaIva == 1).Iva);
+
+        var error = Assert.Throws<ErrorDominio>(() => CalculadorDeCompra.Calcular(
+            lineas, discriminaIva: true, SinMargenes, new Dictionary<int, decimal> { [1] = 21m }));
+        Assert.Equal("iva_impreso_fuera_de_tolerancia", error.Codigo);
+    }
+
+    [Fact]
+    public void ConPreciosConIvaIncluidoUnaAlicuotaNegativaNoDaUnNetoRechazado()
+    {
+        var resultado = CalculadorDeCompra.Calcular(
+            [
+                Linea(orden: 1, idArticulo: 1, unidades: -1m, costoUnitario: 121m, idAlicuotaIva: 1, porcentajeIva: 21m),
+                Linea(orden: 2, idArticulo: 2, unidades: 1m, costoUnitario: 500m, idAlicuotaIva: 2, porcentajeIva: 0m)
+            ],
+            discriminaIva: true, SinMargenes, preciosIncluyenIva: true);
+
+        var gravada = resultado.Alicuotas.Single(a => a.IdAlicuotaIva == 1);
+        Assert.Equal(-21m, gravada.Iva);
+        Assert.Equal(-100m, gravada.Neto);
+        Assert.Equal(379m, resultado.Total);
     }
 }

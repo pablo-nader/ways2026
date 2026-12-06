@@ -1,0 +1,84 @@
+# Rediseño de Pagos (`/pagos`, Admin)
+
+Prototipo (fuente de verdad de look y copy): artifact KeL12ooJwKQkDAoAeoaHWY, `project/Pagos.dc.html`.
+
+## Objetivo
+Grilla de Pagos al estilo de Compras (ordenable en todas las columnas, totales de todas las páginas, filtros por columna),
+acciones con íconos, alta/edición con aplicación a compras atómica, y modal "Ver compras" con edición de importes aplicados.
+
+## Reglas
+- Copy (dueño): los tooltips NO dicen "(pestaña nueva)" (p. ej. "Ver compra"); el link igual abre en pestaña nueva y el aria-label puede conservar "en una pestaña nueva".
+- "Sin aplicar" reemplaza "Disponible" en la copia. Tolerancia `tolerancia_redondeo_pago_proveedor` (500).
+- Pagos de personal bloqueados ("Se corrige desde Personal"); período conciliado bloquea editar/quitar/aplicar.
+- Caso del dueño: pago 10.000 aplicado a compra 9.999,95 deja 0,05 sin aplicar; cubrir ambos sentidos en tests.
+- "Reasignar" de personal: dentro de Ver (modal "Detalle del pago" de un pago de personal) — confirmado e implementado en S3.
+
+## Slices (stacked-to-main, judgment-day por slice)
+- [x] S1 backend: listado de administración con orden por toda columna, totales (importe, sin aplicar) de todas las páginas, filtros por columna (destinatario proveedor/empleado, medio, concepto, categoría, origen, PV), resumen de aplicaciones por fila.
+- [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
+- [x] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
+- [ ] S4 web: modal de alta/edición con compras pendientes.
+- [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
+
+## Evidencia
+(se completa por slice)
+
+### S1 (backend del listado)
+- Ruta: delegada (un escritor). Sin migración ni tabla nueva.
+- Contrato nuevo de `GET /api/pagos/administracion`: query `idPersonal`, `idMedioPago`, `concepto` (contiene, sin distinguir mayúsculas),
+  `orden` (fecha, destinatario, categoria, concepto, medio, origen, puntoVenta, importe, sinAplicar) y `direccion`; 400 `orden_invalido` /
+  `direccion_invalida` / `direccion_sin_orden`. Los parámetros anteriores se conservan. Respuesta: `totalImporte` y `totalSinAplicar`
+  (todo el conjunto filtrado); por fila `idPersonal`, `nombrePersonal`, `cantidadDeCompras`, `numeroDeCompraAplicada`, `conciliado`.
+  "Sin aplicar" es el `disponible` de siempre (solo pagos de proveedor; el resto es null y va al final al ordenar).
+- Desempate por id ascendente con `orden`; sin `orden`, fecha e id descendentes. Vacíos al final en las dos direcciones.
+- Evidencia: commit 40f2b6ac. Ways.Application.Tests 1738 correctas (incluye los guard
+  tests estructurales); integración 6 correctas en `PagosDeAdministracionListadoTests` (orden de las 9 columnas x 2 direcciones con
+  páginas de 2, totales, filtros, resumen) y 95 correctas en las clases de pagos preexistentes (administración, aplicaciones, personal, edición).
+
+### S2 (alta con aplicaciones y cambio de importe)
+- Ruta: inline (un escritor, sin migración ni tabla nueva). Hallazgo que condiciona el diseño: un trigger diferido de la base
+  (`tg_aplicaciones_pago_no_excede_compra`) impide que las aplicaciones vivas de una compra superen su total, así que "aplicar de
+  más dentro de la tolerancia" no se puede guardar como importe: se aplica hasta el lugar de la compra y el resto se absorbe como
+  redondeo del lado del pago (el mecanismo de `cerrarEnCero`, sin inventar otro).
+- `POST /api/pagos/administracion` acepta `aplicaciones: [{idComprobanteCompra, importe}]` (0 a 20; vacío = ninguno). Solo categoría proveedor
+  con `idProveedor` explícito (400 `aplicaciones_requieren_proveedor`) y sin `idComprobanteCompra` (400 `aplicaciones_con_compra_ligada`).
+  Misma transacción: compras `FOR UPDATE` en id ascendente, alta del pago, aplicación con las reglas de `POST /api/pagos/{id}/aplicaciones`
+  (helper compartido `AplicarSobreComprasBloqueadasAsync`); cualquier error deshace también el pago. Respuesta 201 de siempre
+  (`PagoConLineas`) más `aplicaciones` y `disponible` (sin aplicar).
+- `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}` (GestionDeCatalogo) `{importe}` = importe nuevo; responde `ResultadoDeActualizarAplicacion`
+  `{pago, idAplicacion, idComprobanteCompra, importe, redondeoAbsorbido, saldoPendienteDeLaCompra}`. 404 antes que 400
+  `aplicacion_importe_invalido`; 409 `periodo_conciliado`, `aplicacion_excede_disponible`, `aplicacion_excede_saldo` (exceso > tolerancia).
+  Bajar revierte los redondeos vigentes del pago y de la compra, como desaplicar. Mismo importe: sin escrituras ni auditoría.
+- "Cerrar en cero" no cambia: `ajuste-de-redondeo` del pago cierra el sin aplicar (caso del dueño, 0,05); lo pedido de más se absorbe en el propio PUT.
+- Evidencia: Ways.Application.Tests 1761 y Ways.Domain.Tests 2722 correctas (incluye guards estructurales; el sitio nuevo está en la lista
+  de `EscriturasSinReintentoEstructuralesTests`); integración 246 correctas (22 nuevas en `PagosAplicacionesRedisenoTests` más las clases de
+  aplicaciones, redondeo, administración, personal, conciliación y `SuperficieDeAutorizacion`). Mutaciones probadas: sin el lock del pago el
+  test de concurrencia se pone rojo (el backstop de la base responde `aplicacion_excede_pago`), sin la guarda de conciliación y con la
+  tolerancia anulada fallan los tests de periodo conciliado y de límite exacto de 500 (revertidas).
+- Regla del dueño (tolerancia por PAGO, no por compra): en el alta, lo absorbido sumado en todas las compras del pedido no puede superar la
+  tolerancia (exacto 500 entra, +0,01 da 409 `aplicacion_excede_saldo`); en el PUT cuenta el redondeo que el pago ya absorbió más el exceso
+  nuevo. `POST /{id}/aplicaciones` sigue estricto. Tests nuevos: 2 en `PagosAplicacionesRedisenoTests` (31 en la clase); mutación (tolerancia
+  por compra) los pone en rojo. Integración de pagos 114 correctas, Ways.Application.Tests 1761.
+
+### S3 (web: grilla y acciones)
+- Ruta: delegada (un escritor). Sin migración ni tabla nueva; nada bajo src/Ways.Api ni src/Ways.Application.
+- Grilla (`paginas/pagos/GrillaDePagos.tsx`, presentacional) sobre `useGrillaDeServidor` como Retiros/Ventas: las nueve columnas de datos ordenan en el servidor
+  (`EncabezadoOrdenable`, `aria-sort`; cambiar el orden vuelve a la página 1), fila de filtros por columna (fechas, destinatario con grupos Proveedores/Personal
+  -> `idProveedor`/`idPersonal`, categoría, concepto con demora, medio, origen, PV, Limpiar), pie "Totales" con `totalImporte`/`totalSinAplicar` de la respuesta.
+  Empresa pasó a un selector de la cabecera junto a "Nuevo pago" (cambiarla limpia el PV elegido; Limpiar la conserva). "Sin aplicar" reemplaza a "Disponible".
+- Acciones con ícono (`BotonIcono` ganó `aplicar` y `compras`): Editar o Ver (pago conciliado o de personal; motivos "Período conciliado" / "Se corrige desde Personal"),
+  Aplicar a compras (solo proveedor con sin aplicar > 0 y sin bloqueo), Ver compras (modal de solo lectura `ModalDeComprasDelPago`), Eliminar (alertdialog con los
+  efectos y "No se puede deshacer.", Cancelar con el foco; `ConfirmacionDeBaja` ganó la prop opcional `cuerpo`). Los tooltips no dicen "(pestaña nueva)"; el aria-label del
+  enlace a la compra sí. La lógica pura vive en `utilidadesGrillaDePagos.ts`.
+- Reasignar: en `ModalDeDetalleDePago` (Ver de un pago de personal); reusa `ModalDeReasignacionDePago`. Se quitaron la columna "Compra" y los botones "Vincular a compra" /
+  "Crear compra" de la fila: "Aplicar a compras" abre por ahora el picker de vínculo existente (lo reemplaza S4); "Crear compra desde un pago" queda sin entrada en la grilla.
+- Contraste: las insignias usan las clases `.badge text-bg-*` que ya mapean a tokens `--ws-*`; razones calculadas (claro / oscuro): Proveedor 5,03 / 7,50, Sueldos 4,90 / 7,04,
+  Servicios 5,53 / 7,43, Impuestos 5,51 / 7,74, Otros 5,71 / 7,20, "Sin aplicar" (--ws-info) sobre superficie 6,82 / 8,32. Sin revisión visual en navegador (sin backend local).
+- Evidencia: tsc -b limpio, oxlint sin avisos nuevos, `npm run build` correcto; vitest completo 351 archivos / 11084 correctas; el único fallo de esa corrida
+  (`Tenants.test.tsx` "aprovisionar de nuevo…", timeout de 5 s) pasa solo (50 correctas): lo dispara la carga de la corrida completa, no este cambio. Pagos.test.tsx 113 tests,
+  GrillaDePagos.test.tsx 38, utilidadesGrillaDePagos.test.ts y pagosDeAdministracion.test.ts con los casos nuevos (cada columna x orden, totales, filtros, acciones y motivos, eliminar).
+
+## Límites conocidos
+- PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
+- Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
+- `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.

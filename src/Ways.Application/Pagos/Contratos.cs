@@ -85,7 +85,12 @@ public sealed record PaginaDePagos(IReadOnlyList<PagoListado> Items, int Total, 
 /// sigue abierto (la edición de un pago de caja de un turno cerrado recalcula su arqueo).
 /// <see cref="IdMovimientoPersonal"/> no nulo: el pago nació de un pago de personal y su edición, su baja y su
 /// vinculación a una compra responden 409 <c>gasto_de_pago_de_personal</c>.
-/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.</summary>
+/// <see cref="Lineas"/> trae el reparto por medio; <see cref="IdMedioPago"/> es el de la primera línea.
+/// <see cref="Disponible"/> es lo que la pantalla rotula «Sin aplicar». <see cref="IdPersonal"/>/<see cref="NombrePersonal"/>: el
+/// empleado de un pago nacido de personal. <see cref="CantidadDeCompras"/> cuenta las compras distintas con una aplicación viva;
+/// <see cref="NumeroDeCompraAplicada"/> es el número externo de esa compra solo cuando es una única y lo tiene.
+/// <see cref="Conciliado"/>: la marca vigente de la empresa cubre la fecha con la que el pago cuenta para el libro, la misma
+/// regla que decide la edición, la baja y la desaplicación.</summary>
 public sealed record PagoDeAdministracionListado(
     int Id,
     DateTimeOffset Fecha,
@@ -110,7 +115,12 @@ public sealed record PagoDeAdministracionListado(
     IReadOnlyList<LineaDePagoListada> Lineas,
     decimal Aplicado = 0m,
     decimal? Disponible = null,
-    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null);
+    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
+    int? IdPersonal = null,
+    string? NombrePersonal = null,
+    int CantidadDeCompras = 0,
+    string? NumeroDeCompraAplicada = null,
+    bool Conciliado = false);
 
 /// <summary>Una aplicación viva de un pago a una compra, tal como la ve el historial de administración. El número es el
 /// externo de la compra (<c>null</c> si no lo tiene).</summary>
@@ -120,7 +130,37 @@ public sealed record AplicacionDePagoListada(
 /// <summary>Página de resultados de <c>GET /api/pagos/administracion</c> — mismo shape que
 /// <see cref="PaginaDePagos"/>.</summary>
 public sealed record PaginaDePagosDeAdministracion(
-    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio);
+    IReadOnlyList<PagoDeAdministracionListado> Items, int Total, int Pagina, int Tamanio,
+    decimal TotalImporte = 0m, decimal TotalSinAplicar = 0m);
+
+/// <summary>Filtros de <c>GET /api/pagos/administracion</c>. <see cref="Concepto"/> es "contiene", sin distinguir mayúsculas.
+/// <see cref="IdPersonal"/> matchea el pago nacido de un movimiento de ese empleado; <see cref="IdMedioPago"/>, el pago con una
+/// línea viva de ese medio.</summary>
+public sealed record FiltrosDePagosDeAdministracion(
+    int? IdEmpresa = null,
+    int? IdPuntoVenta = null,
+    DateTimeOffset? Desde = null,
+    DateTimeOffset? Hasta = null,
+    CategoriaPago? Categoria = null,
+    OrigenFondosPago? OrigenFondos = null,
+    int? IdProveedor = null,
+    int? IdPersonal = null,
+    int? IdMedioPago = null,
+    string? Concepto = null);
+
+/// <summary>Columnas por las que <c>GET /api/pagos/administracion</c> acepta <c>orden</c>.</summary>
+public enum ColumnaDeOrdenDePagos
+{
+    Fecha,
+    Destinatario,
+    Categoria,
+    Concepto,
+    Medio,
+    Origen,
+    PuntoVenta,
+    Importe,
+    SinAplicar,
+}
 
 // ---- Vinculación posterior a una compra (stage-gasto-a-compra, PR4) ------------------------
 //
@@ -187,7 +227,8 @@ public sealed record ComandoDePagoDeAdministracion(
     string? Detalle,
     IReadOnlyList<LineaDePago> Lineas,
     string? NumeroFactura,
-    int? IdComprobanteCompra = null);
+    int? IdComprobanteCompra = null,
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null);
 
 /// <summary>Edición con líneas por medio: reemplaza el conjunto de líneas del pago.</summary>
 public sealed record ComandoDeEdicionDePago(
@@ -235,7 +276,12 @@ public sealed record SolicitudDePagoConLineas(
 
 /// <summary>Cuerpo de <c>POST /api/pagos/administracion</c>. <see cref="Fecha"/> es la fecha de NEGOCIO elegida por el admin
 /// (puede ser retroactiva, nunca futura); <see cref="IdPuntoVenta"/> es opcional y solo da trazabilidad, nunca resuelve un turno.
-/// El importe es la suma de las <see cref="Lineas"/>.</summary>
+/// El importe es la suma de las <see cref="Lineas"/>. <see cref="Aplicaciones"/> (0 a 20 compras con su importe) se aplican en la
+/// MISMA transacción que el alta: solo valen con categoría proveedor y un <see cref="IdProveedor"/> explícito (<c>400
+/// aplicaciones_requieren_proveedor</c>) y no se combinan con <see cref="IdComprobanteCompra"/> (<c>400
+/// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las reglas de
+/// <c>POST /api/pagos/{id}/aplicaciones</c>, salvo que lo que excede el saldo de una compra se absorbe como redondeo si
+/// entra en la tolerancia (es por pago: lo absorbido en todas las compras juntas no puede superarla), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,
     int IdEmpresa,
@@ -247,11 +293,12 @@ public sealed record SolicitudDePagoDeAdministracionConLineas(
     string? Detalle,
     string? NumeroFactura,
     IReadOnlyList<LineaDePago> Lineas,
-    int? IdComprobanteCompra = null)
+    int? IdComprobanteCompra = null,
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null)
 {
     public ComandoDePagoDeAdministracion AComando() => new(
         Fecha, IdEmpresa, IdPuntoVenta, Categoria, IdProveedor, IdArea, Concepto, Detalle, Lineas, NumeroFactura,
-        IdComprobanteCompra);
+        IdComprobanteCompra, Aplicaciones);
 }
 
 /// <summary>Cuerpo de <c>PUT /api/pagos/{id}</c> y <c>PUT /api/pagos/administracion/{id}</c>: reemplaza el conjunto de líneas
@@ -302,7 +349,11 @@ public sealed record SolicitudDePagoDeCompraConLineas(
 }
 
 /// <summary>Pago recién persistido del contrato nuevo: sin el medio ni el nombre de la cabecera, el reparto vive en
-/// <see cref="Lineas"/>.</summary>
+/// <see cref="Lineas"/>. <see cref="Aplicaciones"/> y <see cref="Disponible"/> («sin aplicar») solo los completa el alta de
+/// administración (<c>POST /api/pagos/administracion</c>): las aplicaciones vivas con las que quedó el pago y lo que le sobra;
+/// <c>disponible</c> es <c>null</c> en un pago que no es de proveedor. <see cref="RedondeoAbsorbido"/> es lo que se pidió aplicar
+/// de más que el saldo de las compras y entró en la tolerancia: no se aplica sino que se absorbe como redondeo del pago (0 si no hubo
+/// exceso). En el resto de las rutas son <c>null</c>.</summary>
 public sealed record PagoConLineas(
     int Id,
     int? IdTurnoCaja,
@@ -318,7 +369,10 @@ public sealed record PagoConLineas(
     int IdEmpleado,
     int? IdComprobanteCompra,
     OrigenFondosPago OrigenFondos,
-    IReadOnlyList<LineaDePagoListada> Lineas)
+    IReadOnlyList<LineaDePagoListada> Lineas,
+    IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
+    decimal? Disponible = null,
+    decimal? RedondeoAbsorbido = null)
 {
     public static PagoConLineas Desde(PagoRegistrado p, IReadOnlyList<LineaDePagoListada> lineas) => new(
         p.Id, p.IdTurnoCaja, p.IdPuntoVenta, p.Fecha, p.Categoria, p.IdProveedor, p.IdArea, p.Concepto, p.Detalle,
@@ -352,3 +406,27 @@ public sealed record ResultadoDePagoDeCompraConAplicaciones(
     decimal? DisponibleDelPago,
     decimal? Redondeo = null,
     IReadOnlyList<AplicacionDeNotaDeCreditoALaCompra>? NotasDeCredito = null);
+
+/// <summary>Un pago aplicado a una compra, como lo muestra <c>GET /api/compras/{id}/pagos</c>. <c>idAplicacion</c> + <c>idPago</c>
+/// alcanzan para desaplicar (<c>DELETE /api/pagos/{idPago}/aplicaciones/{idAplicacion}</c>). <c>origen</c> es «Tesorería»,
+/// «Caja del turno» o «Pago a cuenta» (aplicación hecha después sobre un crédito del proveedor); <c>conciliado</c> es que la
+/// tesorería ya está conciliada hasta la fecha con la que el pago cuenta para el libro, y entonces no se desaplica. <c>saldoTrasQuitarlo</c> es el saldo pendiente de la compra una vez desaplicado este pago (la compra
+/// pierde también el redondeo que se le perdonó).</summary>
+public sealed record PagoAplicadoALaCompra(
+    int IdAplicacion,
+    int IdPago,
+    DateTimeOffset Fecha,
+    string Concepto,
+    IReadOnlyList<string> Medios,
+    string Origen,
+    decimal ImporteAplicado,
+    bool Conciliado,
+    decimal SaldoTrasQuitarlo);
+
+/// <summary>Respuesta de <c>GET /api/compras/{id}/pagos</c>: los pagos aplicados vivos y el estado de pago de la compra
+/// (mismo <c>pagado</c> y saldo que el listado: aplicaciones más redondeo perdonado, saldo con piso en 0).</summary>
+public sealed record PagosAplicadosALaCompra(
+    decimal Total,
+    decimal Pagado,
+    decimal SaldoPendiente,
+    IReadOnlyList<PagoAplicadoALaCompra> Pagos);

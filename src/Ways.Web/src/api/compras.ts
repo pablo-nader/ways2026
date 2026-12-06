@@ -30,6 +30,7 @@ import type {
   PaginaDeCompras,
   PagoAplicable,
   PagosAplicables,
+  PagosAplicadosALaCompra,
   ResultadoDeRedondeoDeCompra,
   PercepcionSolicitada,
   ResultadoAnulacion,
@@ -114,16 +115,22 @@ export function filtrosDeComprasVacios(): FiltrosDeCompras {
   }
 }
 
-/** Claves de `orden` que acepta `GET /api/compras`: una por cada columna de datos de la grilla salvo "Estado de pago"
- * y "Fecha del comprobante", que el servidor no ordena. */
+/** Claves de `orden` que acepta `GET /api/compras`: una por cada columna de datos de la grilla (la de acciones no ordena)
+ * más `fechaRecepcion`, que el servidor sigue aceptando aunque la grilla ya no la muestre. */
 export const COLUMNAS_ORDENABLES_DE_COMPRAS = [
   'numero',
   'proveedor',
   'tipo',
   'estado',
+  'estadoPago',
+  'fechaComprobante',
   'fechaRecepcion',
   'total',
+  'pendiente',
 ] as const
+
+/** Es el orden de siempre del servidor (la fecha del comprobante, la más nueva primero), pedido de forma explícita. */
+export const ORDEN_POR_DEFECTO_DE_COMPRAS = { columna: 'fechaComprobante', direccion: 'descendente' } as const
 
 export type ColumnaOrdenableDeCompras = (typeof COLUMNAS_ORDENABLES_DE_COMPRAS)[number]
 
@@ -131,6 +138,19 @@ export type OrdenDeCompras = OrdenDeServidor<ColumnaOrdenableDeCompras>
 
 export function esColumnaOrdenableDeCompras(columna: string): columna is ColumnaOrdenableDeCompras {
   return (COLUMNAS_ORDENABLES_DE_COMPRAS as readonly string[]).includes(columna)
+}
+
+/**
+ * Clic en un encabezado: ascendente → descendente → orden por defecto. La grilla siempre tiene un orden visible, así que
+ * "volver" no es quedarse sin orden sino volver a Fecha descendente; en la propia columna Fecha, que ya parte de ahí, el
+ * clic alterna entre las dos direcciones.
+ */
+export function siguienteOrdenDeCompras(actual: OrdenDeCompras, columna: ColumnaOrdenableDeCompras): OrdenDeCompras {
+  if (actual === null || actual.columna !== columna) return { columna, direccion: 'ascendente' }
+  if (actual.direccion === 'ascendente') return { columna, direccion: 'descendente' }
+  if (columna === ORDEN_POR_DEFECTO_DE_COMPRAS.columna) return { columna, direccion: 'ascendente' }
+
+  return ORDEN_POR_DEFECTO_DE_COMPRAS
 }
 
 /** Arma el query string de `GET /api/compras` — `desde`/`hasta` filtran por `fecha_recepcion`
@@ -191,6 +211,11 @@ export const clienteDeCompras = {
     api.post<ResultadoAplicarPrecio[]>(`/compras/${id}/precios`, solicitud),
   /** `GET /api/compras/{id}/pagos-aplicables` — pagos con disponible que se pueden aplicar a la compra. */
   obtenerPagosAplicables: (id: number) => api.get<PagosAplicables>(`/compras/${id}/pagos-aplicables`),
+  /** `GET /api/compras/{id}/pagos` — `GestionDeCatalogo`: los pagos aplicados vivos de la compra, con su total, pagado y saldo. */
+  obtenerPagosAplicados: (id: number) => api.get<PagosAplicadosALaCompra>(`/compras/${id}/pagos`),
+  /** `DELETE /api/pagos/{idPago}/aplicaciones/{idAplicacion}` — `GestionDeCatalogo`: quita el pago de la compra. El pago no se
+   * borra, su importe queda a cuenta del proveedor (409 `periodo_conciliado` si el pago ya está conciliado). */
+  quitarPago: (idPago: number, idAplicacion: number) => api.delete<void>(`/pagos/${idPago}/aplicaciones/${idAplicacion}`),
   /** `POST /api/compras/{id}/ajuste-de-redondeo` — `GestionDeCatalogo`: perdona el saldo de una compra confirmada si no supera
    * la tolerancia de redondeo (409 `redondeo_excede_tolerancia` / `compra_sin_saldo_pendiente`). */
   ajustarRedondeo: (id: number) => api.post<ResultadoDeRedondeoDeCompra>(`/compras/${id}/ajuste-de-redondeo`),
@@ -733,15 +758,23 @@ export function sePuedeAjustarElRedondeo(
   return compra.estado === 'Confirmada' && compra.saldoPendiente > 0 && tolerancia !== null && compra.saldoPendiente <= tolerancia
 }
 
+export const MENSAJE_APLICADO_CUBRE_EL_SALDO = 'Con lo aplicado ya se cubre el saldo: quitá los medios o bajá lo aplicado.'
+
+/** El servidor no admite dinero nuevo cuando lo aplicado de pagos ya realizados llega o pasa el saldo. */
+export function aplicadoCubreElSaldo(saldoPendiente: number, totalAplicado: number): boolean {
+  return totalAplicado > 0 && redondearImporte(totalAplicado - saldoPendiente) >= 0
+}
+
 /** Valida el formulario con lo mismo que el servidor rechaza antes de escribir y, si pasa, arma la
  * `SolicitudDePagoDeCompra`: feedback instantáneo, nunca autoritativo. Las líneas pueden sumar más que el saldo (el
  * excedente queda a favor). Si hay pagos a aplicar, solo se descartan las líneas vacías (sin medio y sin importe): un
  * importe tipeado sin medio es un error, nunca se pierde en silencio. Sin líneas el pedido solo aplica pagos y no lleva
- * concepto (es del pago nuevo). Lo aplicado no puede superar el saldo. Un concepto en blanco viaja como `null`. */
+ * concepto (es del pago nuevo). Lo aplicado no puede superar el saldo, salvo hasta la `tolerancia` de redondeo si se cierra en cero. Un concepto en blanco viaja como `null`. */
 export function prepararPagoDeCompra(
   formulario: PagoDeCompraFormulario,
   saldoPendiente: number,
   hoy: string,
+  tolerancia: number | null = null,
 ): { solicitud: SolicitudDePagoDeCompra } | { error: string } {
   const aplicaciones = formulario.aplicaciones ?? []
   const notasDeCredito = formulario.notasDeCredito ?? []
@@ -760,11 +793,28 @@ export function prepararPagoDeCompra(
   }
   if (aplicaciones.some((a) => !(a.importe > 0))) return { error: 'El importe de cada pago a aplicar tiene que ser mayor a 0.' }
   if (notasDeCredito.some((n) => !(n.importe > 0))) return { error: 'El importe de cada nota de crédito a aplicar tiene que ser mayor a 0.' }
-  const totalAplicado = redondearImporte(
-    aplicaciones.reduce((suma, a) => suma + a.importe, 0) + notasDeCredito.reduce((suma, n) => suma + n.importe, 0),
-  )
-  if (totalAplicado > saldoPendiente) {
-    return { error: 'Lo aplicado de pagos a cuenta y notas de crédito no puede superar el saldo pendiente de la compra.' }
+  const totalNotas = redondearImporte(notasDeCredito.reduce((suma, n) => suma + n.importe, 0))
+  if (totalNotas > saldoPendiente) return { error: 'Lo aplicado de notas de crédito no puede superar el saldo pendiente de la compra.' }
+  const totalAplicado = redondearImporte(aplicaciones.reduce((suma, a) => suma + a.importe, 0) + totalNotas)
+  if (hayDineroNuevo && aplicadoCubreElSaldo(saldoPendiente, totalAplicado)) return { error: MENSAJE_APLICADO_CUBRE_EL_SALDO }
+  const excede = redondearImporte(totalAplicado - saldoPendiente)
+  if (excede > 0) {
+    if (tolerancia === null) {
+      return {
+        error:
+          notasDeCredito.length > 0
+            ? 'Lo aplicado de pagos a cuenta y notas de crédito no puede superar el saldo pendiente de la compra.'
+            : 'Lo aplicado de pagos a cuenta no puede superar el saldo pendiente de la compra.',
+      }
+    }
+    if (excede > tolerancia) {
+      return {
+        error: `Lo aplicado de pagos ya realizados supera el saldo pendiente en más de ${formatearImporte(tolerancia, { simbolo: true })} de tolerancia.`,
+      }
+    }
+    if (!formulario.cerrarEnCero) {
+      return { error: 'Lo aplicado supera el saldo pendiente: tildá "Cerrar en cero" o bajá el importe a aplicar.' }
+    }
   }
   if (!formulario.fecha) return { error: 'Elegí la fecha del pago.' }
   if (formulario.fecha > hoy) return { error: 'La fecha del pago no puede ser futura.' }
@@ -782,12 +832,12 @@ export function prepararPagoDeCompra(
   }
 }
 
-/** Chip de la columna "Estado de pago" de la lista de compras: la API manda `Pagada`/`Pendiente`, la pantalla dice
- * `Pagado`/`Pendiente`. `null` (compra no confirmada) no tiene chip. */
+/** Chip de la columna "Estado de pago" de la lista de compras: la API manda `Pagada`/`Pendiente` y la pantalla dice lo
+ * mismo. `null` (compra no confirmada) no tiene chip. */
 export function etiquetaDeEstadoPagoDeLista(estado: CompraListada['estadoPago']): string | null {
   switch (estado) {
     case 'Pagada':
-      return 'Pagado'
+      return 'Pagada'
     case 'Pendiente':
       return 'Pendiente'
     default:

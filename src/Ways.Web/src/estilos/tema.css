@@ -430,6 +430,17 @@ summary:focus-visible,
   flex: none;
 }
 
+/* Acción de fila no disponible: sigue enfocable y explica el motivo en su tooltip, por eso no usa `disabled`. */
+.btn-icono[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-icono[aria-disabled='true']:hover,
+.btn-icono[aria-disabled='true']:active {
+  background-color: transparent;
+}
+
 @keyframes girar-icono {
   to {
     transform: rotate(360deg);

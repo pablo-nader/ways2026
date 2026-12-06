@@ -15,6 +15,12 @@ namespace Ways.Application.Compras;
 /// rechaza con 400, nunca se descarta en silencio). <see cref="ActualizaCosto"/> nulo significa
 /// "el default de la línea": <c>true</c> para un artículo, <c>false</c> para un concepto.
 ///
+/// La cantidad de la línea (unidades + bultos × unidades por bulto) puede ser negativa, nunca cero: en un artículo saca
+/// stock y en un concepto resta del total. Una línea negativa no admite descuento ni impuesto interno (400), nunca
+/// actualiza el costo del artículo ni sugiere precio: <see cref="ActualizaCosto"/> verdadero (o el default) se guarda y se
+/// devuelve en <c>false</c>. El total del comprobante con líneas tiene que ser mayor a cero
+/// (400 <c>total_de_compra_no_positivo</c>): para un total negativo se carga una nota de crédito.
+///
 /// <see cref="CodigoProveedor"/> es el código que el proveedor imprimió para la línea: se recorta,
 /// vacío equivale a ninguno y más de 50 caracteres es 400. Se guarda en toda línea que lo trae; al
 /// confirmar, una línea con artículo lo asocia a ese artículo y al proveedor de la compra si el
@@ -178,7 +184,11 @@ public sealed record CompraDetalle(
 /// (la parcial cuenta como pendiente) y <c>null</c> si la compra no está confirmada; <see cref="NombreProveedor"/>
 /// es el nombre de fantasía o, si no hay, la razón social. <see cref="SaldoPendiente"/>
 /// es lo que falta pagar de la compra (cero si no está confirmada): el selector de "vincular pago
-/// a compra" lo muestra para no ofrecer una compra ya saldada como si debiera algo.</summary>
+/// a compra" lo muestra para no ofrecer una compra ya saldada como si debiera algo. <see cref="CantidadDePagos"/> e
+/// <see cref="ImportePagado"/> cuentan las aplicaciones vivas de pagos a la compra (las que lista
+/// <c>GET /api/compras/{id}/pagos</c>), no lo perdonado por redondeo: la grilla habilita "Ver pagos" solo si hay alguna.
+/// <see cref="TieneArticulos"/> es <c>true</c> si alguna línea es de artículo (no concepto): solo esas mueven stock, y la
+/// confirmación de la anulación lo dice solo cuando corresponde.</summary>
 public sealed record CompraListada(
     int Id,
     int IdProveedor,
@@ -191,7 +201,10 @@ public sealed record CompraListada(
     OrigenCompra Origen,
     string? NombreProveedor = null,
     DateOnly? FechaComprobante = null,
-    string? EstadoPago = null);
+    string? EstadoPago = null,
+    int CantidadDePagos = 0,
+    decimal ImportePagado = 0m,
+    bool TieneArticulos = false);
 
 /// <summary>Filtros de <c>GET /api/compras</c> y de su export. <see cref="Desde"/>/<see cref="Hasta"/> acotan
 /// la fecha de carga (<c>FechaRecepcion</c>); <see cref="FechaComprobanteDesde"/>/<see cref="FechaComprobanteHasta"/>,

@@ -80,6 +80,10 @@ public class EscriturasSinReintentoEstructuralesTests
         // proveedores (entidad dedicada, no extiende ServicioDeCatalogo).
         { "Ways.Application/Proveedores/ServicioDeProveedores.cs", "EliminarAsync" },
 
+        // Pedidos y entregas: la edición que reemplaza el conjunto de días lee el proveedor bajo su FOR UPDATE y concilia las filas
+        // vivas contra el pedido; un reintento tras un commit ambiguo releería el conjunto ya reemplazado por el intento anterior.
+        { "Ways.Application/Proveedores/ServicioDeProveedores.cs", "ActualizarConPedidosAsync" },
+
         // Personal: la baja lee la fila bajo su FOR UPDATE y consulta sus referencias (los movimientos de su
         // cuenta); un reintento tras un commit ambiguo respondería 404 a una baja que sí tuvo éxito.
         { "Ways.Application/Plantel/ServicioDePersonal.cs", "EliminarAsync" },
@@ -126,6 +130,7 @@ public class EscriturasSinReintentoEstructuralesTests
         // duplicaría la adopción o releería aplicaciones ya liberadas.
         { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "AplicarAsync" },
         { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "DesaplicarAsync" },
+        { "Ways.Application/Pagos/ServicioDePagos.Aplicaciones.cs", "ActualizarAplicacionAsync" },
 
         // Pagar una compra con aplicaciones y con exceso: crea el pago, adopta pagos sin proveedor y escribe cuenta
         // corriente y tesorería sin clave de idempotencia; un reintento sobre un commit ambiguo pagaría dos veces.

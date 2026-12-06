@@ -92,6 +92,7 @@ public class PagoDeCompraEndpointsTests(WaysApiFixture fixture) : IClassFixture<
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
@@ -202,7 +203,7 @@ public class PagoDeCompraEndpointsTests(WaysApiFixture fixture) : IClassFixture<
         Assert.Equal(ctx.IdPuntoVenta, pagoCreado.IdPuntoVenta);
         Assert.Equal(compra.Id, pagoCreado.IdComprobanteCompra);
         Assert.Null(pagoCreado.IdTurnoCaja);
-        Assert.Equal("Pago Factura A de compra 00001-00000001", pagoCreado.Concepto);
+        Assert.Equal("Pago Factura A 00001-00000001", pagoCreado.Concepto);
         Assert.Equal(fechaDeNegocio, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(pagoCreado.Fecha, ZonaDelNegocio).DateTime));
 
         await using var db = ContextoDelTenant(ctx);

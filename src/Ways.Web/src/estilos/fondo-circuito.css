@@ -1,0 +1,150 @@
+/* Fondo decorativo "Circuito": detrás de todo, sin interacción. */
+
+@keyframes fc-trazo {
+  to {
+    stroke-dashoffset: -456;
+  }
+}
+
+@keyframes fc-respiro {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.fondo-circuito {
+  --fc-frio: var(--ws-brand-gray);
+  --fc-frio-trazo: 0.12;
+  --fc-frio-nodo: 0.24;
+  --fc-caliente-base: 0.22;
+  --fc-pulso: color-mix(in srgb, var(--ws-brand) 85%, white);
+  --fc-brillo: 0.14;
+  --fc-vineta: rgba(0, 0, 0, 0.5);
+
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-bs-theme='light'] .fondo-circuito {
+  --fc-frio: var(--ws-ink-muted);
+  --fc-frio-trazo: 0.16;
+  --fc-frio-nodo: 0.3;
+  --fc-caliente-base: 0.34;
+  --fc-pulso: var(--ws-brand);
+  --fc-brillo: 0.1;
+  --fc-vineta: rgba(28, 27, 25, 0.06);
+}
+
+.fondo-circuito svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fondo-circuito-brillo {
+  position: absolute;
+  width: 960px;
+  height: 960px;
+  right: -360px;
+  top: -480px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ws-brand) calc(var(--fc-brillo) * 100%), transparent), transparent);
+}
+
+.fondo-circuito-vineta {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 75% at 50% 50%, transparent 45%, var(--fc-vineta) 100%);
+}
+
+.fc-frio,
+.fc-caliente,
+.fc-pulso-traza {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-width: 1.25;
+}
+
+.fc-frio {
+  stroke: var(--fc-frio);
+  stroke-opacity: var(--fc-frio-trazo);
+}
+
+.fc-nodo-frio {
+  fill: var(--ws-bg);
+  stroke: var(--fc-frio);
+  stroke-opacity: var(--fc-frio-nodo);
+  stroke-width: 1.25;
+}
+
+.fc-caliente {
+  stroke: var(--ws-brand);
+  stroke-opacity: var(--fc-caliente-base);
+}
+
+.fc-pulso-traza {
+  stroke: var(--fc-pulso);
+  stroke-opacity: 0.95;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 40 416;
+}
+
+.fc-nodo-caliente {
+  fill: var(--ws-brand);
+  fill-opacity: 0.9;
+}
+
+/* Solo se anima donde hay un único elemento protagonista (login): en la app queda estático. */
+.fondo-circuito--animado .fc-pulso-traza {
+  animation: fc-trazo 5.5s linear infinite;
+}
+
+.fondo-circuito--animado .fc-nodo-caliente {
+  animation: fc-respiro 4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fondo-circuito--animado .fc-pulso-traza,
+  .fondo-circuito--animado .fc-nodo-caliente {
+    animation: none;
+  }
+}
+
+@media print {
+  .fondo-circuito {
+    display: none;
+  }
+}
+
+/* Login: tarjeta translúcida sobre el fondo. */
+div.login .form-signin {
+  position: relative;
+  z-index: 1;
+  background-color: color-mix(in srgb, var(--ws-surface-raised) 82%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+/* App: el fondo solo asoma por los costados; paneles y grillas siguen sólidos. */
+/* Sin z-index propio: #top y #content no crean contextos de apilado, así los tooltips fijos
+   de la página siguen por encima de la barra. El orden del DOM los deja sobre el fondo. */
+#wrap > #top,
+#wrap > #content {
+  position: relative;
+}
+
+#wrap.con-fondo {
+  background-color: transparent;
+}
+
+#wrap.con-fondo .navbar.ways-navbar-admin.bg-body {
+  background-color: color-mix(in srgb, var(--ways-barra) 78%, transparent) !important;
+  backdrop-filter: blur(12px);
+}

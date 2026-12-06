@@ -3,6 +3,7 @@ using Ways.Application.Abstracciones;
 using Ways.Application.Caja;
 using Ways.Application.Compras;
 using Ways.Domain.Auditoria;
+using Ways.Domain.Caja;
 using Ways.Domain.Common;
 using Ways.Domain.Compras;
 using Ways.Domain.CuentaCorriente;
@@ -61,6 +62,32 @@ public partial class ServicioDePagos
 
         // Paso 1: las compras, FOR UPDATE y en id ascendente (nunca dos escritores esperándose en orden inverso). Es la
         // ÚNICA lectura del total, del estado y del proveedor de cada una.
+        var (compras, idProveedorDeLasCompras) = await BloquearComprasDeLasAplicacionesAsync(pedidas, idTenant, ct);
+
+        // Paso 2: el pago, FOR UPDATE (lock-only) y la ÚNICA lectura EF de la fila, después del lock.
+        await TomarLockDePagoAsync(idPago, idTenant, ct);
+        var pago = await db.Pagos.FirstAsync(p => p.Id == idPago, ct);
+        ExigirPagoSinPagoDePersonal(pago.IdMovimientoPersonal);
+        if (pago.Categoria == CategoriaPago.Sueldos)
+        {
+            throw new ErrorDominio("pago_no_aplicable", "Un pago de sueldos no se aplica a compras.", 409);
+        }
+
+        await AplicarSobreComprasBloqueadasAsync(
+            idTenant, pago, compras, idProveedorDeLasCompras, pedidas, momento, momento, idEmpleado,
+            absorbeRedondeo: false, ct);
+
+        await transaccion.CommitAsync(ct);
+
+        return pago.Id;
+    }
+
+    /// <summary>Bloquea las compras pedidas, <c>FOR UPDATE</c> y en id ascendente (nunca dos escritores esperándose en orden
+    /// inverso), y exige que sean de un mismo proveedor (<c>400 compras_de_distintos_proveedores</c>). Es la ÚNICA lectura del
+    /// total, del estado y del proveedor de cada una.</summary>
+    private async Task<(Dictionary<int, CompraBloqueada> Compras, int IdProveedor)> BloquearComprasDeLasAplicacionesAsync(
+        IReadOnlyList<AplicacionSolicitada> pedidas, int idTenant, CancellationToken ct)
+    {
         var compras = new Dictionary<int, CompraBloqueada>();
         foreach (var pedida in pedidas.OrderBy(a => a.IdComprobanteCompra))
         {
@@ -74,17 +101,25 @@ public partial class ServicioDePagos
                 "compras_de_distintos_proveedores", "Las compras indicadas son de proveedores distintos.", 400);
         }
 
-        var idProveedorDeLasCompras = proveedores[0];
+        return (compras, proveedores[0]);
+    }
 
-        // Paso 2: el pago, FOR UPDATE (lock-only) y la ÚNICA lectura EF de la fila, después del lock.
-        await TomarLockDePagoAsync(idPago, idTenant, ct);
-        var pago = await db.Pagos.FirstAsync(p => p.Id == idPago, ct);
-        ExigirPagoSinPagoDePersonal(pago.IdMovimientoPersonal);
-        if (pago.Categoria == CategoriaPago.Sueldos)
-        {
-            throw new ErrorDominio("pago_no_aplicable", "Un pago de sueldos no se aplica a compras.", 409);
-        }
-
+    /// <summary>
+    /// Validaciones y escrituras de aplicar un pago a compras que el llamador ya bloqueó (compras en id ascendente y, si el pago
+    /// existía, el pago), dentro de su transacción y sin comitear. Las comparten <see cref="AplicarAsync"/> y el alta de
+    /// administración con aplicaciones: un solo camino para el tope del disponible, el saldo de cada compra, el proveedor y la
+    /// empresa. Lo aplicado y lo pagado se leen acá, después de los locks. Si el pago no tiene proveedor, lo adopta.
+    /// <paramref name="absorbeRedondeo"/> (el alta): lo pedido de más que el saldo de una compra se aplica solo hasta el saldo y el
+    /// resto se absorbe como redondeo del lado del pago, igual que <see cref="ActualizarAplicacionAsync"/>, mientras el total
+    /// absorbido por el pago (todas las compras del pedido, sumadas) entre en la tolerancia
+    /// <c>tolerancia_redondeo_pago_proveedor</c>; pasada la tolerancia, o sin saldo, es <c>409 aplicacion_excede_saldo</c>.
+    /// Sin él (<see cref="AplicarAsync"/>) el saldo es un tope estricto.
+    /// </summary>
+    private async Task AplicarSobreComprasBloqueadasAsync(
+        int idTenant, Pago pago, IReadOnlyDictionary<int, CompraBloqueada> compras, int idProveedorDeLasCompras,
+        IReadOnlyList<AplicacionSolicitada> pedidas, DateTimeOffset fechaDeLaAplicacion, DateTimeOffset momento,
+        int idEmpleado, bool absorbeRedondeo, CancellationToken ct)
+    {
         foreach (var compra in compras.Values)
         {
             await ExigirCompraDeLaEmpresaAsync(compra, pago.IdEmpresa, ct);
@@ -109,16 +144,31 @@ public partial class ServicioDePagos
         }
 
         var pagado = await LectorDePagadoPorCompra.LeerAsync(db, compras.Keys.ToList(), ct);
+        var absorbidoPorCompra = new Dictionary<int, decimal>();
+        var absorbidoEnElPago = redondeoDelPago;
         foreach (var pedida in pedidas)
         {
             var compra = compras[pedida.IdComprobanteCompra];
             var saldo = ReglaDePagoDeCompra.SaldoPendiente(
                 EstadoCompra.Confirmada, compra.Total, pagado.GetValueOrDefault(pedida.IdComprobanteCompra, 0m));
-            if (pedida.Importe > saldo)
+            if (pedida.Importe <= saldo)
+            {
+                continue;
+            }
+
+            var excedente = pedida.Importe - saldo;
+            // La tolerancia es por pago: cuenta lo absorbido en todas las compras del pedido (y lo que el pago ya tenía).
+            var enTolerancia = absorbeRedondeo && saldo > 0m && ReglaDeRedondeoDePago.EstaEnTolerancia(
+                absorbidoEnElPago + excedente,
+                await RedondeoDeProveedor.ResolverToleranciaAsync(db, pago.IdEmpresa, compra.IdPuntoVenta, ct));
+            if (!enTolerancia)
             {
                 throw new ErrorDominio(
                     "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
             }
+
+            absorbidoEnElPago += excedente;
+            absorbidoPorCompra[pedida.IdComprobanteCompra] = excedente;
         }
 
         var valorAnterior = PayloadDeAplicacion(pago, aplicaciones, redondeoDelPago);
@@ -126,9 +176,10 @@ public partial class ServicioDePagos
         foreach (var pedida in pedidas)
         {
             var existente = aplicaciones.FirstOrDefault(a => a.IdComprobanteCompra == pedida.IdComprobanteCompra);
+            var importeAplicado = pedida.Importe - absorbidoPorCompra.GetValueOrDefault(pedida.IdComprobanteCompra, 0m);
             if (existente is not null)
             {
-                existente.Importe += pedida.Importe;
+                existente.Importe += importeAplicado;
                 existente.UpdatedAt = momento;
                 continue;
             }
@@ -138,10 +189,10 @@ public partial class ServicioDePagos
                 IdTenant = idTenant,
                 IdPago = pago.Id,
                 IdComprobanteCompra = pedida.IdComprobanteCompra,
-                Importe = pedida.Importe,
+                Importe = importeAplicado,
                 Origen = OrigenAplicacionPago.Aplicacion,
                 IdEmpleado = idEmpleado,
-                Fecha = momento,
+                Fecha = fechaDeLaAplicacion,
                 CreatedAt = momento,
                 UpdatedAt = momento
             };
@@ -168,14 +219,19 @@ public partial class ServicioDePagos
                 idTenant, idProveedorDeLasCompras, puntoVenta, pago.Importe, pago, idEmpleado, momento, ct);
         }
 
+        // El exceso dentro de la tolerancia no se aplica a la compra (su total es un tope duro): es redondeo del lado del pago.
+        foreach (var (idCompra, absorbido) in absorbidoPorCompra.OrderBy(a => a.Key))
+        {
+            redondeoDelPago += absorbido;
+            await RedondearPagoAsync(
+                idTenant, pago, idProveedorDeLasCompras, compras[idCompra].IdPuntoVenta, absorbido, idEmpleado, momento, ct,
+                LectorDeDisponiblePorPago.Disponible(pago.Importe, aplicaciones.Sum(a => a.Importe), redondeoDelPago));
+        }
+
         auditoria.Registrar(new RegistroDeAuditoria(
             idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
             PayloadDeAplicacion(pago, aplicaciones, redondeoDelPago)));
         await db.SaveChangesAsync(ct);
-
-        await transaccion.CommitAsync(ct);
-
-        return pago.Id;
     }
 
     /// <summary>
@@ -186,7 +242,9 @@ public partial class ServicioDePagos
     ///
     /// update-404-first: el pago y la aplicación (que tiene que ser de ese pago y estar viva) responden 404 antes de
     /// cualquier otra cosa. Orden de locks: compra <c>FOR UPDATE</c> → pago <c>FOR UPDATE</c> → fila del proveedor (solo si
-    /// la compra tenía un redondeo vigente, que se revierte: perdonaba una diferencia que dependía de esta aplicación).
+    /// la compra tenía un redondeo vigente o el pago tenía uno propio). Se revierte el redondeo de la compra (perdonaba
+    /// una diferencia que dependía de esta aplicación) y todo el redondeo del lado del pago, igual que la edición y la
+    /// baja del pago: el disponible vuelve a ser importe menos lo aplicado.
     /// </summary>
     public async Task<PagoDeAdministracionListado> DesaplicarAsync(
         int idPago, int idAplicacion, CancellationToken ct = default)
@@ -202,18 +260,25 @@ public partial class ServicioDePagos
             .FirstOrDefaultAsync(ct)
             ?? throw ErrorDominio.NoEncontrado($"No existe la aplicación {idAplicacion} del pago {idPago}.");
 
+        // La empresa del pago es inmutable: se pre-lee solo para tomar la marca de conciliación como primer lock.
+        var idEmpresaDelPago = await db.Pagos.Where(p => p.Id == idPago).Select(p => p.IdEmpresa).FirstAsync(ct);
+
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         await estrategia.ExecuteAsync(async () =>
-            await EjecutarDesaplicarAsync(idTenant, idPago, idAplicacion, idCompra, idEmpleado, momento, ct));
+            await EjecutarDesaplicarAsync(
+                idTenant, idPago, idAplicacion, idCompra, idEmpresaDelPago, idEmpleado, momento, ct));
 
         return await ObtenerDeAdministracionAsync(idPago, ct);
     }
 
     private async Task<int> EjecutarDesaplicarAsync(
-        int idTenant, int idPago, int idAplicacion, int idCompra, int idEmpleado, DateTimeOffset momento,
-        CancellationToken ct)
+        int idTenant, int idPago, int idAplicacion, int idCompra, int idEmpresaDelPago, int idEmpleado,
+        DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+        // La marca de conciliación es el primer lock (ver GuardaDeConciliacion); la decisión se toma abajo, con el pago leído.
+        await GuardaDeConciliacion.TomarCompartidoAsync(db, idTenant, idEmpresaDelPago, ct);
 
         // Una compra anulada ya liberó sus aplicaciones (la lectura de abajo daría 404): el lock no exige confirmada.
         var compra = await BloquearCompraAsync(idCompra, idTenant, ct, exigirConfirmada: false);
@@ -223,6 +288,8 @@ public partial class ServicioDePagos
         // Única lectura de la fila, bajo los dos locks: si otro escritor la liberó entre el chequeo y el lock, es 404.
         var aplicacion = await db.AplicacionesPago.FirstOrDefaultAsync(a => a.Id == idAplicacion && a.IdPago == idPago, ct)
             ?? throw ErrorDominio.NoEncontrado($"No existe la aplicación {idAplicacion} del pago {idPago}.");
+
+        await ExigirPagoNoConciliadoBajoLockAsync(pago, ct);
 
         var anteriores = await db.AplicacionesPago.Where(a => a.IdPago == idPago).ToListAsync(ct);
         var redondeoDelPago = (await LectorDeDisponiblePorPago.LeerRedondeoAsync(db, [pago.Id], ct))
@@ -234,17 +301,180 @@ public partial class ServicioDePagos
 
         pago.UpdatedAt = momento;
 
+        // El redondeo del lado del pago absorbía lo cedido (o un sobrante) con aplicaciones que dejan de valer: con menos
+        // aplicado el disponible vuelve a ser importe − aplicado, igual que en la edición y la baja del pago.
         auditoria.Registrar(new RegistroDeAuditoria(
             idTenant, pago.IdPuntoVenta, AccionAuditada.PagoDesaplicacion, pago.Id, valorAnterior,
-            PayloadDeAplicacion(pago, anteriores.Where(a => a.Id != idAplicacion).ToList(), redondeoDelPago)));
+            PayloadDeAplicacion(pago, anteriores.Where(a => a.Id != idAplicacion).ToList())));
         await db.SaveChangesAsync(ct);
 
+        await RevertirRedondeoDelPagoAsync(idTenant, pago, idEmpleado, momento, $"se desaplicó el pago #{idPago}", ct);
         await RevertirRedondeoDeLaCompraAsync(
             idTenant, idCompra, compra, idEmpleado, momento, $"se desaplicó el pago #{idPago}", ct);
 
         await transaccion.CommitAsync(ct);
 
         return pago.Id;
+    }
+
+    /// <summary>Un pago conciliado no se toca: su dinero ya está en una tesorería cerrada. Se decide con la misma fecha que la
+    /// edición y la baja. El llamador ya tomó el lock compartido de la marca de conciliación (primer lock de su transacción).</summary>
+    private async Task ExigirPagoNoConciliadoBajoLockAsync(Pago pago, CancellationToken ct)
+    {
+        var cierreDelTurno = pago.IdTurnoCaja is { } idTurno
+            ? await db.TurnosCaja.Where(t => t.Id == idTurno).Select(t => t.FechaCierre).FirstOrDefaultAsync(ct)
+            : null;
+        var marca = await GuardaDeConciliacion.LeerMarcaAsync(db, pago.IdEmpresa, ct);
+        if (ReglasDeConciliacion.EstaCongelado(ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(pago.Fecha, cierreDelTurno), marca))
+        {
+            throw ReglasDeConciliacion.PeriodoConciliado(marca!.Value);
+        }
+    }
+
+    /// <summary>
+    /// Cambia el importe de una aplicación viva de un pago a una compra (importe nuevo, no delta). Subir toma del sin aplicar del
+    /// pago: la diferencia no puede superar su disponible (<c>409 aplicacion_excede_disponible</c>). La compra tiene un tope duro
+    /// en su total (un trigger lo sostiene): lo que se pide por encima del lugar que le queda se aplica solo hasta el lugar y el
+    /// resto se absorbe como redondeo del lado del pago (el mismo mecanismo de <c>cerrarEnCero</c>) si, sumado al redondeo que el
+    /// pago ya absorbió, entra en la tolerancia <c>tolerancia_redondeo_pago_proveedor</c> (por pago); pasada la tolerancia es
+    /// <c>409 aplicacion_excede_saldo</c>. Bajar devuelve la
+    /// diferencia al sin aplicar del pago y al saldo de la compra, y revierte los redondeos vigentes del pago y de la compra, igual
+    /// que <see cref="DesaplicarAsync"/>. Un pago de periodo conciliado es <c>409 periodo_conciliado</c> y uno nacido de un pago de
+    /// personal es <c>409 gasto_de_pago_de_personal</c> (esta guarda es defensiva: un pago de personal no tiene aplicaciones, así que
+    /// responde 404 antes). Mismo importe: no escribe nada ni audita, pero el atajo corre DESPUÉS de esas guardas, así que un pedido sin
+    /// cambios sobre un pago conciliado también responde 409.
+    ///
+    /// update-404-first: el pago y la aplicación (de ese pago y viva) responden 404 antes de validar el importe (<c>400
+    /// aplicacion_importe_invalido</c>). Forma (b) de ef-retry-safe-writes: <see cref="FabricaDeEstrategiaSinReintento"/>, porque el
+    /// redondeo escribe el movimiento y el saldo del proveedor sin clave de idempotencia. Orden de locks, el de
+    /// <see cref="DesaplicarAsync"/>: marca de conciliación compartida → compra <c>FOR UPDATE</c> → pago <c>FOR UPDATE</c> → fila
+    /// del proveedor (solo si hay redondeo).
+    /// </summary>
+    public async Task<ResultadoDeActualizarAplicacion> ActualizarAplicacionAsync(
+        int idPago, int idAplicacion, SolicitudDeActualizarAplicacion solicitud, CancellationToken ct = default)
+    {
+        var idTenant = ExigirTenantDeLaSesion();
+        var idEmpleado = contexto.UsuarioId;
+        var momento = reloj.Ahora;
+
+        await ExigirPagoExistenteAsync(idPago, ct);
+        var idCompra = await db.AplicacionesPago
+            .Where(a => a.Id == idAplicacion && a.IdPago == idPago)
+            .Select(a => (int?)a.IdComprobanteCompra)
+            .FirstOrDefaultAsync(ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la aplicación {idAplicacion} del pago {idPago}.");
+
+        ExigirImportesDeAplicacionValidos([new AplicacionSolicitada(idCompra, solicitud.Importe)]);
+
+        // La empresa del pago es inmutable y el punto de venta de la compra también: se pre-leen para la marca de conciliación y la tolerancia.
+        var idEmpresaDelPago = await db.Pagos.Where(p => p.Id == idPago).Select(p => p.IdEmpresa).FirstAsync(ct);
+        var idPuntoVentaDeLaCompra = await db.ComprobantesCompra
+            .Where(c => c.Id == idCompra).Select(c => c.IdPuntoVenta).FirstAsync(ct);
+        var tolerancia = await RedondeoDeProveedor.ResolverToleranciaAsync(db, idEmpresaDelPago, idPuntoVentaDeLaCompra, ct);
+
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+        var resultado = await estrategia.ExecuteAsync(async () =>
+            await EjecutarActualizarAplicacionAsync(
+                idTenant, idPago, idAplicacion, idCompra, idEmpresaDelPago, solicitud.Importe, tolerancia, idEmpleado,
+                momento, ct));
+
+        return new ResultadoDeActualizarAplicacion(
+            await ObtenerDeAdministracionAsync(idPago, ct), idAplicacion, idCompra, resultado.Importe,
+            resultado.RedondeoAbsorbido, resultado.SaldoPendiente);
+    }
+
+    private sealed record ResultadoInternoDeActualizar(decimal Importe, decimal RedondeoAbsorbido, decimal SaldoPendiente);
+
+    private async Task<ResultadoInternoDeActualizar> EjecutarActualizarAplicacionAsync(
+        int idTenant, int idPago, int idAplicacion, int idCompra, int idEmpresaDelPago, decimal importeNuevo,
+        decimal tolerancia, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+    {
+        await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+        await GuardaDeConciliacion.TomarCompartidoAsync(db, idTenant, idEmpresaDelPago, ct);
+
+        // Una compra anulada ya liberó sus aplicaciones (la lectura de abajo daría 404): el lock no exige confirmada.
+        var compra = await BloquearCompraAsync(idCompra, idTenant, ct, exigirConfirmada: false);
+        await TomarLockDePagoAsync(idPago, idTenant, ct);
+        var pago = await db.Pagos.FirstAsync(p => p.Id == idPago, ct);
+        ExigirPagoSinPagoDePersonal(pago.IdMovimientoPersonal);
+        await ExigirPagoNoConciliadoBajoLockAsync(pago, ct);
+
+        // Única lectura de las aplicaciones del pago, bajo los dos locks: si otro escritor liberó esta, es 404.
+        var aplicaciones = await db.AplicacionesPago.Where(a => a.IdPago == idPago).ToListAsync(ct);
+        var aplicacion = aplicaciones.FirstOrDefault(a => a.Id == idAplicacion)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la aplicación {idAplicacion} del pago {idPago}.");
+
+        var redondeoDelPago = (await LectorDeDisponiblePorPago.LeerRedondeoAsync(db, [pago.Id], ct))
+            .GetValueOrDefault(pago.Id, 0m);
+        var pagado = (await LectorDePagadoPorCompra.LeerAsync(db, [idCompra], ct)).GetValueOrDefault(idCompra, 0m);
+        var importeActual = aplicacion.Importe;
+
+        if (importeNuevo == importeActual)
+        {
+            await transaccion.CommitAsync(ct);
+            return new ResultadoInternoDeActualizar(
+                importeActual, 0m, ReglaDePagoDeCompra.SaldoPendiente(EstadoCompra.Confirmada, compra.Total, pagado));
+        }
+
+        var valorAnterior = PayloadDeAplicacion(pago, aplicaciones, redondeoDelPago);
+        var absorbido = 0m;
+        var importeAplicado = importeNuevo;
+
+        if (importeNuevo > importeActual)
+        {
+            var disponible = LectorDeDisponiblePorPago.Disponible(
+                pago.Importe, aplicaciones.Sum(a => a.Importe), redondeoDelPago);
+            if (importeNuevo - importeActual > disponible)
+            {
+                throw new ErrorDominio(
+                    "aplicacion_excede_disponible", "El importe a aplicar supera lo disponible del pago.", 409);
+            }
+
+            // El lugar de la compra descuenta lo pagado por otros caminos y lo perdonado por redondeo, sin contar esta aplicación.
+            var lugar = Math.Max(importeActual, compra.Total - (pagado - importeActual));
+            importeAplicado = Math.Min(importeNuevo, lugar);
+            absorbido = importeNuevo - importeAplicado;
+            // La tolerancia es por pago: cuenta el redondeo que el pago ya absorbió más este exceso.
+            if (absorbido > 0m && !ReglaDeRedondeoDePago.EstaEnTolerancia(redondeoDelPago + absorbido, tolerancia))
+            {
+                throw new ErrorDominio(
+                    "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
+            }
+        }
+
+        aplicacion.Importe = importeAplicado;
+        aplicacion.UpdatedAt = momento;
+        pago.UpdatedAt = momento;
+
+        var redondeoResultante = redondeoDelPago + absorbido;
+        var bajaImporte = importeNuevo < importeActual;
+        auditoria.Registrar(new RegistroDeAuditoria(
+            idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
+            PayloadDeAplicacion(pago, aplicaciones, bajaImporte ? 0m : redondeoResultante)));
+        await db.SaveChangesAsync(ct);
+
+        if (absorbido > 0m)
+        {
+            // El pago de una aplicación viva es siempre de proveedor (lo sostiene un trigger): el proveedor existe.
+            await RedondearPagoAsync(
+                idTenant, pago, pago.IdProveedor!.Value, compra.IdPuntoVenta, absorbido, idEmpleado, momento, ct,
+                LectorDeDisponiblePorPago.Disponible(pago.Importe, aplicaciones.Sum(a => a.Importe), redondeoResultante));
+        }
+
+        if (bajaImporte)
+        {
+            // Con menos aplicado, el redondeo del lado del pago y el de la compra dejan de valer: igual que desaplicar.
+            await RevertirRedondeoDelPagoAsync(idTenant, pago, idEmpleado, momento, $"se bajó la aplicación del pago #{idPago}", ct);
+            await RevertirRedondeoDeLaCompraAsync(
+                idTenant, idCompra, compra, idEmpleado, momento, $"se bajó la aplicación del pago #{idPago}", ct);
+        }
+
+        var pagadoFinal = (await LectorDePagadoPorCompra.LeerAsync(db, [idCompra], ct)).GetValueOrDefault(idCompra, 0m);
+        await transaccion.CommitAsync(ct);
+
+        return new ResultadoInternoDeActualizar(
+            importeAplicado, absorbido, ReglaDePagoDeCompra.SaldoPendiente(EstadoCompra.Confirmada, compra.Total, pagadoFinal));
     }
 
     private static Dictionary<string, object?> PayloadDeAplicacion(
@@ -312,15 +542,19 @@ public partial class ServicioDePagos
         }
     }
 
+    /// <summary>Tope de un importe de aplicación: por encima, sumar varias desbordaría el decimal y respondería 500.</summary>
+    private const decimal ImporteMaximoDeAplicacion = 999_999_999_999.99m;
+
     private static void ExigirImportesDeAplicacionValidos(IEnumerable<AplicacionSolicitada> pedidas)
     {
         foreach (var pedida in pedidas)
         {
-            if (pedida.Importe <= 0m || decimal.Round(pedida.Importe, 2) != pedida.Importe)
+            if (pedida.Importe <= 0m || pedida.Importe > ImporteMaximoDeAplicacion
+                || decimal.Round(pedida.Importe, 2) != pedida.Importe)
             {
                 throw new ErrorDominio(
                     "aplicacion_importe_invalido",
-                    "El importe a aplicar tiene que ser positivo y con hasta dos decimales.", 400);
+                    "El importe a aplicar tiene que ser positivo, de hasta dos decimales y no superar 999.999.999.999,99.", 400);
             }
         }
     }
@@ -334,6 +568,9 @@ public partial class ServicioDePagos
     /// (crédito a favor; el movimiento de cuenta corriente es el del pago completo, así que el saldo del proveedor puede
     /// quedar a favor). A diferencia de <see cref="PagarCompraAsync(int, ComandoDePagoDeCompra, CancellationToken)"/>, esta
     /// ruta nunca responde <c>pago_excede_saldo_pendiente</c>; sí exige que la compra tenga saldo pendiente.
+    /// Los pagos existentes aplicados pueden pasarse del saldo solo con <c>CerrarEnCero</c> y dentro de la tolerancia: el exceso
+    /// se absorbe como redondeo del lado de esos pagos, del último id al primero, y a la compra se le aplica solo hasta el
+    /// saldo; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Un pago sin proveedor que cede todo no se adopta.
     ///
     /// Orden de locks: 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 2.b) notas de
     /// crédito pedidas <c>FOR UPDATE</c> en id ascendente (<c>notasDeCredito</c>: su crédito baja el saldo de la compra
@@ -377,6 +614,7 @@ public partial class ServicioDePagos
         var existentes = ExigirAplicacionesDePagosExistentes(solicitud.Aplicaciones);
         var notas = ReglaDeAplicacionDeNotaDeCredito.ExigirNotasPedidas(solicitud.NotasDeCredito);
         ReglaDeAplicacionDeNotaDeCredito.ExigirImportesValidos(notas.Select(n => n.Importe));
+        await notasDeCredito.ExigirNotasPedidasConfirmadasAsync(notas, ct);
         var plan = solicitud.Lineas is { Count: > 0 } ? ReglaDeLineasDePago.Planificar(solicitud.Lineas) : null;
         if (plan is null && existentes.Count == 0 && notas.Count == 0)
         {
@@ -488,15 +726,23 @@ public partial class ServicioDePagos
             }
         }
 
-        // Lo que este pedido baja del saldo ANTES del pago nuevo: el disponible de pagos existentes y el crédito de notas.
-        var totalExistente = existentes.Sum(a => a.Importe) + notas.Sum(n => n.Importe);
-        if (totalExistente > saldo)
+        // Las notas de crédito bajan del saldo antes que cualquier pago y no tienen tolerancia: solas tienen que entrar en el
+        // saldo. Lo aplicado de pagos existentes puede pasarse de lo que queda solo al cerrar en cero y dentro de la tolerancia:
+        // el exceso se absorbe como redondeo del lado de esos pagos y la aplicación a la compra se topea en el saldo.
+        var totalNotas = notas.Sum(n => n.Importe);
+        var totalExistente = existentes.Sum(a => a.Importe) + totalNotas;
+        var exceso = Math.Max(0m, totalExistente - saldo);
+        if (totalNotas > saldo || (exceso > 0m && !(toleranciaDeRedondeo is { } toleranciaDelExceso
+                && ReglaDeRedondeoDePago.EstaEnTolerancia(exceso, toleranciaDelExceso))))
         {
             throw new ErrorDominio(
                 "aplicacion_excede_saldo", "El importe a aplicar supera el saldo pendiente de la compra.", 409);
         }
 
-        if (plan is not null && totalExistente == saldo)
+        var cedidoPorPago = ReglaDePagosAplicadosALaCompra.RepartirExceso(
+            existentes.Select(a => (a.IdPago, a.Importe)).ToList(), exceso);
+
+        if (plan is not null && totalExistente >= saldo)
         {
             throw new ErrorDominio("compra_sin_saldo_pendiente", "La compra no tiene saldo pendiente de pago.", 409);
         }
@@ -530,20 +776,29 @@ public partial class ServicioDePagos
             var valorAnterior = PayloadDeAplicacion(pago, delPago, redondeoDelPagoExistente);
 
             var adopta = pago.Categoria != CategoriaPago.Proveedor || pago.IdProveedor is null;
-            var existente = delPago.FirstOrDefault(a => a.IdComprobanteCompra == idCompra);
-            if (existente is not null)
+            var cedido = cedidoPorPago.GetValueOrDefault(pago.Id, 0m);
+            var aAplicar = pedida.Importe - cedido;
+            if (aAplicar <= 0m && adopta)
             {
-                existente.Importe += pedida.Importe;
+                // Un pago sin proveedor que cede todo no aplica nada: adoptarlo escribiría su movimiento completo sin
+                // aplicación y absorber su cesión sumaría deuda a un proveedor que no es suyo. Queda intacto.
+                continue;
+            }
+
+            var existente = delPago.FirstOrDefault(a => a.IdComprobanteCompra == idCompra);
+            if (aAplicar > 0m && existente is not null)
+            {
+                existente.Importe += aAplicar;
                 existente.UpdatedAt = momento;
             }
-            else
+            else if (aAplicar > 0m)
             {
                 var nueva = new AplicacionPago
                 {
                     IdTenant = idTenant,
                     IdPago = pago.Id,
                     IdComprobanteCompra = idCompra,
-                    Importe = pedida.Importe,
+                    Importe = aAplicar,
                     Origen = OrigenAplicacionPago.Aplicacion,
                     IdEmpleado = idEmpleado,
                     Fecha = fechaDeNegocio,
@@ -571,9 +826,22 @@ public partial class ServicioDePagos
                     idEmpleado, momento, ct);
             }
 
-            auditoria.Registrar(new RegistroDeAuditoria(
-                idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
-                PayloadDeAplicacion(pago, delPago, redondeoDelPagoExistente)));
+            if (cedido > 0m)
+            {
+                redondeoDelPagoExistente += cedido;
+                await RedondearPagoAsync(
+                    idTenant, pago, compra.IdProveedor, compra.IdPuntoVenta, cedido, idEmpleado, momento, ct,
+                    LectorDeDisponiblePorPago.Disponible(
+                        pago.Importe, delPago.Where(a => a.DeletedAt is null).Sum(a => a.Importe), redondeoDelPagoExistente));
+            }
+
+            if (aAplicar > 0m)
+            {
+                auditoria.Registrar(new RegistroDeAuditoria(
+                    idTenant, pago.IdPuntoVenta, AccionAuditada.PagoAplicacion, pago.Id, valorAnterior,
+                    PayloadDeAplicacion(pago, delPago, redondeoDelPagoExistente)));
+            }
+
             await db.SaveChangesAsync(ct);
         }
 
@@ -612,6 +880,11 @@ public partial class ServicioDePagos
         if (toleranciaDeRedondeo is not null && diferencia > 0m)
         {
             await RedondearCompraAsync(idTenant, idCompra, compra, diferencia, idEmpleado, momento, ct);
+            redondeo = diferencia;
+        }
+        else if (toleranciaDeRedondeo is not null && diferencia < 0m && pagoNuevo is null)
+        {
+            // El exceso ya se absorbió arriba, del lado de los pagos existentes.
             redondeo = diferencia;
         }
         else if (toleranciaDeRedondeo is not null && diferencia < 0m)
@@ -670,6 +943,94 @@ public partial class ServicioDePagos
     // ---- lecturas de pagos aplicables --------------------------------------------------------------------------
 
     /// <summary>
+    /// Los pagos aplicados a una compra (aplicaciones vivas) con sus medios, su origen y si están conciliados, más el total, lo
+    /// pagado y el saldo de la compra con la misma regla que el listado. <c>origen</c>: una aplicación hecha después sobre un
+    /// crédito del proveedor (<see cref="OrigenAplicacionPago.Aplicacion"/>) es «Pago a cuenta»; el resto sale de
+    /// <c>pagos.origen_fondos</c> («Tesorería» o «Caja del turno»). <c>conciliado</c>: la marca vigente de la empresa del pago
+    /// (<c>conciliaciones_tesoreria</c>, el mayor <c>hasta</c>) es mayor o igual a la fecha con la que el pago cuenta para el libro,
+    /// la misma que decide la edición y la baja. Solo lectura. update-404-first: la compra inexistente es 404.
+    /// </summary>
+    public async Task<PagosAplicadosALaCompra> ListarPagosAplicadosDeLaCompraAsync(int idCompra, CancellationToken ct = default)
+    {
+        var compra = await db.ComprobantesCompra
+            .Where(c => c.Id == idCompra)
+            .Select(c => new { c.Total, c.Estado, c.IdTipoComprobante })
+            .FirstOrDefaultAsync(ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la compra {idCompra}.");
+
+        // El signo es del tipo, un catálogo global: se lee sin el filtro de baja lógica (la nota de crédito no tiene saldo).
+        var esNotaDeCredito = await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
+            .Where(t => t.Id == compra.IdTipoComprobante)
+            .Select(t => t.Signo < 0)
+            .FirstOrDefaultAsync(ct);
+
+        var pagado = (await LectorDePagadoPorCompra.LeerAsync(db, [idCompra], ct)).GetValueOrDefault(idCompra, 0m);
+
+        var filas = await (
+            from a in db.AplicacionesPago
+            where a.IdComprobanteCompra == idCompra
+            join p in db.Pagos on a.IdPago equals p.Id
+            orderby p.Fecha, a.Id
+            select new
+            {
+                IdAplicacion = a.Id,
+                IdPago = p.Id,
+                p.Fecha,
+                p.Concepto,
+                p.IdEmpresa,
+                p.OrigenFondos,
+                OrigenAplicacion = a.Origen,
+                a.Importe,
+                CierreDelTurno = db.TurnosCaja
+                    .Where(t => t.Id == p.IdTurnoCaja)
+                    .Select(t => t.FechaCierre)
+                    .FirstOrDefault()
+            })
+            .ToListAsync(ct);
+
+        var idsDePagos = filas.Select(f => f.IdPago).Distinct().ToList();
+        var items = await db.ItemsPago
+            .Where(i => idsDePagos.Contains(i.IdPago))
+            .OrderBy(i => i.Id)
+            .Select(i => new { i.IdPago, i.IdMedioPago })
+            .ToListAsync(ct);
+
+        // Consulta aparte: el IgnoreQueryFilters vale para toda la consulta, y el medio dado de baja sigue figurando en un pago viejo.
+        var idsDeMedios = items.Select(i => i.IdMedioPago).Distinct().ToList();
+        var nombresDeMedios = await db.MediosPago.IgnoreQueryFilters(["BajaLogica"])
+            .Where(m => idsDeMedios.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, m => m.Nombre, ct);
+        var mediosPorPago = items
+            .GroupBy(i => i.IdPago)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<string>)g.Select(i => nombresDeMedios.GetValueOrDefault(i.IdMedioPago, "Medio"))
+                    .Distinct().ToList());
+
+        var marcas = new Dictionary<int, DateTimeOffset?>();
+        foreach (var idEmpresa in filas.Select(f => f.IdEmpresa).Distinct())
+        {
+            marcas[idEmpresa] = await GuardaDeConciliacion.LeerMarcaAsync(db, idEmpresa, ct);
+        }
+
+        var aplicadoVigente = filas.Sum(f => f.Importe);
+        var pagos = filas
+            .Select(f => new PagoAplicadoALaCompra(
+                f.IdAplicacion, f.IdPago, f.Fecha, f.Concepto,
+                mediosPorPago.GetValueOrDefault(f.IdPago, []),
+                ReglaDePagosAplicadosALaCompra.OrigenDelPago(f.OrigenFondos, f.OrigenAplicacion),
+                f.Importe,
+                ReglasDeConciliacion.EstaCongelado(
+                    ReglaDePagosAplicadosALaCompra.FechaQueCuentaParaElLibro(f.Fecha, f.CierreDelTurno), marcas[f.IdEmpresa]),
+                ReglaDePagoDeCompra.SaldoTrasQuitarUnaAplicacion(
+                    compra.Estado, esNotaDeCredito, compra.Total, aplicadoVigente, f.Importe)))
+            .ToList();
+
+        return new PagosAplicadosALaCompra(
+            compra.Total, pagado, ReglaDePagoDeCompra.SaldoPendiente(compra.Estado, esNotaDeCredito, compra.Total, pagado), pagos);
+    }
+
+    /// <summary>
     /// Pagos con importe disponible que se pueden aplicar a una compra: los de su proveedor y los pagos sin proveedor,
     /// siempre de la misma empresa que la compra (aplicar exige esa empresa; los pagos sin proveedor adoptarían al
     /// proveedor al aplicarse). Quedan fuera los de sueldos y los que nacieron de un pago de personal.
@@ -682,6 +1043,10 @@ public partial class ServicioDePagos
             {
                 c.IdProveedor,
                 c.IdPuntoVenta,
+                c.Total,
+                c.NumeroExterno,
+                NombreDelTipo = db.TiposComprobante
+                    .Where(t => t.Id == c.IdTipoComprobante).Select(t => t.Nombre).FirstOrDefault(),
                 IdEmpresa = db.PuntosVenta.Where(pv => pv.Id == c.IdPuntoVenta).Select(pv => pv.IdEmpresa).FirstOrDefault()
             })
             .FirstOrDefaultAsync(ct)
@@ -697,7 +1062,15 @@ public partial class ServicioDePagos
                     || (p.IdProveedor == null && p.Categoria != CategoriaPago.Sueldos))),
             ct);
 
-        return pagos with { ToleranciaRedondeo = tolerancia };
+        var pagado = (await LectorDePagadoPorCompra.LeerAsync(db, [idCompra], ct)).GetValueOrDefault(idCompra, 0m);
+
+        return pagos with
+        {
+            ToleranciaRedondeo = tolerancia,
+            Total = compra.Total,
+            Pagado = pagado,
+            ConceptoPorDefecto = ReglaDePagoDeCompra.ConceptoPorDefecto(compra.NombreDelTipo, compra.NumeroExterno, idCompra)
+        };
     }
 
     /// <summary>

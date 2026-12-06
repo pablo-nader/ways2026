@@ -134,13 +134,13 @@ public partial class ServicioDeCompras
         return await estrategia.ExecuteAsync(async () =>
             await EjecutarEdicionConfirmadaAsync(
                 id, idTenant, idEmpleado, solicitud, numeroExterno, discriminaIva, lineas, calculada, codigosDeProveedor,
-                puntoVenta.IdEmpresa, momento, ct));
+                puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, ct));
     }
 
     private async Task<CompraDetalle> EjecutarEdicionConfirmadaAsync(
         int id, int idTenant, int idEmpleado, SolicitudDeCompra solicitud, string numeroExterno, bool discriminaIva,
         IReadOnlyList<LineaDeCompra> lineas, CompraCalculada calculada, IReadOnlyList<string?> codigosDeProveedor,
-        int idEmpresaNueva, DateTimeOffset momento, CancellationToken ct)
+        int idEmpresaNueva, bool registraLibroIva, DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -349,7 +349,7 @@ public partial class ServicioDeCompras
                     400);
             }
 
-            if (ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
+            if (item.Cantidad > 0m && ReglaDeLotes.EstaVencido(item.FechaVencimiento, hoy))
             {
                 throw new ErrorDominio(
                     "lote_vencido_en_recepcion",
@@ -469,6 +469,7 @@ public partial class ServicioDeCompras
         var proveedoresATocar = diferenciasDeCuenta
             .Select(d => d.IdProveedor)
             .Concat(plan.RevierteElRedondeo ? [anterior.IdProveedor] : [])
+            .Append(solicitud.IdProveedor)
             .Distinct()
             .Order()
             .ToList();
@@ -502,6 +503,12 @@ public partial class ServicioDeCompras
                     conexion, transaccionCruda, idTenant, diferencia.IdProveedor, momento, solicitud.IdPuntoVenta, idEmpleado,
                     TipoMovimientoCcProveedor.Compra, id, idPago: null, diferencia.Delta, nuevoSaldo,
                     DetalleDeLaEdicion(id, anterior, solicitud.IdProveedor, calculada.Total, diferencia.IdProveedor), ct);
+            }
+
+            if (idProveedor == solicitud.IdProveedor)
+            {
+                await ExigirProveedorFiscalBajoLockAsync(
+                    conexion, transaccionCruda, idTenant, idProveedor, registraLibroIva, ct);
             }
         }
 

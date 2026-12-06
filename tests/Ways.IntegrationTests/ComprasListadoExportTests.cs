@@ -78,6 +78,7 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
 
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
@@ -312,6 +313,7 @@ public class ComprasListadoExportTests(WaysApiFixture fixture) : IClassFixture<W
         var idCondicion = await db.CondicionesFiscales.Select(c => c.Id).FirstAsync();
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = ctx.IdTenant, RazonSocial = razonSocial, NombreFantasia = fantasia, IdCondicionFiscal = idCondicion,
             CreatedAt = ahora, UpdatedAt = ahora, DeletedAt = deBaja ? ahora : null
         };

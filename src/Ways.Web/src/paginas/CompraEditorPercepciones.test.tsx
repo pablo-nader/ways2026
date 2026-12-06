@@ -88,7 +88,7 @@ const tipoFA: TipoComprobanteListado = {
   id: 5,
   clase: 'Compra',
   codigo: 'C-FA',
-  nombre: 'Factura A de compra',
+  nombre: 'Factura A',
   letra: 'A',
   signo: 1,
   discriminaIva: true,
@@ -103,7 +103,7 @@ const tipoRM: TipoComprobanteListado = {
   ...tipoFA,
   id: 7,
   codigo: 'C-RM',
-  nombre: 'Remito / comprobante no fiscal',
+  nombre: 'Remito',
   letra: 'X',
   discriminaIva: false,
   registraLibroIva: false,
@@ -223,7 +223,7 @@ async function prepararCompraNueva(usuario: ReturnType<typeof userEvent.setup>, 
   renderEditor('nueva')
   // Esperar el DATO (las opciones cargadas), no el select que se renderiza antes del fetch.
   await screen.findByRole('option', { name: 'Proveedor Uno SA' })
-  await screen.findByRole('option', { name: /Factura A de compra/ })
+  await screen.findByRole('option', { name: /Factura A/ })
   await screen.findByRole('option', { name: 'Casa Central' })
   await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
   await usuario.selectOptions(screen.getByLabelText('Tipo'), idTipo)
@@ -546,7 +546,7 @@ describe('CompraEditor — borradores que arrancan de un origen y referencia que
 
   async function esperarReferencia() {
     await screen.findByRole('option', { name: 'Proveedor Uno SA' })
-    await screen.findByRole('option', { name: /Factura A de compra/ })
+    await screen.findByRole('option', { name: /Factura A/ })
     await screen.findByRole('option', { name: 'Casa Central' })
   }
 

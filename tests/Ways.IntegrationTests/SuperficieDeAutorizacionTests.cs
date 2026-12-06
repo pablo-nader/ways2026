@@ -34,6 +34,9 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // Los cuatro que el design nombra explícitamente.
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),
+        // Autoservicio del usuario en sesión sobre su propia cuenta (cualquier rol, sin id en la ruta).
+        ("PUT", "/api/auth/perfil"),
+        ("POST", "/api/auth/cambiar-password"),
         // stage-desktop-pos: login de cajero contra un dispositivo ya vinculado — anónimo, mismo
         // criterio EXACTO que "/api/auth/login" de arriba (ninguno de los dos puede exigir una
         // policy de rol: son los dos únicos puntos de entrada SIN sesión previa del sistema).

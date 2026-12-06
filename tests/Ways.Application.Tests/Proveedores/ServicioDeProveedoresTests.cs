@@ -44,8 +44,7 @@ public class ServicioDeProveedoresTests
     private static ServicioDeProveedores CrearServicio(string nombreDeBase, int idTenant)
     {
         var contexto = CrearContexto(nombreDeBase, new TenantActualFijo(ModoDeAcceso.Tenant, idTenant));
-        return new ServicioDeProveedores(
-            contexto, new RelojFijo(Ahora), new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+        return FabricaDeServicioDeProveedores.Crear(contexto, new RelojFijo(Ahora), idTenant);
     }
 
     /// <summary>Siembra una baja lógica sin pasar por <see cref="ServicioDeProveedores.EliminarAsync"/>
@@ -174,9 +173,9 @@ public class ServicioDeProveedoresTests
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
 
-        await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
+        await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
         var error = await Assert.ThrowsAsync<ErrorDominio>(
-            () => servicio.CrearAsync(AltaValida(idCondicionFiscal, razonSocial: "Otra SA", cuit: "30712345678")));
+            () => servicio.CrearAsync(AltaValida(idCondicionFiscal, razonSocial: "Otra SA", cuit: "30712345671")));
 
         Assert.Equal("cuit_duplicado", error.Codigo);
         Assert.Equal(409, error.EstadoHttp);
@@ -191,11 +190,11 @@ public class ServicioDeProveedoresTests
         var servicioTenant1 = CrearServicio(nombreDeBase, idTenant: 1);
         var servicioTenant2 = CrearServicio(nombreDeBase, idTenant: 2);
 
-        var creadoEnTenant1 = await servicioTenant1.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
-        var creadoEnTenant2 = await servicioTenant2.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
+        var creadoEnTenant1 = await servicioTenant1.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
+        var creadoEnTenant2 = await servicioTenant2.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
 
-        Assert.Equal("30712345678", creadoEnTenant1.Cuit);
-        Assert.Equal("30712345678", creadoEnTenant2.Cuit);
+        Assert.Equal("30712345671", creadoEnTenant1.Cuit);
+        Assert.Equal("30712345671", creadoEnTenant2.Cuit);
     }
 
     /// <summary>Spec: NULL cuit never collides.</summary>
@@ -221,13 +220,13 @@ public class ServicioDeProveedoresTests
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
 
-        var original = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
+        var original = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
         await MarcarComoEliminadoAsync(nombreDeBase, original.Id);
 
         var nuevo = await servicio.CrearAsync(
-            AltaValida(idCondicionFiscal, razonSocial: "Reemplazo SA", cuit: "30712345678"));
+            AltaValida(idCondicionFiscal, razonSocial: "Reemplazo SA", cuit: "30712345671"));
 
-        Assert.Equal("30712345678", nuevo.Cuit);
+        Assert.Equal("30712345671", nuevo.Cuit);
     }
 
     [Fact]
@@ -242,6 +241,77 @@ public class ServicioDeProveedoresTests
 
         Assert.Equal("cuit_muy_largo", error.Codigo);
         Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Theory]
+    [InlineData("30712345670")]
+    [InlineData("30-71234567-9")]
+    public async Task CrearConDigitoVerificadorDeCuitIncorrectoEsRechazado(string cuit)
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: cuit)));
+
+        Assert.Equal("cuit_invalido", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Fact]
+    public async Task EditarConDigitoVerificadorDeCuitIncorrectoEsRechazadoYSinCuitSigueSiendoValido()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+        var creado = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicio.ActualizarAsync(creado.Id, EdicionValida(idCondicionFiscal, cuit: "30712345670")));
+        var sinCuit = await servicio.ActualizarAsync(creado.Id, EdicionValida(idCondicionFiscal, cuit: null));
+
+        Assert.Equal("cuit_invalido", error.Codigo);
+        Assert.Null(sinCuit.Cuit);
+    }
+
+    [Fact]
+    public async Task EditarOtrosCamposConElCuitInvalidoYaGuardadoSinCambiarloEsPermitido()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+        var creado = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
+
+        await using (var siembra = CrearContexto(nombreDeBase, TenantActualFijo.Plataforma))
+        {
+            var heredado = await siembra.Proveedores.FirstAsync(p => p.Id == creado.Id);
+            heredado.Cuit = "30712345670";
+            await siembra.SaveChangesAsync();
+        }
+
+        var servicioNuevo = CrearServicio(nombreDeBase, idTenant: 1);
+        var editado = await servicioNuevo.ActualizarAsync(
+            creado.Id, EdicionValida(idCondicionFiscal, razonSocial: "Renombrado SA", cuit: "30712345670"));
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicioNuevo.ActualizarAsync(creado.Id, EdicionValida(idCondicionFiscal, cuit: "30712345680")));
+
+        Assert.Equal("Renombrado SA", editado.RazonSocial);
+        Assert.Equal("30712345670", editado.Cuit);
+        Assert.Equal("cuit_invalido", error.Codigo);
+    }
+
+    [Fact]
+    public async Task EditarUnProveedorInexistenteConCuitInvalidoResponde404AntesQueLaValidacion()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
+        var servicio = CrearServicio(nombreDeBase, idTenant: 1);
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicio.ActualizarAsync(999_999, EdicionValida(idCondicionFiscal, cuit: "30712345670")));
+
+        Assert.Equal(404, error.EstadoHttp);
     }
 
     [Fact]
@@ -367,12 +437,12 @@ public class ServicioDeProveedoresTests
         var nombreDeBase = Guid.NewGuid().ToString();
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
-        var creado = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
+        var creado = await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
 
         var editado = await servicio.ActualizarAsync(
-            creado.Id, EdicionValida(idCondicionFiscal, razonSocial: "Sigue igual", cuit: "30712345678"));
+            creado.Id, EdicionValida(idCondicionFiscal, razonSocial: "Sigue igual", cuit: "30712345671"));
 
-        Assert.Equal("30712345678", editado.Cuit);
+        Assert.Equal("30712345671", editado.Cuit);
     }
 
     [Fact]
@@ -381,11 +451,11 @@ public class ServicioDeProveedoresTests
         var nombreDeBase = Guid.NewGuid().ToString();
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
-        await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345678"));
+        await servicio.CrearAsync(AltaValida(idCondicionFiscal, cuit: "30712345671"));
         var segundo = await servicio.CrearAsync(AltaValida(idCondicionFiscal, razonSocial: "Segundo SA"));
 
         var error = await Assert.ThrowsAsync<ErrorDominio>(() => servicio.ActualizarAsync(
-            segundo.Id, EdicionValida(idCondicionFiscal, cuit: "30712345678")));
+            segundo.Id, EdicionValida(idCondicionFiscal, cuit: "30712345671")));
 
         Assert.Equal("cuit_duplicado", error.Codigo);
         Assert.Equal(409, error.EstadoHttp);
@@ -414,22 +484,22 @@ public class ServicioDeProveedoresTests
     // ---- búsqueda por CUIT: igualdad exacta sobre los dígitos ----------------------------------------
 
     /// <summary>La cláusula bajo prueba es la comparación de DÍGITOS del lado guardado: sin ella
-    /// <c>30-71234567-9</c> no matchea el pedido sin guiones. La traducción a SQL la cubre
+    /// <c>30-71234567-1</c> no matchea el pedido sin guiones. La traducción a SQL la cubre
     /// <c>ProveedoresEndpointsTests</c>; acá se prueba la regla sobre InMemory.</summary>
     [Theory]
-    [InlineData("30712345679")]
-    [InlineData("30-71234567-9")]
-    [InlineData("30 71234567 9")]
-    [InlineData("30.71234567.9")]
-    [InlineData("  30-71234567-9 ")]
+    [InlineData("30712345671")]
+    [InlineData("30-71234567-1")]
+    [InlineData("30 71234567 1")]
+    [InlineData("30.71234567.1")]
+    [InlineData("  30-71234567-1 ")]
     public async Task BuscarPorCuitComparaSoloLosDigitosDeAmbosLados(string pedido)
     {
         var nombreDeBase = Guid.NewGuid().ToString();
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
-        var conGuiones = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Beta con guiones", "30-71234567-9"));
-        var sinGuiones = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Alfa sin guiones", "30712345679"));
-        await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Otro cuit", "30-71234567-8"));
+        var conGuiones = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Beta con guiones", "30-71234567-1"));
+        var sinGuiones = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Alfa sin guiones", "30712345671"));
+        await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Otro cuit", "30-71234568-9"));
         await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Sin cuit"));
 
         var encontrados = await servicio.BuscarPorCuitAsync(pedido);
@@ -443,12 +513,12 @@ public class ServicioDeProveedoresTests
         var nombreDeBase = Guid.NewGuid().ToString();
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
-        var vivo = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Vivo", "30-71234567-9"));
-        var dadoDeBaja = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Dado de baja", "30712345679"));
+        var vivo = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Vivo", "30-71234567-1"));
+        var dadoDeBaja = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Dado de baja", "30712345671"));
         await MarcarComoEliminadoAsync(nombreDeBase, dadoDeBaja.Id);
-        await CrearServicio(nombreDeBase, idTenant: 2).CrearAsync(AltaValida(idCondicionFiscal, "De otro tenant", "30 71234567 9"));
+        await CrearServicio(nombreDeBase, idTenant: 2).CrearAsync(AltaValida(idCondicionFiscal, "De otro tenant", "30 71234567 1"));
 
-        var encontrados = await servicio.BuscarPorCuitAsync("30712345679");
+        var encontrados = await servicio.BuscarPorCuitAsync("30712345671");
 
         Assert.Equal([vivo.Id], encontrados.Select(p => p.Id));
     }
@@ -457,7 +527,7 @@ public class ServicioDeProveedoresTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("3071234567")]
-    [InlineData("307123456790")]
+    [InlineData("307123456710")]
     [InlineData("30-7123456-9")]
     [InlineData("abcdefghijk")]
     public async Task UnCuitSinOnceDigitosEsRechazadoConCodigoEstable(string pedido)
@@ -480,14 +550,14 @@ public class ServicioDeProveedoresTests
         var nombreDeBase = Guid.NewGuid().ToString();
         var idCondicionFiscal = await SembrarCondicionFiscalAsync(nombreDeBase);
         var servicio = CrearServicio(nombreDeBase, idTenant: 1);
-        var alfa = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Alfa", "30-71234567-9"));
-        var beta = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Beta", "30712345679"));
-        var gamma = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Gamma", "30 71234567 9"));
+        var alfa = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Alfa", "30-71234567-1"));
+        var beta = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Beta", "30712345671"));
+        var gamma = await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Gamma", "30 71234567 1"));
         await servicio.CrearAsync(AltaValida(idCondicionFiscal, "Delta", "20-11111111-2"));
         await MarcarComoEliminadoAsync(nombreDeBase, gamma.Id);
 
-        var porCuit = await servicio.ListarAsync(cuit: "30712345679");
-        var conEliminados = await servicio.ListarAsync(incluirEliminados: true, cuit: "30712345679");
+        var porCuit = await servicio.ListarAsync(cuit: "30712345671");
+        var conEliminados = await servicio.ListarAsync(incluirEliminados: true, cuit: "30712345671");
 
         Assert.Equal([alfa.Id, beta.Id], porCuit.Items.Select(p => p.Id));
         Assert.Equal(2, porCuit.Total);

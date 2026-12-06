@@ -34,12 +34,20 @@ function Controlado({
   deshabilitado,
   alCambiar,
   maximoDeLineas,
+  minimoDeLineas,
+  motivoDelMinimo,
+  rotulos,
+  sinResumen,
 }: {
   inicial: LineaDePagoEditable[]
   objetivo?: number | null
   deshabilitado?: boolean
   alCambiar?: (lineas: LineaDePagoEditable[]) => void
   maximoDeLineas?: number
+  minimoDeLineas?: number
+  motivoDelMinimo?: string
+  rotulos?: { medio: string; importe: string; referencia: string }
+  sinResumen?: boolean
 }) {
   const [lineas, setLineas] = useState(inicial)
   alCambiar?.(lineas)
@@ -51,6 +59,10 @@ function Controlado({
       objetivo={objetivo}
       deshabilitado={deshabilitado}
       maximoDeLineas={maximoDeLineas}
+      minimoDeLineas={minimoDeLineas}
+      motivoDelMinimo={motivoDelMinimo}
+      rotulos={rotulos}
+      sinResumen={sinResumen}
     />
   )
 }
@@ -91,6 +103,46 @@ describe('EditorDeLineasDePago', () => {
     await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
     expect(ultimas).toEqual([{ clave: 2, idMedioPago: '', importe: null, referencia: '' }])
     expect(screen.queryByLabelText('Medio de la línea 2')).not.toBeInTheDocument()
+  })
+
+  it('con minimoDeLineas en 0 la única línea se puede quitar y queda solo "Agregar medio"', async () => {
+    const usuario = userEvent.setup()
+    let ultimas: LineaDePagoEditable[] = [linea()]
+    render(<Controlado inicial={[linea()]} minimoDeLineas={0} alCambiar={(l) => (ultimas = l)} />)
+
+    await usuario.click(screen.getByRole('button', { name: 'Quitar línea 1' }))
+
+    expect(ultimas).toEqual([])
+    expect(screen.queryByLabelText('Importe de la línea 1')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Agregar medio' })).toHaveFocus()
+  })
+
+  it('con el mínimo alcanzado, el botón de quitar explica por qué con el motivo recibido', () => {
+    render(<Controlado inicial={[linea()]} motivoDelMinimo='Tiene que quedar un medio' />)
+    expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toHaveAttribute('title', 'Tiene que quedar un medio')
+  })
+
+  it('usa los rótulos recibidos y puede ocultar el total y la diferencia', () => {
+    render(
+      <Controlado
+        inicial={[linea()]}
+        objetivo={100}
+        sinResumen
+        rotulos={{ medio: 'Medio', importe: 'Importe', referencia: 'Referencia' }}
+      />,
+    )
+
+    expect(screen.getByText('Medio')).toBeInTheDocument()
+    expect(screen.getByText('Referencia')).toBeInTheDocument()
+    expect(screen.queryByText('Referencia (opcional)')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Total:/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Falta/)).not.toBeInTheDocument()
+  })
+
+  it('por defecto conserva los rótulos de siempre', () => {
+    render(<Controlado inicial={[linea()]} />)
+    expect(screen.getByText('Medio de pago')).toBeInTheDocument()
+    expect(screen.getByText('Referencia (opcional)')).toBeInTheDocument()
   })
 
   it('la única línea no se puede quitar', () => {

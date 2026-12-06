@@ -27,11 +27,13 @@ public class ComprobanteCompraConfiguration : IEntityTypeConfiguration<Comproban
                 "ck_comprobantes_compra_confirmada_completa",
                 "estado = 'borrador' OR (numero_externo IS NOT NULL AND fecha_comprobante IS NOT NULL AND fecha_recepcion IS NOT NULL)");
 
-            // >= 0, no > 0: un remito totalmente bonificado que totaliza cero es real (design:
-            // Table Shapes — A).
+            // >= 0, no > 0: un borrador sin líneas totaliza cero (design: Table Shapes — A). Que una compra con líneas sea
+            // mayor a cero lo exige el dominio (CalculadorDeCompra) y no un CHECK: un CHECK sobre un total positivo
+            // rechazaría borradores vacíos y compras viejas que totalizan cero. El subtotal y el IVA pueden ser
+            // negativos cuando las líneas negativas pesan más que las positivas en una alícuota.
             t.HasCheckConstraint(
-                "ck_comprobantes_compra_totales_no_negativos",
-                "subtotal >= 0 AND descuento_total >= 0 AND total >= 0 AND (iva_total IS NULL OR iva_total >= 0)");
+                "ck_comprobantes_compra_total_no_negativo",
+                "descuento_total >= 0 AND total >= 0");
         });
 
         builder.HasKey(c => c.Id).HasName("pk_comprobantes_compra");

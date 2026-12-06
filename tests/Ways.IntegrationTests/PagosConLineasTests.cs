@@ -99,6 +99,7 @@ public class PagosConLineasTests(WaysApiFixture fixture) : IClassFixture<WaysApi
         await plataforma.SaveChangesAsync();
         var proveedor = new Proveedor
         {
+            Cuit = CuitsDePrueba.Siguiente(),
             IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicion.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };

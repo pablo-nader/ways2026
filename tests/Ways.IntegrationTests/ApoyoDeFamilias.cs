@@ -120,11 +120,13 @@ internal sealed class ApoyoDeFamilias(WaysApiFixture fixture)
         {
             new Proveedor
             {
+                Cuit = CuitsDePrueba.Siguiente(),
                 Id = bloque + 31, IdTenant = idTenant, RazonSocial = $"{unico}-prov-1",
                 IdCondicionFiscal = idCondicionFiscal, CreatedAt = ahora, UpdatedAt = ahora
             },
             new Proveedor
             {
+                Cuit = CuitsDePrueba.Siguiente(),
                 Id = bloque + 32, IdTenant = idTenant, RazonSocial = $"{unico}-prov-2",
                 IdCondicionFiscal = idCondicionFiscal, CreatedAt = ahora, UpdatedAt = ahora
             }

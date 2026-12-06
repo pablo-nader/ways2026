@@ -72,6 +72,16 @@ public static class PagosEndpoints
         .WithSummary(
             "Aplica el disponible de un pago a compras de un mismo proveedor. Un pago sin proveedor adopta el de las compras.");
 
+        grupo.MapPut("/{id:int}/aplicaciones/{idAplicacion:int}", (
+            ServicioDePagos servicio, int id, int idAplicacion, SolicitudDeActualizarAplicacion solicitud,
+            CancellationToken ct) =>
+            servicio.ActualizarAplicacionAsync(id, idAplicacion, solicitud, ct))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Cambia el importe de una aplicación de un pago a una compra: sube con lo que le sobra al pago o baja devolviéndolo. " +
+            "Lo pedido de más que el lugar de la compra se absorbe como redondeo del pago si, sumado a lo que el pago ya absorbió, entra en la tolerancia (por pago). " +
+            "Un pedido sin cambios en un pago conciliado también responde 409 periodo_conciliado.");
+
         grupo.MapDelete("/{id:int}/aplicaciones/{idAplicacion:int}", async (
             ServicioDePagos servicio, int id, int idAplicacion, CancellationToken ct) =>
         {
@@ -96,6 +106,11 @@ public static class PagosEndpoints
         comprasAplicables.MapGet("/{id:int}/pagos-aplicables", (ServicioDePagos servicio, int id, CancellationToken ct) =>
             servicio.ListarPagosAplicablesDeLaCompraAsync(id, ct))
         .WithSummary("Pagos con disponible que se pueden aplicar a la compra (de su proveedor, o sin proveedor).");
+
+        comprasAplicables.MapGet("/{id:int}/pagos", (ServicioDePagos servicio, int id, CancellationToken ct) =>
+            servicio.ListarPagosAplicadosDeLaCompraAsync(id, ct))
+        .WithSummary(
+            "Pagos aplicados a la compra (con medios, origen y si están conciliados), con su total, pagado y saldo pendiente.");
 
         var proveedoresDisponibles = app.MapGroup("/api/proveedores")
             .WithTags("Pagos")
@@ -132,9 +147,18 @@ public static class PagosEndpoints
             ServicioDePagos servicio, SolicitudDePagoDeAdministracionConLineas solicitud, CancellationToken ct) =>
         {
             var pago = await servicio.RegistrarDeAdministracionAsync(solicitud.AComando(), ct);
-            return Results.Created($"/api/pagos/administracion/{pago.Id}", await servicio.ConLineasAsync(pago, ct));
+            var conLineas = await servicio.ConLineasAsync(pago, ct);
+            var estado = await servicio.ObtenerDeAdministracionAsync(pago.Id, ct);
+            var redondeo = await servicio.RedondeoAbsorbidoDelPagoAsync(pago.Id, ct);
+            return Results.Created(
+                $"/api/pagos/administracion/{pago.Id}",
+                conLineas with { Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible, RedondeoAbsorbido = redondeo });
         })
-        .WithSummary("Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería.");
+        .WithSummary(
+            "Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería. Con aplicaciones " +
+            "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar. Lo pedido de más " +
+            "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si lo absorbido en total entra en la tolerancia (por pago) " +
+            "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo.");
 
         administracion.MapPut("/{id:int}", async (
             ServicioDePagos servicio, int id, SolicitudDeEdicionDePagoConLineas solicitud, CancellationToken ct) =>
@@ -176,12 +200,25 @@ public static class PagosEndpoints
             CategoriaPago? categoria,
             OrigenFondosPago? origenFondos,
             int? idProveedor,
+            int? idPersonal,
+            int? idMedioPago,
+            string? concepto,
             int? pagina,
             int? tamanio,
+            string? orden,
+            string? direccion,
             CancellationToken ct) =>
             servicio.ListarDeAdministracionAsync(
-                idEmpresa, idPuntoVenta, desde, hasta, categoria, origenFondos, idProveedor,
-                pagina ?? 1, tamanio ?? 25, ct))
-        .WithSummary("Historial de gestión de pagos, con filtros amplios, nombres resueltos y líneas por medio.");
+                new FiltrosDePagosDeAdministracion(
+                    idEmpresa, idPuntoVenta, desde, hasta, categoria, origenFondos, idProveedor, idPersonal, idMedioPago,
+                    concepto),
+                pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
+        .WithSummary(
+            "Historial de gestión de pagos, con filtros amplios, nombres resueltos, líneas por medio y resumen de aplicaciones. " +
+            "idProveedor e idPersonal (el empleado de un pago de personal) filtran por destinatario, idMedioPago por una línea " +
+            "viva de ese medio y concepto por texto contenido, sin distinguir mayúsculas. orden (fecha, destinatario, categoria, " +
+            "concepto, medio, origen, puntoVenta, importe, sinAplicar) y direccion (ascendente, descendente) ordenan todo el " +
+            "conjunto filtrado antes de paginar (sin orden: fecha descendente); 400 si no son válidos. totalImporte y " +
+            "totalSinAplicar suman todo el conjunto filtrado, no la página; sinAplicar es el disponible de cada pago de proveedor.");
     }
 }

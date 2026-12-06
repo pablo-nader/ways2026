@@ -252,6 +252,7 @@ public class PagosDebitanCuentaTests(WaysApiFixture fixture) : IClassFixture<Way
             await plataforma.SaveChangesAsync();
             var proveedor = new Proveedor
             {
+                Cuit = CuitsDePrueba.Siguiente(),
                 IdTenant = e.Ctx.IdTenant, RazonSocial = "Proveedor", IdCondicionFiscal = condicion.Id, CreatedAt = ahora, UpdatedAt = ahora
             };
             plataforma.Proveedores.Add(proveedor);

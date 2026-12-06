@@ -47,6 +47,9 @@ function factura(sobrescribir: Partial<CompraListada>): CompraListada {
     nombreProveedor: 'Proveedor',
     fechaComprobante: '2026-09-30',
     estadoPago: 'Pendiente',
+    cantidadDePagos: 0,
+    importePagado: 0,
+    tieneArticulos: true,
     ...sobrescribir,
   }
 }
