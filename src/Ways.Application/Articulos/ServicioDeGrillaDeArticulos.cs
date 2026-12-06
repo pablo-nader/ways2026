@@ -54,13 +54,12 @@ public class ServicioDeGrillaDeArticulos(
         string? direccion = null,
         bool conOfertaVigente = false,
         int? idPuntoVenta = null,
-        int? idListaPrecio = null)
+        int? idListaPrecio = null,
+        int? idFamilia = null,
+        bool sinFamilia = false,
+        string? stock = null)
     {
-        if (idProveedor is not null && sinProveedor)
-        {
-            throw new ErrorDominio(
-                "filtro_proveedor_ambiguo", "No se puede combinar idProveedor con sinProveedor.", 400);
-        }
+        var filtros = FiltrosDeGrilla.Armar(codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, stock);
 
         // La oferta vigente depende de la empresa del punto de venta y de la lista: sin ellos no hay nada que resolver,
         // y con ellos pero sin el filtro no se usarían — en ambos casos se rechaza en vez de ignorar.
@@ -83,7 +82,7 @@ public class ServicioDeGrillaDeArticulos(
         tamanio = Math.Clamp(tamanio, 1, ServicioDeArticulos.TamanioMaximoDePagina);
 
         var listaDefault = await BuscarListaDefaultAsync(ct);
-        var query = ConstruirQuery(codigo, nombre, idProveedor, sinProveedor, activo, ordenPedido);
+        var query = ConstruirQuery(filtros, ordenPedido);
 
         var hayFiltroDePrecio = precioDesde is not null || precioHasta is not null;
         var ordenaPorPrecio = ordenPedido is { Columna: ColumnaDeOrdenDeGrilla.Precio };
@@ -187,12 +186,7 @@ public class ServicioDeGrillaDeArticulos(
 
         if (orden is { Columna: ColumnaDeOrdenDeGrilla.Precio } porPrecio)
         {
-            var sinPrecioAlFinal = filtrados.OrderBy(x => x.Precio is null);
-            filtrados = (porPrecio.Descendente
-                    ? sinPrecioAlFinal.ThenByDescending(x => x.Precio)
-                    : sinPrecioAlFinal.ThenBy(x => x.Precio))
-                .ThenBy(x => x.Candidato.Id)
-                .ToList();
+            filtrados = OrdenarPorPrecio(filtrados, porPrecio.Descendente);
         }
 
         var items = filtrados
@@ -202,6 +196,17 @@ public class ServicioDeGrillaDeArticulos(
             .ToList();
 
         return new PaginaDeArticulosGrilla(items, filtrados.Count, pagina, tamanio, listaDefault?.Nombre);
+    }
+
+    private static List<(FilaCandidata Candidato, decimal? Precio)> OrdenarPorPrecio(
+        List<(FilaCandidata Candidato, decimal? Precio)> filas, bool descendente)
+    {
+        var sinPrecioAlFinal = filas.OrderBy(x => x.Precio is null);
+        return (descendente
+                ? sinPrecioAlFinal.ThenByDescending(x => x.Precio)
+                : sinPrecioAlFinal.ThenBy(x => x.Precio))
+            .ThenBy(x => x.Candidato.Id)
+            .ToList();
     }
 
     /// <summary>Un artículo sin precio resuelto (<paramref name="precio"/> <c>null</c>) nunca
@@ -247,7 +252,8 @@ public class ServicioDeGrillaDeArticulos(
     private ArticuloGrillaFila Proyectar(FilaCandidata c, decimal? precio) => new(
         c.Id, c.CodigoInterno, c.Nombre, precio,
         PuedeVerCostos ? c.CostoNominal : null, c.IdProveedorHabitual,
-        EtiquetaProveedor(c.ProveedorNombreFantasia, c.ProveedorRazonSocial), c.Activo, c.DisponibleOnline, c.DisponibleVenta, c.TieneImagen);
+        EtiquetaProveedor(c.ProveedorNombreFantasia, c.ProveedorRazonSocial), c.Activo, c.DisponibleOnline, c.DisponibleVenta, c.TieneImagen,
+        c.IdFamilia, c.Familia, c.Stock);
 
     /// <summary>Regla de etiqueta de proveedor (spec de la slice, compartida con el selector de
     /// proveedor del front): <c>NombreFantasia</c> cuando no es nulo NI blanco, si no
@@ -268,10 +274,9 @@ public class ServicioDeGrillaDeArticulos(
     /// proveedor de baja lógica queda invisible en TODA la grilla, no solo en la etiqueta). Orden
     /// estable (Nombre, luego Id) aplicado acá para que ambos caminos de <see cref="ListarAsync"/>
     /// paginen sobre la misma secuencia.</summary>
-    private IQueryable<FilaCandidata> ConstruirQuery(
-        string? codigo, string? nombre, int? idProveedor, bool sinProveedor, bool? activo,
-        OrdenDeGrillaDeArticulos? orden)
+    private IQueryable<FilaCandidata> ConstruirQuery(FiltrosDeGrilla filtros, OrdenDeGrillaDeArticulos? orden)
     {
+        var (codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, stock) = filtros;
         var query = db.Articulos.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(codigo))
@@ -305,6 +310,31 @@ public class ServicioDeGrillaDeArticulos(
             query = query.Where(a => a.Activo == activoValor);
         }
 
+        // Familia con la misma regla que proveedor: un id colgante o una familia dada de baja equivale a "sin familia".
+        if (idFamilia is { } idFamiliaValor)
+        {
+            query = query.Where(a =>
+                a.IdFamilia == idFamiliaValor
+                && db.Familias.Any(f => f.Id == a.IdFamilia));
+        }
+        else if (sinFamilia)
+        {
+            query = query.Where(a =>
+                a.IdFamilia == null || !db.Familias.Any(f => f.Id == a.IdFamilia));
+        }
+
+        // Stock total = suma de Cantidad de todas las sucursales; sin filas de stock es 0.
+        query = stock switch
+        {
+            FiltroDeStockDeGrilla.Con => query.Where(a =>
+                (db.Stock.Where(s => s.IdArticulo == a.Id).Sum(s => (decimal?)s.Cantidad) ?? 0) > 0),
+            FiltroDeStockDeGrilla.Sin => query.Where(a =>
+                (db.Stock.Where(s => s.IdArticulo == a.Id).Sum(s => (decimal?)s.Cantidad) ?? 0) == 0),
+            FiltroDeStockDeGrilla.Negativo => query.Where(a =>
+                (db.Stock.Where(s => s.IdArticulo == a.Id).Sum(s => (decimal?)s.Cantidad) ?? 0) < 0),
+            _ => query,
+        };
+
         // El orden va ANTES de proyectar a FilaCandidata: EF Core no logra traducir un
         // `.OrderBy(f => f.Nombre)` aplicado sobre un `IQueryable<FilaCandidata>` ya proyectado (el
         // record positional termina adentro del key selector entero, "InvalidOperationException:
@@ -314,14 +344,25 @@ public class ServicioDeGrillaDeArticulos(
             from a in query
             join p in db.Proveedores on a.IdProveedorHabitual equals p.Id into proveedores
             from proveedor in proveedores.DefaultIfEmpty()
-            select new Unido { A = a, P = proveedor };
+            join f in db.Familias on a.IdFamilia equals f.Id into familias
+            from familia in familias.DefaultIfEmpty()
+            select new Unido
+            {
+                A = a,
+                P = proveedor,
+                F = familia,
+                Stock = db.Stock.Where(s => s.IdArticulo == a.Id).Sum(s => (decimal?)s.Cantidad) ?? 0,
+            };
 
         return Ordenar(unido, orden).Select(x => new FilaCandidata(
             x.A.Id, x.A.CodigoInterno, x.A.Nombre, x.P != null ? x.A.IdProveedorHabitual : null,
             x.P != null ? x.P.NombreFantasia : null,
             x.P != null ? x.P.RazonSocial : null,
             x.A.Activo, x.A.CostoNominal, x.A.DisponibleOnline, x.A.DisponibleVenta,
-            db.ImagenesArticulo.Any(i => i.IdArticulo == x.A.Id)));
+            db.ImagenesArticulo.Any(i => i.IdArticulo == x.A.Id),
+            x.F != null ? x.A.IdFamilia : null,
+            x.F != null ? x.F.Nombre : null,
+            x.Stock));
     }
 
     /// <summary>Orden de SQL, aplicado antes de paginar. Sin orden pedido: Nombre, luego Id (el orden de
@@ -352,6 +393,12 @@ public class ServicioDeGrillaDeArticulos(
                     x.P == null ? null : string.IsNullOrWhiteSpace(x.P.NombreFantasia) ? x.P.RazonSocial : x.P.NombreFantasia)
                 : query.OrderBy(x => x.P == null).ThenBy(x =>
                     x.P == null ? null : string.IsNullOrWhiteSpace(x.P.NombreFantasia) ? x.P.RazonSocial : x.P.NombreFantasia),
+            ColumnaDeOrdenDeGrilla.Familia => desc
+                ? query.OrderBy(x => x.F == null).ThenByDescending(x => x.F == null ? null : x.F.Nombre)
+                : query.OrderBy(x => x.F == null).ThenBy(x => x.F == null ? null : x.F.Nombre),
+            ColumnaDeOrdenDeGrilla.Stock => desc
+                ? query.OrderByDescending(x => x.Stock)
+                : query.OrderBy(x => x.Stock),
             ColumnaDeOrdenDeGrilla.Disponibilidad => desc
                 ? query.OrderByDescending(x => x.A.DisponibleVenta)
                     .ThenByDescending(x => x.A.DisponibleOnline && x.A.DisponibleVenta && x.A.Activo)
@@ -376,6 +423,10 @@ public class ServicioDeGrillaDeArticulos(
         public Articulo A { get; init; } = null!;
 
         public Proveedor? P { get; init; }
+
+        public Familia? F { get; init; }
+
+        public decimal Stock { get; init; }
     }
 
     private readonly record struct ListaDefault(int Id, string Nombre);
@@ -391,7 +442,53 @@ public class ServicioDeGrillaDeArticulos(
         decimal? CostoNominal,
         bool DisponibleOnline,
         bool DisponibleVenta,
-        bool TieneImagen);
+        bool TieneImagen,
+        int? IdFamilia,
+        string? Familia,
+        decimal Stock);
+}
+
+/// <summary>Filtro de stock de la grilla (<c>stock=con|sin|negativo</c>) sobre el total de todas las sucursales.</summary>
+public enum FiltroDeStockDeGrilla
+{
+    Con,
+    Sin,
+    Negativo,
+}
+
+/// <summary>Filtros de la grilla ya validados; los comparten la grilla y su export.</summary>
+public readonly record struct FiltrosDeGrilla(
+    string? Codigo, string? Nombre, int? IdProveedor, bool SinProveedor, bool? Activo,
+    int? IdFamilia, bool SinFamilia, FiltroDeStockDeGrilla? Stock)
+{
+    public static FiltrosDeGrilla Armar(
+        string? codigo, string? nombre, int? idProveedor, bool sinProveedor, bool? activo,
+        int? idFamilia, bool sinFamilia, string? stock)
+    {
+        if (idProveedor is not null && sinProveedor)
+        {
+            throw new ErrorDominio(
+                "filtro_proveedor_ambiguo", "No se puede combinar idProveedor con sinProveedor.", 400);
+        }
+
+        if (idFamilia is not null && sinFamilia)
+        {
+            throw new ErrorDominio(
+                "filtro_familia_ambiguo", "No se puede combinar idFamilia con sinFamilia.", 400);
+        }
+
+        FiltroDeStockDeGrilla? filtroDeStock = stock switch
+        {
+            null => null,
+            "con" => FiltroDeStockDeGrilla.Con,
+            "sin" => FiltroDeStockDeGrilla.Sin,
+            "negativo" => FiltroDeStockDeGrilla.Negativo,
+            _ => throw new ErrorDominio(
+                "filtro_stock_invalido", $"stock '{stock}' no es válido; valores posibles: con, sin, negativo.", 400),
+        };
+
+        return new FiltrosDeGrilla(codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, filtroDeStock);
+    }
 }
 
 public enum ColumnaDeOrdenDeGrilla
@@ -401,6 +498,8 @@ public enum ColumnaDeOrdenDeGrilla
     Costo,
     Precio,
     Proveedor,
+    Familia,
+    Stock,
     Disponibilidad,
     Estado,
 }
@@ -422,6 +521,8 @@ public readonly record struct OrdenDeGrillaDeArticulos(ColumnaDeOrdenDeGrilla Co
             ["costo"] = ColumnaDeOrdenDeGrilla.Costo,
             ["precio"] = ColumnaDeOrdenDeGrilla.Precio,
             ["proveedor"] = ColumnaDeOrdenDeGrilla.Proveedor,
+            ["familia"] = ColumnaDeOrdenDeGrilla.Familia,
+            ["stock"] = ColumnaDeOrdenDeGrilla.Stock,
             ["disponibilidad"] = ColumnaDeOrdenDeGrilla.Disponibilidad,
             ["estado"] = ColumnaDeOrdenDeGrilla.Estado,
         };
