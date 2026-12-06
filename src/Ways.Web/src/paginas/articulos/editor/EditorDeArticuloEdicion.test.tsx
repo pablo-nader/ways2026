@@ -16,6 +16,7 @@ import {
   type HistorialDePrecio,
   type ListaPrecioListado,
   type OfertaListado,
+  type ResumenDeArticulo,
   type UsuarioAutenticado,
 } from '../../../api/tipos'
 
@@ -207,6 +208,17 @@ type Entorno = {
   ofertas?: OfertaListado[]
   combos?: ComboListado[]
   familia?: FamiliaDetalle
+  /** El resumen de la cabecera; `'fallo'` hace que la lectura rechace. */
+  resumen?: ResumenDeArticulo | 'fallo'
+}
+
+const RESUMEN: ResumenDeArticulo = {
+  stock: [
+    { idSucursal: 1, sucursal: 'Casa Central', cantidad: 30 },
+    { idSucursal: 2, sucursal: 'Depósito Norte', cantidad: 18.5 },
+  ],
+  ultimaCompra: { fecha: '2026-10-11', proveedor: 'Distribuidora Norte', costo: 1890.5 },
+  costosOcultos: false,
 }
 
 function mockearApi(entorno: Entorno = {}) {
@@ -216,6 +228,9 @@ function mockearApi(entorno: Entorno = {}) {
       return Promise.resolve({ items: [filaGrilla()], total: 1, pagina: 1, tamanio: 25, nombreListaPrecio: 'Minorista' })
     }
     if (ruta === '/articulos/31') return Promise.resolve(detalle)
+    if (ruta === '/articulos/31/resumen') {
+      return entorno.resumen === 'fallo' ? Promise.reject(new Error('resumen caído')) : Promise.resolve(entorno.resumen ?? RESUMEN)
+    }
     if (ruta === '/articulos/31/codigos-barra') {
       return Promise.resolve([
         { id: 1, idArticulo: 31, codigo: '7790895000997', activo: true },
@@ -406,6 +421,67 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
 })
 
 // ---- un solo Guardar ---------------------------------------------------------------------------------------
+
+describe('EditorDeArticuloEdicion — resumen de la cabecera', () => {
+  it('muestra el stock de cada sucursal y la última compra con su fecha, su costo y su proveedor', async () => {
+    const d = await abrirEdicion()
+
+    const stock = await within(d).findByRole('list', { name: 'Stock por sucursal' })
+    expect(within(stock).getAllByRole('listitem').map((fila) => fila.textContent)).toEqual(['Casa Central 30', 'Depósito Norte 18,5'])
+    expect(within(d).getByText('Última compra: 11/10/2026 · $ 1.890,50 · Distribuidora Norte')).toBeInTheDocument()
+  })
+
+  it('con los costos ocultos muestra el stock y ninguna compra', async () => {
+    const d = await abrirEdicion({ resumen: { ...RESUMEN, ultimaCompra: null, costosOcultos: true } }, ROL.Vendedor)
+
+    expect(await within(d).findByRole('list', { name: 'Stock por sucursal' })).toBeInTheDocument()
+    expect(d).not.toHaveTextContent('Última compra')
+  })
+
+  it('sin compras ni stock la cabecera no agrega nada', async () => {
+    const d = await abrirEdicion({ resumen: { stock: [], ultimaCompra: null, costosOcultos: false } })
+
+    await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
+    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+  })
+
+  it('si la lectura falla el editor sigue usable y no muestra nada del resumen', async () => {
+    const d = await abrirEdicion({ resumen: 'fallo' })
+
+    await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
+    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+    await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
+    expect(botonGuardar()).toBeEnabled()
+  })
+
+  it('tras guardar se relee y la respuesta de la lectura superada no pisa a la nueva', async () => {
+    mockearApi()
+    const base = apiGetMock.getMockImplementation()!
+    let lecturas = 0
+    let soltarLaPrimera: (r: ResumenDeArticulo) => void = () => {}
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta !== '/articulos/31/resumen') return base(ruta)
+      lecturas += 1
+      if (lecturas > 1) return Promise.resolve({ ...RESUMEN, stock: [{ idSucursal: 3, sucursal: 'Sucursal Nueva', cantidad: 4 }] })
+      return new Promise<ResumenDeArticulo>((resolver) => {
+        soltarLaPrimera = resolver
+      })
+    })
+    renderEdicion()
+    const d = await screen.findByRole('dialog', { name: 'Coca-Cola 2,25 L' })
+    await waitFor(() => expect(within(d).getByLabelText('Nombre')).toHaveValue('Coca-Cola 2,25 L'))
+    await waitFor(() => expect(lecturas).toBe(1))
+
+    await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
+    await userEvent.click(botonGuardar())
+    expect(await within(d).findByText('Sucursal Nueva')).toBeInTheDocument()
+
+    await act(async () => soltarLaPrimera(RESUMEN))
+
+    expect(within(d).getByText('Sucursal Nueva')).toBeInTheDocument()
+    expect(within(d).queryByText('Casa Central')).not.toBeInTheDocument()
+  })
+})
 
 describe('EditorDeArticuloEdicion — un solo Guardar', () => {
   it('sin cambios Guardar está deshabilitado y ninguna pestaña tiene el punto de cambios', async () => {

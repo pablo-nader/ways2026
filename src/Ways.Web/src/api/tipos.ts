@@ -825,6 +825,17 @@ export const UNIDADES_VENTA: { valor: UnidadVenta; etiqueta: string }[] = [
 /** `idsEmpresas` viene vacío en el listado paginado (el backend evita el N+1 de una query por
  * fila listada) — solo `obtener`/`crear`/`actualizar` lo completan con el subconjunto real
  * (ver el doc-comment de `ArticuloListado` en el backend). */
+export type StockPorSucursal = { idSucursal: number; sucursal: string; cantidad: number }
+
+export type UltimaCompraDeArticulo = { fecha: string; proveedor: string; costo: number | null }
+
+/** `GET /api/articulos/{id}/resumen`: sin permiso de costos `ultimaCompra` es null y `costosOcultos` true. */
+export type ResumenDeArticulo = {
+  stock: StockPorSucursal[]
+  ultimaCompra: UltimaCompraDeArticulo | null
+  costosOcultos: boolean
+}
+
 export type ArticuloListado = {
   id: number
   codigoInterno: string

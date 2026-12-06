@@ -19,6 +19,7 @@ import type {
   GuardadoDeEdicionDeArticulo,
   PaginaDe,
   PaginaDeGrillaDeArticulos,
+  ResumenDeArticulo,
   SugerenciaDePrecio,
 } from './tipos'
 
@@ -163,6 +164,9 @@ export const clienteDeArticulos = {
   eliminar: (id: number) => api.delete(`/articulos/${id}`),
   /** Vuelve a dar de alta un artículo dado de baja: 204, idempotente; 404 si no existe. */
   reactivar: (id: number) => api.post<void>(`/articulos/${id}/reactivar`),
+  /** Stock por sucursal y última compra confirmada (solo con permiso de costos) para la cabecera del editor. */
+  resumen: (id: number, idEmpresa?: number) =>
+    api.get<ResumenDeArticulo>(`/articulos/${id}/resumen${idEmpresa === undefined ? '' : `?idEmpresa=${idEmpresa}`}`),
   codigosBarra: (id: number) => api.get<CodigoBarraListado[]>(`/articulos/${id}/codigos-barra`),
   agregarCodigoBarra: (id: number, datos: AltaCodigoBarra) =>
     api.post<CodigoBarraListado>(`/articulos/${id}/codigos-barra`, datos),
