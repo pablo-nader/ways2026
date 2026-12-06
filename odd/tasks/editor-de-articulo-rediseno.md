@@ -20,7 +20,7 @@ Spec: https://claude.ai/artifact/PfyscfqBfpaxS4fzzARXyq (`project/Editor.dc.html
 stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web ~1.8k).
 
 ## Tasks
-- [ ] S1-T1 — `SugeridorDePrecio` rounds UP (ceiling) + tests. Route: delegated writer.
+- [x] S1-T1 — `SugeridorDePrecio` rounds UP (ceiling) + tests. Route: delegated writer.
 - [ ] S1-T2 — Atomic save: one transaction for General + costo + precios (incl. programados /
       cancelar programado) + códigos de barra + códigos de proveedor + disponibilidad; alta and
       edición; alcance Familia/SoloEste; NombreFamiliaNueva; integration + structural tests.
@@ -37,3 +37,14 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 
 ## Progress / evidence
 (updated per task)
+
+### S1-T1 (route: delegated writer)
+- `SugeridorDePrecio.Detallar`: exact price rounded to 2 decimals (AwayFromZero), then `Math.Ceiling` to the
+  multiple; an exact multiple stays; multiple <= 0 keeps the 2-decimal price. `Sugerir` delegates to it, so
+  `CalculadorDeCompra` (compras) gets the same rule with no signature change.
+- `GET /api/articulos/{id}/sugerencia-precio` now returns `precioSugerido`, `precioExacto`, `margen`,
+  `origenMargen` (`"grupo"` | `"proveedor"`, present even without costo) and `multiploDeRedondeo`.
+- Evidence: `dotnet build` 0 errors; `dotnet test tests/Ways.Domain.Tests` 2788/2788; `dotnet test
+  tests/Ways.Application.Tests` 1822/1822; integration `ArticulosCostoOcultoAlVendedorTests|ComprasConFamiliasTests|
+  ComprasLifecycleTests|ComprasCostoOcultoAlVendedorTests|ComprasLineasPorConceptoTests|ComprasNotaDeCreditoTests|
+  ArticulosEndpointsTests.LaSugerencia*` 88/88.

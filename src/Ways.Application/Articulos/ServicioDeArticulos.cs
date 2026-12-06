@@ -1363,9 +1363,20 @@ public class ServicioDeArticulos(
             : null;
 
         var costoBase = await CalcularCostoBaseAsync(articulo, ct);
-        var precioSugerido = SugeridorDePrecio.Sugerir(costoBase, margenGrupo, margenProveedor, multiploDeRedondeo);
+        var detalle = SugeridorDePrecio.Detallar(costoBase, margenGrupo, margenProveedor, multiploDeRedondeo);
+        var margen = SugeridorDePrecio.ResolverMargen(margenGrupo, margenProveedor);
 
-        return new SugerenciaDePrecio(precioSugerido);
+        return new SugerenciaDePrecio(
+            detalle?.PrecioSugerido,
+            detalle?.PrecioExacto,
+            margen?.Porcentaje,
+            margen?.Origen switch
+            {
+                OrigenDelMargen.Grupo => "grupo",
+                OrigenDelMargen.Proveedor => "proveedor",
+                _ => null,
+            },
+            multiploDeRedondeo);
     }
 
     /// <summary><c>costo_nominal</c> guardado o, si el artículo no lo tiene, el costo normalizado del costo de

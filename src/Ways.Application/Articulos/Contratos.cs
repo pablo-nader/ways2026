@@ -212,8 +212,16 @@ public record ResultadoDeCodigoProveedor(CodigoProveedorListado Codigo, bool Cre
 /// <summary>Respuesta de <c>GET /api/articulos/{id}/sugerencia-precio</c> (spec: Margin-Based
 /// Price Suggestion, "Suggestion requires explicit apply") — solo lectura, nunca persiste un
 /// <c>precios</c> row por sí sola. <c>null</c> cuando no hay costo base o margen suficientes
-/// para calcular una sugerencia (ver <see cref="Domain.Precios.SugeridorDePrecio.Sugerir"/>).</summary>
-public record SugerenciaDePrecio(decimal? PrecioSugerido);
+/// para calcular una sugerencia (ver <see cref="Domain.Precios.SugeridorDePrecio.Detallar"/>).
+/// <see cref="PrecioExacto"/> es el precio sin subir al múltiplo (también <c>null</c> sin costo o margen);
+/// <see cref="Margen"/> y <see cref="OrigenMargen"/> (<c>"grupo"</c> | <c>"proveedor"</c>) se informan aunque
+/// falte el costo; <see cref="MultiploDeRedondeo"/> es el múltiplo aplicado.</summary>
+public record SugerenciaDePrecio(
+    decimal? PrecioSugerido,
+    decimal? PrecioExacto = null,
+    decimal? Margen = null,
+    string? OrigenMargen = null,
+    decimal MultiploDeRedondeo = 0m);
 
 /// <summary>Fila de <c>GET /api/articulos/grilla</c> (back-office, grilla con filtros por
 /// columna) — contrato DISTINTO de <see cref="ArticuloListado"/>: agrega <see cref="Precio"/>

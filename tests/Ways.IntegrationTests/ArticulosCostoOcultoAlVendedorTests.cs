@@ -146,7 +146,7 @@ public class ArticulosCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClas
     }
 
     /// <summary>La sugerencia es costo × margen: con el margen del grupo a la vista, devolverla es
-    /// devolver el costo. Costo 61,5 con margen 300 % da 246, que al múltiplo por defecto (100) es 200.</summary>
+    /// devolver el costo. Costo 61,5 con margen 300 % da 246, que sube al múltiplo por defecto (100): 300.</summary>
     [Theory]
     [InlineData(RolConocido.Admin)]
     [InlineData(RolConocido.Supervisor)]
@@ -157,7 +157,7 @@ public class ArticulosCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClas
 
         var sugerencia = await cliente.GetFromJsonAsync<SugerenciaDePrecio>($"/api/articulos/{idArticulo}/sugerencia-precio", OpcionesJson);
 
-        Assert.Equal(200m, sugerencia!.PrecioSugerido);
+        Assert.Equal(300m, sugerencia!.PrecioSugerido);
     }
 
     [Fact]
