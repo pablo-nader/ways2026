@@ -187,6 +187,10 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         setDetalle(guardado)
         setEstado(reiniciado)
         setBase(reiniciado)
+        // Los precios vigentes y los programados quedaron desconocidos: sin ellos ningún precio tipeado se descarta por igualar
+        // un vigente viejo, y el historial se vuelve a pedir.
+        setVigentes({})
+        setRecarga((n) => n + 1)
       }
       setErrorDeGuardado('No se pudieron actualizar los datos del artículo.')
     }
