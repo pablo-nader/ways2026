@@ -24,8 +24,8 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 - [x] S1-T2 — Atomic save: one transaction for General + costo + precios (incl. programados /
       cancelar programado) + códigos de barra + códigos de proveedor + disponibilidad; alta and
       edición; alcance Familia/SoloEste; NombreFamiliaNueva; integration + structural tests.
-- [ ] S2-T1 — Web: tabs shell, footer, dirty dots, discard guard, single-save client, Familia step (alta).
-- [ ] S2-T2 — Web: General / Códigos tabs, shared-field locking, alta rápida.
+- [x] S2-T1 — Web: tabs shell, footer, dirty dots, discard guard, single-save client, Familia step (alta).
+- [x] S2-T2 — Web: General / Códigos tabs, shared-field locking, alta rápida.
 - [ ] S3-T1 — Web: Precios tab (costo order, sugerencia, lista table, programar, historial inline).
 - [ ] S3-T2 — Web: edición header, Ofertas/Combos tab (combo prefill entry), Familia tab, alcance question.
 
@@ -71,3 +71,18 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   integration `ArticulosGuardadoCompletoTests|EscriturasSinReintentoTests` 39/39; every integration class touching
   articles/prices/disponibilidad + `SuperficieDeAutorizacion` + `AislamientoDeTenant`: 997/997.
 - Judgment-day round 1 fixes: F1 alta por importe never online (`DisponibleOnlineDelAlta`; mutants removing the 400 and the default-off both killed by the two new `UnAltaPorImporte*` tests), F2 seven integration tests added (codes null/empty, proveedor/lista rejections, pending replace, family cancel, Vendedor 403), F3 doc 03 now states ceiling rounding. `ArticulosGuardadoCompletoTests` 29/29, Application.Tests Articulos namespace 86/86. Also fixed an ordering flake in two existing code-list asserts (DB collation vs random codes).
+
+### S2-T1 / S2-T2 (route: single writer, web alta)
+- `/articulos/create` opens `EditorDeArticuloNuevo` (`paginas/articulos/editor/`); `/articulos/edit/:id` and the alta from a compra keep the
+  legacy modal/hook (slice 3 replaces the first; the second is follow-up debt).
+- Familia step first (nothing listed under 2 letters, only matches, "Sin familia", "Nueva familia"); choosing a familia prefills the 16
+  shared fields + fixed-list prices, locks them ("De la familia" icon) and, with desglosa, leaves the 5 composition fields editable.
+- One Guardar -> `POST /api/articulos/guardado` (`clienteDeArticulos.guardarAlta`); the image is uploaded right after; `precios` never
+  travels with `idFamilia`; "Guardar y cargar otro" resets to the familia step. The Precios tab (costo order, client-side ceil suggestion
+  with the empresa multiple read from `redondeo_sugerencia_precio`, lists table) is already in the alta; programar/historial stay in S3-T1.
+- Pure modules: `estadoDelEditor.ts` (state, dirty tabs, validation, request builder, error mapping), `sugerenciaDePrecio.ts`.
+- Mutation evidence (each killed by at least one test, reverted): Math.ceil -> Math.round in the suggestion, `if (f.idFamilia === '')` -> true
+  in the request builder, dropping the `guardandoRef` guard, keeping the familia prices on "Sin familia", dropping the post-save
+  `recargarOpciones`, dropping the in-flight check of the URL effect, and the 2-letter minimum of the familia search.
+- Legacy alta tests of `Articulos.test.tsx` / `ArticulosFamilias.test.tsx` removed where the editor tests cover them (alta -> edit URL, alta
+  costo, alta familia selector and rejections); the alta-rapida, defaults and catalog-alert tests now run through the new editor.
