@@ -289,16 +289,18 @@ export function claseDeBadgeDeEstadoPago(estado: EstadoPago): string {
 
 export * from './lineaDeCompra'
 
-/** Una percepción del formulario. Mientras `automatica` es `true` su base (el neto gravado del
- * comprobante) y su importe (`base × alícuota / 100`) se derivan en cada render y el estado los deja
- * en `null`; el primer cambio manual la congela con los valores que el operador estaba viendo. El
- * importe que se envía es siempre el de la factura, nunca uno recalculado por el servidor. */
+/** Una percepción del formulario. Mientras `automatica` es `true` su base (neto gravado; en IIBB, neto más impuestos
+ * internos) y su importe (`base × alícuota / 100`) se derivan en cada render y el estado los deja en `null`. Tipear la
+ * base o el importe la congela ("A mano") con los valores que el operador estaba viendo y "Recalcular" la devuelve al
+ * cálculo. Tipear solo la alícuota no la congela, pero esa alícuota (`alicuotaPropia`) ya no la pisa la del proveedor.
+ * El importe que se envía es siempre el de la factura, nunca uno recalculado por el servidor. */
 export type PercepcionFormulario = {
   tipo: TipoDePercepcion
   baseImponible: number | null
   alicuota: number | null
   importe: number | null
   automatica: boolean
+  alicuotaPropia?: boolean
 }
 
 export type EncabezadoDeCompraFormulario = {
@@ -323,9 +325,6 @@ export type EncabezadoDeCompraFormulario = {
    * comprobante discrimina IVA. */
   preciosIncluyenIva: boolean
   percepciones: PercepcionFormulario[]
-  /** Tipos que el operador quitó a mano: la sugerencia automática no los vuelve a agregar hasta que
-   * cambie el proveedor. */
-  percepcionesDescartadas: TipoDePercepcion[]
   /** Factura a la que corrige una nota de crédito (opcional). Solo vale con un tipo de signo negativo: el editor
    * la limpia al cambiar de proveedor o de tipo. */
   idComprobanteCompraAsociado?: number | null

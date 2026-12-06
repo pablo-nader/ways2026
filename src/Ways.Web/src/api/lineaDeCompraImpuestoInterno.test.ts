@@ -360,6 +360,14 @@ describe('reconvertirImportesPorModo con impuesto interno', () => {
     expect(reconvertirImportesPorModo([tipeada], antes, ahora, PORC)[0].importe).toBe(hasta)
   })
 
+  it('un interno mayor que el importe no se recorta a cero: el importe queda negativo y la validación lo rechaza', () => {
+    const tipeada = linea({ importe: 5, cantidad: '10', impuestoInterno: 80, precargaDeCosto: null })
+
+    const [l] = reconvertirImportesPorModo([tipeada], SIN_DISCRIMINAR, NETO, PORC)
+
+    expect(l.importe).toBeCloseTo(-2.4793, 4)
+  })
+
   it('el interno tipeado de toda la línea se reparte por la cantidad', () => {
     const tipeada = linea({ importe: 100, cantidad: '10', impuestoInterno: 80, precargaDeCosto: null })
     expect(reconvertirImportesPorModo([tipeada], NETO, SIN_DISCRIMINAR, PORC)[0].importe).toBe(129)

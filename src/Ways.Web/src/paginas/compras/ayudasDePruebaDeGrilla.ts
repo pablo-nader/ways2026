@@ -67,8 +67,13 @@ export function respuestaDeOpcionesDeCompra(
     percibeIibb: boolean
     preciosIncluyenIva: boolean
   }[],
-  sobrescribir: { tieneDatosFiscales?: boolean } = {},
+  sobrescribir: {
+    tieneDatosFiscales?: boolean
+    /** Alícuotas de percepción de la empresa: el servidor las da por defecto solo a los proveedores que percibe ese impuesto. */
+    alicuotasDeLaEmpresa?: { iva: number | null; iibb: number | null }
+  } = {},
 ) {
+  const empresa = sobrescribir.alicuotasDeLaEmpresa ?? { iva: null, iibb: null }
   return {
     items: proveedores.map((p) => ({
       id: p.id,
@@ -80,10 +85,10 @@ export function respuestaDeOpcionesDeCompra(
       percibeIibb: p.percibeIibb,
       preciosIncluyenIva: p.preciosIncluyenIva,
       tieneDatosFiscales: sobrescribir.tieneDatosFiscales ?? true,
-      alicuotaPercepcionIvaPorDefecto: null,
-      alicuotaPercepcionIibbPorDefecto: null,
+      alicuotaPercepcionIvaPorDefecto: p.percibeIva ? empresa.iva : null,
+      alicuotaPercepcionIibbPorDefecto: p.percibeIibb ? empresa.iibb : null,
     })),
-    alicuotaPercepcionIvaDeLaEmpresa: null,
-    alicuotaPercepcionIibbDeLaEmpresa: null,
+    alicuotaPercepcionIvaDeLaEmpresa: empresa.iva,
+    alicuotaPercepcionIibbDeLaEmpresa: empresa.iibb,
   }
 }

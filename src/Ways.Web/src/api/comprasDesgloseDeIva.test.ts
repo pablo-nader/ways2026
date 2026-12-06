@@ -67,7 +67,6 @@ function encabezado(sobrescribir: Partial<EncabezadoDeCompraFormulario> = {}): E
     ivaImpreso: {},
     preciosIncluyenIva: false,
     percepciones: [],
-    percepcionesDescartadas: [],
     ...sobrescribir,
   }
 }
