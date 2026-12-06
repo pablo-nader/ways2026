@@ -44,6 +44,12 @@ export type EstadoDelEditor = {
   /** Precio tipeado por id de lista fija; `null` = vacío. */
   precios: Record<number, number | null>
   imagen: File | null
+  /** Solo en la edición: por lista fija, si el precio nuevo se programa y desde cuándo (valor de un `datetime-local`). */
+  programados?: Record<number, { activo: boolean; desde: string }>
+  /** Solo en la edición: las listas cuyo precio programado se cancela al guardar. */
+  cancelarProgramados?: number[]
+  /** Solo en la edición: la imagen guardada se quita al guardar. */
+  quitarImagen?: boolean
 }
 
 type Defaults = { idArea: number | ''; idAlicuotaIva: number | '' }
@@ -167,11 +173,11 @@ function empresasOrdenadas(f: Formulario): number[] {
   return [...f.idsEmpresas].sort((a, b) => a - b)
 }
 
-function codigosDeBarraLlenos(codigos: readonly string[]): string[] {
+export function codigosDeBarraLlenos(codigos: readonly string[]): string[] {
   return codigos.map((c) => c.trim()).filter((c) => c !== '')
 }
 
-function codigosDeProveedorLlenos(filas: readonly FilaDeCodigoProveedor[]): FilaDeCodigoProveedor[] {
+export function codigosDeProveedorLlenos(filas: readonly FilaDeCodigoProveedor[]): FilaDeCodigoProveedor[] {
   return filas
     .map((f) => ({ idProveedor: f.idProveedor, codigo: f.codigo.trim() }))
     .filter((f) => f.idProveedor !== '' || f.codigo !== '')
