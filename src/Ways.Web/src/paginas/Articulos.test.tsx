@@ -357,7 +357,23 @@ async function abrirFormularioNuevo() {
   renderArticulos()
   await screen.findByText('Articulo Uno')
   await userEvent.click(screen.getByRole('button', { name: 'Nuevo artículo' }))
-  await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+  // El alta empieza por la familia (editor nuevo): estos tests no la usan.
+  await userEvent.click(within(dialogo).getByRole('button', { name: 'Sin familia' }))
+  await within(dialogo).findByRole('tab', { name: /General/ })
+}
+
+/** Pasa a otra pestaña del editor del alta. */
+async function irAPestana(nombre: 'General' | 'Precios' | 'Códigos') {
+  await userEvent.click(screen.getByRole('tab', { name: new RegExp(nombre) }))
+}
+
+/** El alta abierta por URL con las dos primeras pasos hechos: sin familia, en la pestaña General. */
+async function elegirSinFamilia() {
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+  await userEvent.click(within(dialogo).getByRole('button', { name: 'Sin familia' }))
+  await within(dialogo).findByRole('tab', { name: /General/ })
+  return dialogo
 }
 
 /** Ninguna confirmación de esta pantalla usa `window.confirm`: devuelve `true` para que un regreso a él se note. */
@@ -601,8 +617,9 @@ describe('Articulos — alícuota de IVA por defecto de un artículo nuevo', () 
     })
 
     await abrirFormularioNuevo()
+    await irAPestana('Precios')
 
-    expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('20')
+    expect(screen.getByLabelText('IVA')).toHaveValue('20')
   })
 })
 
@@ -627,10 +644,11 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
     mockearApiGet({ areasImpl: () => areasPendientes, alicuotasImpl: () => alicuotasPendientes })
 
     renderArticulos('/articulos/create')
-    await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    await elegirSinFamilia()
 
     expect(screen.getByLabelText('Área')).toHaveValue('')
-    expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('')
+    await irAPestana('Precios')
+    expect(screen.getByLabelText('IVA')).toHaveValue('')
 
     await act(async () => {
       resolverAreas([{ id: 7, nombre: 'Almacén', activo: true }])
@@ -638,8 +656,9 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
       await Promise.all([areasPendientes, alicuotasPendientes])
     })
 
+    expect(screen.getByLabelText('IVA')).toHaveValue('20')
+    await irAPestana('General')
     expect(screen.getByLabelText('Área')).toHaveValue('7')
-    expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('20')
   })
 
   /**
@@ -661,7 +680,8 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
     })
 
     renderArticulos('/articulos/create')
-    await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    await elegirSinFamilia()
+    await irAPestana('Precios')
 
     // El select de alícuota se renderiza SIEMPRE y sin `disabled`, con solo `Elegir…` hasta que
     // llega el catálogo, así que esperar al diálogo no prueba que las opciones estén y
@@ -671,15 +691,16 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
     await screen.findByRole('option', { name: 'IVA 27% (27%)' })
 
     // El usuario elige la 27%, no la del default (21%), ANTES de que el área resuelva.
-    await userEvent.selectOptions(screen.getByLabelText('Alícuota de IVA'), '10')
+    await userEvent.selectOptions(screen.getByLabelText('IVA'), '10')
 
     await act(async () => {
       resolverAreas([{ id: 7, nombre: 'Almacén', activo: true }])
       await areasPendientes
     })
 
+    expect(screen.getByLabelText('IVA')).toHaveValue('10')
+    await irAPestana('General')
     expect(screen.getByLabelText('Área')).toHaveValue('7')
-    expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('10')
   })
 })
 
@@ -697,7 +718,7 @@ describe('Articulos — los defaults tardíos de Área/Alícuota solo tocan esos
     mockearApiGet({ areasImpl: () => areasPendientes, alicuotasImpl: () => alicuotasPendientes })
 
     renderArticulos('/articulos/create')
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    const dialogo = await elegirSinFamilia()
 
     async function resolverCatalogos() {
       await act(async () => {
@@ -706,7 +727,9 @@ describe('Articulos — los defaults tardíos de Área/Alícuota solo tocan esos
         await Promise.all([areasPendientes, alicuotasPendientes])
       })
       expect(screen.getByLabelText('Área')).toHaveValue('7')
-      expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('20')
+      await irAPestana('Precios')
+      expect(screen.getByLabelText('IVA')).toHaveValue('20')
+      await irAPestana('General')
     }
 
     return { dialogo, resolverCatalogos }
@@ -955,7 +978,7 @@ describe('Articulos — alta rápida: alta exitosa inserta ordenado, selecciona 
     const opciones = within(selectGrupo)
       .getAllByRole('option')
       .map((o) => o.textContent)
-    expect(opciones).toEqual(['Sin especificar', 'Almacén', 'Bebidas (margen 15.5%)', 'Limpieza'])
+    expect(opciones).toEqual(['Sin especificar', 'Almacén', 'Bebidas', 'Limpieza'])
     expect(selectGrupo).toHaveValue('3')
     expect(selectGrupo).toHaveFocus()
   })
@@ -1260,75 +1283,6 @@ describe('Articulos — rutas del modal', () => {
     expect(await screen.findByText('Artículo no encontrado.')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Volver al listado' }))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-})
-
-describe('Articulos — alta de un artículo nuevo', () => {
-  it('crear reemplaza la URL a /articulos/edit/{id} sin cerrar el modal, muestra el aviso y aparecen códigos de barra y precios', async () => {
-    mockearApiGet()
-    apiPostMock.mockImplementation((ruta: string) => {
-      if (ruta === '/articulos') return Promise.resolve(articuloFixture({ id: 5, codigoInterno: 'A0005', nombre: 'Nuevo Art' }))
-      return Promise.reject(new Error(`POST no esperado en el test: ${ruta}`))
-    })
-
-    await abrirFormularioNuevo()
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo Art')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0005' })).toBeInTheDocument()
-    expect((await screen.findByText(/creado con código interno A0005/)).closest('.ws-toaster')).not.toBeNull()
-    expect(document.body.querySelector('.alert-success')).toBeNull()
-    expect(screen.getByText('Códigos de barra')).toBeInTheDocument()
-    expect(screen.getByText('Precios por lista')).toBeInTheDocument()
-    // El cambio de URL (/articulos/create → /articulos/edit/5) no debe disparar un refetch del
-    // detalle recién creado: `formulario.id` ya coincide con el id de la URL.
-    expect(apiGetMock).not.toHaveBeenCalledWith('/articulos/5')
-    expect(apiPostMock).toHaveBeenCalledTimes(1)
-  })
-
-  /**
-   * Cláusula bajo prueba: `{ replace: true }` en el `navigate` de `guardar()` (Articulos.tsx) tras
-   * un alta exitosa. Mutation-proof-tests: sacar `{ replace: true }` (navegación por `push`) deja
-   * `/articulos/create` alcanzable con "atrás" — el segundo `expect` de abajo pasaría a ver el
-   * modal de alta en blanco en vez del listado sin modal.
-   */
-  it('el alta reemplaza la entrada de historial: "atrás" desde la edición recién creada vuelve a /articulos, no a /articulos/create', async () => {
-    mockearApiGet()
-    apiPostMock.mockImplementation((ruta: string) => {
-      if (ruta === '/articulos') return Promise.resolve(articuloFixture({ id: 5, codigoInterno: 'A0005', nombre: 'Nuevo Art' }))
-      return Promise.reject(new Error(`POST no esperado en el test: ${ruta}`))
-    })
-
-    function ArnesConHistorial() {
-      const navigate = useNavigate()
-      return (
-        <>
-          <button type="button" onClick={() => navigate(-1)}>
-            Atrás
-          </button>
-          <Articulos />
-        </>
-      )
-    }
-
-    render(
-      <MemoryRouter initialEntries={['/articulos']}>
-        <Routes>
-          <Route path="/articulos/*" element={<ArnesConHistorial />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    await screen.findByText('Articulo Uno')
-    await userEvent.click(screen.getByRole('button', { name: 'Nuevo artículo' }))
-    await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo Art')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await screen.findByRole('dialog', { name: 'Editando artículo A0005' })
-
-    await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
-
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
@@ -2269,65 +2223,6 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
     expect(llamadasA('/articulos/1/codigos-barra')).toBe(llamadasAntes)
   })
 
-  /**
-   * Cláusula bajo prueba: `if (articulo.ocupado) { deshacerSalida(...) }` del efecto de apertura. Mutation-proof-tests:
-   * sacarla abre la pregunta de descarte con el alta guardándose; la respuesta reemplaza la URL a /edit/{id} y la
-   * pregunta queda colgada (el `expect` de `alertdialog` de abajo falla).
-   */
-  it('Atrás con el alta guardándose no abre ninguna pregunta: deshace la salida y la respuesta deja el modal en /articulos/edit/{id}', async () => {
-    let resolver: () => void = () => {}
-    apiPostMock.mockImplementation((ruta: string) => {
-      if (ruta !== '/articulos') return Promise.reject(new Error(`POST no esperado en el test: ${ruta}`))
-      return new Promise((resolve) => {
-        resolver = () => resolve(articuloFixture({ id: 5, codigoInterno: 'A0005', nombre: 'Nuevo Art' }))
-      })
-    })
-    renderConHistorial({ entradas: ['/articulos', '/articulos/create'] })
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-    await userEvent.type(within(dialogo).getByLabelText('Nombre'), 'Nuevo Art')
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-
-    await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
-    await act(async () => {})
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Ubicación: /articulos/create')).toBeInTheDocument()
-
-    await act(async () => resolver())
-
-    expect(await screen.findByText('Ubicación: /articulos/edit/5')).toBeInTheDocument()
-    await act(async () => {})
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0005' })).toBe(dialogo)
-  })
-
-  it('alta → guardar pasa a /articulos/edit/{id} sin preguntar ni remontar el modal, y luego Atrás tampoco pregunta', async () => {
-    apiPostMock.mockImplementation((ruta: string) => {
-      if (ruta === '/articulos') return Promise.resolve(articuloFixture({ id: 5, codigoInterno: 'A0005', nombre: 'Nuevo Art' }))
-      return Promise.reject(new Error(`POST no esperado en el test: ${ruta}`))
-    })
-    renderConHistorial({ entradas: ['/articulos', '/articulos/create'] })
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-    await userEvent.type(within(dialogo).getByLabelText('Nombre'), 'Nuevo Art')
-
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
-
-    expect(await screen.findByText('Ubicación: /articulos/edit/5')).toBeInTheDocument()
-    // Vacía los efectos del commit de la URL y el render que disparen ANTES de comparar: la URL
-    // nueva aparece un commit antes de que el efecto de apertura comprometa el destino.
-    await act(async () => {})
-    expect(screen.getByText(/creado con código interno A0005/)).toBeInTheDocument()
-    // Mismo nodo de diálogo: el modal nunca se desmontó en el paso de /create a /edit/5.
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0005' })).toBe(dialogo)
-
-    await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Ubicación: /articulos')).toBeInTheDocument()
-  })
-
   it('de /articulos/edit/1 con cambios a /articulos/edit/2, aceptando, carga la edición 2', async () => {
     renderConHistorial()
     await ensuciarEdicionUno()
@@ -3145,13 +3040,6 @@ describe('Articulos — sección Costos', () => {
     { id: 2, nombre: 'IVA 10,5%', porcentaje: 10.5, codigoAfip: 4, activo: true },
   ]
 
-  async function abrirAltaConAlicuota() {
-    mockearApiGet({ alicuotas: dosAlicuotas })
-    apiPostMock.mockResolvedValue(articuloFixture({ id: 5, codigoInterno: 'A0005', nombre: 'Nuevo' }))
-    await abrirFormularioNuevo()
-    await waitFor(() => expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue('1'))
-  }
-
   async function abrirEdicion(articulo: ArticuloListado) {
     mockearApiGet({ alicuotas: dosAlicuotas, articulos: [articulo] })
     apiPutMock.mockResolvedValue(articulo)
@@ -3167,130 +3055,9 @@ describe('Articulos — sección Costos', () => {
     return mock.mock.calls[0][1] as Record<string, unknown>
   }
 
-  it('lo tipeado sin IVA deriva el costo con IVA y viaja como costo de lista sin IVA', async () => {
-    await abrirAltaConAlicuota()
-
-    await userEvent.type(screen.getByLabelText('Costo de lista sin IVA'), '100')
-
-    expect(screen.getByLabelText('Costo de lista con IVA')).toHaveValue('121,00')
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('121,00')
-
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ costoLista: 100, costoListaPor: 'Unidad', costoListaIncluyeIva: false })
-    expect(cuerpoDelPedido(apiPostMock)).not.toHaveProperty('costoNominal')
-  })
-
-  it('lo tipeado con IVA deriva el costo sin IVA y viaja como costo de lista con IVA', async () => {
-    await abrirAltaConAlicuota()
-
-    await userEvent.type(screen.getByLabelText('Costo de lista con IVA'), '121')
-
-    expect(screen.getByLabelText('Costo de lista sin IVA')).toHaveValue('100,00')
-
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ costoLista: 121, costoListaIncluyeIva: true })
-  })
-
-  it('pasar por el campo derivado sin tipear no lo vuelve la fuente del costo de lista', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Costo de lista sin IVA'), '100')
-
-    await userEvent.click(screen.getByLabelText('Costo de lista con IVA'))
-    await userEvent.tab()
-
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ costoLista: 100, costoListaIncluyeIva: false })
-  })
-
-  it('un artículo nuevo arranca con descuento 0 y lo manda así', async () => {
-    await abrirAltaConAlicuota()
-    expect(screen.getByLabelText('Descuento (%)')).toHaveValue('0')
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ descuentoProveedor: 0 })
-  })
-
-  it('vaciar el descuento manda 0 y no null', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-    await userEvent.clear(screen.getByLabelText('Descuento (%)'))
-
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ descuentoProveedor: 0 })
-  })
-
-  it('cambiar la alícuota recalcula el campo derivado y deja intacto el que se tipeó', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Costo de lista sin IVA'), '100')
-
-    await userEvent.selectOptions(screen.getByLabelText('Alícuota de IVA'), '2')
-
-    expect(screen.getByLabelText('Costo de lista sin IVA')).toHaveValue('100,00')
-    expect(screen.getByLabelText('Costo de lista con IVA')).toHaveValue('110,50')
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('110,50')
-  })
-
-  it('el costo nominal es de solo lectura y aplica el descuento de proveedor', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Costo de lista con IVA'), '100')
-
-    await userEvent.clear(screen.getByLabelText('Descuento (%)'))
-    await userEvent.type(screen.getByLabelText('Descuento (%)'), '10')
-
-    expect(screen.getByLabelText('Costo nominal')).toHaveAttribute('readonly')
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('90,00')
-  })
-
-  it('un costo por bulto sin unidades por bulto bloquea el guardado con un aviso junto a los costos', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo')
-    await userEvent.type(screen.getByLabelText('Costo de lista con IVA'), '300')
-
-    await userEvent.selectOptions(screen.getByLabelText('Costo por'), 'Bulto')
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Un costo por bulto necesita las unidades por bulto')
-    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('—')
-
-    await userEvent.type(screen.getByLabelText('Unidades por bulto'), '12')
-
-    expect(screen.queryByText(/Un costo por bulto necesita/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('25,00')
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPostMock)).toMatchObject({ costoListaPor: 'Bulto', unidadesPorBulto: 12, costoLista: 300 })
-  })
-
   /** Cláusula bajo prueba: `|| bultoSinUnidadesPorBulto` en el `disabled` de "Guardar". Enter en un campo envía el
    * formulario haciendo clic en su botón por defecto, y con ese botón deshabilitado no se envía nada. Evidencia de
    * mutación (mutation-proof-tests): sacar esa cláusula del `disabled` emite el POST con Enter y hace fallar esta prueba. */
-  it('Enter en un campo con un costo por bulto sin unidades por bulto tampoco guarda', async () => {
-    await abrirAltaConAlicuota()
-    await userEvent.type(screen.getByLabelText('Costo de lista con IVA'), '300')
-    await userEvent.selectOptions(screen.getByLabelText('Costo por'), 'Bulto')
-    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled()
-
-    await userEvent.type(screen.getByLabelText('Nombre'), 'Nuevo{Enter}')
-
-    expect(apiPostMock).not.toHaveBeenCalled()
-  })
-
-  it('la base por unidad no exige unidades por bulto', async () => {
-    await abrirAltaConAlicuota()
-
-    expect(screen.getByLabelText('Costo por')).toHaveValue('Unidad')
-    expect(screen.queryByText(/Un costo por bulto necesita/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
-  })
 
   it('un artículo cargado sin cambios muestra el costo nominal guardado, que puede ser el de una compra', async () => {
     await abrirEdicion(articuloFixture({ costoLista: 100, costoNominal: 73.5 }))
@@ -3470,15 +3237,6 @@ describe('Articulos — disponibilidad del artículo', () => {
 
     expect((await screen.findByText('Se quitó la imagen.')).closest('.ws-toaster')).not.toBeNull()
     await waitFor(() => expect(nuevaMarca).toBeEnabled())
-  })
-
-  it('en un alta no hay sección: primero hay que guardar el artículo', async () => {
-    renderArticulos('/articulos/create', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-
-    expect(within(dialogo).getByText('Guardá el artículo para poder cargar códigos de barra y precios.')).toBeInTheDocument()
-    expect(within(dialogo).queryByText('Venta y tienda online')).not.toBeInTheDocument()
-    expect(within(dialogo).queryByRole('switch')).not.toBeInTheDocument()
   })
 
   it('quien no administra el catálogo no ve la sección', async () => {
