@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react'
+import { idDePanel, idDePestana } from './idsDeTabs'
 
 export type PestanaDeTabs = {
   clave: string
@@ -15,14 +16,6 @@ type Props = {
   etiqueta: string
   /** Prefijo de los ids: el panel de cada pestaña usa `idDePanel(idBase, clave)`. */
   idBase: string
-}
-
-export function idDePestana(idBase: string, clave: string): string {
-  return `${idBase}-pestana-${clave}`
-}
-
-export function idDePanel(idBase: string, clave: string): string {
-  return `${idBase}-panel-${clave}`
 }
 
 /** Pestañas con el patrón `tablist`: una sola es tabulable y las flechas mueven la selección. */

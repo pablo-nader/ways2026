@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { clienteDeArticulos } from '../api/articulos'
 import { ErrorApi } from '../api/cliente'
@@ -7,6 +7,7 @@ import { Box } from '../componentes/Box'
 import { BotonDeDescarga } from '../componentes/BotonDeDescarga'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { Modal } from '../componentes/Modal'
+import { EditorDeArticuloNuevo, type SituacionDelEditor } from './articulos/editor/EditorDeArticuloNuevo'
 import { GrillaDeArticulos } from './articulos/GrillaDeArticulos'
 import { desplazamientoHaciaLaAnterior, HISTORIAL_SIN_OBSERVAR, registrarEntrada } from './articulos/historialObservado'
 import { ModalDeArticulo } from './articulos/ModalDeArticulo'
@@ -88,10 +89,8 @@ export function Articulos() {
   const [errorDeExportacion, setErrorDeExportacion] = useState('')
 
   const articulo = useFormularioDeArticulo({
-    // History replace (no push): /articulos/create nunca queda alcanzable con "atrás" una
-    // vez que el alta se concretó — el modal sigue montado (misma entrada de ruta,
-    // `/articulos/*`), así que el aviso y el foco sobreviven al cambio de URL.
-    alCrear: (creado) => navigate(`/articulos/edit/${creado.id}`, { replace: true }),
+    // El alta de esta pantalla la hace `EditorDeArticuloNuevo`: este hook solo gobierna la edición.
+    alCrear: () => navigate('/articulos', { replace: true }),
     alGuardar: () => setPedidoDeRefresco((n) => n + 1),
   })
   const { formulario, catalogos } = articulo
@@ -112,7 +111,26 @@ export function Articulos() {
   const refBotonNuevo = useRef<HTMLButtonElement>(null)
   /** Diálogo del artículo, destino del foco al cancelar una salida por URL: el control que la disparó (Atrás) no es de la pantalla. */
   const regresoAlModal = useRef<HTMLElement | null>(null)
-  const ocupado = articulo.ocupado || eliminando || reactivando
+  // Lo que el editor del alta informa de sí mismo: sin guardar es un ref porque el cierre lo lee en el mismo tick.
+  const editorSinGuardarRef = useRef(false)
+  const editorOcupadoRef = useRef(false)
+  const [editorOcupado, setEditorOcupado] = useState(false)
+  const alCambiarLaSituacionDelEditor = useCallback((situacion: SituacionDelEditor) => {
+    editorSinGuardarRef.current = situacion.sinGuardar
+    editorOcupadoRef.current = situacion.ocupado
+    setEditorOcupado(situacion.ocupado)
+  }, [])
+  const ocupado = articulo.ocupado || editorOcupado || eliminando || reactivando
+
+  /** Hay una escritura del modal en vuelo, sea la edición o el alta. */
+  function hayEscrituraEnVuelo() {
+    return articulo.ocupado || editorOcupadoRef.current
+  }
+
+  /** El modal abierto tiene cambios sin guardar: los del editor del alta o los del formulario de la edición. */
+  function haySinGuardar() {
+    return destinoModalRef.current === 'nuevo' ? editorSinGuardarRef.current : articulo.haySinGuardar()
+  }
 
   // Vuelve al estado "sin modal": compromete el destino nulo (desmonta el modal) y limpia todo el
   // estado del formulario para no arrastrar restos a la próxima apertura. Lo usan el efecto de
@@ -120,6 +138,8 @@ export function Articulos() {
   // caso, comprometerlo ANTES de navegar es lo que evita que el efecto vuelva a preguntar.
   function descartarModal() {
     destinoModalRef.current = null
+    editorSinGuardarRef.current = false
+    editorOcupadoRef.current = false
     setDestinoMostrado(null)
     articulo.descartar()
   }
@@ -155,10 +175,10 @@ export function Articulos() {
     // modal: si cancela, `cancelarDescarte` vuelve a la URL del modal actual y las mismas instancias
     // siguen vivas (formulario e hijos intactos); si acepta, `confirmarDescarte` compromete el
     // destino nuevo.
-    if (destinoModalRef.current !== null && articulo.haySinGuardar()) {
+    if (destinoModalRef.current !== null && haySinGuardar()) {
       // Con una escritura en vuelo no se pregunta: la respuesta puede reemplazar la URL (el alta pasa a
       // /edit/{id}) y dejar la pregunta apuntando a una navegación que ya no existe. Se deshace la salida.
-      if (articulo.ocupado) {
+      if (hayEscrituraEnVuelo()) {
         deshacerSalida(navigationType)
         return
       }
@@ -184,7 +204,8 @@ export function Articulos() {
     setDestinoMostrado(destino)
 
     if (modoNuevo === 'crear') {
-      articulo.abrirCrear()
+      // El alta vive en su propio editor: se suelta lo que el formulario de la edición tuviera abierto.
+      articulo.descartar()
       return
     }
 
@@ -211,7 +232,7 @@ export function Articulos() {
   // de apertura encuentra el destino nulo ya aplicado y no vuelve a preguntar.
   function cerrarModal() {
     if (ocupado) return
-    if (articulo.haySinGuardar()) {
+    if (haySinGuardar()) {
       setDescarte({ origen: 'cierre' })
       return
     }
@@ -359,7 +380,20 @@ export function Articulos() {
         />
       </Box>
 
-      {destinoMostrado !== null && <ModalDeArticulo {...propsDelModal} />}
+      {destinoMostrado === 'nuevo' && (
+        <EditorDeArticuloNuevo
+          catalogos={catalogos}
+          focoDeReserva={refBotonNuevo}
+          onCerrar={cerrarModal}
+          onCreado={() => {
+            descartarModal()
+            navigate('/articulos', { replace: true })
+          }}
+          onGuardado={() => setPedidoDeRefresco((n) => n + 1)}
+          onSituacion={alCambiarLaSituacionDelEditor}
+        />
+      )}
+      {destinoMostrado !== null && destinoMostrado !== 'nuevo' && <ModalDeArticulo {...propsDelModal} />}
 
       {/* La pregunta de alcance es hermana del modal de artículo y no hija: React propaga los eventos por el
           árbol de componentes, y el Tab de este diálogo no tiene que pasar por la trampa de foco del de abajo. */}

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { idDePanel, Tabs } from './Tabs'
+import { idDePanel } from './idsDeTabs'
+import { Tabs } from './Tabs'
 
 afterEach(cleanup)
 
