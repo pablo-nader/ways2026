@@ -152,6 +152,8 @@ export const clienteDeArticulos = {
    * sus dieciséis campos compartidos: sin él, 409 `alcance_requerido` y no se escribe nada. */
   actualizar: (id: number, datos: EdicionArticulo) => api.put<ArticuloListado>(`/articulos/${id}`, datos),
   eliminar: (id: number) => api.delete(`/articulos/${id}`),
+  /** Vuelve a dar de alta un artículo dado de baja: 204, idempotente; 404 si no existe. */
+  reactivar: (id: number) => api.post<void>(`/articulos/${id}/reactivar`),
   codigosBarra: (id: number) => api.get<CodigoBarraListado[]>(`/articulos/${id}/codigos-barra`),
   agregarCodigoBarra: (id: number, datos: AltaCodigoBarra) =>
     api.post<CodigoBarraListado>(`/articulos/${id}/codigos-barra`, datos),

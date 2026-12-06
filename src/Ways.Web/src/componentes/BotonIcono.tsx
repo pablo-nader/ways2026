@@ -18,6 +18,7 @@ export type IconoDeAccion =
   | 'pagar'
   | 'verPagos'
   | 'asistente'
+  | 'reactivar'
 
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
@@ -36,6 +37,7 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   pagar: 'Pagar',
   verPagos: 'Ver pagos',
   asistente: 'Cargada por el asistente',
+  reactivar: 'Reactivar',
 }
 
 const VARIANTE: Record<IconoDeAccion, string> = {
@@ -55,6 +57,7 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   pagar: 'btn-outline-secondary',
   verPagos: 'btn-outline-secondary',
   asistente: 'btn-outline-secondary',
+  reactivar: 'btn-outline-success',
 }
 
 const PAPELERA = (
@@ -68,6 +71,12 @@ const PAPELERA = (
 )
 
 const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
+  reactivar: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </>
+  ),
   eliminar: PAPELERA,
   anular: PAPELERA,
   editar: (

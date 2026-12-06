@@ -1608,6 +1608,59 @@ describe('Articulos — restauración de foco al cerrar el modal', () => {
   })
 })
 
+describe('Articulos — Reactivar un artículo desde la grilla', () => {
+  const filaInactiva = filaGrillaFixture({ id: 3, codigoInterno: 'A0003', nombre: 'Articulo Tres', activo: false })
+
+  it('Reactivar hace POST, muestra el aviso y refresca la grilla con los datos nuevos', async () => {
+    apiPostMock.mockResolvedValue(undefined)
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+    const filaTres = (await screen.findByText('Articulo Tres')).closest('tr')
+    if (!filaTres) throw new Error('No se encontró la fila del artículo tres')
+
+    // Tras reactivar, el servidor devuelve la fila activa: solo un refresco real la muestra con "Dar de baja".
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, { ...filaInactiva, activo: true }]) })
+    await userEvent.click(within(filaTres).getByRole('button', { name: 'Reactivar Articulo Tres' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Articulo Tres reactivado.')
+    expect(apiPostMock).toHaveBeenCalledWith('/articulos/3/reactivar')
+    expect(await screen.findByRole('button', { name: 'Dar de baja Articulo Tres' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reactivar Articulo Tres' })).not.toBeInTheDocument()
+  })
+
+  it('un doble clic sincrónico en Reactivar emite un solo POST y deja inertes las demás acciones mientras escribe', async () => {
+    let resolver: () => void = () => {}
+    apiPostMock.mockReturnValue(new Promise<void>((r) => (resolver = r)))
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+    const boton = await screen.findByRole('button', { name: 'Reactivar Articulo Tres' })
+
+    act(() => {
+      boton.click()
+      boton.click()
+    })
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dar de baja Articulo Uno' })).toBeDisabled())
+    expect(boton).toBeDisabled()
+
+    await act(async () => resolver())
+    await screen.findByText('Articulo Tres reactivado.')
+  })
+
+  it('un Reactivar rechazado muestra el error y ningún aviso de éxito', async () => {
+    apiPostMock.mockRejectedValue(new ErrorApi(404, 'articulo_no_encontrado', 'El artículo no existe.'))
+    mockearApiGet({ grilla: paginaGrillaFixture([filaGrillaUno, filaInactiva]) })
+    renderArticulos()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Reactivar Articulo Tres' }))
+
+    expect(await screen.findByText('El artículo no existe.')).toBeInTheDocument()
+    expect(screen.queryByText(/reactivado\./)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reactivar Articulo Tres' })).toBeEnabled())
+  })
+})
+
 describe('Articulos — Baja de un artículo desde la grilla', () => {
   /**
    * Cláusula bajo prueba: el `toast.exito` de `confirmarBaja()` en `Articulos.tsx` y el bump de

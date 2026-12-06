@@ -1067,6 +1067,36 @@ public class ServicioDeArticulos(
         });
     }
 
+    /// <summary>Vuelve a activar un artículo inactivo (<c>activo</c>, independiente de la baja lógica). Mismo shape que
+    /// <see cref="EliminarAsync"/>: sin reintento, <c>FOR UPDATE</c> sobre la fila ANTES de la única lectura, que
+    /// rinde 404 para un id inexistente, dado de baja o de otro tenant. Ya activo es un no-op (sin escritura ni cambio
+    /// de <c>updated_at</c>). Toca solo <c>activo</c> y <c>updated_at</c>: ningún campo compartido de familia. El
+    /// lock choca con el <c>FOR UPDATE</c>/<c>FOR NO KEY UPDATE</c> de <see cref="ActualizarAsync"/>, así que una
+    /// edición concurrente que escribe <c>activo</c> se serializa con esta.</summary>
+    public async Task ReactivarAsync(int id, CancellationToken ct = default)
+    {
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+
+        await estrategia.ExecuteAsync(async () =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+            await guarda.BloquearFilaAsync<Articulo>(id, ct);
+
+            var articulo = await BuscarAsync(id, ct);
+
+            if (!articulo.Activo)
+            {
+                articulo.Activo = true;
+                articulo.UpdatedAt = reloj.Ahora;
+
+                await db.SaveChangesAsync(ct);
+            }
+
+            await transaccion.CommitAsync(ct);
+        });
+    }
+
     /// <summary>db-error-backstops: pre-chequeo best-effort — el backstop real sigue siendo
     /// <c>ux_codigos_barra_codigo_tenant</c> (23505 → 409 <c>codigo_barra_duplicado</c>,
     /// <c>ManejadorDeErrores</c>). <see cref="CodigoBarra"/> hereda de

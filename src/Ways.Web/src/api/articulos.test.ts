@@ -317,6 +317,12 @@ describe('clienteDeArticulos — edición de códigos de proveedor', () => {
     expect(apiPutMock).toHaveBeenCalledExactlyOnceWith('/articulos/7/codigos-proveedor/12', { codigo: 'ABC-1' })
   })
 
+  it('reactivar hace POST sin cuerpo a /articulos/{id}/reactivar', () => {
+    clienteDeArticulos.reactivar(7)
+
+    expect(apiPostMock).toHaveBeenCalledWith('/articulos/7/reactivar')
+  })
+
   it('eliminarCodigoProveedor hace DELETE al código', () => {
     clienteDeArticulos.eliminarCodigoProveedor(7, 12)
 

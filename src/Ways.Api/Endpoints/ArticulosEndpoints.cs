@@ -168,6 +168,15 @@ public static class ArticulosEndpoints
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Baja lógica del artículo.");
 
+        grupo.MapPost("/{id:int}/reactivar", async (
+            ServicioDeArticulos servicio, int id, CancellationToken ct) =>
+        {
+            await servicio.ReactivarAsync(id, ct);
+            return Results.NoContent();
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary("Reactiva un artículo inactivo. Si ya está activo no hace nada.");
+
         // Disponibilidad del artículo (online y a la venta) y su imagen. Mismo grupo y misma policy que editar el
         // artículo.
         grupo.MapPut("/{id:int}/disponibilidad", (
