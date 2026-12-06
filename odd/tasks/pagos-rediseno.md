@@ -11,12 +11,12 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - "Sin aplicar" reemplaza "Disponible" en la copia. Tolerancia `tolerancia_redondeo_pago_proveedor` (500).
 - Pagos de personal bloqueados ("Se corrige desde Personal"); período conciliado bloquea editar/quitar/aplicar.
 - Caso del dueño: pago 10.000 aplicado a compra 9.999,95 deja 0,05 sin aplicar; cubrir ambos sentidos en tests.
-- "Reasignar" de personal: dentro de Ver (modal de detalle de pago de personal) — se confirma en S3.
+- "Reasignar" de personal: dentro de Ver (modal "Detalle del pago" de un pago de personal) — confirmado e implementado en S3.
 
 ## Slices (stacked-to-main, judgment-day por slice)
 - [x] S1 backend: listado de administración con orden por toda columna, totales (importe, sin aplicar) de todas las páginas, filtros por columna (destinatario proveedor/empleado, medio, concepto, categoría, origen, PV), resumen de aplicaciones por fila.
 - [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
-- [ ] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
+- [x] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
 - [ ] S4 web: modal de alta/edición con compras pendientes.
 - [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
 
@@ -59,6 +59,24 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   tolerancia (exacto 500 entra, +0,01 da 409 `aplicacion_excede_saldo`); en el PUT cuenta el redondeo que el pago ya absorbió más el exceso
   nuevo. `POST /{id}/aplicaciones` sigue estricto. Tests nuevos: 2 en `PagosAplicacionesRedisenoTests` (31 en la clase); mutación (tolerancia
   por compra) los pone en rojo. Integración de pagos 114 correctas, Ways.Application.Tests 1761.
+
+### S3 (web: grilla y acciones)
+- Ruta: delegada (un escritor). Sin migración ni tabla nueva; nada bajo src/Ways.Api ni src/Ways.Application.
+- Grilla (`paginas/pagos/GrillaDePagos.tsx`, presentacional) sobre `useGrillaDeServidor` como Retiros/Ventas: las nueve columnas de datos ordenan en el servidor
+  (`EncabezadoOrdenable`, `aria-sort`; cambiar el orden vuelve a la página 1), fila de filtros por columna (fechas, destinatario con grupos Proveedores/Personal
+  -> `idProveedor`/`idPersonal`, categoría, concepto con demora, medio, origen, PV, Limpiar), pie "Totales" con `totalImporte`/`totalSinAplicar` de la respuesta.
+  Empresa pasó a un selector de la cabecera junto a "Nuevo pago" (cambiarla limpia el PV elegido; Limpiar la conserva). "Sin aplicar" reemplaza a "Disponible".
+- Acciones con ícono (`BotonIcono` ganó `aplicar` y `compras`): Editar o Ver (pago conciliado o de personal; motivos "Período conciliado" / "Se corrige desde Personal"),
+  Aplicar a compras (solo proveedor con sin aplicar > 0 y sin bloqueo), Ver compras (modal de solo lectura `ModalDeComprasDelPago`), Eliminar (alertdialog con los
+  efectos y "No se puede deshacer.", Cancelar con el foco; `ConfirmacionDeBaja` ganó la prop opcional `cuerpo`). Los tooltips no dicen "(pestaña nueva)"; el aria-label del
+  enlace a la compra sí. La lógica pura vive en `utilidadesGrillaDePagos.ts`.
+- Reasignar: en `ModalDeDetalleDePago` (Ver de un pago de personal); reusa `ModalDeReasignacionDePago`. Se quitaron la columna "Compra" y los botones "Vincular a compra" /
+  "Crear compra" de la fila: "Aplicar a compras" abre por ahora el picker de vínculo existente (lo reemplaza S4); "Crear compra desde un pago" queda sin entrada en la grilla.
+- Contraste: las insignias usan las clases `.badge text-bg-*` que ya mapean a tokens `--ws-*`; razones calculadas (claro / oscuro): Proveedor 5,03 / 7,50, Sueldos 4,90 / 7,04,
+  Servicios 5,53 / 7,43, Impuestos 5,51 / 7,74, Otros 5,71 / 7,20, "Sin aplicar" (--ws-info) sobre superficie 6,82 / 8,32. Sin revisión visual en navegador (sin backend local).
+- Evidencia: tsc -b limpio, oxlint sin avisos nuevos, `npm run build` correcto; vitest completo 351 archivos / 11084 correctas; el único fallo de esa corrida
+  (`Tenants.test.tsx` "aprovisionar de nuevo…", timeout de 5 s) pasa solo (50 correctas): lo dispara la carga de la corrida completa, no este cambio. Pagos.test.tsx 113 tests,
+  GrillaDePagos.test.tsx 38, utilidadesGrillaDePagos.test.ts y pagosDeAdministracion.test.ts con los casos nuevos (cada columna x orden, totales, filtros, acciones y motivos, eliminar).
 
 ## Límites conocidos
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.

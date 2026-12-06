@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Modal } from './Modal'
 
 /**
@@ -24,6 +24,9 @@ type Props = {
   arrastra?: readonly string[]
   /** Aclaración bajo la pregunta. Por defecto, la de la baja lógica; `null` la omite. */
   nota?: string | null
+  /** Contenido propio del diálogo, en lugar de la pregunta, `arrastra` y `nota`: para una confirmación que tiene que detallar
+   * los efectos de la acción con sus propias palabras. */
+  cuerpo?: ReactNode
   /** Etiqueta del botón que confirma, y nombre accesible de la puerta. */
   etiquetaConfirmar?: string
   /** Etiqueta de ese mismo botón mientras la escritura está en vuelo. */
@@ -70,6 +73,7 @@ export function ConfirmacionDeBaja({
   pregunta = 'Dar de baja',
   arrastra = [],
   nota = NOTA_DE_BAJA_LOGICA,
+  cuerpo,
   etiquetaConfirmar = 'Confirmar baja',
   etiquetaEnCurso = 'Dando de baja…',
   ocupado,
@@ -147,22 +151,26 @@ export function ConfirmacionDeBaja({
       }
     >
       <div id={idDescripcion}>
-        <p className="mb-2">
-          <strong>
-            ¿{pregunta} {titulo}?
-          </strong>
-        </p>
-        {arrastra.length > 0 && (
+        {cuerpo ?? (
           <>
-            <p className="mb-1">También se dan de baja:</p>
-            <ul className="mb-2">
-              {arrastra.map((linea) => (
-                <li key={linea}>{linea}</li>
-              ))}
-            </ul>
+            <p className="mb-2">
+              <strong>
+                ¿{pregunta} {titulo}?
+              </strong>
+            </p>
+            {arrastra.length > 0 && (
+              <>
+                <p className="mb-1">También se dan de baja:</p>
+                <ul className="mb-2">
+                  {arrastra.map((linea) => (
+                    <li key={linea}>{linea}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {nota && <p className="mb-0">{nota}</p>}
           </>
         )}
-        {nota && <p className="mb-0">{nota}</p>}
       </div>
       {error && (
         <div className="alert alert-danger mt-3 mb-0" role="alert">
