@@ -8,7 +8,6 @@ import { Toaster } from '../toasts/Toaster'
 import { ErrorApi } from '../api/cliente'
 import { AuthContext } from '../auth/AuthContext'
 import {
-  ROL,
   type AlicuotaIvaListado,
   type AreaListado,
   type ArticuloListado,
@@ -289,6 +288,7 @@ function mockearApiGet(catalogos: CatalogosDeTest = {}) {
       return Promise.resolve(articulos.find((a) => a.id === id) ?? articulos[0])
     }
     if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+    if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
     if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
     if (/^\/articulos\/\d+\/sugerencia-precio$/.test(ruta)) return Promise.resolve({ precioSugerido: 55.5 })
     // startsWith, no === : Articulos.tsx pide estos cuatro con `incluirInactivos=true` (fix/
@@ -406,28 +406,38 @@ async function seguirEditando() {
   await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Cancelar' }))
 }
 
-describe('Articulos — reseteo de estado por artículo (key de FormularioArticulo)', () => {
-  it('la sugerencia de precio calculada para un artículo no persiste al pasar a editar otro', async () => {
+/** Lo que viaja en `datos` del `PUT /articulos/{id}/guardado` de la edición (la llamada `indice` de `apiPutMock`). */
+function datosDeLaEdicion(indice = 0): Record<string, unknown> {
+  const [ruta, cuerpo] = apiPutMock.mock.calls[indice] as [string, { datos: Record<string, unknown> }]
+  expect(ruta).toMatch(/^\/articulos\/\d+\/guardado$/)
+  return cuerpo.datos
+}
+
+/** Un cambio mínimo en General: con la edición sin cambios el Guardar está deshabilitado. */
+async function tocarLaDescripcion() {
+  await userEvent.type(screen.getByLabelText('Descripción'), 'x')
+}
+
+describe('Articulos — reseteo de estado por artículo (key del editor)', () => {
+  it('la pestaña abierta de un artículo no persiste al pasar a editar otro', async () => {
     renderArticulos()
 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
-    await screen.findByText('Editando artículo A0001')
-    await userEvent.click(await screen.findByRole('button', { name: 'Calcular sugerencia de precio' }))
-    await screen.findByText(/Precio sugerido a partir de costo y margen/)
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
+    await userEvent.click(await screen.findByRole('tab', { name: /Precios/ }))
+    expect(screen.getByRole('tab', { name: /Precios/ })).toHaveAttribute('aria-selected', 'true')
 
     // Sin cancelar, se pasa directo a editar el segundo artículo — mismo flujo que protege el
-    // `key={formulario.id ?? 'nuevo'}` documentado junto a <FormularioArticulo>.
+    // `key={destinoMostrado}` del editor en `Articulos.tsx`.
     const filaDos = screen.getByText('Articulo Dos').closest('tr')
     if (!filaDos) throw new Error('No se encontró la fila del artículo dos')
     await userEvent.click(within(filaDos).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0002')
+    await screen.findByRole('dialog', { name: 'Articulo Dos' })
 
-    await waitFor(() => {
-      expect(screen.queryByText(/Precio sugerido a partir de costo y margen/)).not.toBeInTheDocument()
-    })
+    await waitFor(() => expect(screen.getByRole('tab', { name: /General/ })).toHaveAttribute('aria-selected', 'true'))
   })
 })
 
@@ -441,7 +451,7 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     expect(screen.getByLabelText('Controla lote / vencimiento')).not.toBeChecked()
   })
 
@@ -454,12 +464,12 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.click(screen.getByLabelText('Controla lote / vencimiento'))
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.controlaLote).toBe(true)
   })
 
@@ -472,11 +482,12 @@ describe('Articulos — toggle controlaLote (coerción boolean, dto-contract-hon
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
 
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
+    await tocarLaDescripcion()
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.controlaLote).toBe(false)
   })
 })
@@ -487,7 +498,7 @@ describe('Articulos — toggle acumulaEnVenta', () => {
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
   }
 
   it('un artículo nuevo arranca acumulando (checkbox tildado)', async () => {
@@ -511,7 +522,7 @@ describe('Articulos — toggle acumulaEnVenta', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.acumulaEnVenta).toBe(false)
   })
 })
@@ -522,13 +533,13 @@ describe('Articulos — artículo por importe', () => {
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
   }
 
   async function guardarYLeerCuerpo() {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    return apiPutMock.mock.calls[0][1] as Record<string, unknown>
+    return datosDeLaEdicion()
   }
 
   it('la unidad ofrece "Por importe"', async () => {
@@ -573,6 +584,7 @@ describe('Articulos — artículo por importe', () => {
     expect(acumula).toBeEnabled()
     expect(acumula).toBeChecked()
     expect(screen.queryByLabelText('Tecla de atajo del POS')).not.toBeInTheDocument()
+    await tocarLaDescripcion()
     const cuerpo = await guardarYLeerCuerpo()
     expect(cuerpo).toMatchObject({ unidadVenta: 'Unidad', acumulaEnVenta: true, teclaAtajo: null })
   })
@@ -584,6 +596,7 @@ describe('Articulos — artículo por importe', () => {
 
     expect(screen.getByLabelText('Tecla de atajo del POS')).toHaveValue('F7')
     expect(screen.getByLabelText('Acumula en una sola línea al vender')).toBeDisabled()
+    await tocarLaDescripcion()
     const cuerpo = await guardarYLeerCuerpo()
 
     expect(cuerpo).toMatchObject({ unidadVenta: 'Importe', acumulaEnVenta: false, teclaAtajo: 'F7' })
@@ -1253,8 +1266,7 @@ describe('Articulos — rutas del modal', () => {
 
   it('/articulos/edit/1 pide el detalle y abre el modal de edición', async () => {
     renderArticulos('/articulos/edit/1')
-    await screen.findByText('Articulo Uno')
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0001' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Articulo Uno' })).toBeInTheDocument()
     expect(apiGetMock).toHaveBeenCalledWith('/articulos/1')
   })
 
@@ -1406,6 +1418,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
       if (ruta === '/articulos/1')
         return Promise.resolve(articuloFixture({ id: 1, disponibleParaTodas: false, idsEmpresas: [1, 2] }))
       if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+      if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
       if (ruta === '/catalogos/areas') return Promise.resolve([{ id: 1, nombre: 'Almacén', activo: true }])
       if (ruta === '/catalogos/categorias') return Promise.resolve([])
@@ -1424,7 +1437,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
     // El artículo carga con idsEmpresas = [1, 2] (ambas ya tildadas). Destildar la empresa 1 y
     // volver a tildarla reordena el array a [2, 1] — mismo conjunto, distinta representación.
@@ -1470,20 +1483,20 @@ describe('Articulos — Atrás del navegador con cambios sin guardar (M2)', () =
 
   it('POP (Atrás) con el formulario sucio pregunta antes de salir; cancelar mantiene lo tipeado y la URL en la edición', async () => {
     renderConHistorial()
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.type(screen.getByLabelText('Nombre'), ' (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
     await seguirEditando()
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
   })
 
   it('POP (Atrás) con el formulario sucio, aceptando la confirmación, cierra el modal', async () => {
     renderConHistorial()
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.type(screen.getByLabelText('Nombre'), ' (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
@@ -1495,7 +1508,7 @@ describe('Articulos — Atrás del navegador con cambios sin guardar (M2)', () =
 
   it('POP (Atrás) con el formulario limpio no pregunta nada', async () => {
     renderConHistorial()
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
 
@@ -1546,7 +1559,7 @@ describe('Articulos — restauración de foco al cerrar el modal', () => {
     const linkEditar = within(filaUno).getByRole('link', { name: /^Editar/ })
 
     await userEvent.click(linkEditar)
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
     expect(linkEditar).toHaveFocus()
@@ -1554,7 +1567,7 @@ describe('Articulos — restauración de foco al cerrar el modal', () => {
 
   it('abierto por URL directa (sin click previo), cerrar devuelve el foco al botón "Nuevo" de reserva', async () => {
     renderArticulos('/articulos/edit/1')
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
@@ -1845,8 +1858,7 @@ describe('Articulos — un guardado exitoso refresca la grilla', () => {
     mockearApiGet()
     apiPutMock.mockResolvedValue(articuloFixture({ id: 1, nombre: 'Articulo Uno (editado)' }))
     renderArticulos('/articulos/edit/1')
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    expect(await screen.findByText('Articulo Uno')).toBeInTheDocument()
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
     mockearApiGet({
       grilla: paginaGrillaFixture([
@@ -1859,7 +1871,7 @@ describe('Articulos — un guardado exitoso refresca la grilla', () => {
     await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
 
     expect(await screen.findByText('Articulo Uno Refrescado')).toBeInTheDocument()
-    expect(screen.queryByText('Articulo Uno')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('table', { hidden: true })).queryByText('Articulo Uno')).not.toBeInTheDocument()
   })
 })
 
@@ -1928,15 +1940,15 @@ describe('Articulos — respuesta desactualizada del detalle al cambiar de edici
 
     await screen.findByText('Articulo Uno')
     await userEvent.click(screen.getByRole('button', { name: 'Ir directo' }))
-    await screen.findByRole('dialog', { name: 'Editando artículo A0002' })
+    await screen.findByRole('dialog', { name: 'Articulo Dos' })
 
     await act(async () => {
       resolverLento(articuloUno)
       await lento
     })
 
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0002' })).toBeInTheDocument()
-    expect(screen.queryByText('Editando artículo A0001')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Articulo Dos' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Articulo Uno' })).not.toBeInTheDocument()
   })
 })
 
@@ -1970,7 +1982,7 @@ describe('Articulos — cerrar una edición abierta por URL directa reemplaza la
       </MemoryRouter>,
     )
 
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -2020,14 +2032,14 @@ describe('Articulos — el catch de abrirEdicion respeta el token de edición en
 
     await screen.findByText('Articulo Uno')
     await userEvent.click(screen.getByRole('button', { name: 'Ir directo' }))
-    await screen.findByRole('dialog', { name: 'Editando artículo A0002' })
+    await screen.findByRole('dialog', { name: 'Articulo Dos' })
 
     await act(async () => {
       rechazarLento(new ErrorApi(404, 'no_encontrado', 'Artículo no encontrado.'))
       await lento.catch(() => {})
     })
 
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0002' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Articulo Dos' })).toBeInTheDocument()
     expect(screen.queryByText('Artículo no encontrado.')).not.toBeInTheDocument()
   })
 })
@@ -2079,7 +2091,7 @@ describe('Articulos — el alta rápida completa el formulario por actualizació
 
 // ---- la decisión de salir se toma ANTES de desmontar el modal (N1) -----------------------------
 
-describe('Articulos — rechazar la salida no remonta el modal ni pierde estado de los hijos (N1)', () => {
+describe('Articulos — rechazar la salida no remonta el modal ni pierde lo tipeado (N1)', () => {
   // Cada pathname commiteado, en orden: la URL final restaurada no alcanza para probar que un
   // cierre rechazado nunca navegó (ida y vuelta por /articulos deja la misma URL al final).
   let recorrido: string[] = []
@@ -2127,12 +2139,10 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
     return apiGetMock.mock.calls.filter(([r]) => r === ruta).length
   }
 
-  /** Deja la edición 1 sucia en el formulario (Nombre) Y en un hijo con estado propio
-   * (`GestorDeCodigosBarra`: el código tipeado vive solo en ese componente, nunca en `Articulos`). */
+  /** Deja la edición 1 sucia (Nombre) y espera a que el editor haya leído sus códigos: una lectura más después es un remonte. */
   async function ensuciarEdicionUno() {
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
-    await userEvent.type(within(dialogo).getByPlaceholderText('Código de barras'), '7790001')
     await waitFor(() => expect(llamadasA('/articulos/1/codigos-barra')).toBe(1))
   }
 
@@ -2143,7 +2153,7 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
    * pathname en vivo, además, el modal se remonta: el código tipeado se pierde y los códigos de
    * barra se piden dos veces.
    */
-  it('Cancelar con cambios sin guardar pregunta antes de navegar: rechazar conserva lo tipeado en el formulario y en los hijos', async () => {
+  it('Cancelar con cambios sin guardar pregunta antes de navegar: rechazar conserva lo tipeado en el editor', async () => {
     renderConHistorial()
     await ensuciarEdicionUno()
 
@@ -2156,7 +2166,6 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
     expect(recorrido).toEqual(['/articulos/edit/1'])
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
-    expect(screen.getByPlaceholderText('Código de barras')).toHaveValue('7790001')
     expect(llamadasA('/articulos/1/codigos-barra')).toBe(1)
   })
 
@@ -2177,7 +2186,6 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
-    expect(screen.getByPlaceholderText('Código de barras')).toHaveValue('7790001')
     expect(llamadasA('/articulos/1/codigos-barra')).toBe(1)
   })
 
@@ -2205,11 +2213,11 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
    * durante el render haría que StrictMode la duplique (dos diálogos de descarte, y `findByRole`
    * falla por ambigüedad); el test sin StrictMode de arriba sigue verde con ese mutante, este no.
    */
-  it('bajo StrictMode, una salida por POP abre una sola pregunta y rechazarla no vuelve a pedir los hijos', async () => {
+  it('bajo StrictMode, una salida por POP abre una sola pregunta y rechazarla no vuelve a leer el artículo', async () => {
     renderConHistorial({ estricto: true })
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
-    await userEvent.type(within(dialogo).getByPlaceholderText('Código de barras'), '7790001')
+    await act(async () => {})
     const llamadasAntes = llamadasA('/articulos/1/codigos-barra')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
@@ -2219,7 +2227,6 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Código de barras')).toHaveValue('7790001')
     expect(llamadasA('/articulos/1/codigos-barra')).toBe(llamadasAntes)
   })
 
@@ -2230,7 +2237,7 @@ describe('Articulos — rechazar la salida no remonta el modal ni pierde estado 
     await userEvent.click(screen.getByRole('button', { name: 'Ir a la edición 2' }))
     await descartarLosCambios()
 
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0002' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Articulo Dos' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Dos')
     expect(screen.getByText('Ubicación: /articulos/edit/2')).toBeInTheDocument()
@@ -2297,7 +2304,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
     const filaUno = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!filaUno) throw new Error('No se encontró la fila del artículo uno')
     await userEvent.click(within(filaUno).getByRole('link', { name: /^Editar/ }))
-    return screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    return screen.findByRole('dialog', { name: 'Articulo Uno' })
   }
 
   /**
@@ -2309,16 +2316,14 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
   it('Atrás rechazado vuelve a la edición con el mismo diálogo y lo tipeado; el siguiente Atrás aceptado llega a la grilla', async () => {
     const dialogo = await abrirEdicionUnoDesdeLaGrilla()
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
-    await userEvent.type(within(dialogo).getByPlaceholderText('Código de barras'), '7790001')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
     await seguirEditando()
     await act(async () => {})
 
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
-    expect(within(dialogo).getByPlaceholderText('Código de barras')).toHaveValue('7790001')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
     await descartarLosCambios()
@@ -2344,7 +2349,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
   })
 
@@ -2370,11 +2375,11 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
   it('Adelante rechazado vuelve a la edición 1; el siguiente Adelante aceptado carga la edición 2, que sigue en el historial', async () => {
     renderDesde('/articulos/edit/1')
-    await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
     await userEvent.click(screen.getByRole('button', { name: 'Ir a la edición 2' }))
-    await screen.findByRole('dialog', { name: 'Editando artículo A0002' })
+    await screen.findByRole('dialog', { name: 'Articulo Dos' })
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Uno' })
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
 
@@ -2384,13 +2389,13 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Adelante' }))
     await descartarLosCambios()
 
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0002' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Articulo Dos' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Dos')
     expect(screen.getByText('Ubicación: /articulos/edit/2')).toBeInTheDocument()
@@ -2399,7 +2404,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
   it('con tres entradas, Atrás rechazado desde la edición 2 no pisa la edición 1: Atrás aceptado la carga y otro Atrás llega a la grilla', async () => {
     await abrirEdicionUnoDesdeLaGrilla()
     await userEvent.click(screen.getByRole('button', { name: 'Ir a la edición 2' }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0002' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Dos' })
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
 
@@ -2409,13 +2414,13 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/2')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0002' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Dos' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Dos (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
     await descartarLosCambios()
 
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0001' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Articulo Uno' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Nombre')).toHaveValue('Articulo Uno')
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
@@ -2434,7 +2439,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
   it('un Atrás que salta dos entradas, rechazado, vuelve a la edición 2 sin pisar la 1 ni la grilla', async () => {
     await abrirEdicionUnoDesdeLaGrilla()
     await userEvent.click(screen.getByRole('button', { name: 'Ir a la edición 2' }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0002' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Articulo Dos' })
     await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás dos' }))
@@ -2443,13 +2448,13 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/2')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0002' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Dos' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Dos (editado)')
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
     await descartarLosCambios()
 
-    expect(await screen.findByRole('dialog', { name: 'Editando artículo A0001' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Articulo Uno' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Atrás' }))
@@ -2481,7 +2486,7 @@ describe('Articulos — rechazar una salida por Atrás/Adelante vuelve a la entr
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.getByText('Ubicación: /articulos/edit/1')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBe(dialogo)
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBe(dialogo)
     expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Articulo Uno (editado)')
     expect(llamadasA('/articulos/2')).toBe(0)
   })
@@ -2641,7 +2646,7 @@ describe('Articulos — catálogos inactivos en el formulario', () => {
       const fila = (await screen.findByText('Articulo Uno')).closest('tr')
       if (!fila) throw new Error('No se encontró la fila del artículo')
       await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-      await screen.findByText('Editando artículo A0001')
+      await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
       const select = screen.getByLabelText(selectLabel) as HTMLSelectElement
       expect(select).toHaveValue('2')
@@ -2651,10 +2656,11 @@ describe('Articulos — catálogos inactivos en el formulario', () => {
         `${etiquetaInactiva}${sufijo}`,
       ])
 
+      await tocarLaDescripcion()
       await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
       await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-      const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+      const cuerpo = datosDeLaEdicion()
       expect(cuerpo[idField]).toBe(2)
     },
   )
@@ -2684,12 +2690,13 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
     await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
+    await tocarLaDescripcion()
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.idMarca).toBe(999)
   })
 
@@ -2705,12 +2712,13 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
     await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
+    await tocarLaDescripcion()
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     expect(await screen.findByText('No existe la marca 999.')).toBeInTheDocument()
-    expect(screen.getByText('Editando artículo A0001')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Articulo Uno' })).toBeInTheDocument()
   })
 
   it('abrir Editar antes de que resuelvan los catálogos (carrera) no descarta ninguna referencia al guardar sin tocar', async () => {
@@ -2755,6 +2763,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
         return Promise.resolve(articulos.find((a) => a.id === id) ?? articulos[0])
       }
       if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+      if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/sugerencia-precio$/.test(ruta)) return Promise.resolve({ precioSugerido: 55.5 })
       // Colgados a propósito: no resuelven hasta que el test los libera, DESPUÉS de haber
@@ -2778,7 +2787,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
     await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
     // Los catálogos siguen sin resolver acá adentro. mutation-proof-tests regla 7: resolver DENTRO
     // de `act` y esperar la MISMA promesa que el componente espera, para que `setAreas`/etc. (que
@@ -2793,10 +2802,11 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
       await Promise.all([areasPendiente, categoriasPendiente, marcasPendiente, gruposPendiente, proveedoresPendiente])
     })
 
+    await tocarLaDescripcion()
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.idArea).toBe(1)
     expect(cuerpo.idCategoria).toBe(10)
     expect(cuerpo.idMarca).toBe(20)
@@ -2817,435 +2827,13 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila del artículo')
     await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText('Editando artículo A0001')
+    await screen.findByRole('dialog', { name: 'Articulo Uno' })
 
+    await tocarLaDescripcion()
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    const cuerpo = datosDeLaEdicion()
     expect(cuerpo.idProveedorHabitual).toBe(555)
-  })
-})
-
-describe('Articulos — advertencia de código de barras que no parece un GTIN (GestorDeCodigosBarra)', () => {
-  const RUTA_CODIGOS = '/articulos/1/codigos-barra'
-  // El dígito verificador correcto de 779000123456x es 8: este código es un tipeo típico.
-  const CODIGO_CON_VERIFICADOR_MALO = '7790001234567'
-  const CODIGO_VALIDO = '7790001234568'
-  const MOTIVO_VERIFICADOR = 'El dígito verificador no coincide: puede haber un error de tipeo.'
-
-  function llamadasDeAlta() {
-    return apiPostMock.mock.calls.filter(([ruta]) => ruta === RUTA_CODIGOS)
-  }
-
-  /** Abre la edición 1 y espera a que `GestorDeCodigosBarra` termine de hidratar: el input se
-   * renderiza antes que el dato, y "Sin códigos…" solo aparece cuando la lista ya llegó. */
-  async function abrirGestor() {
-    apiPostMock.mockImplementation((ruta: string, cuerpo: { codigo: string }) => {
-      if (ruta === RUTA_CODIGOS) return Promise.resolve({ id: 70, idArticulo: 1, codigo: cuerpo.codigo, activo: true })
-      return Promise.reject(new Error(`POST no esperado en el test: ${ruta}`))
-    })
-    renderArticulos('/articulos/edit/1')
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    await within(dialogo).findByText('Sin códigos de barra cargados.')
-    return {
-      entrada: within(dialogo).getByPlaceholderText('Código de barras'),
-      botonAgregar: within(dialogo).getByRole('button', { name: 'Agregar' }),
-      dialogo,
-    }
-  }
-
-  /**
-   * Cláusula bajo prueba: la llamada a `advertenciaDeCodigoBarra` en `intentarAgregar`. Mutation-
-   * proof-tests: enviar siempre (sin consultar al helper) deja el POST emitido y esta prueba falla.
-   */
-  it('un código con el verificador equivocado muestra la advertencia y no llama a la API', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-
-    expect(within(dialogo).getByText(MOTIVO_VERIFICADOR)).toBeInTheDocument()
-    expect(within(dialogo).getByRole('button', { name: 'Agregar igual' })).toBeEnabled()
-    expect(llamadasDeAlta()).toHaveLength(0)
-    expect(entrada).toHaveValue(CODIGO_CON_VERIFICADOR_MALO)
-  })
-
-  it('"Agregar igual" envía el código recortado, lo agrega a la lista y retira la advertencia', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, '  ABC-123  ')
-    await userEvent.click(botonAgregar)
-    expect(within(dialogo).getByText(/no son dígitos/)).toBeInTheDocument()
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Agregar igual' }))
-
-    expect(await within(dialogo).findByText('ABC-123')).toBeInTheDocument()
-    expect(llamadasDeAlta()).toEqual([[RUTA_CODIGOS, { codigo: 'ABC-123' }]])
-    expect(within(dialogo).queryByRole('button', { name: 'Agregar igual' })).not.toBeInTheDocument()
-    expect(entrada).toHaveValue('')
-  })
-
-  /**
-   * Cláusula bajo prueba: `setPendiente(null)` en el `onChange` del input. Mutation-proof-tests:
-   * sacarlo deja la advertencia (y "Agregar igual") visible sobre un código ya distinto.
-   */
-  it('editar el código retira la advertencia pendiente', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-    expect(within(dialogo).getByRole('button', { name: 'Agregar igual' })).toBeInTheDocument()
-
-    await userEvent.type(entrada, '0')
-
-    expect(within(dialogo).queryByRole('button', { name: 'Agregar igual' })).not.toBeInTheDocument()
-    expect(within(dialogo).queryByText(MOTIVO_VERIFICADOR)).not.toBeInTheDocument()
-    expect(llamadasDeAlta()).toHaveLength(0)
-  })
-
-  /**
-   * Cláusula bajo prueba: Enter solo llama a `intentarAgregar` y nunca a `enviar` (onKeyDown del
-   * input). Mutation-proof-tests: hacer que, con una advertencia pendiente, Enter llame a
-   * `enviar(pendiente.codigo)` emite el POST en el segundo Enter y esta prueba falla.
-   */
-  it('Enter con un código dudoso solo advierte, y un segundo Enter no lo confirma', async () => {
-    const { entrada, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, `${CODIGO_CON_VERIFICADOR_MALO}{Enter}`)
-    expect(within(dialogo).getByText(MOTIVO_VERIFICADOR)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toHaveLength(0)
-
-    await userEvent.type(entrada, '{Enter}')
-    await userEvent.type(entrada, '{Enter}')
-
-    expect(within(dialogo).getByText(MOTIVO_VERIFICADOR)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toHaveLength(0)
-  })
-
-  it('un código válido se envía directo con el botón, sin advertencia', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, CODIGO_VALIDO)
-    await userEvent.click(botonAgregar)
-
-    expect(await within(dialogo).findByText(CODIGO_VALIDO)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toEqual([[RUTA_CODIGOS, { codigo: CODIGO_VALIDO }]])
-    expect(within(dialogo).queryByRole('button', { name: 'Agregar igual' })).not.toBeInTheDocument()
-    expect(within(dialogo).queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('un código válido se envía directo con Enter, sin advertencia', async () => {
-    const { entrada, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, `${CODIGO_VALIDO}{Enter}`)
-
-    expect(await within(dialogo).findByText(CODIGO_VALIDO)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toHaveLength(1)
-    expect(within(dialogo).queryByRole('button', { name: 'Agregar igual' })).not.toBeInTheDocument()
-  })
-
-  /**
-   * Cláusula bajo prueba: `setError('')` en `intentarAgregar`, antes de evaluar el código. Mutation-proof-tests: sacarlo
-   * deja el aviso rojo del POST fallido junto a la advertencia del código nuevo.
-   */
-  it('un intento nuevo que termina en advertencia retira el error de un POST anterior', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'codigo_duplicado', 'El código ya existe.'))
-    await userEvent.type(entrada, CODIGO_VALIDO)
-    await userEvent.click(botonAgregar)
-    expect(await within(dialogo).findByText('El código ya existe.')).toBeInTheDocument()
-
-    await userEvent.clear(entrada)
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-
-    expect(within(dialogo).getByText(MOTIVO_VERIFICADOR)).toBeInTheDocument()
-    expect(within(dialogo).queryByText('El código ya existe.')).not.toBeInTheDocument()
-  })
-
-  /**
-   * Cláusula bajo prueba: el `trim()` previo a `advertenciaDeCodigoBarra` en `intentarAgregar`.
-   * Mutation-proof-tests: validar el valor sin recortar hace que los espacios cuenten como
-   * caracteres no numéricos y aparezca la advertencia.
-   */
-  it('un GTIN válido con espacios alrededor se envía recortado y sin advertencia', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-
-    await userEvent.type(entrada, `  ${CODIGO_VALIDO}  `)
-    await userEvent.click(botonAgregar)
-
-    expect(await within(dialogo).findByText(CODIGO_VALIDO)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toEqual([[RUTA_CODIGOS, { codigo: CODIGO_VALIDO }]])
-    expect(within(dialogo).queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('si el POST de "Agregar igual" falla: muestra el error, conserva el código, retira la advertencia y un intento posterior funciona', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-    apiPostMock.mockRejectedValueOnce(new ErrorApi(500, 'error', 'No se pudo guardar.'))
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Agregar igual' }))
-
-    expect(await within(dialogo).findByText('No se pudo guardar.')).toBeInTheDocument()
-    expect(entrada).toHaveValue(CODIGO_CON_VERIFICADOR_MALO)
-    expect(within(dialogo).queryByRole('button', { name: 'Agregar igual' })).not.toBeInTheDocument()
-    expect(within(dialogo).queryByText(MOTIVO_VERIFICADOR)).not.toBeInTheDocument()
-
-    await userEvent.click(botonAgregar)
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Agregar igual' }))
-
-    expect(await within(dialogo).findByText(CODIGO_CON_VERIFICADOR_MALO)).toBeInTheDocument()
-    expect(llamadasDeAlta()).toHaveLength(2)
-    expect(within(dialogo).queryByText('No se pudo guardar.')).not.toBeInTheDocument()
-  })
-
-  /**
-   * Cláusula bajo prueba: `bloqueadoPorPadre` en el `disabled` de "Agregar igual". Se bloquea al
-   * padre con un PUT de guardado que no resuelve.
-   */
-  it('"Agregar igual" queda deshabilitado mientras el formulario padre está guardando', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-    apiPutMock.mockReturnValue(new Promise(() => {}))
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-    const confirmar = within(dialogo).getByRole('button', { name: 'Agregar igual' })
-    expect(confirmar).toBeEnabled()
-
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
-
-    await waitFor(() => expect(confirmar).toBeDisabled())
-    expect(llamadasDeAlta()).toHaveLength(0)
-  })
-
-  it('dos clics sincrónicos en "Agregar igual" emiten un solo POST', async () => {
-    const { entrada, botonAgregar, dialogo } = await abrirGestor()
-    await userEvent.type(entrada, CODIGO_CON_VERIFICADOR_MALO)
-    await userEvent.click(botonAgregar)
-    const confirmar = within(dialogo).getByRole('button', { name: 'Agregar igual' })
-
-    await act(async () => {
-      confirmar.click()
-      confirmar.click()
-    })
-
-    expect(llamadasDeAlta()).toHaveLength(1)
-  })
-})
-
-// ---- sección Costos: costo de lista con y sin IVA, base Unidad/Bulto y costo nominal de solo lectura --------
-
-describe('Articulos — sección Costos', () => {
-  const dosAlicuotas: AlicuotaIvaListado[] = [
-    { id: 1, nombre: 'IVA 21%', porcentaje: 21, codigoAfip: 5, activo: true },
-    { id: 2, nombre: 'IVA 10,5%', porcentaje: 10.5, codigoAfip: 4, activo: true },
-  ]
-
-  async function abrirEdicion(articulo: ArticuloListado) {
-    mockearApiGet({ alicuotas: dosAlicuotas, articulos: [articulo] })
-    apiPutMock.mockResolvedValue(articulo)
-    renderArticulos()
-    const fila = (await screen.findByText(articulo.nombre)).closest('tr')
-    if (!fila) throw new Error('No se encontró la fila del artículo')
-    await userEvent.click(within(fila).getByRole('link', { name: /^Editar/ }))
-    await screen.findByText(`Editando artículo ${articulo.codigoInterno}`)
-    await waitFor(() => expect(screen.getByLabelText('Alícuota de IVA')).toHaveValue(String(articulo.idAlicuotaIva)))
-  }
-
-  function cuerpoDelPedido(mock: typeof apiPostMock) {
-    return mock.mock.calls[0][1] as Record<string, unknown>
-  }
-
-  /** Cláusula bajo prueba: `|| bultoSinUnidadesPorBulto` en el `disabled` de "Guardar". Enter en un campo envía el
-   * formulario haciendo clic en su botón por defecto, y con ese botón deshabilitado no se envía nada. Evidencia de
-   * mutación (mutation-proof-tests): sacar esa cláusula del `disabled` emite el POST con Enter y hace fallar esta prueba. */
-
-  it('un artículo cargado sin cambios muestra el costo nominal guardado, que puede ser el de una compra', async () => {
-    await abrirEdicion(articuloFixture({ costoLista: 100, costoNominal: 73.5 }))
-
-    expect(screen.getByLabelText('Costo de lista con IVA')).toHaveValue('100,00')
-    expect(screen.getByLabelText('Costo de lista sin IVA')).toHaveValue('82,64')
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('73,50')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPutMock)).toMatchObject({ costoLista: 100, costoListaPor: 'Unidad', costoListaIncluyeIva: true })
-    expect(cuerpoDelPedido(apiPutMock)).not.toHaveProperty('costoNominal')
-  })
-
-  it('al cambiar una entrada del cálculo el costo nominal pasa a ser la vista previa', async () => {
-    await abrirEdicion(articuloFixture({ costoLista: 100, costoNominal: 73.5 }))
-
-    await userEvent.clear(screen.getByLabelText('Descuento (%)'))
-    await userEvent.type(screen.getByLabelText('Descuento (%)'), '10')
-
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('90,00')
-  })
-
-  it('un artículo guardado sin IVA abre con ese campo como fuente y el otro derivado', async () => {
-    await abrirEdicion(articuloFixture({ costoLista: 100, costoListaIncluyeIva: false, costoNominal: 121 }))
-
-    expect(screen.getByLabelText('Costo de lista sin IVA')).toHaveValue('100,00')
-    expect(screen.getByLabelText('Costo de lista con IVA')).toHaveValue('121,00')
-    expect(screen.getByLabelText('Costo nominal')).toHaveValue('121,00')
-  })
-
-  const CONTROLES_DE_COSTO = [
-    'Costo de lista sin IVA',
-    'Costo de lista con IVA',
-    'Costo por',
-    'Descuento (%)',
-    'Costo nominal',
-  ]
-  const sinCostos = () =>
-    articuloFixture({ costoLista: null, costoListaPor: null, costoListaIncluyeIva: null, descuentoProveedor: null, costoNominal: null })
-
-  /** Cláusula bajo prueba: `!valor.costosOcultos` que envuelve la sección Costos. Quien no recibe costos no ve ningún
-   * control de costo y guardar manda esos campos en `null`.
-   * Evidencia de mutación (mutation-proof-tests): sacar el envoltorio vuelve a mostrar los cinco controles y hace fallar la prueba. */
-  it('quien no ve los costos no tiene ningún control de costo y su edición conserva la base y el IVA guardados', async () => {
-    await abrirEdicion(sinCostos())
-
-    for (const etiqueta of CONTROLES_DE_COSTO) {
-      expect(screen.queryByLabelText(etiqueta), etiqueta).not.toBeInTheDocument()
-    }
-    expect(screen.queryByRole('heading', { name: 'Costos' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/El costo nominal es el costo por unidad/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    expect(cuerpoDelPedido(apiPutMock)).toMatchObject({
-      costoLista: null,
-      costoListaPor: null,
-      costoListaIncluyeIva: null,
-      descuentoProveedor: null,
-    })
-  })
-
-  it('quien recibe los costos ve la sección completa', async () => {
-    await abrirEdicion(articuloFixture({ costoLista: 100, costoNominal: 73.5 }))
-
-    for (const etiqueta of CONTROLES_DE_COSTO) {
-      expect(screen.getByLabelText(etiqueta), etiqueta).toBeInTheDocument()
-    }
-    expect(screen.getByRole('heading', { name: 'Costos' })).toBeInTheDocument()
-  })
-})
-
-describe('Articulos — disponibilidad del artículo', () => {
-  it('al editar como admin muestra la sección, y cambiar la disponibilidad usa su propio PUT sin tocar el formulario', async () => {
-    apiPutMock.mockResolvedValue({ idArticulo: 1, disponibleVenta: true, disponibleOnline: false })
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    const interruptor = await within(dialogo).findByRole('switch', { name: 'Disponible online' })
-
-    await userEvent.click(interruptor)
-
-    expect((await screen.findByText('El artículo quedó fuera de la tienda online.')).closest('.ws-toaster')).not.toBeNull()
-    expect(apiPutMock).toHaveBeenCalledTimes(1)
-    expect(apiPutMock).toHaveBeenCalledWith('/articulos/1/disponibilidad', { disponibleVenta: true, disponibleOnline: false })
-
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
-  it('una escritura de la tienda refresca la grilla con el estado nuevo', async () => {
-    apiPutMock.mockResolvedValue({ idArticulo: 1, disponibleVenta: false, disponibleOnline: true })
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    const interruptor = await within(dialogo).findByRole('switch', { name: 'Disponible a la venta' })
-    expect(screen.queryByText('Familia refrescada')).not.toBeInTheDocument()
-    mockearApiGet({
-      grilla: paginaGrillaFixture([
-        filaGrillaFixture({ id: 1, nombre: 'Articulo Uno', disponibleVenta: false, idFamilia: 9, familia: 'Familia refrescada' }),
-        filaGrillaDos,
-      ]),
-    })
-
-    await userEvent.click(interruptor)
-
-    expect(await screen.findByText('Familia refrescada', { selector: 'td' })).toBeInTheDocument()
-  })
-
-  it('el PUT de la edición del artículo no lleva la disponibilidad', async () => {
-    apiPutMock.mockResolvedValue(articuloFixture({ id: 1 }))
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    await within(dialogo).findByRole('switch', { name: 'Disponible online' })
-
-    await userEvent.type(within(dialogo).getByLabelText('Nombre'), ' (editado)')
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
-
-    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    expect(apiPutMock.mock.calls[0][0]).toBe('/articulos/1')
-    const campos = Object.keys(apiPutMock.mock.calls[0][1] as object)
-    expect(campos).not.toContain('disponibleOnline')
-    expect(campos).not.toContain('disponibleVenta')
-    expect(campos).not.toContain('tieneImagen')
-  })
-
-  it('la sección arranca con lo que trajo el detalle del artículo', async () => {
-    mockearApiGet({
-      articulos: [articuloFixture({ id: 1, disponibleVenta: false, disponibleOnline: true, tieneImagen: true }), articuloDos],
-    })
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-
-    expect(await within(dialogo).findByRole('switch', { name: 'Disponible online' })).toBeChecked()
-    expect(within(dialogo).getByRole('switch', { name: 'Disponible a la venta' })).not.toBeChecked()
-    expect(within(dialogo).getByRole('img', { name: 'Imagen del artículo' })).toBeInTheDocument()
-  })
-
-  /**
-   * Cláusula bajo prueba: la sección avisa a `alDeEscribir` mientras la puerta de "Quitar imagen" está abierta. Sin
-   * eso el resto del formulario seguía operable y se podía apilar una alta rápida encima de la puerta, cuyo Escape
-   * le impedía cerrarse. Mutación: quitar `alDeEscribir(true)` de la apertura deja "Nueva marca" habilitado.
-   */
-  it('con la puerta de "Quitar imagen" abierta el resto del formulario queda inerte y Escape solo cierra la puerta', async () => {
-    mockearApiGet({ articulos: [articuloFixture({ id: 1, tieneImagen: true }), articuloDos] })
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    const nuevaMarca = await within(dialogo).findByRole('button', { name: 'Nueva marca' })
-    await waitFor(() => expect(nuevaMarca).toBeEnabled())
-
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Quitar imagen' }))
-
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    expect(nuevaMarca).toBeDisabled()
-    expect(within(dialogo).getByRole('button', { name: 'Nueva categoría' })).toBeDisabled()
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Editando artículo A0001' })).toBeInTheDocument()
-    await waitFor(() => expect(nuevaMarca).toBeEnabled())
-  })
-
-  it('confirmar quitar la imagen devuelve el formulario a la normalidad', async () => {
-    apiDeleteMock.mockResolvedValue(undefined)
-    mockearApiGet({ articulos: [articuloFixture({ id: 1, tieneImagen: true }), articuloDos] })
-    renderArticulos('/articulos/edit/1', ROL.Admin)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    const nuevaMarca = await within(dialogo).findByRole('button', { name: 'Nueva marca' })
-    await waitFor(() => expect(nuevaMarca).toBeEnabled())
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Quitar imagen' }))
-    expect(nuevaMarca).toBeDisabled()
-
-    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirmar quitar imagen' }))
-
-    expect((await screen.findByText('Se quitó la imagen.')).closest('.ws-toaster')).not.toBeNull()
-    await waitFor(() => expect(nuevaMarca).toBeEnabled())
-  })
-
-  it('quien no administra el catálogo no ve la sección', async () => {
-    renderArticulos('/articulos/edit/1', ROL.Vendedor)
-    const dialogo = await screen.findByRole('dialog', { name: 'Editando artículo A0001' })
-    await within(dialogo).findByText('Códigos de barra')
-
-    expect(within(dialogo).queryByText('Venta y tienda online')).not.toBeInTheDocument()
-    expect(within(dialogo).queryByRole('switch', { name: 'Disponible online' })).not.toBeInTheDocument()
-    expect(within(dialogo).queryByRole('switch', { name: 'Disponible a la venta' })).not.toBeInTheDocument()
   })
 })

@@ -6,18 +6,15 @@ import type { FilaDeGrillaDeArticulos } from '../api/tipos'
 import { Box } from '../componentes/Box'
 import { BotonDeDescarga } from '../componentes/BotonDeDescarga'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
-import { Modal } from '../componentes/Modal'
+import { EditorDeArticuloEdicion } from './articulos/editor/EditorDeArticuloEdicion'
 import { EditorDeArticuloNuevo, type SituacionDelEditor } from './articulos/editor/EditorDeArticuloNuevo'
 import { GrillaDeArticulos } from './articulos/GrillaDeArticulos'
 import { desplazamientoHaciaLaAnterior, HISTORIAL_SIN_OBSERVAR, registrarEntrada } from './articulos/historialObservado'
-import { ModalDeArticulo } from './articulos/ModalDeArticulo'
-import { PreguntaDeAlcance } from './articulos/PreguntaDeAlcance'
 import { analizarRutaModal, type ModoModalDeArticulo } from './articulos/rutaModal'
-import { useFormularioDeArticulo } from './articulos/useFormularioDeArticulo'
+import { useCatalogosDeArticulo } from './articulos/useCatalogosDeArticulo'
+import { useFamiliasDelFormulario } from './articulos/useFamiliasDelFormulario'
 import { Icono } from '../componentes/BotonIcono'
 import { toast } from '../toasts/toasts'
-
-const MENSAJE_ID_INVALIDO = 'No se especificó un artículo válido.'
 
 /** Pregunta de descarte abierta: por un cierre pedido desde el modal, o por una salida que la URL ya
  * commiteó (Atrás/Adelante, un link a otra edición) y que hay que confirmar o deshacer. */
@@ -46,11 +43,8 @@ function rutaDeDestino(destino: DestinoModal): string {
 }
 
 /**
- * ABM dedicado de artículos (design decision 1: no la máquina genérica de catálogos) — la
- * pantalla más pesada a la fecha (identificación + códigos de barra + clasificación + costos +
- * disponibilidad por empresa + precios por lista). El código de barras y el editor de precios
- * solo se habilitan una vez que el artículo tiene `id` persistido: ambos endpoints cuelgan de
- * `/api/articulos/{id}/...`, no existen antes del alta.
+ * ABM dedicado de artículos (design decision 1: no la máquina genérica de catálogos). El alta y la edición son
+ * dos editores con pestañas y UN solo Guardar (`EditorDeArticuloNuevo`, `EditorDeArticuloEdicion`).
  *
  * articulos-en-modal: la grilla es lo único que se ve en `/articulos`; el alta/edición vive en un
  * `Modal` gobernado por la URL (`/articulos/create`, `/articulos/edit/:id`). Montado en
@@ -59,8 +53,8 @@ function rutaDeDestino(destino: DestinoModal): string {
  * React Router nunca remonte esta página (y con ella, la grilla) al abrir/cerrar el modal: React
  * Router remonta al cambiar de ENTRADA de ruta, no al cambiar solo un param de la misma entrada.
  *
- * El estado, la validación y el guardado del formulario viven en `useFormularioDeArticulo`; esta página
- * le agrega lo que depende de la URL: cuándo se abre, cómo se cierra y a dónde va tras un alta.
+ * El estado, la validación y el guardado viven en cada editor; esta página le agrega lo que depende de la URL: cuándo se
+ * abre, cómo se cierra y la pregunta de descarte con cambios sin guardar.
  */
 export function Articulos() {
   const location = useLocation()
@@ -88,12 +82,9 @@ export function Articulos() {
   const [rutaDeExportacion, setRutaDeExportacion] = useState<string | null>(null)
   const [errorDeExportacion, setErrorDeExportacion] = useState('')
 
-  const articulo = useFormularioDeArticulo({
-    // El alta de esta pantalla la hace `EditorDeArticuloNuevo`: este hook solo gobierna la edición.
-    alCrear: () => navigate('/articulos', { replace: true }),
-    alGuardar: () => setPedidoDeRefresco((n) => n + 1),
-  })
-  const { formulario, catalogos } = articulo
+  const catalogos = useCatalogosDeArticulo()
+  // Las mismas familias que ofrece el selector del alta alimentan el filtro de la grilla: una sola lectura.
+  const familias = useFamiliasDelFormulario()
 
   // Identidad del modal ya comprometida (ver `DestinoModal`) — la compuerta de confirmación del
   // efecto de apertura la compara contra el destino que la URL pide ahora, para distinguir "salir
@@ -111,7 +102,7 @@ export function Articulos() {
   const refBotonNuevo = useRef<HTMLButtonElement>(null)
   /** Diálogo del artículo, destino del foco al cancelar una salida por URL: el control que la disparó (Atrás) no es de la pantalla. */
   const regresoAlModal = useRef<HTMLElement | null>(null)
-  // Lo que el editor del alta informa de sí mismo: sin guardar es un ref porque el cierre lo lee en el mismo tick.
+  // Lo que el editor abierto (alta o edición) informa de sí mismo: sin guardar es un ref porque el cierre lo lee en el mismo tick.
   const editorSinGuardarRef = useRef(false)
   const editorOcupadoRef = useRef(false)
   const [editorOcupado, setEditorOcupado] = useState(false)
@@ -120,16 +111,16 @@ export function Articulos() {
     editorOcupadoRef.current = situacion.ocupado
     setEditorOcupado(situacion.ocupado)
   }, [])
-  const ocupado = articulo.ocupado || editorOcupado || eliminando || reactivando
+  const ocupado = editorOcupado || eliminando || reactivando
 
   /** Hay una escritura del modal en vuelo, sea la edición o el alta. */
   function hayEscrituraEnVuelo() {
-    return articulo.ocupado || editorOcupadoRef.current
+    return editorOcupadoRef.current
   }
 
-  /** El modal abierto tiene cambios sin guardar: los del editor del alta o los del formulario de la edición. */
+  /** El modal abierto tiene cambios sin guardar. */
   function haySinGuardar() {
-    return destinoModalRef.current === 'nuevo' ? editorSinGuardarRef.current : articulo.haySinGuardar()
+    return editorSinGuardarRef.current
   }
 
   // Vuelve al estado "sin modal": compromete el destino nulo (desmonta el modal) y limpia todo el
@@ -142,7 +133,6 @@ export function Articulos() {
     editorOcupadoRef.current = false
     setEditorOcupado(false)
     setDestinoMostrado(null)
-    articulo.descartar()
   }
 
   // Declarado antes del efecto de apertura a propósito: React corre los efectos en orden de
@@ -203,25 +193,6 @@ export function Articulos() {
 
     destinoModalRef.current = destino
     setDestinoMostrado(destino)
-
-    if (modoNuevo === 'crear') {
-      // El alta vive en su propio editor: se suelta lo que el formulario de la edición tuviera abierto.
-      articulo.descartar()
-      return
-    }
-
-    if (modoNuevo === 'editar') {
-      const idNumerico = idParamNuevo !== null && /^\d+$/.test(idParamNuevo) ? Number(idParamNuevo) : null
-      if (idNumerico === null) {
-        articulo.rechazarEdicion(MENSAJE_ID_INVALIDO)
-        return
-      }
-      // Ya cargado: pasa exactamente cuando `guardar()` acaba de crear este mismo artículo y
-      // reemplazó la URL a /articulos/edit/{id} — evita un refetch redundante que además pisaría
-      // el aviso de éxito recién puesto.
-      if (formulario?.id === idNumerico) return
-      void articulo.abrirEdicion(idNumerico)
-    }
   }
 
   // Único punto de cierre: el botón "Cancelar" del formulario, el × del header, Escape y el click
@@ -328,9 +299,6 @@ export function Articulos() {
     }
   }
 
-  // Las mismas familias que ofrece el selector del modal alimentan el filtro de la grilla: una sola lectura.
-  const propsDelModal = articulo.propsDelModal({ ocupado, focoDeReserva: refBotonNuevo, onCerrar: cerrarModal })
-
   const herramientas = (
     <nav className="p-2 d-flex gap-2">
       <BotonDeDescarga
@@ -372,7 +340,7 @@ export function Articulos() {
 
         <GrillaDeArticulos
           proveedores={catalogos.proveedores}
-          familias={propsDelModal.familia.opciones}
+          familias={familias.opciones}
           ocupado={ocupado}
           pedidoDeRefresco={pedidoDeRefresco}
           onEliminar={pedirBaja}
@@ -394,21 +362,17 @@ export function Articulos() {
           onSituacion={alCambiarLaSituacionDelEditor}
         />
       )}
-      {destinoMostrado !== null && destinoMostrado !== 'nuevo' && <ModalDeArticulo {...propsDelModal} />}
-
-      {/* La pregunta de alcance es hermana del modal de artículo y no hija: React propaga los eventos por el
-          árbol de componentes, y el Tab de este diálogo no tiene que pasar por la trampa de foco del de abajo. */}
-      {articulo.decisionDeAlcance !== null && (
-        <Modal titulo="Cambio en una familia" ocupado={ocupado} onCerrar={articulo.cancelarAlcance}>
-          <PreguntaDeAlcance
-            contexto={articulo.decisionDeAlcance.contexto}
-            cambios={articulo.decisionDeAlcance.campos}
-            cambioDeNominal={articulo.decisionDeAlcance.cambioDeNominal}
-            ocupado={ocupado}
-            onElegir={articulo.elegirAlcance}
-            onCancelar={articulo.cancelarAlcance}
-          />
-        </Modal>
+      {destinoMostrado !== null && destinoMostrado !== 'nuevo' && (
+        <EditorDeArticuloEdicion
+          key={destinoMostrado}
+          idArticulo={destinoMostrado === 'invalido' ? null : destinoMostrado}
+          catalogos={catalogos}
+          focoDeReserva={refBotonNuevo}
+          onCerrar={cerrarModal}
+          onGuardado={() => setPedidoDeRefresco((n) => n + 1)}
+          alCambiarLasFamilias={() => void familias.recargarOpciones()}
+          onSituacion={alCambiarLaSituacionDelEditor}
+        />
       )}
 
       {descarte !== null && (
