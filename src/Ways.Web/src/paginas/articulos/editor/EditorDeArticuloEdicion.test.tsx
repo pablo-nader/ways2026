@@ -723,6 +723,36 @@ describe('EditorDeArticuloEdicion — relectura posterior al guardado', () => {
     expect(within(abierto).getByLabelText('Nombre')).toHaveValue('Coca-Cola 3 L')
     expect(within(abierto).getByRole('button', { name: 'Guardar' })).toBeDisabled()
   })
+
+  it('tras ese fallo los vigentes quedan desconocidos: el precio viejo tipeado viaja y no se ofrece cancelar un programado ya resuelto', async () => {
+    const d = await abrirEdicion()
+    apiPutMock.mockResolvedValue(articulo({ nombre: 'Coca-Cola 3 L' }))
+    const lectura = apiGetMock.getMockImplementation()!
+    let guardado = false
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (guardado && ruta === '/articulos/31/precios') return Promise.reject(new Error('sin red'))
+      if (guardado && /^\/articulos\/31\/precios\/\d+\/historial$/.test(ruta)) return Promise.resolve(HISTORIAL.slice(1))
+      return lectura(ruta)
+    })
+
+    await userEvent.type(within(d).getByLabelText('Nombre'), ' x')
+    guardado = true
+    await userEvent.click(botonGuardar())
+    expect(await screen.findByText('No se pudieron actualizar los datos del artículo.')).toBeInTheDocument()
+
+    const abierto = screen.getByRole('dialog', { name: 'Coca-Cola 3 L' })
+    await userEvent.click(within(abierto).getByRole('tab', { name: /Precios/ }))
+    await userEvent.click(within(abierto).getByRole('button', { name: 'Historial de Minorista' }))
+    await within(abierto).findByText('Vigente')
+    expect(within(abierto).queryByText('Programado')).not.toBeInTheDocument()
+    expect(abierto.querySelector('.ws-ed-programado')).toBeNull()
+
+    await userEvent.type(within(abierto).getByLabelText('Precio Minorista'), '2950')
+    await userEvent.click(within(abierto).getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(pedidosDeEdicion()).toHaveLength(2))
+    expect(pedidosDeEdicion()[1][1].precios).toEqual([{ idListaPrecio: 1, precio: 2950 }])
+  })
 })
 
 describe('EditorDeArticuloEdicion — códigos', () => {
