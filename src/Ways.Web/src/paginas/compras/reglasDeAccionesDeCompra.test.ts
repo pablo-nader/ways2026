@@ -57,6 +57,18 @@ describe('sePuedeEditarLaCompra', () => {
   })
 })
 
+describe('accionesDeCompra — aplicar nota de crédito', () => {
+  it('solo una nota de crédito confirmada, y solo para quien escribe, ofrece aplicar a facturas', () => {
+    expect(porTipo(compra(), NOTA_DE_CREDITO).aplicar).toMatchObject({
+      etiqueta: 'Aplicar a facturas la nota de crédito 0001-00000010',
+      deshabilitada: false,
+    })
+    expect(porTipo(compra(), FACTURA).aplicar).toBeUndefined()
+    expect(porTipo(compra({ estado: 'Borrador' }), NOTA_DE_CREDITO).aplicar).toBeUndefined()
+    expect(porTipo(compra(), NOTA_DE_CREDITO, false).aplicar).toBeUndefined()
+  })
+})
+
 describe('accionesDeCompra — abrir', () => {
   it('Editar con su tooltip y nombre cuando se puede editar', () => {
     const { editar, ver } = porTipo(compra())
