@@ -5,6 +5,7 @@ export type IconoDeAccion =
   | 'eliminar'
   | 'anular'
   | 'editar'
+  | 'duplicar'
   | 'agregar'
   | 'ajuste'
   | 'cerrar'
@@ -17,11 +18,13 @@ export type IconoDeAccion =
   | 'pagar'
   | 'verPagos'
   | 'asistente'
+  | 'reactivar'
 
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
   anular: 'Anular',
   editar: 'Editar',
+  duplicar: 'Duplicar',
   agregar: 'Agregar',
   ajuste: 'Ajuste manual',
   cerrar: 'Cerrar',
@@ -34,12 +37,14 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   pagar: 'Pagar',
   verPagos: 'Ver pagos',
   asistente: 'Cargada por el asistente',
+  reactivar: 'Reactivar',
 }
 
 const VARIANTE: Record<IconoDeAccion, string> = {
   eliminar: 'btn-outline-danger',
   anular: 'btn-outline-danger',
   editar: 'btn-outline-primary',
+  duplicar: 'btn-outline-secondary',
   agregar: 'btn-primary',
   ajuste: 'btn-outline-secondary',
   cerrar: 'btn-outline-secondary',
@@ -52,6 +57,7 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   pagar: 'btn-outline-secondary',
   verPagos: 'btn-outline-secondary',
   asistente: 'btn-outline-secondary',
+  reactivar: 'btn-outline-success',
 }
 
 const PAPELERA = (
@@ -65,12 +71,24 @@ const PAPELERA = (
 )
 
 const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
+  reactivar: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </>
+  ),
   eliminar: PAPELERA,
   anular: PAPELERA,
   editar: (
     <>
       <path d="M4 20h4L18.5 9.5a2.828 2.828 0 1 0-4-4L4 16v4" />
       <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+  duplicar: (
+    <>
+      <rect x="8" y="8" width="12" height="12" rx="2" />
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
     </>
   ),
   agregar: (

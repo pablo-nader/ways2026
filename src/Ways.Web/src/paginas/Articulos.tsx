@@ -4,6 +4,7 @@ import { clienteDeArticulos } from '../api/articulos'
 import { ErrorApi } from '../api/cliente'
 import type { FilaDeGrillaDeArticulos } from '../api/tipos'
 import { Box } from '../componentes/Box'
+import { BotonDeDescarga } from '../componentes/BotonDeDescarga'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { Modal } from '../componentes/Modal'
 import { GrillaDeArticulos } from './articulos/GrillaDeArticulos'
@@ -72,6 +73,9 @@ export function Articulos() {
   const [bajaPendiente, setBajaPendiente] = useState<BajaPendiente | null>(null)
   const [errorDeBaja, setErrorDeBaja] = useState('')
   const [eliminando, setEliminando] = useState(false)
+  const [reactivando, setReactivando] = useState(false)
+  /** Espejo síncrono de "hay una reactivación en vuelo". */
+  const reactivandoRef = useRef(false)
   /** Espejo síncrono de "hay una baja en vuelo": dos clics en el mismo tick no emiten dos DELETE. */
   const eliminandoRef = useRef(false)
   const [descarte, setDescarte] = useState<Descarte | null>(null)
@@ -79,6 +83,9 @@ export function Articulos() {
   // filtros/página — la página no espera ni conoce el resultado de ese refresco (ver el
   // doc-comment de `GrillaDeArticulos`).
   const [pedidoDeRefresco, setPedidoDeRefresco] = useState(0)
+  // Ruta de exportación de lo que la grilla muestra ahora (la grilla la avisa al cambiar filtros u orden) y su error propio.
+  const [rutaDeExportacion, setRutaDeExportacion] = useState<string | null>(null)
+  const [errorDeExportacion, setErrorDeExportacion] = useState('')
 
   const articulo = useFormularioDeArticulo({
     // History replace (no push): /articulos/create nunca queda alcanzable con "atrás" una
@@ -105,7 +112,7 @@ export function Articulos() {
   const refBotonNuevo = useRef<HTMLButtonElement>(null)
   /** Diálogo del artículo, destino del foco al cancelar una salida por URL: el control que la disparó (Atrás) no es de la pantalla. */
   const regresoAlModal = useRef<HTMLElement | null>(null)
-  const ocupado = articulo.ocupado || eliminando
+  const ocupado = articulo.ocupado || eliminando || reactivando
 
   // Vuelve al estado "sin modal": compromete el destino nulo (desmonta el modal) y limpia todo el
   // estado del formulario para no arrastrar restos a la próxima apertura. Lo usan el efecto de
@@ -283,8 +290,35 @@ export function Articulos() {
     }
   }
 
+  async function reactivar(fila: FilaDeGrillaDeArticulos) {
+    if (reactivandoRef.current || eliminandoRef.current) return
+    reactivandoRef.current = true
+    setReactivando(true)
+    try {
+      await clienteDeArticulos.reactivar(fila.id)
+      toast.exito(`${fila.nombre} reactivado.`)
+      setPedidoDeRefresco((n) => n + 1)
+    } catch (e) {
+      toast.error(e instanceof ErrorApi ? e.message : 'No se pudo reactivar.')
+    } finally {
+      reactivandoRef.current = false
+      setReactivando(false)
+    }
+  }
+
+  // Las mismas familias que ofrece el selector del modal alimentan el filtro de la grilla: una sola lectura.
+  const propsDelModal = articulo.propsDelModal({ ocupado, focoDeReserva: refBotonNuevo, onCerrar: cerrarModal })
+
   const herramientas = (
     <nav className="p-2 d-flex gap-2">
+      <BotonDeDescarga
+        ruta={rutaDeExportacion ?? ''}
+        etiqueta="Exportar"
+        className="btn btn-outline-secondary btn-sm text-nowrap"
+        disabled={rutaDeExportacion === null}
+        onInicio={() => setErrorDeExportacion('')}
+        onError={setErrorDeExportacion}
+      />
       <button
         type="button"
         ref={refBotonNuevo}
@@ -308,18 +342,24 @@ export function Articulos() {
           </div>
         )}
         {catalogos.avisoListasPrecio && <div className="alert alert-warning">{catalogos.avisoListasPrecio}</div>}
+        {errorDeExportacion && (
+          <div className="alert alert-danger" role="alert">
+            {errorDeExportacion}
+          </div>
+        )}
 
         <GrillaDeArticulos
           proveedores={catalogos.proveedores}
+          familias={propsDelModal.familia.opciones}
           ocupado={ocupado}
           pedidoDeRefresco={pedidoDeRefresco}
           onEliminar={pedirBaja}
+          onReactivar={(fila) => void reactivar(fila)}
+          onRutaDeExportacion={setRutaDeExportacion}
         />
       </Box>
 
-      {destinoMostrado !== null && (
-        <ModalDeArticulo {...articulo.propsDelModal({ ocupado, focoDeReserva: refBotonNuevo, onCerrar: cerrarModal })} />
-      )}
+      {destinoMostrado !== null && <ModalDeArticulo {...propsDelModal} />}
 
       {/* La pregunta de alcance es hermana del modal de artículo y no hija: React propaga los eventos por el
           árbol de componentes, y el Tab de este diálogo no tiene que pasar por la trampa de foco del de abajo. */}
@@ -353,7 +393,11 @@ export function Articulos() {
       {bajaPendiente !== null && (
         <ConfirmacionDeBaja
           titulo={`el artículo "${bajaPendiente.fila.nombre}"`}
-          nota="Deja de aparecer en la tienda online y, en cada caja, desde su próxima sincronización. Las ventas registradas no cambian."
+          cuerpo={
+            <>
+              <strong>{bajaPendiente.fila.nombre}</strong> deja de aparecer en el POS y en las compras.
+            </>
+          }
           etiquetaConfirmar="Dar de baja"
           ocupado={eliminando}
           disparador={bajaPendiente.disparador}
