@@ -15,6 +15,7 @@ import type {
   CodigoProveedorListado,
   EdicionArticulo,
   FiltrosDeGrillaDeArticulos,
+  GuardadoDeAltaDeArticulo,
   PaginaDe,
   PaginaDeGrillaDeArticulos,
   SugerenciaDePrecio,
@@ -148,6 +149,9 @@ export const clienteDeArticulos = {
   /** Con `idFamilia` el artículo nace como miembro de esa familia: 409 `familia_valores_distintos`,
    * `familia_inactiva` o `familia_sin_articulos` si no puede entrar, 404 si la familia no existe. */
   crear: (datos: AltaArticulo) => api.post<ArticuloListado>('/articulos', datos),
+  /** El alta completa en UNA transacción (datos, códigos de barra y de proveedor, disponibilidad y precios de listas fijas):
+   * todo o nada. Responde el artículo como `obtener`. */
+  guardarAlta: (guardado: GuardadoDeAltaDeArticulo) => api.post<ArticuloListado>('/articulos/guardado', guardado),
   /** `alcance` solo hace falta cuando el artículo es miembro de una familia y la edición cambia alguno de
    * sus dieciséis campos compartidos: sin él, 409 `alcance_requerido` y no se escribe nada. */
   actualizar: (id: number, datos: EdicionArticulo) => api.put<ArticuloListado>(`/articulos/${id}`, datos),
