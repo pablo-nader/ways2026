@@ -227,6 +227,34 @@ public class ServicioDeGrillaDeArticulos(
         return true;
     }
 
+    /// <summary>Filas de <c>GET /api/articulos/grilla/export</c>: los mismos filtros y orden que la grilla, SIN
+    /// paginar. Comparte <see cref="ConstruirQuery"/> con <see cref="ListarAsync"/> (una sola declaración de cada
+    /// filtro). Cuenta primero y rechaza con <see cref="Exportacion.GuardaDeTope"/> ANTES de materializar. El precio
+    /// es el de la lista default; ordenar por precio se resuelve en memoria como en la grilla.</summary>
+    public async Task<GrillaParaExportacion> ListarParaExportacionAsync(
+        string? codigo, string? nombre, int? idProveedor, bool sinProveedor, bool? activo,
+        int? idFamilia, bool sinFamilia, string? stock, string? orden, string? direccion,
+        int topeDeFilas, CancellationToken ct)
+    {
+        var filtros = FiltrosDeGrilla.Armar(codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, stock);
+        var ordenPedido = OrdenDeGrillaDeArticulos.Interpretar(orden, direccion, PuedeVerCostos);
+        var query = ConstruirQuery(filtros, ordenPedido);
+
+        Exportacion.GuardaDeTope.Exigir(await query.CountAsync(ct), topeDeFilas);
+
+        var listaDefault = await BuscarListaDefaultAsync(ct);
+        var candidatos = await query.ToListAsync(ct);
+        var precios = await ResolverPreciosAsync(candidatos, listaDefault, ct);
+
+        var filas = candidatos.Select(c => (Candidato: c, Precio: PrecioDe(c.Id, precios, listaDefault))).ToList();
+        if (ordenPedido is { Columna: ColumnaDeOrdenDeGrilla.Precio } porPrecio)
+        {
+            filas = OrdenarPorPrecio(filas, porPrecio.Descendente);
+        }
+
+        return new GrillaParaExportacion(filas.Select(x => Proyectar(x.Candidato, x.Precio)).ToList(), PuedeVerCostos);
+    }
+
     private async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?>> ResolverPreciosAsync(
         IReadOnlyList<FilaCandidata> candidatos, ListaDefault? listaDefault, CancellationToken ct)
     {
@@ -455,6 +483,10 @@ public enum FiltroDeStockDeGrilla
     Sin,
     Negativo,
 }
+
+/// <summary>Filas ya filtradas y ordenadas del export de la grilla; <see cref="IncluyeCostos"/> es false para
+/// el rol que no ve costos (el export omite la columna).</summary>
+public sealed record GrillaParaExportacion(IReadOnlyList<ArticuloGrillaFila> Filas, bool IncluyeCostos);
 
 /// <summary>Filtros de la grilla ya validados; los comparten la grilla y su export.</summary>
 public readonly record struct FiltrosDeGrilla(

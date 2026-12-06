@@ -1,4 +1,9 @@
+using Microsoft.Extensions.Options;
+using Ways.Api.Exportacion;
 using Ways.Api.Seguridad;
+using Ways.Application.Abstracciones;
+using Ways.Application.Exportacion;
+using Ways.Application.Parametros;
 using Ways.Application.Articulos;
 using Ways.Application.CatalogoOnline;
 using Ways.Application.Precios;
@@ -99,6 +104,35 @@ public static class ArticulosEndpoints
                 + "(obligatorios con ese filtro, y rechazados sin él): la misma definición que la hoja de etiquetas. "
                 + "idFamilia o sinFamilia (excluyentes) filtran por familia; stock (con, sin, negativo) filtra por el total de "
                 + "todas las sucursales. Cada fila trae idFamilia, familia y stock.");
+
+        // Sibling de /grilla declarado antes de "/{id:int}": mismos filtros y orden, sin paginar. El tope de filas se
+        // exige contando ANTES de materializar. Los filtros de precio y de oferta no aplican al export.
+        grupo.MapGet("/grilla/export", async (
+            ServicioDeGrillaDeArticulos servicio, IExportadorDeTabla exportador, IOptions<OpcionesDeExportacion> opciones,
+            IContextoDeUsuario usuario, IRelojDelSistema reloj, ServicioDeParametros parametros, IWaysDbContext db,
+            string? codigo, string? nombre, int? idProveedor, bool? sinProveedor, bool? activo,
+            int? idFamilia, bool? sinFamilia, string? stock, string? orden, string? direccion,
+            string formato, CancellationToken ct) =>
+        {
+            FormatoDeExportacion.Parsear(formato);
+
+            var grilla = await servicio.ListarParaExportacionAsync(
+                codigo, nombre, idProveedor, sinProveedor ?? false, activo, idFamilia, sinFamilia ?? false, stock,
+                orden, direccion, opciones.Value.TopeDeFilas, ct);
+
+            var (empresa, zonaId) = await AlcanceDeListadoHttp.ResolverAsync(db, parametros, idPuntoVenta: null, ct);
+            var hoy = DateOnly.FromDateTime(
+                TimeZoneInfo.ConvertTime(reloj.Ahora, TimeZoneInfo.FindSystemTimeZoneById(zonaId)).Date);
+
+            var ctx = ContextoDeExportacionHttp.Construir(usuario, reloj, empresa, puntoVenta: null, hoy, hoy, zonaId);
+            var tabla = ExportacionDeGrillaDeArticulos.De(grilla, ctx);
+
+            return ResultadoDeExportacion.Archivo(
+                exportador.Generar(tabla), exportador.TipoDeContenido, NombreDeArchivo.Construir("articulos_grilla", "todos", hoy, hoy));
+        })
+        .WithSummary(
+            "Export XLSX de /grilla: mismos filtros (menos precio y oferta) y mismo orden, sin paginar. 400 "
+                + "exportacion_demasiado_grande si supera el tope de filas. La columna Costo solo la ve admin y supervisor.");
 
         grupo.MapGet("/{id:int}", (ServicioDeArticulos servicio, int id, CancellationToken ct) =>
             servicio.ObtenerAsync(id, ct))
