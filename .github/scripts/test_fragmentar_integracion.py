@@ -122,6 +122,13 @@ class ReparteConPesosTests(unittest.TestCase):
         planes = [frag.planificar(LISTA, k, 2, self.PESOS) for k in (1, 2)]
         self.assertEqual(7, sum(p.metodos_fragmento for p in planes))
 
+    def test_una_fila_de_theory_repetida_o_perdida_no_cambia_el_plan(self):
+        medidos = {self.PREFIJO + "AaaTests": 20.0}
+        con_filas = LISTA + [LISTA[-1], LISTA[0]]
+        sin_una = LISTA + [LISTA[-1]]
+        for k in (1, 2, 3):
+            self.assertEqual(frag.planificar(con_filas, k, 3, medidos), frag.planificar(sin_una, k, 3, medidos))
+
     def test_medir_suma_las_duraciones_por_clase(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "r.trx").write_text(

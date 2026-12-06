@@ -195,6 +195,63 @@ public record EdicionArticulo(
     TeclaAtajo? TeclaAtajo = null,
     decimal? ImpuestoInterno = null);
 
+/// <summary>Un precio de una lista fija en el guardado completo del artículo. <see cref="VigenteDesde"/> <c>null</c> rige
+/// desde el momento del guardado; una fecha futura lo programa (<c>400 vigente_desde_en_el_pasado</c> con la misma
+/// tolerancia que <see cref="ProgramarPrecio"/>). <see cref="ConfirmarReemplazo"/> reemplaza el programado que ya exista en
+/// esa lista (sin él, <c>409 precio_pendiente_existe</c>). Cada lista aparece una sola vez en el pedido
+/// (<c>400 lista_de_precio_repetida</c>).</summary>
+public record PrecioDelGuardado(
+    int IdListaPrecio, decimal Precio, DateTimeOffset? VigenteDesde = null, bool ConfirmarReemplazo = false);
+
+/// <summary>Un código con que un proveedor imprime el artículo en su factura, en el guardado completo.</summary>
+public record CodigoProveedorDelGuardado(int IdProveedor, string Codigo);
+
+/// <summary>
+/// <c>POST /api/articulos/guardado</c>: el alta completa del artículo en UNA transacción. <see cref="Datos"/> es el
+/// mismo pedido que <c>POST /api/articulos</c>, salvo <see cref="AltaArticulo.CodigoProveedor"/>, que acá se rechaza
+/// (<c>400 codigo_proveedor_en_datos</c>): los códigos de proveedor van en <see cref="CodigosProveedor"/>.
+///
+/// <para><see cref="DisponibleVenta"/> y <see cref="DisponibleOnline"/> <c>null</c> dejan el valor con que nace todo
+/// artículo (<c>true</c>), salvo un artículo por importe, que nace fuera de la tienda online
+/// (<c>false</c>); pedirle <c>true</c> es <c>400 articulo_por_importe_no_publicable</c>. <see cref="CodigosBarra"/> y <see cref="CodigosProveedor"/> son los
+/// códigos con que nace (<c>null</c> = ninguno); un repetido dentro de la lista es <c>400 codigo_barra_repetido</c> o
+/// <c>400 codigo_proveedor_repetido</c>, uno tomado por otro artículo <c>409 codigo_barra_duplicado</c> o
+/// <c>409 codigo_proveedor_duplicado</c>. <see cref="Precios"/> son los precios de las listas fijas; con
+/// <see cref="AltaArticulo.IdFamilia"/> el artículo hereda los de la familia y la lista tiene que venir vacía
+/// (<c>400 precios_de_la_familia</c>).</para>
+/// </summary>
+public record GuardadoDeAltaDeArticulo(
+    AltaArticulo Datos,
+    bool? DisponibleVenta = null,
+    bool? DisponibleOnline = null,
+    IReadOnlyList<string>? CodigosBarra = null,
+    IReadOnlyList<CodigoProveedorDelGuardado>? CodigosProveedor = null,
+    IReadOnlyList<PrecioDelGuardado>? Precios = null);
+
+/// <summary>
+/// <c>PUT /api/articulos/{id}/guardado</c>: la edición completa del artículo en UNA transacción. <see cref="Datos"/> es el
+/// mismo pedido que <c>PUT /api/articulos/{id}</c>, y su <see cref="EdicionArticulo.Alcance"/> también decide los precios:
+/// en un miembro de una familia, cambiar campos compartidos o escribir precios sin alcance es
+/// <c>409 alcance_requerido</c> sin escribir nada; con <c>Familia</c> los precios se escriben a todos los miembros vivos y
+/// con <c>SoloEste</c> el artículo sale de la familia y se escriben solo en él.
+///
+/// <para><see cref="DisponibleVenta"/> y <see cref="DisponibleOnline"/> <c>null</c> conservan el guardado.
+/// <see cref="CodigosBarra"/> y <see cref="CodigosProveedor"/> son la lista COMPLETA deseada (<c>null</c> no toca los
+/// códigos; una lista vacía los da de baja a todos): el servidor agrega los nuevos, cambia el código de los que quedan de
+/// un mismo proveedor y da de baja lógica los que faltan. <see cref="Precios"/> son los precios a escribir (cada uno abre
+/// una fila nueva, aunque repita el importe) y <see cref="CancelarProgramados"/> las listas cuyo precio programado se
+/// cancela: el programado se cierra sin haber regido y el precio anterior sigue vigente
+/// (<c>409 precio_programado_inexistente</c> si no hay ninguno).</para>
+/// </summary>
+public record GuardadoDeEdicionDeArticulo(
+    EdicionArticulo Datos,
+    bool? DisponibleVenta = null,
+    bool? DisponibleOnline = null,
+    IReadOnlyList<string>? CodigosBarra = null,
+    IReadOnlyList<CodigoProveedorDelGuardado>? CodigosProveedor = null,
+    IReadOnlyList<PrecioDelGuardado>? Precios = null,
+    IReadOnlyList<int>? CancelarProgramados = null);
+
 public record AltaCodigoBarra(string Codigo);
 
 public record CodigoBarraListado(int Id, int IdArticulo, string Codigo, bool Activo);
@@ -212,8 +269,16 @@ public record ResultadoDeCodigoProveedor(CodigoProveedorListado Codigo, bool Cre
 /// <summary>Respuesta de <c>GET /api/articulos/{id}/sugerencia-precio</c> (spec: Margin-Based
 /// Price Suggestion, "Suggestion requires explicit apply") — solo lectura, nunca persiste un
 /// <c>precios</c> row por sí sola. <c>null</c> cuando no hay costo base o margen suficientes
-/// para calcular una sugerencia (ver <see cref="Domain.Precios.SugeridorDePrecio.Sugerir"/>).</summary>
-public record SugerenciaDePrecio(decimal? PrecioSugerido);
+/// para calcular una sugerencia (ver <see cref="Domain.Precios.SugeridorDePrecio.Detallar"/>).
+/// <see cref="PrecioExacto"/> es el precio sin subir al múltiplo (también <c>null</c> sin costo o margen);
+/// <see cref="Margen"/> y <see cref="OrigenMargen"/> (<c>"grupo"</c> | <c>"proveedor"</c>) se informan aunque
+/// falte el costo; <see cref="MultiploDeRedondeo"/> es el múltiplo aplicado.</summary>
+public record SugerenciaDePrecio(
+    decimal? PrecioSugerido,
+    decimal? PrecioExacto = null,
+    decimal? Margen = null,
+    string? OrigenMargen = null,
+    decimal MultiploDeRedondeo = 0m);
 
 /// <summary>Fila de <c>GET /api/articulos/grilla</c> (back-office, grilla con filtros por
 /// columna) — contrato DISTINTO de <see cref="ArticuloListado"/>: agrega <see cref="Precio"/>

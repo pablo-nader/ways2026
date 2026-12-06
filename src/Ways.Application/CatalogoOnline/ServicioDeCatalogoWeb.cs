@@ -47,22 +47,8 @@ public class ServicioDeCatalogoWeb(IWaysDbContext db, IRelojDelSistema reloj, Gu
             var articulo = await db.Articulos.FirstOrDefaultAsync(a => a.Id == idArticulo, ct)
                 ?? throw SinArticulo(idArticulo);
 
-            // La tienda online no vende por importe: el cliente no tiene dónde tipear el monto. Solo se rechaza
-            // encender la bandera; lo que ya estaba encendido por defecto el catálogo público ya lo filtra.
-            if (disponibleOnline && !articulo.DisponibleOnline && articulo.UnidadVenta == UnidadVenta.Importe)
+            if (AplicarDisponibilidad(articulo, disponibleVenta, disponibleOnline, reloj.Ahora))
             {
-                throw new ErrorDominio(
-                    "articulo_por_importe_no_publicable",
-                    $"El artículo {articulo.CodigoInterno} se vende por importe: no se puede ofrecer en la tienda online.",
-                    400);
-            }
-
-            if (articulo.DisponibleVenta != disponibleVenta || articulo.DisponibleOnline != disponibleOnline)
-            {
-                articulo.DisponibleVenta = disponibleVenta;
-                articulo.DisponibleOnline = disponibleOnline;
-                articulo.UpdatedAt = reloj.Ahora;
-
                 await db.SaveChangesAsync(ct);
             }
 
@@ -70,6 +56,37 @@ public class ServicioDeCatalogoWeb(IWaysDbContext db, IRelojDelSistema reloj, Gu
 
             return new DisponibilidadDeArticulo(idArticulo, articulo.DisponibleVenta, articulo.DisponibleOnline);
         });
+    }
+
+    /// <summary>La regla de la disponibilidad, sobre la entidad que el llamador leyó bajo su lock: la tienda online no
+    /// vende por importe (el cliente no tiene dónde tipear el monto), así que encender <c>disponible_online</c> en un
+    /// artículo por importe es <c>400 articulo_por_importe_no_publicable</c>; lo que ya estaba encendido por defecto el
+    /// catálogo público ya lo filtra. Devuelve si cambió algo; sin cambios no toca <c>updated_at</c>. Un valor
+    /// <c>null</c> conserva el guardado. La usa también el guardado del artículo, dentro de su transacción.</summary>
+    internal static bool AplicarDisponibilidad(
+        Articulo articulo, bool? disponibleVenta, bool? disponibleOnline, DateTimeOffset ahora)
+    {
+        var venta = disponibleVenta ?? articulo.DisponibleVenta;
+        var online = disponibleOnline ?? articulo.DisponibleOnline;
+
+        if (online && !articulo.DisponibleOnline && articulo.UnidadVenta == UnidadVenta.Importe)
+        {
+            throw new ErrorDominio(
+                "articulo_por_importe_no_publicable",
+                $"El artículo {articulo.CodigoInterno} se vende por importe: no se puede ofrecer en la tienda online.",
+                400);
+        }
+
+        if (articulo.DisponibleVenta == venta && articulo.DisponibleOnline == online)
+        {
+            return false;
+        }
+
+        articulo.DisponibleVenta = venta;
+        articulo.DisponibleOnline = online;
+        articulo.UpdatedAt = ahora;
+
+        return true;
     }
 
     /// <summary>
