@@ -1941,6 +1941,29 @@ export type SolicitudDePagoDeAdministracion = {
   numeroFactura: string | null
   lineas: LineaDePagoSolicitud[]
   idComprobanteCompra: number | null
+  /** Solo con categoría proveedor y proveedor explícito, y sin `idComprobanteCompra`: se aplican en la misma transacción del alta. */
+  aplicaciones?: AplicacionSolicitada[]
+}
+
+/** Una compra y el importe del pago que se le aplica (espejo de `AplicacionSolicitada`). */
+export type AplicacionSolicitada = {
+  idComprobanteCompra: number
+  importe: number
+}
+
+/** Cuerpo de `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}`: el importe NUEVO de la aplicación (espejo de `SolicitudDeActualizarAplicacion`). */
+export type SolicitudDeActualizarAplicacion = {
+  importe: number
+}
+
+/** Respuesta de `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}` (espejo de `ResultadoDeActualizarAplicacion`). */
+export type ResultadoDeActualizarAplicacion = {
+  pago: PagoDeAdministracionListado
+  idAplicacion: number
+  idComprobanteCompra: number
+  importe: number
+  redondeoAbsorbido: number
+  saldoPendienteDeLaCompra: number
 }
 
 /** Pago recién persistido del contrato con líneas (espejo de `PagoConLineas`): sin medio en la cabecera. */
@@ -1960,6 +1983,11 @@ export type PagoConLineas = {
   idComprobanteCompra: number | null
   origenFondos: OrigenFondosPago
   lineas: LineaDePagoListada[]
+  /** Solo en el alta de administración: aplicaciones vivas con las que quedó el pago y lo que le sobra («sin aplicar»). */
+  aplicaciones?: AplicacionDePagoListada[] | null
+  disponible?: number | null
+  /** Solo en el alta de administración: lo pedido de más que el saldo de las compras que entró en la tolerancia (se absorbe como redondeo del pago). */
+  redondeoAbsorbido?: number | null
 }
 
 /** Fila de `GET /api/pagos/administracion` — espejo de `PagoDeAdministracionListado`, con
@@ -1998,6 +2026,15 @@ export type PagoDeAdministracionListado = {
   /** Crédito del pago: lo que queda sin aplicar. `null` si no es un pago de proveedor (no se aplica a compras). */
   disponible?: number | null
   aplicaciones?: AplicacionDePagoListada[]
+  /** Empleado de un pago nacido de personal (`idMovimientoPersonal` no nulo); `null` en el resto. */
+  idPersonal?: number | null
+  nombrePersonal?: string | null
+  /** Compras distintas con una aplicación viva. */
+  cantidadDeCompras?: number
+  /** Número externo de la compra aplicada, solo cuando es una única y lo tiene. */
+  numeroDeCompraAplicada?: string | null
+  /** La marca de conciliación de la empresa cubre la fecha con la que el pago cuenta para el libro: no se edita, ni se da de baja, ni se desaplica. */
+  conciliado?: boolean
 }
 
 /** Una aplicación viva de un pago a una compra. `numeroCompra` es el número externo de la compra, si lo tiene. */
@@ -2046,6 +2083,10 @@ export type PaginaDePagosDeAdministracion = {
   total: number
   pagina: number
   tamanio: number
+  /** Suma del importe de TODO el conjunto filtrado, no solo de la página. */
+  totalImporte?: number
+  /** Suma de `disponible` ("sin aplicar") de todo el conjunto filtrado. */
+  totalSinAplicar?: number
 }
 
 // --- Cuentas de tesorería (lectura) — espejo de `Ways.Application.Caja.ContratosDeCuentasTesoreria`.

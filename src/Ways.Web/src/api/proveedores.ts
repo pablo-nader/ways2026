@@ -6,6 +6,16 @@ import { api } from './cliente'
 import { construirQueryDePadron, type ConsultaDePadron } from './padron'
 import type { AltaProveedor, EdicionProveedor, OpcionDeProveedor, PaginaDe, ProveedorListado } from './tipos'
 
+/** Fila del listado: el servidor agrega el saldo cacheado (positivo = se le debe, negativo = a favor). */
+export type ProveedorDeGrilla = ProveedorListado & { saldo: number }
+
+/** Página de `GET /api/proveedores`: los totales cubren todas las filas filtradas; `totalAFavor` es una magnitud >= 0. */
+export type PaginaDeProveedores = Omit<PaginaDe<ProveedorListado>, 'items'> & {
+  items: ProveedorDeGrilla[]
+  totalDebo: number
+  totalAFavor: number
+}
+
 /** Claves de `orden` que acepta `GET /api/proveedores`: una por cada columna de datos de la grilla. */
 export const COLUMNAS_ORDENABLES_DE_PROVEEDORES = [
   'razonSocial',
@@ -14,6 +24,7 @@ export const COLUMNAS_ORDENABLES_DE_PROVEEDORES = [
   'email',
   'margen',
   'estado',
+  'saldo',
 ] as const
 
 export type ColumnaOrdenableDeProveedores = (typeof COLUMNAS_ORDENABLES_DE_PROVEEDORES)[number]
@@ -52,13 +63,13 @@ export type ConsultaDeProveedores = ConsultaDePadron<FiltrosDeProveedores, Colum
 export const clienteDeProveedores = {
   /** El padrón: filtra, ordena y pagina en el servidor. */
   listarGrilla: (consulta: ConsultaDeProveedores) =>
-    api.get<PaginaDe<ProveedorListado>>(`/proveedores${construirQueryDePadron(consulta)}`),
+    api.get<PaginaDeProveedores>(`/proveedores${construirQueryDePadron(consulta)}`),
   listar: (busqueda: string, incluirEliminados: boolean) => {
     const parametros = new URLSearchParams()
     if (busqueda) parametros.set('busqueda', busqueda)
     if (incluirEliminados) parametros.set('incluirEliminados', 'true')
     const cadena = parametros.toString()
-    return api.get<PaginaDe<ProveedorListado>>(`/proveedores${cadena ? `?${cadena}` : ''}`)
+    return api.get<PaginaDeProveedores>(`/proveedores${cadena ? `?${cadena}` : ''}`)
   },
   /** `GET /api/proveedores/opciones` (JD-A1, judgment-day, `Politicas.OperacionDePos`): proyección
    * mínima para selectores fuera de la gestión de catálogo — mismo criterio de least-privilege

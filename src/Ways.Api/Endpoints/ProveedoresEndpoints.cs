@@ -26,6 +26,7 @@ public static class ProveedoresEndpoints
             decimal? margenDesde,
             decimal? margenHasta,
             bool? activo,
+            string? saldo,
             string? orden,
             string? direccion,
             CancellationToken ct) =>
@@ -35,7 +36,7 @@ public static class ProveedoresEndpoints
                 pagina ?? 1,
                 tamanio ?? 25,
                 cuit,
-                new FiltrosDeProveedores(razonSocial, cuitContiene, telefono, email, margenDesde, margenHasta, activo),
+                new FiltrosDeProveedores(razonSocial, cuitContiene, telefono, email, margenDesde, margenHasta, activo, saldo),
                 orden,
                 direccion,
                 ct))
@@ -44,7 +45,9 @@ public static class ProveedoresEndpoints
             "dígitos (con o sin guiones y espacios) y se combina con los demás filtros; si no tiene 11 " +
             "dígitos responde 400 cuit_invalido. Filtros por columna: razonSocial (también mira el nombre de " +
             "fantasía), cuitContiene, telefono y email contienen el texto; margenDesde y margenHasta son un rango " +
-            "inclusivo; activo es exacto. orden (razonSocial, cuit, telefono, email, margen, estado) y direccion " +
+            "inclusivo; activo es exacto; saldo es debo, a_favor o en_cero (otro valor responde 400 saldo_invalido). " +
+            "La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
+            "orden (razonSocial, cuit, telefono, email, margen, estado, saldo) y direccion " +
             "(ascendente, descendente) ordenan todo el resultado antes de paginar; un valor desconocido responde " +
             "400 orden_invalido o direccion_invalida.");
 

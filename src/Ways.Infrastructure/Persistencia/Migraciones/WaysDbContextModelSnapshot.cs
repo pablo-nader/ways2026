@@ -2375,6 +2375,86 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.ToTable("alicuotas_comprobante_compra", (string)null);
                 });
 
+            modelBuilder.Entity("Ways.Domain.Compras.AplicacionNotaCreditoCompra", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_aplicacion_nota_credito_compra");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<int>("IdComprobanteCompra")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_comprobante_compra");
+
+                    b.Property<int>("IdEmpleado")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empleado");
+
+                    b.Property<int>("IdNotaCredito")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_nota_credito");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<decimal>("Importe")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("importe");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("origen");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_aplicaciones_nota_credito_compra");
+
+                    b.HasIndex("IdEmpleado")
+                        .HasDatabaseName("ix_aplicaciones_nota_credito_compra_empleado");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_aplicaciones_nota_credito_compra_tenant");
+
+                    b.HasIndex("IdComprobanteCompra", "IdTenant")
+                        .HasDatabaseName("ix_aplicaciones_nota_credito_compra_compra");
+
+                    b.HasIndex("IdNotaCredito", "IdTenant")
+                        .HasDatabaseName("ix_aplicaciones_nota_credito_compra_nota");
+
+                    b.HasIndex("IdNotaCredito", "IdComprobanteCompra", "IdTenant")
+                        .IsUnique()
+                        .HasDatabaseName("ux_aplicaciones_nota_credito_compra_par")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("aplicaciones_nota_credito_compra", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_aplicaciones_nota_credito_compra_comprobantes_distintos", "id_nota_credito <> id_comprobante_compra");
+
+                            t.HasCheckConstraint("ck_aplicaciones_nota_credito_compra_importe_positivo", "importe > 0");
+
+                            t.HasCheckConstraint("ck_aplicaciones_nota_credito_compra_origen", "origen IN ('manual', 'automatica')");
+                        });
+                });
+
             modelBuilder.Entity("Ways.Domain.Compras.ComprobanteCompra", b =>
                 {
                     b.Property<int>("Id")
@@ -8107,6 +8187,39 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_alicuotas_comprobante_compra_comprobante");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Compras.AplicacionNotaCreditoCompra", b =>
+                {
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpleado")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_aplicaciones_nota_credito_compra_empleado");
+
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_aplicaciones_nota_credito_compra_tenant");
+
+                    b.HasOne("Ways.Domain.Compras.ComprobanteCompra", null)
+                        .WithMany()
+                        .HasForeignKey("IdComprobanteCompra", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_aplicaciones_nota_credito_compra_compra");
+
+                    b.HasOne("Ways.Domain.Compras.ComprobanteCompra", null)
+                        .WithMany()
+                        .HasForeignKey("IdNotaCredito", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_aplicaciones_nota_credito_compra_nota");
                 });
 
             modelBuilder.Entity("Ways.Domain.Compras.ComprobanteCompra", b =>
