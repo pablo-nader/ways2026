@@ -346,6 +346,8 @@
   --bs-dropdown-padding-x: var(--ws-space-2);
   --bs-dropdown-padding-y: var(--ws-space-2);
   max-width: calc(100vw - 2rem);
+  /* Lo fija MenuDesplegable al abrir para que el panel no se salga del viewport. */
+  transform: translateX(var(--ways-menu-desplazamiento, 0px));
 }
 
 .ways-navbar-admin .dropdown-menu.ways-menu.show {
@@ -368,14 +370,6 @@
   border-radius: var(--ws-radius-md);
   padding: var(--ws-space-2) var(--ws-space-3);
   font-weight: 500;
-}
-
-@media (min-width: 992px) {
-  /* El último menú se ancla a su borde derecho: con tres columnas no cabe hacia la derecha. */
-  .ways-navbar-admin .navbar-nav > .dropdown:last-child > .dropdown-menu.ways-menu {
-    right: 0;
-    left: auto;
-  }
 }
 
 @media (max-width: 991.98px) {

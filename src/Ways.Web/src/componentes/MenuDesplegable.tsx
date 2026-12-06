@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, FocusEvent, KeyboardEvent } from 'react'
 import { Link, useLocation } from 'react-router'
-import { esRutaActiva } from './menu'
+import { desplazamientoParaQuedarDentro, esRutaActiva } from './menu'
 import type { GrupoDeMenu } from './menu'
 
 type Props = {
@@ -16,6 +16,7 @@ type Props = {
 
 const MAXIMO_DE_COLUMNAS = 4
 const ENLACES_PARA_DOS_COLUMNAS = 8
+const MARGEN_DEL_VIEWPORT = 8
 
 /** Una columna por sección; una única sección larga se parte en dos. */
 function columnasDe(grupo: GrupoDeMenu): number {
@@ -52,6 +53,7 @@ export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar, 
   const { pathname } = useLocation()
   const itemRef = useRef<HTMLLIElement>(null)
   const botonRef = useRef<HTMLButtonElement>(null)
+  const listaRef = useRef<HTMLUListElement>(null)
   const enfocarPrimeroAlAbrirRef = useRef(false)
 
   useEffect(() => {
@@ -62,6 +64,22 @@ export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar, 
     document.addEventListener('pointerdown', alPresionarAfuera)
     return () => document.removeEventListener('pointerdown', alPresionarAfuera)
   }, [abierto, alCerrar])
+
+  // El panel nace alineado al disparador; si desborda el viewport se corre lo justo, también al redimensionar.
+  useLayoutEffect(() => {
+    const lista = listaRef.current
+    if (!abierto || !lista) return
+    function ajustar() {
+      if (!lista) return
+      lista.style.setProperty('--ways-menu-desplazamiento', '0px')
+      const { left, right } = lista.getBoundingClientRect()
+      const desplazamiento = desplazamientoParaQuedarDentro(left, right, window.innerWidth, MARGEN_DEL_VIEWPORT)
+      lista.style.setProperty('--ways-menu-desplazamiento', `${desplazamiento}px`)
+    }
+    ajustar()
+    window.addEventListener('resize', ajustar)
+    return () => window.removeEventListener('resize', ajustar)
+  }, [abierto])
 
   // Los ítems recién son enfocables cuando el commit que abre la lista les quitó `hidden`.
   useEffect(() => {
@@ -117,6 +135,7 @@ export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar, 
       </button>
       <ul
         id={idMenu}
+        ref={listaRef}
         className={abierto ? 'dropdown-menu ways-menu show' : 'dropdown-menu ways-menu'}
         style={{ '--ways-menu-columnas': columnasDe(grupo) } as CSSProperties}
         hidden={!abierto}
