@@ -6,6 +6,8 @@ export type PestanaDeTabs = {
   etiqueta: string
   /** Punto naranja: la pestaña tiene cambios sin guardar. */
   conCambios?: boolean
+  /** Cantidad que acompaña a la etiqueta (códigos, ofertas, miembros); ausente no muestra nada. */
+  cuenta?: number
 }
 
 type Props = {
@@ -58,6 +60,7 @@ export function Tabs({ pestanas, activa, onCambiar, etiqueta, idBase }: Props) {
             onKeyDown={(e) => alTeclear(e, indice)}
           >
             {pestana.etiqueta}
+            {pestana.cuenta !== undefined && <span className="ws-tab-cuenta">{pestana.cuenta}</span>}
             {pestana.conCambios === true && <span className="ws-tab-punto" role="img" aria-label="con cambios" />}
           </button>
         )
