@@ -2,7 +2,7 @@ import { esNotaDeCredito } from '../../api/compras'
 import type { CompraListada, TipoComprobanteListado } from '../../api/tipos'
 import { formatearImporte } from '../../formato/importes'
 
-export type TipoDeAccionDeCompra = 'editar' | 'ver' | 'pagar' | 'verPagos' | 'anular'
+export type TipoDeAccionDeCompra = 'editar' | 'ver' | 'pagar' | 'aplicar' | 'verPagos' | 'anular'
 
 export type AccionDeCompra = {
   tipo: TipoDeAccionDeCompra
@@ -83,9 +83,16 @@ export function accionesDeCompra(
     : accion('ver', 'Ver detalle', `Ver compra ${numero} en una pestaña nueva`, null, href)
   if (!puedeEscribir) return [abrir]
 
+  // Solo una nota de crédito confirmada aplica su crédito a facturas del proveedor.
+  const aplicar =
+    notaDeCredito && compra.estado === 'Confirmada'
+      ? [accion('aplicar', 'Aplicar a facturas', `Aplicar a facturas la nota de crédito ${numero}`, null)]
+      : []
+
   return [
     abrir,
     accion('pagar', 'Pagar', `Pagar compra ${numero}`, motivoDeQueNoSePaga(compra, notaDeCredito)),
+    ...aplicar,
     accion(
       'verPagos',
       'Ver pagos',
@@ -96,7 +103,7 @@ export function accionesDeCompra(
   ]
 }
 
-export type TipoDeAccionDeCabecera = 'verPagos' | 'editar' | 'anular' | 'pagar'
+export type TipoDeAccionDeCabecera = 'verPagos' | 'editar' | 'anular' | 'pagar' | 'aplicar'
 
 export type AccionDeCabeceraDeCompra = Omit<AccionDeCompra, 'tipo' | 'href'> & { tipo: TipoDeAccionDeCabecera }
 
@@ -125,6 +132,7 @@ export function accionesDeCabeceraDeCompra(
     accionDeCabecera('editar', 'Editar', 'Editar compra', notaDeCredito ? 'Una nota de crédito no se edita' : null),
     accionDeCabecera('anular', 'Anular', 'Anular compra', motivoDeQueNoSeAnula(compra)),
     accionDeCabecera('pagar', 'Pagar', 'Pagar compra', motivoDeQueNoSePaga(compra, notaDeCredito)),
+    ...(notaDeCredito ? [accionDeCabecera('aplicar', 'Aplicar a facturas', 'Aplicar a facturas', null)] : []),
   ]
 }
 

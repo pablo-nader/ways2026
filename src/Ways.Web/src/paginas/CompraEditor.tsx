@@ -54,7 +54,9 @@ import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesi
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
+import { ModalDeAplicacionDeNotaDeCredito } from '../componentes/ModalDeAplicacionDeNotaDeCredito'
 import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
+import { NotasDeCreditoAplicadasDeCompra } from '../componentes/NotasDeCreditoAplicadasDeCompra'
 import { formatearImporte } from '../formato/importes'
 import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
 import { useMontado } from './familias/useMontado'
@@ -789,6 +791,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       vigente = false
     }
   }, [idCompraConPagos, pagadoDeLaCompra])
+  const [aplicacionDeNotaAbierta, setAplicacionDeNotaAbierta] = useState(false)
 
   // Ajuste por redondeo (E4): la tolerancia vigente se lee con la lista de pagos aplicables solo mientras la compra
   // confirmada tenga saldo (flag de vigencia: una respuesta vieja no pisa a la de otro saldo). La escritura tiene su guard de
@@ -1388,6 +1391,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 setPanelAnularAbierto(true)
               }}
               onPagar={() => setPagoAbierto(true)}
+              onAplicar={() => setAplicacionDeNotaAbierta(true)}
             />
             {esConfirmada && puedeEscribir && !editando && sePuedeAjustarElRedondeo(compra, toleranciaRedondeo) && (
               <button type="button" className="btn btn-sm btn-outline-secondary" disabled={ocupado} onClick={() => void ajustarRedondeo()}>
@@ -1854,6 +1858,10 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 </div>
               )}
 
+              {esConfirmada && !esNota && puedeEscribir && (
+                <NotasDeCreditoAplicadasDeCompra idCompra={compra.id} versionDelSaldo={compra.saldoPendiente} />
+              )}
+
               {compra.discriminaIva && (
                 <DesgloseDeIvaDeCompra filas={compra.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
               )}
@@ -1922,6 +1930,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                         setPagoAbierto(true)
                       }}
                       onPagoQuitado={alQuitarUnPago}
+                    />
+                  )}
+
+                  {aplicacionDeNotaAbierta && esNota && (
+                    <ModalDeAplicacionDeNotaDeCredito
+                      idNota={compra.id}
+                      etiquetaDeLaNota={compra.numeroExterno ?? `#${compra.id}`}
+                      idProveedor={compra.idProveedor}
+                      onCerrar={() => setAplicacionDeNotaAbierta(false)}
                     />
                   )}
 

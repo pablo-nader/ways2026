@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ModalDePagoDeCompra } from './ModalDePagoDeCompra'
 import { ErrorApi } from '../api/cliente'
-import type { MedioPagoListado, PagoAplicable, ResultadoDePagoDeCompra } from '../api/tipos'
+import type { MedioPagoListado, NotaDeCreditoDisponible, PagoAplicable, ResultadoDePagoDeCompra } from '../api/tipos'
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -77,10 +77,23 @@ function pagoAplicable(sobrescribir: Partial<PagoAplicable> = {}): PagoAplicable
   return { idPago: 70, fecha: '2026-09-01T03:00:00Z', concepto: 'Seña del proveedor', importe: 500, disponible: 500, idProveedor: 1, ...sobrescribir }
 }
 
+function notaAplicable(sobrescribir: Partial<NotaDeCreditoDisponible> = {}): NotaDeCreditoDisponible {
+  return {
+    idNotaDeCredito: 80,
+    idProveedor: 1,
+    numeroExterno: 'NC 0001-00000080',
+    fechaComprobante: '2026-09-15',
+    total: 700,
+    disponible: 700,
+    ...sobrescribir,
+  }
+}
+
 function mockearMedios(
   medios: MedioPagoListado[] = [efectivo, cuentaCorriente, transferencia],
   aplicables: PagoAplicable[] = [],
   toleranciaRedondeo?: number,
+  notas: NotaDeCreditoDisponible[] = [],
   extra: { total?: number; pagado?: number; conceptoPorDefecto?: string } = {},
 ) {
   apiGetMock.mockImplementation((ruta: string) => {
@@ -90,6 +103,7 @@ function mockearMedios(
         toleranciaRedondeo === undefined ? { pagos: aplicables, ...extra } : { pagos: aplicables, toleranciaRedondeo, ...extra },
       )
     }
+    if (ruta === '/compras/9/notas-de-credito-aplicables') return Promise.resolve({ notas })
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
@@ -141,7 +155,7 @@ describe('ModalDePagoDeCompra', () => {
   })
 
   it('resume Total, Ya pagado y Saldo pendiente, y usa el concepto por defecto como placeholder sin leyenda', async () => {
-    mockearMedios(undefined, [], undefined, { total: 1000, pagado: 680, conceptoPorDefecto: 'Pago Factura A 0001-00000009' })
+    mockearMedios(undefined, [], undefined, [], { total: 1000, pagado: 680, conceptoPorDefecto: 'Pago Factura A 0001-00000009' })
     montar()
     await esperarMedios()
 
@@ -831,11 +845,11 @@ describe('ModalDePagoDeCompra', () => {
   })
 
   it('si los pagos a cuenta no cargan lo avisa y deja pagar solo con líneas', async () => {
-    apiGetMock.mockImplementation((ruta: string) =>
-      ruta === '/catalogos/medios-pago'
-        ? Promise.resolve([efectivo])
-        : Promise.reject(new ErrorApi(500, 'error_interno', 'Falló la carga de pagos a cuenta.')),
-    )
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/catalogos/medios-pago') return Promise.resolve([efectivo])
+      if (ruta === '/compras/9/notas-de-credito-aplicables') return Promise.resolve({ notas: [] })
+      return Promise.reject(new ErrorApi(500, 'error_interno', 'Falló la carga de pagos a cuenta.'))
+    })
     apiPostMock.mockResolvedValue(resultado())
     const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const { onPagado } = montar()
@@ -919,19 +933,148 @@ describe('ModalDePagoDeCompra', () => {
     expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled()
 
     await act(async () => resolvers['/compras/9/pagos-aplicables']({ pagos: [] }))
+    expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled()
+
+    await act(async () => resolvers['/compras/9/notas-de-credito-aplicables']({ notas: [] }))
     expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeEnabled()
   })
 
   it('si los medios no cargan lo dice y no ofrece ninguno', async () => {
-    apiGetMock.mockImplementation((ruta: string) =>
-      ruta === '/catalogos/medios-pago'
-        ? Promise.reject(new ErrorApi(500, 'error_interno', 'Falló la carga de medios.'))
-        : Promise.resolve({ pagos: [] }),
-    )
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/catalogos/medios-pago') return Promise.reject(new ErrorApi(500, 'error_interno', 'Falló la carga de medios.'))
+      if (ruta === '/compras/9/notas-de-credito-aplicables') return Promise.resolve({ notas: [] })
+      return Promise.resolve({ pagos: [] })
+    })
     montar()
 
     expect(await screen.findByText('Falló la carga de medios.')).toBeInTheDocument()
     expect(screen.getAllByRole('option')).toHaveLength(1)
+  })
+
+  describe('notas de crédito', () => {
+    const etiquetaCheck = /Usar la nota de crédito NC 0001-00000080/
+
+    it('al tildar una nota propone el menor entre su disponible y lo que falta, y comparte el tope con los pagos a cuenta', async () => {
+      mockearMedios(undefined, [pagoAplicable({ idPago: 70, disponible: 100 })], undefined, [
+        notaAplicable({ disponible: 700 }),
+        notaAplicable({ idNotaDeCredito: 81, numeroExterno: 'NC 0001-00000081', disponible: 50 }),
+      ])
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await screen.findByRole('checkbox', { name: etiquetaCheck })
+      await screen.findByRole('checkbox', { name: /Aplicar el pago #70/ })
+
+      expect(screen.getByLabelText(/Importe a aplicar de la nota de crédito NC 0001-00000080/)).toBeDisabled()
+      await usuario.click(screen.getByRole('checkbox', { name: /Aplicar el pago #70/ }))
+      await usuario.click(screen.getByRole('checkbox', { name: etiquetaCheck }))
+
+      expect(screen.getByLabelText(/Importe a aplicar de la nota de crédito NC 0001-00000080/)).toHaveValue('220,00')
+      expect(screen.getByRole('checkbox', { name: /Usar la nota de crédito NC 0001-00000081/ })).toBeDisabled()
+      expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('')
+    })
+
+    it('un pedido solo con crédito de una nota manda notasDeCredito sin líneas y avisa con el pago ausente', async () => {
+      mockearMedios(undefined, [], undefined, [notaAplicable({ disponible: 700 })])
+      apiPostMock.mockResolvedValue(
+        resultado({
+          pago: null,
+          disponibleDelPago: null,
+          notasDeCredito: [
+            { idAplicacion: 3, idNotaDeCredito: 80, numeroExterno: 'NC 0001-00000080', importe: 320, fecha: '2026-10-03T03:00:00Z', origen: 'Manual' },
+          ],
+        }),
+      )
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const { onPagado } = montar()
+      await screen.findByRole('checkbox', { name: etiquetaCheck })
+
+      await usuario.click(screen.getByRole('checkbox', { name: etiquetaCheck }))
+      expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('')
+      await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+      await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/9', {
+        fecha: '2026-10-03',
+        lineas: [],
+        concepto: null,
+        notasDeCredito: [{ idNotaDeCredito: 80, importe: 320 }],
+      })
+      expect(onPagado.mock.calls[0][0].pago).toBeNull()
+    })
+
+    it('combina una nota que cubre parte del saldo con dinero nuevo por el resto', async () => {
+      mockearMedios(undefined, [], undefined, [notaAplicable({ disponible: 100 })])
+      apiPostMock.mockResolvedValue(resultado())
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const { onPagado } = montar()
+      await screen.findByRole('checkbox', { name: etiquetaCheck })
+
+      await usuario.click(screen.getByRole('checkbox', { name: etiquetaCheck }))
+      expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('220,00')
+      await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+      await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+      await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/9', {
+        fecha: '2026-10-03',
+        lineas: [{ idMedioPago: 1, importe: 220, referencia: null }],
+        concepto: null,
+        notasDeCredito: [{ idNotaDeCredito: 80, importe: 100 }],
+      })
+    })
+
+    it('aplicar más que el disponible de la nota se rechaza sin llamar al servidor', async () => {
+      mockearMedios(undefined, [], undefined, [notaAplicable({ disponible: 100 })])
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      montar()
+      await screen.findByRole('checkbox', { name: etiquetaCheck })
+
+      await usuario.click(screen.getByRole('checkbox', { name: etiquetaCheck }))
+      const importe = screen.getByLabelText(/Importe a aplicar de la nota de crédito NC 0001-00000080/)
+      await usuario.clear(importe)
+      await usuario.type(importe, '150')
+      await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+      expect(screen.getByText(/La nota de crédito NC 0001-00000080 tiene disponible \$\s100,00/)).toBeInTheDocument()
+      expect(apiPostMock).not.toHaveBeenCalled()
+    })
+
+    it('si las notas no cargan lo avisa y deja pagar solo con líneas', async () => {
+      apiGetMock.mockImplementation((ruta: string) => {
+        if (ruta === '/catalogos/medios-pago') return Promise.resolve([efectivo])
+        if (ruta === '/compras/9/pagos-aplicables') return Promise.resolve({ pagos: [] })
+        return Promise.reject(new ErrorApi(500, 'error_interno', 'Falló la carga de notas.'))
+      })
+      apiPostMock.mockResolvedValue(resultado())
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const { onPagado } = montar()
+
+      expect(await screen.findByText('Falló la carga de notas.')).toBeInTheDocument()
+      await esperarMedios()
+      await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+      await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+      await waitFor(() => expect(onPagado).toHaveBeenCalledTimes(1))
+      expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('notasDeCredito')
+    })
+
+    it('un error de aplicación del servidor se muestra tal cual y deja reintentar', async () => {
+      mockearMedios(undefined, [], undefined, [notaAplicable({ disponible: 100 })])
+      apiPostMock.mockRejectedValueOnce(
+        new ErrorApi(409, 'aplicacion_excede_disponible', 'La nota de crédito ya no tiene ese crédito disponible.'),
+      )
+      const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const { onPagado } = montar()
+      await screen.findByRole('checkbox', { name: etiquetaCheck })
+
+      await usuario.click(screen.getByRole('checkbox', { name: etiquetaCheck }))
+      await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+      await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+      expect(await screen.findByText('La nota de crédito ya no tiene ese crédito disponible.')).toBeInTheDocument()
+      expect(onPagado).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeEnabled()
+    })
   })
 
   it('un pago que resuelve con el modal ya desmontado no avisa', async () => {

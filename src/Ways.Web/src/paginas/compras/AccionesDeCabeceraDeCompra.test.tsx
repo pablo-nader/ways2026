@@ -15,7 +15,7 @@ const accion = (tipo: AccionDeCabeceraDeCompra['tipo'], sobrescribir: Partial<Ac
 })
 
 function montar(acciones: AccionDeCabeceraDeCompra[], bloqueado = false) {
-  const manejadores = { onVerPagos: vi.fn(), onEditar: vi.fn(), onAnular: vi.fn(), onPagar: vi.fn() }
+  const manejadores = { onVerPagos: vi.fn(), onEditar: vi.fn(), onAnular: vi.fn(), onPagar: vi.fn(), onAplicar: vi.fn() }
   render(<AccionesDeCabeceraDeCompra acciones={acciones} bloqueado={bloqueado} {...manejadores} />)
   return manejadores
 }

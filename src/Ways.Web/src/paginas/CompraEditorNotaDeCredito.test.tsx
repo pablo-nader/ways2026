@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -314,5 +314,82 @@ describe('CompraEditor — nota de crédito', () => {
 
     expect(await screen.findByRole('button', { name: 'Editar compra' })).not.toHaveAttribute('aria-disabled')
     expect(screen.getByRole('button', { name: 'Pagar compra' })).not.toHaveAttribute('aria-disabled')
+  })
+})
+
+describe('CompraEditor — aplicación de notas de crédito a facturas', () => {
+  const confirmada = { estado: 'Confirmada', fechaRecepcion: '2026-08-05T12:00:00Z', saldoPendiente: 500 } as const
+
+  function mockearConExtras(detalle: CompraDetalle, extra: (ruta: string) => Promise<unknown> | undefined) {
+    mockearApi(detalle)
+    const base = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) => extra(ruta) ?? base(ruta))
+  }
+
+  it('una nota de crédito confirmada ofrece Aplicar a facturas y abre el modal con su estado', async () => {
+    mockearConExtras(compra({ ...confirmada, idTipoComprobante: ID_NOTA }), (ruta) =>
+      ruta === '/compras/1/aplicaciones-de-nota-de-credito'
+        ? Promise.resolve({ idNotaDeCredito: 1, total: 1149.5, aplicado: 0, disponible: 1149.5, aplicaciones: [] })
+        : undefined,
+    )
+    const usr = userEvent.setup()
+    renderEditor()
+
+    await usr.click(await screen.findByRole('button', { name: 'Aplicar a facturas' }))
+
+    const dialogo = await screen.findByRole('dialog', { name: /Aplicar nota de crédito 0003-00012345 a facturas/ })
+    await within(dialogo).findByText('El proveedor no tiene facturas pendientes.')
+    const consulta = apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).find((r) => r.includes('estadoPago=pendiente'))!
+    expect(consulta).toContain('idProveedor=1')
+  })
+
+  it('un borrador de nota de crédito y una factura no ofrecen Aplicar a facturas', async () => {
+    mockearApi(compra({ estado: 'Borrador', idTipoComprobante: ID_NOTA }))
+    const { unmount } = renderEditor()
+    await screen.findByText('Total a favor (crédito)')
+    expect(screen.queryByRole('button', { name: 'Aplicar a facturas' })).not.toBeInTheDocument()
+    unmount()
+
+    mockearApi(compra({ ...confirmada, idTipoComprobante: ID_FACTURA }))
+    renderEditor()
+    await screen.findByRole('button', { name: 'Pagar compra' })
+    expect(screen.queryByRole('button', { name: 'Aplicar a facturas' })).not.toBeInTheDocument()
+  })
+
+  it('una factura confirmada muestra las notas de crédito que se le aplicaron, con link a cada nota', async () => {
+    mockearConExtras(compra({ ...confirmada, idTipoComprobante: ID_FACTURA }), (ruta) =>
+      ruta === '/compras/1/notas-de-credito-aplicadas'
+        ? Promise.resolve({
+            idComprobanteCompra: 1,
+            totalAplicado: 300,
+            aplicaciones: [
+              { idAplicacion: 4, idNotaDeCredito: 9, numeroExterno: 'NC 0001-00000009', importe: 300, fecha: '2026-10-03T03:00:00Z', origen: 'Automatica' },
+            ],
+          })
+        : undefined,
+    )
+    renderEditor()
+
+    const link = await screen.findByRole('link', { name: 'NC 0001-00000009' })
+    expect(link).toHaveAttribute('href', '/compras/9')
+    expect(screen.getByText(/Notas de crédito aplicadas: \$\s300,00/)).toBeInTheDocument()
+    expect(screen.getByText('Automática')).toBeInTheDocument()
+  })
+
+  it('una factura sin notas aplicadas no muestra la sección y si la lectura falla lo dice', async () => {
+    mockearConExtras(compra({ ...confirmada, idTipoComprobante: ID_FACTURA }), (ruta) =>
+      ruta === '/compras/1/notas-de-credito-aplicadas'
+        ? Promise.resolve({ idComprobanteCompra: 1, totalAplicado: 0, aplicaciones: [] })
+        : undefined,
+    )
+    const { unmount } = renderEditor()
+    await screen.findByRole('button', { name: 'Pagar compra' })
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/compras/1/notas-de-credito-aplicadas'))
+    expect(screen.queryByText(/Notas de crédito aplicadas/)).not.toBeInTheDocument()
+    unmount()
+
+    mockearApi(compra({ ...confirmada, idTipoComprobante: ID_FACTURA }))
+    renderEditor()
+    expect(await screen.findByText('No se pudieron cargar las notas de crédito aplicadas.')).toBeInTheDocument()
   })
 })

@@ -110,9 +110,9 @@ describe('etiquetaDeAccion', () => {
   // pantalla renderizaba `tenant.baja` en crudo y el `<select>` no podía filtrar por ninguna de
   // las tres bajas de organización. El front lista un subconjunto del catálogo del back (que tiene
   // más entradas): esta prueba congela el que se ofrece en el `<select>`.
-  // Mutation target: sacar cualquiera de las 26 entradas.
-  it('el catálogo del front ofrece las 26 acciones esperadas, las bajas, las de pagos, las de cobros y las de retiros incluidas', () => {
-    expect(CATALOGO_DE_ACCIONES_AUDITADAS).toHaveLength(26)
+  // Mutation target: sacar cualquiera de las 28 entradas.
+  it('el catálogo del front ofrece las 28 acciones esperadas, las bajas, las de pagos, las de cobros y las de retiros incluidas', () => {
+    expect(CATALOGO_DE_ACCIONES_AUDITADAS).toHaveLength(28)
 
     expect(CATALOGO_DE_ACCIONES_AUDITADAS.map((a) => a.valor)).toEqual([
       'precio.cambio',
@@ -126,6 +126,8 @@ describe('etiquetaDeAccion', () => {
       'pago.reasignacion',
       'cobro.aplicacion',
       'cobro.desaplicacion',
+      'compra.notaaplicacion',
+      'compra.notadesaplicacion',
       'stock.ajuste',
       'stock.decomiso',
       'stock.conteo',

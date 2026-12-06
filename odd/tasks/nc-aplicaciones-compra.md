@@ -32,7 +32,7 @@ Without this, an invoice corrected by an NC can never be fully paid/cancelled.
 
 ## Tasks
 - [x] T1 Backend: schema + migration + domain + services + endpoints + tests + docs/10 — route: delegated (writer, 2+ non-trivial files)
-- [ ] T2 Web: NC disponible, apply/unapply on NC, NC credit in ModalDePagoDeCompra + tests — route: delegated (writer)
+- [x] T2 Web: NC disponible, apply/unapply on NC, NC credit in ModalDePagoDeCompra + tests — route: delegated (writer)
 
 ## Delivery
 Strategy `ask-on-risk` resolved as stacked-to-main (owner's standing choice): PR1 = T1, PR2 = T2.
@@ -41,3 +41,4 @@ Strategy `ask-on-risk` resolved as stacked-to-main (owner's standing choice): PR
 - Exploration done (2026-12-05): root cause confirmed at `LectorDePagadoPorCompra.cs:29-43`.
 - T1 done (2026-12-05), commit see git log on `pnader/nc-aplicaciones-compra` (feat(compras) aplicaciones de notas de crédito). Verification: solution build OK; Ways.Application.Tests 1744/1744; Ways.Domain.Tests 2728/2728; targeted integration set (new classes, structural guards SuperficieDeAutorizacion/AislamientoDeTenant, affected compras/pagos/migration classes) 520/520. Mutation evidence recorded for lector, list query, pago `lugar`, edit tope, auto-apply min, annul release, combined trigger sum, RLS, retry strategy, auto-apply placement.
 - Decisions: annulling an invoice releases its NC applications; no backfill of existing NCs; confirm keeps FOR SHARE on the associated invoice (auto-apply runs after the proveedor lock); residual: annulling an NC does not revert a redondeo an invoice closed relying on it.
+- T2 done (2026-12-05), branch `pnader/nc-aplicaciones-compra-web`. Built: ModalDePagoDeCompra lists the supplier's NCs (tick + editable amount, shared saldo cap with pagos a cuenta, `notasDeCredito` in the POST, NC-only request valid with `pago: null`); new ModalDeAplicacionDeNotaDeCredito (estado, aplicaciones with Quitar, pending invoices of the proveedor) opened from the Compras list row (Admin, confirmed NC) and from the NC detail in CompraEditor; CompraEditor invoice detail shows applied NCs (NotasDeCreditoAplicadasDeCompra); CuentaCorrienteDeProveedor shows "Disponible en notas de crédito sin aplicar" (Admin only); audit catalog gains compra.notaaplicacion / compra.notadesaplicacion (26 -> 28). Error codes need no web mapping: every screen shows the server's Spanish `ErrorApi.message`. Verification: see commit message / report (tsc + vite build, oxlint, full vitest).

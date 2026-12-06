@@ -6,6 +6,7 @@ type Props = {
   /** Hay una escritura en vuelo: ninguna acción responde hasta que termine. */
   bloqueado: boolean
   onPagar: () => void
+  onAplicar: () => void
   onVerPagos: () => void
   onAnular: () => void
 }
@@ -14,9 +15,10 @@ type Props = {
  * Botones de ícono de la última columna. Editar y ver son enlaces a una pestaña nueva. Una acción no disponible usa
  * `aria-disabled` y no `disabled`: sigue en el orden de tabulación y su tooltip y su nombre accesible dan el motivo.
  */
-export function AccionesDeCompra({ acciones, bloqueado, onPagar, onVerPagos, onAnular }: Props) {
-  const alActivar: Record<'pagar' | 'verPagos' | 'anular', () => void> = {
+export function AccionesDeCompra({ acciones, bloqueado, onPagar, onAplicar, onVerPagos, onAnular }: Props) {
+  const alActivar: Record<'pagar' | 'aplicar' | 'verPagos' | 'anular', () => void> = {
     pagar: onPagar,
+    aplicar: onAplicar,
     verPagos: onVerPagos,
     anular: onAnular,
   }

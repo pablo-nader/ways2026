@@ -10,6 +10,7 @@ type Props = {
   onEditar: () => void
   onAnular: () => void
   onPagar: () => void
+  onAplicar: () => void
 }
 
 const ICONO: Record<TipoDeAccionDeCabecera, IconoDeAccion> = {
@@ -17,6 +18,7 @@ const ICONO: Record<TipoDeAccionDeCabecera, IconoDeAccion> = {
   editar: 'editar',
   anular: 'anular',
   pagar: 'pagar',
+  aplicar: 'pagar',
 }
 
 const CLASE: Record<TipoDeAccionDeCabecera, string> = {
@@ -24,14 +26,15 @@ const CLASE: Record<TipoDeAccionDeCabecera, string> = {
   editar: 'btn-outline-secondary',
   anular: 'btn-outline-danger',
   pagar: 'btn-success',
+  aplicar: 'btn-success',
 }
 
 /**
  * Acciones de la cabecera de una compra confirmada. Una acción no disponible usa `aria-disabled` y no `disabled`: sigue en
  * el orden de tabulación y su tooltip y su nombre accesible dan el motivo, igual que en la grilla.
  */
-export function AccionesDeCabeceraDeCompra({ acciones, bloqueado, onVerPagos, onEditar, onAnular, onPagar }: Props) {
-  const alActivar: Record<TipoDeAccionDeCabecera, () => void> = { verPagos: onVerPagos, editar: onEditar, anular: onAnular, pagar: onPagar }
+export function AccionesDeCabeceraDeCompra({ acciones, bloqueado, onVerPagos, onEditar, onAnular, onPagar, onAplicar }: Props) {
+  const alActivar: Record<TipoDeAccionDeCabecera, () => void> = { verPagos: onVerPagos, editar: onEditar, anular: onAnular, pagar: onPagar, aplicar: onAplicar }
 
   return (
     <>
@@ -58,4 +61,4 @@ export function AccionesDeCabeceraDeCompra({ acciones, bloqueado, onVerPagos, on
   )
 }
 
-const TEXTO: Record<TipoDeAccionDeCabecera, string> = { verPagos: 'Ver pagos', editar: 'Editar', anular: 'Anular', pagar: 'Pagar' }
+const TEXTO: Record<TipoDeAccionDeCabecera, string> = { verPagos: 'Ver pagos', editar: 'Editar', anular: 'Anular', pagar: 'Pagar', aplicar: 'Aplicar a facturas' }
