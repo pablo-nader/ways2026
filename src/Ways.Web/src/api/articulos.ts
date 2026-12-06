@@ -24,11 +24,13 @@ export function filtrosDeGrillaDeArticulosVacios(): FiltrosDeGrillaDeArticulos {
   return {
     codigo: '',
     nombre: '',
-    precioDesde: null,
-    precioHasta: null,
     idProveedor: null,
     sinProveedor: false,
-    activo: null,
+    idFamilia: null,
+    sinFamilia: false,
+    stock: null,
+    // La grilla arranca en Activos; "Todos" es un filtro explícito (`activo: null`).
+    activo: true,
     pagina: 1,
     tamanio: 25,
   }
@@ -38,9 +40,11 @@ export function filtrosDeGrillaDeArticulosVacios(): FiltrosDeGrillaDeArticulos {
 export const COLUMNAS_ORDENABLES_DE_ARTICULOS = [
   'codigo',
   'nombre',
+  'familia',
   'costo',
   'precio',
   'proveedor',
+  'stock',
   'disponibilidad',
   'estado',
 ] as const
@@ -57,26 +61,24 @@ export function esColumnaOrdenableDeArticulos(columna: string): columna is Colum
   return (COLUMNAS_ORDENABLES_DE_ARTICULOS as readonly string[]).includes(columna)
 }
 
-/** Query de `GET /api/articulos/grilla` (feat: articulos-grilla-web): omite cada filtro vacío/no
- * aplicado — nunca manda `codigo`/`nombre` en blanco ni un precio `null`. `idProveedor` y
- * `sinProveedor` son mutuamente excluyentes en el servidor (400 `filtro_proveedor_ambiguo` si
- * viajan los dos): acá `sinProveedor` gana cuando el llamador seteó ambos, para que esta capa
- * nunca sea la que dispare esa ambigüedad. `orden` viaja como `orden` + `direccion` y se omite
- * por completo sin orden: el servidor ordena todo el conjunto filtrado antes de paginar. */
-export function construirQueryDeGrillaDeArticulos(
-  filtros: FiltrosDeGrillaDeArticulos,
-  orden: OrdenDeGrillaDeArticulos = null,
-): string {
+function parametrosDeFiltrosYOrden(filtros: FiltrosDeGrillaDeArticulos, orden: OrdenDeGrillaDeArticulos): URLSearchParams {
   const parametros = new URLSearchParams()
   if (filtros.codigo.trim()) parametros.set('codigo', filtros.codigo.trim())
   if (filtros.nombre.trim()) parametros.set('nombre', filtros.nombre.trim())
-  if (filtros.precioDesde !== null) parametros.set('precioDesde', String(filtros.precioDesde))
-  if (filtros.precioHasta !== null) parametros.set('precioHasta', String(filtros.precioHasta))
+  if (filtros.precioDesde != null) parametros.set('precioDesde', String(filtros.precioDesde))
+  if (filtros.precioHasta != null) parametros.set('precioHasta', String(filtros.precioHasta))
   if (filtros.sinProveedor) {
     parametros.set('sinProveedor', 'true')
   } else if (filtros.idProveedor !== null) {
     parametros.set('idProveedor', String(filtros.idProveedor))
   }
+  // Mismo criterio que el proveedor: `sinFamilia` gana, el servidor rechaza los dos juntos.
+  if (filtros.sinFamilia) {
+    parametros.set('sinFamilia', 'true')
+  } else if (filtros.idFamilia !== null) {
+    parametros.set('idFamilia', String(filtros.idFamilia))
+  }
+  if (filtros.stock !== null) parametros.set('stock', filtros.stock)
   if (filtros.activo !== null) parametros.set('activo', String(filtros.activo))
   if (filtros.ofertaVigente) {
     parametros.set('conOfertaVigente', 'true')
@@ -87,9 +89,38 @@ export function construirQueryDeGrillaDeArticulos(
     parametros.set('orden', orden.columna)
     parametros.set('direccion', orden.direccion)
   }
+  return parametros
+}
+
+/** Query de `GET /api/articulos/grilla` (feat: articulos-grilla-web): omite cada filtro vacío/no
+ * aplicado — nunca manda `codigo`/`nombre` en blanco ni un precio `null`. `idProveedor` y
+ * `sinProveedor` son mutuamente excluyentes en el servidor (400 `filtro_proveedor_ambiguo` si
+ * viajan los dos): acá `sinProveedor` gana cuando el llamador seteó ambos, para que esta capa
+ * nunca sea la que dispare esa ambigüedad. `orden` viaja como `orden` + `direccion` y se omite
+ * por completo sin orden: el servidor ordena todo el conjunto filtrado antes de paginar. */
+export function construirQueryDeGrillaDeArticulos(
+  filtros: FiltrosDeGrillaDeArticulos,
+  orden: OrdenDeGrillaDeArticulos = null,
+): string {
+  const parametros = parametrosDeFiltrosYOrden(filtros, orden)
   parametros.set('pagina', String(filtros.pagina))
   parametros.set('tamanio', String(filtros.tamanio))
   return `?${parametros.toString()}`
+}
+
+/** Query de `GET /api/articulos/grilla/export`: los mismos filtros y orden de la grilla, sin paginar. */
+export function construirQueryDeExportacionDeArticulos(
+  filtros: FiltrosDeGrillaDeArticulos,
+  orden: OrdenDeGrillaDeArticulos = null,
+): string {
+  const parametros = parametrosDeFiltrosYOrden(filtros, orden)
+  parametros.set('formato', 'xlsx')
+  return `?${parametros.toString()}`
+}
+
+/** Ruta (sin el prefijo `/api`) de la exportación a Excel de lo que muestra la grilla. */
+export function rutaDeExportacionDeArticulos(filtros: FiltrosDeGrillaDeArticulos, orden: OrdenDeGrillaDeArticulos = null): string {
+  return `/articulos/grilla/export${construirQueryDeExportacionDeArticulos(filtros, orden)}`
 }
 
 export const clienteDeArticulos = {

@@ -4,14 +4,15 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GrillaDeArticulos } from './GrillaDeArticulos'
 import { ErrorApi } from '../../api/cliente'
-import type { FilaDeGrillaDeArticulos, PaginaDeGrillaDeArticulos, ProveedorListado } from '../../api/tipos'
+import type { FamiliaListado, FilaDeGrillaDeArticulos, PaginaDeGrillaDeArticulos, ProveedorListado } from '../../api/tipos'
 
 const apiGetMock = vi.fn()
+const apiPostMock = vi.fn()
 
 vi.mock('../../api/cliente', () => ({
   api: {
     get: (...args: unknown[]) => apiGetMock(...(args as [string])),
-    post: vi.fn(),
+    post: (...args: unknown[]) => apiPostMock(...args),
     put: vi.fn(),
     delete: vi.fn(),
   },
@@ -39,6 +40,9 @@ function filaFixture(sobrescribir: Partial<FilaDeGrillaDeArticulos> = {}): FilaD
     idProveedorHabitual: null,
     proveedor: null,
     activo: true,
+    idFamilia: null,
+    familia: null,
+    stock: 0,
     ...sobrescribir,
   }
 }
@@ -85,8 +89,14 @@ function mockearRutas(respuesta: PaginaDeGrillaDeArticulos | (() => Promise<Pagi
   })
 }
 
+function familiaFixture(sobrescribir: Partial<FamiliaListado> = {}): FamiliaListado {
+  return { id: 5, nombre: 'Gaseosas', activo: true, cantidadArticulos: 2, ...sobrescribir }
+}
+
 type PropsDeTest = {
   proveedores: ProveedorListado[]
+  familias: FamiliaListado[]
+  onRutaDeExportacion: (ruta: string) => void
   ocupado: boolean
   pedidoDeRefresco: number
   onEliminar: (fila: FilaDeGrillaDeArticulos) => void
@@ -95,6 +105,8 @@ type PropsDeTest = {
 function propsPorDefecto(sobrescribir: Partial<PropsDeTest> = {}): PropsDeTest {
   return {
     proveedores: [proveedorAlfa, proveedorZeta],
+    familias: [familiaFixture({ id: 5, nombre: 'Gaseosas' }), familiaFixture({ id: 6, nombre: 'Lácteos' })],
+    onRutaDeExportacion: vi.fn(),
     ocupado: false,
     pedidoDeRefresco: 0,
     onEliminar: vi.fn(),
@@ -122,6 +134,10 @@ function renderGrilla(sobrescribir: Partial<PropsDeTest> = {}) {
   }
 }
 
+function parametrosDe(consulta: string): URLSearchParams {
+  return new URLSearchParams(consulta.split('?')[1])
+}
+
 function ultimaQuery(): string {
   const llamadas = apiGetMock.mock.calls.filter((c: unknown[]) => (c[0] as string).startsWith('/articulos/grilla'))
   return llamadas.at(-1)?.[0] as string
@@ -129,98 +145,157 @@ function ultimaQuery(): string {
 
 beforeEach(() => {
   apiGetMock.mockReset()
+  apiPostMock.mockReset()
 })
 
 describe('GrillaDeArticulos — columnas', () => {
+  const TITULOS = ['Código', 'Nombre', 'Familia', 'Proveedor', 'Costo', 'Precio', 'Stock', 'Estado', 'Acciones']
+
+  it('las columnas van en el orden pedido y sin Disponibilidad, Área, Categoría ni Marca', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    const titulos = within(screen.getAllByRole('row')[0])
+      .getAllByRole('columnheader')
+      .map((c) => c.textContent)
+    expect(titulos).toEqual(TITULOS)
+  })
+
   // mutation-proof-tests regla 6: dos filas con valores DISTINTOS en cada columna.
-  it('renderiza código, nombre, precio, proveedor y estado de cada fila', async () => {
-    const filaUno = filaFixture({ id: 1, codigoInterno: 'A0001', nombre: 'Articulo Uno', precio: 100, proveedor: 'Alfa SA', activo: true })
-    const filaDos = filaFixture({ id: 2, codigoInterno: 'A0002', nombre: 'Articulo Dos', precio: 250.5, proveedor: null, activo: false })
+  it('renderiza cada columna de dato desde su propio campo, en cada fila', async () => {
+    const filaUno = filaFixture({
+      id: 1,
+      codigoInterno: 'A0001',
+      nombre: 'Articulo Uno',
+      familia: 'Gaseosas',
+      idFamilia: 5,
+      proveedor: 'Alfa SA',
+      costoNominal: 61.5,
+      precio: 100,
+      stock: 48,
+      activo: true,
+    })
+    const filaDos = filaFixture({
+      id: 2,
+      codigoInterno: 'A0002',
+      nombre: 'Articulo Dos',
+      familia: null,
+      proveedor: null,
+      costoNominal: 120,
+      precio: 250.5,
+      stock: 1234.5,
+      activo: false,
+    })
     mockearRutas(paginaFixture([filaUno, filaDos]))
     renderGrilla()
 
     await screen.findByText('Articulo Uno')
-    const filaUnoDom = screen.getByText('Articulo Uno').closest('tr')
-    if (!filaUnoDom) throw new Error('No se encontró la fila 1')
-    expect(within(filaUnoDom).getByText('A0001')).toBeInTheDocument()
-    expect(within(filaUnoDom).getByText('$ 100,00')).toBeInTheDocument()
-    expect(within(filaUnoDom).getByText('Alfa SA')).toBeInTheDocument()
-    expect(within(filaUnoDom).getByText('Activo')).toBeInTheDocument()
+    const celdasDe = (nombre: string) => {
+      const fila = screen.getByText(nombre).closest('tr')
+      if (!fila) throw new Error('No se encontró la fila')
+      return within(fila).getAllByRole('cell')
+    }
 
-    const filaDosDom = screen.getByText('Articulo Dos').closest('tr')
-    if (!filaDosDom) throw new Error('No se encontró la fila 2')
-    expect(within(filaDosDom).getByText('A0002')).toBeInTheDocument()
-    expect(within(filaDosDom).getByText('$ 250,50')).toBeInTheDocument()
-    expect(within(filaDosDom).getByText('—')).toBeInTheDocument()
-    expect(within(filaDosDom).getByText('Inactivo')).toBeInTheDocument()
+    const uno = celdasDe('Articulo Uno')
+    expect(uno.slice(0, 8).map((c) => c.textContent)).toEqual(['A0001', 'Articulo Uno', 'Gaseosas', 'Alfa SA', '$ 61,50', '$ 100,00', '48', 'Activo'])
+
+    const dos = celdasDe('Articulo Dos')
+    expect(dos.slice(0, 8).map((c) => c.textContent)).toEqual(['A0002', 'Articulo Dos', '—', '—', '$ 120,00', '$ 250,50', '1.234,500', 'Inactivo'])
   })
 
-  // mutation-proof-tests: quitar la celda de costo (o apuntarla a `precio`) rompe los tres valores.
-  it('muestra la columna Costo con el costoNominal de cada fila, distinto del precio, y "—" cuando es null', async () => {
-    const conCosto = filaFixture({ id: 1, nombre: 'Con costo', precio: 100, costoNominal: 61.5 })
-    const sinCosto = filaFixture({ id: 2, nombre: 'Sin costo', precio: 250, costoNominal: null, proveedor: 'Alfa SA' })
-    mockearRutas(paginaFixture([conCosto, sinCosto]))
+  it('costo null se muestra "—" (rol que no ve costos) y precio null también', async () => {
+    mockearRutas(paginaFixture([filaFixture({ costoNominal: null, precio: null, proveedor: 'Alfa SA' })]))
     renderGrilla()
+    const fila = (await screen.findByText('Articulo Uno')).closest('tr')
+    if (!fila) throw new Error('No se encontró la fila')
 
-    await screen.findByText('Con costo')
-    expect(screen.getByRole('columnheader', { name: 'Costo' })).toBeInTheDocument()
-    const filaConCosto = screen.getByText('Con costo').closest('tr')
-    const filaSinCosto = screen.getByText('Sin costo').closest('tr')
-    if (!filaConCosto || !filaSinCosto) throw new Error('No se encontraron las filas')
-    expect(within(filaConCosto).getByText('$ 61,50')).toBeInTheDocument()
-    expect(within(filaConCosto).getByText('$ 100,00')).toBeInTheDocument()
-    expect(within(filaSinCosto).getByText('$ 250,00')).toBeInTheDocument()
-    expect(within(filaSinCosto).getByText('—', { selector: 'td' })).toBeInTheDocument()
+    const celdas = within(fila).getAllByRole('cell')
+    expect(celdas[4]).toHaveTextContent('—')
+    expect(celdas[5]).toHaveTextContent('—')
   })
 
-  // mutation-proof-tests: cada marca sale de su propio campo de ESA fila; tres filas con combinaciones distintas.
-  it('la columna Disponibilidad marca "No se vende", "Online" y "Con imagen" cada una por su campo, en su propia celda', async () => {
+  it('el stock negativo va en color de peligro y seminegrita, el cero atenuado, el positivo sin estilo', async () => {
     mockearRutas(
       paginaFixture([
-        filaFixture({
-          id: 1,
-          nombre: 'En la tienda',
-          disponibleOnline: true,
-          disponibleVenta: true,
-          tieneImagen: false,
-          proveedor: 'Alfa SA',
-        }),
-        filaFixture({ id: 2, nombre: 'Solo con foto', disponibleOnline: false, tieneImagen: true }),
-        filaFixture({ id: 3, nombre: 'Sin nada', disponibleOnline: false, tieneImagen: false }),
-        filaFixture({ id: 4, nombre: 'Uso interno', disponibleVenta: false, disponibleOnline: true }),
-        filaFixture({ id: 5, nombre: 'Interno y fuera', disponibleVenta: false, disponibleOnline: false, tieneImagen: true }),
-        filaFixture({ id: 6, nombre: 'Dado de baja', activo: false, disponibleVenta: true, disponibleOnline: true }),
+        filaFixture({ id: 1, nombre: 'Debe unidades', stock: -4.25 }),
+        filaFixture({ id: 2, nombre: 'Agotado', stock: 0 }),
+        filaFixture({ id: 3, nombre: 'Abundante', stock: 12 }),
       ]),
     )
     renderGrilla()
+    await screen.findByText('Debe unidades')
+    const stockDe = (nombre: string) => within(screen.getByText(nombre).closest('tr') as HTMLElement).getAllByRole('cell')[6]
 
-    await screen.findByText('En la tienda')
-    const columnas = screen.getAllByRole('columnheader').map((c) => c.textContent)
-    // El texto del encabezado ordenable lleva el indicador de orden pegado al título.
-    const posicion = columnas.findIndex((texto) => texto?.startsWith('Disponibilidad'))
-    expect(posicion).toBeGreaterThan(-1)
+    expect(stockDe('Debe unidades')).toHaveTextContent('-4,250')
+    expect(stockDe('Debe unidades')).toHaveClass('text-danger', 'fw-semibold')
+    expect(stockDe('Agotado')).toHaveTextContent('0')
+    expect(stockDe('Agotado')).toHaveClass('text-body-secondary')
+    expect(stockDe('Agotado')).not.toHaveClass('text-danger')
+    expect(stockDe('Abundante')).toHaveTextContent('12')
+    expect(stockDe('Abundante')).not.toHaveClass('text-danger', 'text-body-secondary')
+  })
 
-    const celdaDe = (nombre: string) => {
-      const fila = screen.getByText(nombre).closest('tr')
-      if (!fila) throw new Error('No se encontró la fila')
+  it('la familia ausente se muestra "—" atenuada y la presente no', async () => {
+    mockearRutas(
+      paginaFixture([filaFixture({ id: 1, nombre: 'Con familia', familia: 'Gaseosas' }), filaFixture({ id: 2, nombre: 'Artículo huérfano', familia: null })]),
+    )
+    renderGrilla()
+    await screen.findByText('Con familia')
+    const familiaDe = (nombre: string) => within(screen.getByText(nombre).closest('tr') as HTMLElement).getAllByRole('cell')[2]
 
-      return within(fila).getAllByRole('cell')[posicion]
+    expect(familiaDe('Con familia')).not.toHaveClass('text-body-secondary')
+    expect(familiaDe('Artículo huérfano')).toHaveClass('text-body-secondary')
+  })
+
+  it('las columnas numéricas van alineadas a la derecha con cifras tabulares', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    const fila = (await screen.findByText('Articulo Uno')).closest('tr') as HTMLElement
+    const celdas = within(fila).getAllByRole('cell')
+
+    for (const posicion of [4, 5, 6]) {
+      expect(celdas[posicion]).toHaveClass('text-end')
+      expect(celdas[posicion]).toHaveStyle({ fontVariantNumeric: 'tabular-nums' })
     }
+    expect(celdas[2]).not.toHaveClass('text-end')
+  })
 
-    expect(celdaDe('En la tienda')).toHaveTextContent('Online')
-    expect(celdaDe('En la tienda')).not.toHaveTextContent('Con imagen')
-    expect(celdaDe('En la tienda')).not.toHaveTextContent('No se vende')
-    expect(celdaDe('Solo con foto')).toHaveTextContent('Con imagen')
-    expect(celdaDe('Solo con foto')).not.toHaveTextContent('Online')
-    expect(celdaDe('Sin nada')).toBeEmptyDOMElement()
-    // Un artículo que no se vende tampoco figura como online aunque su flag online esté prendido.
-    expect(celdaDe('Uso interno')).toHaveTextContent('No se vende')
-    expect(celdaDe('Uso interno')).not.toHaveTextContent('Online')
-    expect(celdaDe('Interno y fuera')).toHaveTextContent('No se vende')
-    expect(celdaDe('Interno y fuera')).toHaveTextContent('Con imagen')
-    expect(celdaDe('Interno y fuera')).not.toHaveTextContent('Online')
-    // Un artículo inactivo tampoco figura como online (la tienda solo muestra activos), aunque venta y online estén prendidos.
-    expect(celdaDe('Dado de baja')).not.toHaveTextContent('Online')
+  // Una fila de una sola línea: el texto largo se corta con puntos suspensivos y el valor completo queda en `title`.
+  it('las celdas de texto son de una línea con el valor completo en title, y la tabla es de layout fijo', async () => {
+    const nombreLargo = 'Gaseosa cola sabor original botella retornable de dos litros y cuarto'
+    mockearRutas(
+      paginaFixture([filaFixture({ nombre: nombreLargo, codigoInterno: 'A00012345', familia: 'Gaseosas de la marca', proveedor: 'Distribuidora del Oeste SRL' })]),
+    )
+    const { container } = renderGrilla()
+    const fila = (await screen.findByText(nombreLargo)).closest('tr') as HTMLElement
+    const celdas = within(fila).getAllByRole('cell')
+
+    expect(container.querySelector('table')).toHaveStyle({ tableLayout: 'fixed' })
+    expect(celdas[0]).toHaveAttribute('title', 'A00012345')
+    expect(celdas[1]).toHaveAttribute('title', nombreLargo)
+    expect(celdas[2]).toHaveAttribute('title', 'Gaseosas de la marca')
+    expect(celdas[3]).toHaveAttribute('title', 'Distribuidora del Oeste SRL')
+    for (const posicion of [0, 1, 2, 3]) expect(celdas[posicion]).toHaveClass('text-truncate')
+    for (const posicion of [4, 5, 6, 7]) expect(celdas[posicion]).toHaveClass('text-nowrap')
+  })
+
+  it('los anchos fijos de las columnas salen del colgroup y Nombre no tiene ancho', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    const { container } = renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    const anchos = [...container.querySelectorAll('colgroup col')].map((c) => (c as HTMLElement).style.width)
+    expect(anchos).toEqual(['100px', '', '180px', '160px', '115px', '115px', '90px', '100px', '120px'])
+  })
+
+  it('el estado es una insignia', async () => {
+    mockearRutas(paginaFixture([filaFixture({ id: 1, nombre: 'Uno', activo: true }), filaFixture({ id: 2, nombre: 'Dos', activo: false })]))
+    renderGrilla()
+    await screen.findByText('Uno')
+
+    expect(screen.getByText('Activo')).toHaveClass('badge', 'text-bg-success')
+    expect(screen.getByText('Inactivo')).toHaveClass('badge', 'text-bg-secondary')
   })
 
   it('la fila del estado vacío abarca todas las columnas de la tabla', async () => {
@@ -233,7 +308,7 @@ describe('GrillaDeArticulos — columnas', () => {
     expect(celda).toHaveAttribute('colspan', String(within(filaDeTitulos).getAllByRole('columnheader').length))
   })
 
-  it('sin filtros y sin artículos dice que todavía no hay y no ofrece limpiar filtros', async () => {
+  it('con los filtros de arranque y sin artículos dice que todavía no hay y no ofrece limpiar filtros', async () => {
     mockearRutas(paginaFixture([]))
     renderGrilla()
 
@@ -242,7 +317,7 @@ describe('GrillaDeArticulos — columnas', () => {
     expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument()
   })
 
-  it('con un filtro aplicado y sin resultados dice que no coinciden y "Limpiar filtros" los resetea', async () => {
+  it('con un filtro aplicado y sin resultados dice que no coinciden y "Limpiar filtros" vuelve a Activos', async () => {
     mockearRutas(paginaFixture([]))
     renderGrilla()
     await screen.findByText('Todavía no hay artículos.')
@@ -254,8 +329,8 @@ describe('GrillaDeArticulos — columnas', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
 
     expect(await screen.findByText('Todavía no hay artículos.')).toBeInTheDocument()
-    expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('')
-    expect(ultimaQuery()).not.toContain('activo=')
+    expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('true')
+    expect(ultimaQuery()).toContain('activo=true')
   })
 
   it('la fila de filtros guía con placeholders visibles y el código va atenuado', async () => {
@@ -264,88 +339,85 @@ describe('GrillaDeArticulos — columnas', () => {
     const fila = (await screen.findByText('Articulo Uno')).closest('tr')
     if (!fila) throw new Error('No se encontró la fila')
 
-    expect(screen.getByLabelText('Filtrar por código')).toHaveAttribute('placeholder', 'Código')
+    expect(screen.getByLabelText('Filtrar por código o código de barras')).toHaveAttribute('placeholder', 'Código')
     expect(screen.getByLabelText('Filtrar por nombre')).toHaveAttribute('placeholder', 'Nombre')
-    expect(screen.getByLabelText('Precio desde')).toHaveAttribute('placeholder', 'Desde')
-    expect(screen.getByLabelText('Precio hasta')).toHaveAttribute('placeholder', 'Hasta')
     expect(within(fila).getByText('Articulo Uno')).toHaveClass('fw-semibold')
     expect(within(fila).getByText('A0001')).toHaveClass('text-body-secondary')
   })
 
-  it('precio null se muestra "—"', async () => {
-    mockearRutas(paginaFixture([filaFixture({ precio: null, proveedor: 'Alfa SA' })]))
+  it('no hay filtro de precio ni leyendas explicativas', async () => {
+    mockearRutas(paginaFixture([filaFixture({ precio: null })], { nombreListaPrecio: null }))
     renderGrilla()
-    const fila = (await screen.findByText('Articulo Uno')).closest('tr')
-    if (!fila) throw new Error('No se encontró la fila')
-    expect(within(fila).getByText('—')).toBeInTheDocument()
-    expect(within(fila).getByText('Alfa SA')).toBeInTheDocument()
+    await screen.findByText('Articulo Uno')
+
+    expect(screen.queryByLabelText('Precio desde')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Precio hasta')).not.toBeInTheDocument()
+    expect(screen.queryByText(/lista de precio/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /^Precio/ })).toHaveTextContent('Precio')
   })
 
-  it('el link "Editar" apunta a /articulos/edit/{id}, sin importar los filtros', async () => {
+  it('el link Editar apunta a /articulos/edit/{id}, sin importar los filtros', async () => {
     mockearRutas(paginaFixture([filaFixture({ id: 7 })]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
-    expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute('href', '/articulos/edit/7')
+    const editar = screen.getByRole('link', { name: 'Editar Articulo Uno' })
+    expect(editar).toHaveAttribute('href', '/articulos/edit/7')
+    expect(editar).toHaveAttribute('title', 'Editar')
   })
 
-  it('con ocupado, Editar y Baja quedan inertes', async () => {
+  it('con ocupado, Editar y Dar de baja quedan inertes', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla({ ocupado: true })
     await screen.findByText('Articulo Uno')
-    expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeDisabled()
+    expect(screen.getByRole('link', { name: /^Editar/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: /^Dar de baja/ })).toBeDisabled()
   })
 
-  it('click en "Baja" invoca onEliminar con la fila completa', async () => {
+  it('Duplicar se ve pero está deshabilitado: no tiene handler y no llama a nada', async () => {
+    const onEliminar = vi.fn()
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla({ onEliminar })
+    await screen.findByText('Articulo Uno')
+    const duplicar = screen.getByRole('button', { name: 'Duplicar Articulo Uno' })
+    const llamadasAntes = apiGetMock.mock.calls.length
+
+    expect(duplicar).toBeDisabled()
+    expect(duplicar).toHaveAttribute('aria-disabled', 'true')
+    expect(duplicar).toHaveAttribute('title', 'Duplicar')
+    await userEvent.click(duplicar)
+    fireEvent.click(duplicar)
+
+    expect(onEliminar).not.toHaveBeenCalled()
+    expect(apiPostMock).not.toHaveBeenCalled()
+    expect(apiGetMock.mock.calls.length).toBe(llamadasAntes)
+  })
+
+  it('click en Dar de baja invoca onEliminar con la fila completa y el botón pulsado', async () => {
     const onEliminar = vi.fn()
     mockearRutas(paginaFixture([filaFixture({ id: 3, nombre: 'Articulo Tres' })]))
     renderGrilla({ onEliminar })
     await screen.findByText('Articulo Tres')
+    const boton = screen.getByRole('button', { name: 'Dar de baja Articulo Tres' })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }))
+    expect(boton).toHaveAttribute('title', 'Dar de baja')
+    await userEvent.click(boton)
 
-    expect(onEliminar).toHaveBeenCalledWith(expect.objectContaining({ id: 3, nombre: 'Articulo Tres' }), expect.any(HTMLButtonElement))
+    expect(onEliminar).toHaveBeenCalledWith(expect.objectContaining({ id: 3, nombre: 'Articulo Tres' }), boton)
   })
-})
 
-describe('GrillaDeArticulos — header de precio y su lista', () => {
-  /**
-   * Cláusula bajo prueba: `nombreListaPrecio ? \`Precio (${nombreListaPrecio})\` : 'Precio'` en
-   * `GrillaDeArticulos.tsx`. Mutation-proof-tests: hardcodear el título a `'Precio'` sin importar
-   * `nombreListaPrecio` hace fallar el primer `expect`.
-   */
-  it('muestra el nombre de la lista de precio default en el header y habilita el filtro de precio', async () => {
-    mockearRutas(paginaFixture([filaFixture()], { nombreListaPrecio: 'Mayorista' }))
+  // No hay una llamada de reactivación en el cliente: un artículo inactivo solo ofrece Editar y Duplicar.
+  it('un artículo inactivo no ofrece Dar de baja', async () => {
+    mockearRutas(paginaFixture([filaFixture({ activo: false })]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
-    expect(screen.getByText('Precio (Mayorista)')).toBeInTheDocument()
-    // Cláusula bajo prueba: `precioDeshabilitado` en `GrillaDeArticulos.tsx`. Mutation-proof-tests:
-    // hardcodear `precioDeshabilitado = true` hace fallar estos dos `toBeEnabled()`.
-    expect(screen.getByLabelText('Precio desde')).toBeEnabled()
-    expect(screen.getByLabelText('Precio hasta')).toBeEnabled()
-  })
 
-  it('sin lista de precio default, el header cae a "Precio" y el filtro de precio se deshabilita', async () => {
-    mockearRutas(paginaFixture([filaFixture({ precio: null })], { nombreListaPrecio: null }))
-    renderGrilla()
-    await screen.findByText('Articulo Uno')
-    expect(screen.getByText('Precio')).toBeInTheDocument()
-    expect(screen.queryByText(/Precio \(/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Precio desde')).toBeDisabled()
-    expect(screen.getByLabelText('Precio hasta')).toBeDisabled()
-  })
-
-  it('antes de la primera respuesta, el filtro de precio arranca habilitado', () => {
-    mockearRutas(() => new Promise(() => {}))
-    renderGrilla()
-    // Sigue en el estado de "Cargando…" inicial: no hay filtros en pantalla todavía, así que
-    // solo se verifica que no explota — el resto de las pruebas cubren el estado post-carga.
-    expect(screen.getByText('Cargando…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Dar de baja/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Editar/ })).toBeInTheDocument()
   })
 })
 
 describe('GrillaDeArticulos — filtros de texto (debounce)', () => {
-  it('tipear en "Filtrar por código" debounca 300ms antes de disparar la consulta', async () => {
+  it('tipear en "Filtrar por código o código de barras" debounca 300ms antes de disparar la consulta', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
@@ -353,7 +425,7 @@ describe('GrillaDeArticulos — filtros de texto (debounce)', () => {
 
     vi.useFakeTimers()
     try {
-      fireEvent.change(screen.getByLabelText('Filtrar por código'), { target: { value: 'A00' } })
+      fireEvent.change(screen.getByLabelText('Filtrar por código o código de barras'), { target: { value: 'A00' } })
       await vi.advanceTimersByTimeAsync(200)
       expect(apiGetMock).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(100)
@@ -383,29 +455,6 @@ describe('GrillaDeArticulos — filtros de texto (debounce)', () => {
     await waitFor(() => expect(ultimaQuery()).toContain('nombre=Coca'))
   })
 
-  it('tipear en "Precio desde"/"Precio hasta" debounca antes de disparar la consulta', async () => {
-    mockearRutas(paginaFixture([filaFixture()]))
-    renderGrilla()
-    await screen.findByText('Articulo Uno')
-    apiGetMock.mockClear()
-    // Cláusula bajo prueba adicional: `precioDeshabilitado` — si el campo estuviera deshabilitado,
-    // el `fireEvent.change` de abajo lo pasaría por alto igual (bypasea `disabled`), así que se
-    // afirma habilitado ANTES de tipear.
-    expect(screen.getByLabelText('Precio desde')).toBeEnabled()
-
-    vi.useFakeTimers()
-    try {
-      fireEvent.change(screen.getByLabelText('Precio desde'), { target: { value: '10' } })
-      await vi.advanceTimersByTimeAsync(200)
-      expect(apiGetMock).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(100)
-    } finally {
-      vi.useRealTimers()
-    }
-
-    await waitFor(() => expect(ultimaQuery()).toContain('precioDesde=10'))
-  })
-
   /**
    * Cláusula bajo prueba: el `clearTimeout`/reprogramación de `programarCambioDeTexto` en
    * `GrillaDeArticulos.tsx`. Mutation-proof-tests: sacar el debounce (aplicar el filtro en cada
@@ -420,7 +469,7 @@ describe('GrillaDeArticulos — filtros de texto (debounce)', () => {
 
     vi.useFakeTimers()
     try {
-      const campo = screen.getByLabelText('Filtrar por código')
+      const campo = screen.getByLabelText('Filtrar por código o código de barras')
       fireEvent.change(campo, { target: { value: 'A' } })
       await vi.advanceTimersByTimeAsync(100)
       fireEvent.change(campo, { target: { value: 'A0' } })
@@ -472,6 +521,105 @@ describe('GrillaDeArticulos — filtros inmediatos (selects)', () => {
     })
   })
 
+  it('el filtro de estado arranca en Activos y ofrece Activos, Inactivos y Todos en ese orden', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    const estado = screen.getByLabelText('Filtrar por estado')
+    expect(estado).toHaveValue('true')
+    expect(within(estado).getAllByRole('option').map((o) => o.textContent)).toEqual(['Activos', 'Inactivos', 'Todos'])
+    expect(parametrosDe(ultimaQuery()).get('activo')).toBe('true')
+  })
+
+  it('"Todos" en estado omite activo de la consulta', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Todos')
+
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).has('activo')).toBe(false))
+  })
+
+  it('el select de familia ofrece Todas, Sin familia y cada familia, y manda idFamilia o sinFamilia', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    const select = screen.getByLabelText('Filtrar por familia')
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas', 'Sin familia', 'Gaseosas', 'Lácteos'])
+
+    await userEvent.selectOptions(select, 'Lácteos')
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('idFamilia')).toBe('6'))
+    expect(parametrosDe(ultimaQuery()).has('sinFamilia')).toBe(false)
+
+    await userEvent.selectOptions(select, 'Sin familia')
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('sinFamilia')).toBe('true'))
+    expect(parametrosDe(ultimaQuery()).has('idFamilia')).toBe(false)
+
+    await userEvent.selectOptions(select, 'Todas')
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).has('sinFamilia')).toBe(false))
+    expect(parametrosDe(ultimaQuery()).has('idFamilia')).toBe(false)
+  })
+
+  it('sin familias cargadas el select de familia sigue ofreciendo Todas y Sin familia', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla({ familias: [] })
+    await screen.findByText('Articulo Uno')
+
+    expect(within(screen.getByLabelText('Filtrar por familia')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas', 'Sin familia'])
+  })
+
+  it('el select de stock ofrece Todos, Con stock, Sin stock y Negativo, y manda stock=con|sin|negativo', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    const select = screen.getByLabelText('Filtrar por stock')
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todos', 'Con stock', 'Sin stock', 'Negativo'])
+    expect(parametrosDe(ultimaQuery()).has('stock')).toBe(false)
+
+    for (const [texto, valor] of [['Con stock', 'con'], ['Sin stock', 'sin'], ['Negativo', 'negativo']]) {
+      await userEvent.selectOptions(select, texto)
+      await waitFor(() => expect(parametrosDe(ultimaQuery()).get('stock')).toBe(valor))
+    }
+
+    await userEvent.selectOptions(select, 'Todos')
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).has('stock')).toBe(false))
+  })
+
+  it('el primer item del select de proveedor es "Todos" y conserva "Sin proveedor"', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    expect(within(screen.getByLabelText('Filtrar por proveedor')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Todos',
+      'Sin proveedor',
+      'Alfa SA',
+      'Zeta SA',
+    ])
+  })
+
+  it('los selects de familia y stock resetean la página a 1 y se aplican sin debounce', async () => {
+    mockearRutas(paginaFixture([filaFixture()], { total: 60, tamanio: 25 }))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('pagina')).toBe('2'))
+    apiGetMock.mockClear()
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByLabelText('Filtrar por stock'), { target: { value: 'negativo' } })
+      expect(parametrosDe(ultimaQuery()).get('stock')).toBe('negativo')
+      expect(parametrosDe(ultimaQuery()).get('pagina')).toBe('1')
+      fireEvent.change(screen.getByLabelText('Filtrar por familia'), { target: { value: '5' } })
+      expect(parametrosDe(ultimaQuery()).get('idFamilia')).toBe('5')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('el select de estado aplica Activos/Inactivos de inmediato', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
@@ -511,7 +659,7 @@ describe('GrillaDeArticulos — reseteo de página', () => {
 
     apiGetMock.mockClear()
     mockearRutas(paginaFixture([filaFixture({ nombre: 'Articulo Uno' })]))
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
 
     await waitFor(() => expect(ultimaQuery()).toContain('pagina=1'))
   })
@@ -541,7 +689,7 @@ describe('GrillaDeArticulos — reseteo de página', () => {
 
     vi.useFakeTimers()
     try {
-      fireEvent.change(screen.getByLabelText('Filtrar por código'), { target: { value: 'A00' } })
+      fireEvent.change(screen.getByLabelText('Filtrar por código o código de barras'), { target: { value: 'A00' } })
       await vi.advanceTimersByTimeAsync(300)
     } finally {
       vi.useRealTimers()
@@ -569,7 +717,7 @@ describe('GrillaDeArticulos — Limpiar', () => {
     apiGetMock.mockClear()
     vi.useFakeTimers()
     try {
-      fireEvent.change(screen.getByLabelText('Filtrar por código'), { target: { value: 'A001' } })
+      fireEvent.change(screen.getByLabelText('Filtrar por código o código de barras'), { target: { value: 'A001' } })
       // Debounce todavía en vuelo: Limpiar tiene que cancelarlo, no solo pisarlo con el próximo commit.
       fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
       // Avances finos (no un único salto de 400ms): si `clearTimeout` faltara, el debounce
@@ -585,10 +733,38 @@ describe('GrillaDeArticulos — Limpiar', () => {
       vi.useRealTimers()
     }
 
-    expect(screen.getByLabelText('Filtrar por código')).toHaveValue('')
+    expect(screen.getByLabelText('Filtrar por código o código de barras')).toHaveValue('')
     expect(screen.getByLabelText('Filtrar por proveedor')).toHaveValue('')
     expect(ultimaQuery()).not.toContain('codigo=')
     expect(ultimaQuery()).not.toContain('idProveedor=')
+  })
+})
+
+describe('GrillaDeArticulos — Limpiar (familia, stock, estado)', () => {
+  it('Limpiar resetea familia, stock y proveedor, vuelve Estado a Activos y conserva el tamaño de página', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    await userEvent.selectOptions(screen.getByLabelText('Artículos por página'), '50')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por familia'), 'Gaseosas')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por stock'), 'Negativo')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Inactivos')
+    await waitFor(() => {
+      expect(parametrosDe(ultimaQuery()).get('idFamilia')).toBe('5')
+      expect(parametrosDe(ultimaQuery()).get('stock')).toBe('negativo')
+      expect(parametrosDe(ultimaQuery()).get('activo')).toBe('false')
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('activo')).toBe('true'))
+    const consulta = parametrosDe(ultimaQuery())
+    expect(consulta.has('idFamilia')).toBe(false)
+    expect(consulta.has('stock')).toBe(false)
+    expect(consulta.get('tamanio')).toBe('50')
+    expect(screen.getByLabelText('Filtrar por familia')).toHaveValue('')
+    expect(screen.getByLabelText('Filtrar por stock')).toHaveValue('')
+    expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('true')
   })
 })
 
@@ -680,7 +856,7 @@ describe('GrillaDeArticulos — paginación', () => {
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled()
 
     mockearRutas(() => new Promise(() => {}))
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
 
     expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled()
@@ -705,8 +881,8 @@ describe('GrillaDeArticulos — respuesta desactualizada (generación)', () => {
     renderGrilla()
     await screen.findByText('Carga inicial')
 
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), '')
     await screen.findByText('Filtro nuevo')
 
     await act(async () => {
@@ -741,8 +917,8 @@ describe('GrillaDeArticulos — respuesta desactualizada (generación)', () => {
     renderGrilla()
     await screen.findByText('Carga inicial')
 
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), '')
     await screen.findByText('Filtro nuevo')
 
     await act(async () => {
@@ -779,8 +955,8 @@ describe('GrillaDeArticulos — respuesta desactualizada (generación)', () => {
     await screen.findByText('Articulo Uno')
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled()
 
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), '')
 
     // La petición VIGENTE (la 3ra, `segundaPendiente`) sigue en vuelo cuando la SUPERADA
     // (la 2da, `primera`) recién ahora se resuelve.
@@ -876,7 +1052,7 @@ describe('GrillaDeArticulos — carga sin pantallazo en blanco', () => {
       return Promise.reject(new Error(`ruta no mockeada: ${ruta}`))
     })
 
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
 
     // La fila sigue en el DOM mientras la consulta gatillada por el filtro está en vuelo.
     expect(screen.getByText('Articulo Uno')).toBeInTheDocument()
@@ -1045,7 +1221,7 @@ describe('GrillaDeArticulos — accesibilidad de headers (GW16)', () => {
   /**
    * Cláusula bajo prueba: `scope="col"` en cada `<th>` del `<thead>` (ambas filas: títulos y
    * filtros). Mutation-proof-tests: sacar el atributo de cualquier header lo dejaría sin `scope`,
-   * y este test fallaría porque exige exactamente 16 headers con `scope="col"`.
+   * y este test fallaría porque exige exactamente 18 headers con `scope="col"`.
    */
   it('todas las celdas de header (ambas filas) tienen scope="col"', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
@@ -1053,7 +1229,7 @@ describe('GrillaDeArticulos — accesibilidad de headers (GW16)', () => {
     await screen.findByText('Articulo Uno')
 
     const headers = container.querySelectorAll('thead th')
-    expect(headers.length).toBe(16)
+    expect(headers.length).toBe(18)
     headers.forEach((th) => expect(th).toHaveAttribute('scope', 'col'))
   })
 })
@@ -1070,20 +1246,38 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
   it.each([
     ['Código', 'codigo'],
     ['Nombre', 'nombre'],
-    ['Costo', 'costo'],
-    ['Precio \\(General\\)', 'precio'],
+    ['Familia', 'familia'],
     ['Proveedor', 'proveedor'],
-    ['Disponibilidad', 'disponibilidad'],
+    ['Costo', 'costo'],
+    ['Precio', 'precio'],
+    ['Stock', 'stock'],
     ['Estado', 'estado'],
-  ])('el encabezado "%s" pide orden=%s ascendente', async (titulo, clave) => {
+  ])('el encabezado "%s" recorre orden=%s ascendente, descendente y sin orden', async (titulo, clave) => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    const encabezado = screen.getByRole('columnheader', { name: new RegExp(`^${titulo}`) })
+    const boton = within(encabezado).getByRole('button')
+
+    await userEvent.click(boton)
+    await waitFor(() => expect(parametrosDeLaUltimaQuery().get('orden')).toBe(clave))
+    expect(parametrosDeLaUltimaQuery().get('direccion')).toBe('ascendente')
+
+    await userEvent.click(boton)
+    await waitFor(() => expect(parametrosDeLaUltimaQuery().get('direccion')).toBe('descendente'))
+    expect(parametrosDeLaUltimaQuery().get('orden')).toBe(clave)
+
+    await userEvent.click(boton)
+    await waitFor(() => expect(parametrosDeLaUltimaQuery().has('orden')).toBe(false))
+    expect(parametrosDeLaUltimaQuery().has('direccion')).toBe(false)
+  })
+
+  it('no hay encabezado de Disponibilidad que ordenar', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
 
-    await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${titulo}`) }))
-
-    await waitFor(() => expect(parametrosDeLaUltimaQuery().get('orden')).toBe(clave))
-    expect(parametrosDeLaUltimaQuery().get('direccion')).toBe('ascendente')
+    expect(screen.queryByRole('button', { name: /^Disponibilidad/ })).not.toBeInTheDocument()
   })
 
   it('la columna de acciones no es ordenable', async () => {
@@ -1124,7 +1318,7 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
     mockearRutas(paginaFixture([filaFixture()], { total: 60, tamanio: 25 }))
     renderGrilla()
     await screen.findByText('Articulo Uno')
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'true')
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'false')
     await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
     await waitFor(() => expect(parametrosDeLaUltimaQuery().get('pagina')).toBe('2'))
 
@@ -1132,7 +1326,7 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
 
     await waitFor(() => expect(parametrosDeLaUltimaQuery().get('orden')).toBe('nombre'))
     expect(parametrosDeLaUltimaQuery().get('pagina')).toBe('1')
-    expect(parametrosDeLaUltimaQuery().get('activo')).toBe('true')
+    expect(parametrosDeLaUltimaQuery().get('activo')).toBe('false')
   })
 
   it('un cambio de orden dispara una sola consulta', async () => {
@@ -1161,7 +1355,7 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
     expect(parametrosDeLaUltimaQuery().get('orden')).toBe('codigo')
 
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
-    await waitFor(() => expect(parametrosDeLaUltimaQuery().has('activo')).toBe(false))
+    await waitFor(() => expect(parametrosDeLaUltimaQuery().get('activo')).toBe('true'))
     expect(parametrosDeLaUltimaQuery().get('orden')).toBe('codigo')
   })
 
@@ -1242,7 +1436,10 @@ describe('GrillaDeArticulos — modo selección y oferta vigente', () => {
     expect(screen.getByLabelText('Seleccionar Articulo Dos')).toBeChecked()
     expect(screen.queryByRole('columnheader', { name: 'Acciones' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /editar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Duplicar|Dar de baja/ })).not.toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Costo' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Stock' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Filtrar por familia')).toBeInTheDocument()
     expect(screen.getByLabelText('Filtrar por proveedor')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Limpiar' })).toBeInTheDocument()
   })
@@ -1300,5 +1497,55 @@ describe('GrillaDeArticulos — modo selección y oferta vigente', () => {
       </MemoryRouter>,
     )
     await waitFor(() => expect(ultimaQuery()).not.toContain('conOfertaVigente'))
+  })
+})
+
+describe('GrillaDeArticulos — ruta de exportación', () => {
+  function rutasAvisadas(onRutaDeExportacion: ReturnType<typeof vi.fn>): string[] {
+    return onRutaDeExportacion.mock.calls.map((llamada) => llamada[0] as string)
+  }
+
+  it('avisa al montar la ruta de exportación con los filtros de arranque, sin pagina ni tamanio', async () => {
+    const onRutaDeExportacion = vi.fn()
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla({ onRutaDeExportacion })
+    await screen.findByText('Articulo Uno')
+
+    expect(rutasAvisadas(onRutaDeExportacion).at(-1)).toBe('/articulos/grilla/export?activo=true&formato=xlsx')
+  })
+
+  it('la ruta sigue a los filtros y al orden que muestra la grilla, y cambiar de página no la cambia', async () => {
+    const onRutaDeExportacion = vi.fn()
+    mockearRutas(paginaFixture([filaFixture()], { total: 60, tamanio: 25 }))
+    renderGrilla({ onRutaDeExportacion })
+    await screen.findByText('Articulo Uno')
+
+    await userEvent.selectOptions(screen.getByLabelText('Filtrar por stock'), 'Negativo')
+    await userEvent.click(screen.getByRole('button', { name: /^Stock/ }))
+    await waitFor(() => expect(rutasAvisadas(onRutaDeExportacion).at(-1)).toContain('orden=stock'))
+    const consulta = parametrosDe(rutasAvisadas(onRutaDeExportacion).at(-1) as string)
+    expect(consulta.get('stock')).toBe('negativo')
+    expect(consulta.get('orden')).toBe('stock')
+    expect(consulta.get('direccion')).toBe('ascendente')
+    expect(consulta.get('formato')).toBe('xlsx')
+    expect(consulta.has('pagina')).toBe(false)
+    expect(consulta.has('tamanio')).toBe(false)
+
+    const ultima = rutasAvisadas(onRutaDeExportacion).at(-1)
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('pagina')).toBe('2'))
+    expect(rutasAvisadas(onRutaDeExportacion).at(-1)).toBe(ultima)
+  })
+
+  it('un texto sin aplicar todavía (debounce pendiente) no entra en la ruta: exporta lo que la grilla muestra', async () => {
+    const onRutaDeExportacion = vi.fn()
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla({ onRutaDeExportacion })
+    await screen.findByText('Articulo Uno')
+
+    fireEvent.change(screen.getByLabelText('Filtrar por nombre'), { target: { value: 'Coca' } })
+
+    expect(rutasAvisadas(onRutaDeExportacion).at(-1)).not.toContain('nombre=')
+    await waitFor(() => expect(rutasAvisadas(onRutaDeExportacion).at(-1)).toContain('nombre=Coca'))
   })
 })

@@ -3,7 +3,8 @@ import { createPortal, flushSync } from 'react-dom'
 import { api, ErrorApi } from '../api/cliente'
 import { clienteDeClientes } from '../api/clientes'
 import { clienteDeEtiquetas, MAXIMO_DE_ARTICULOS_POR_HOJA } from '../api/etiquetas'
-import type { DatosDeEtiquetas, ListaPrecioAsignable, PaginaDe, ProveedorListado } from '../api/tipos'
+import { clienteDeFamilias } from '../api/familias'
+import type { DatosDeEtiquetas, FamiliaListado, ListaPrecioAsignable, PaginaDe, ProveedorListado } from '../api/tipos'
 import { Modal } from '../componentes/Modal'
 import { TituloDeSeccion } from '../componentes/TituloDeSeccion'
 import { ETIQUETAS_POR_HOJA, esEtiquetasPorHoja, type EtiquetasPorHoja } from '../etiquetas/disposicionDeHojas'
@@ -39,6 +40,7 @@ function PantallaEtiquetasGondola() {
   const [porHoja, setPorHoja] = useState<EtiquetasPorHoja>(8)
   const [conOfertas, setConOfertas] = useState(false)
   const [proveedores, setProveedores] = useState<ProveedorListado[]>([])
+  const [familias, setFamilias] = useState<FamiliaListado[]>([])
 
   const [seleccion, setSeleccion] = useState<Seleccion>(SELECCION_VACIA)
   const [avisoDeTope, setAvisoDeTope] = useState(false)
@@ -77,6 +79,20 @@ function PantallaEtiquetasGondola() {
       .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
       .then((pagina) => {
         if (vigente) setProveedores(ordenarProveedoresPorEtiqueta(pagina.items))
+      })
+      .catch(() => undefined)
+    return () => {
+      vigente = false
+    }
+  }, [])
+
+  // Igual que los proveedores: sin familias el filtro solo ofrece "Todas" y "Sin familia".
+  useEffect(() => {
+    let vigente = true
+    clienteDeFamilias
+      .listar()
+      .then((lista) => {
+        if (vigente) setFamilias(lista)
       })
       .catch(() => undefined)
     return () => {
@@ -250,7 +266,7 @@ function PantallaEtiquetasGondola() {
         )}
 
         {(!conOfertas || ofertaVigente !== null) && (
-          <GrillaDeArticulos proveedores={proveedores} seleccion={seleccionDeGrilla} ofertaVigente={ofertaVigente} />
+          <GrillaDeArticulos proveedores={proveedores} familias={familias} seleccion={seleccionDeGrilla} ofertaVigente={ofertaVigente} />
         )}
 
         {errorVista && <div className="alert alert-danger py-2">{errorVista}</div>}

@@ -17,6 +17,7 @@ vi.mock('./cliente', () => ({
 import {
   clienteDeArticulos,
   COLUMNAS_ORDENABLES_DE_ARTICULOS,
+  construirQueryDeExportacionDeArticulos,
   construirQueryDeGrillaDeArticulos,
   esColumnaOrdenableDeArticulos,
   filtrosDeGrillaDeArticulosVacios,
@@ -28,15 +29,34 @@ function filtros(sobrescribir: Partial<FiltrosDeGrillaDeArticulos> = {}): Filtro
 }
 
 describe('construirQueryDeGrillaDeArticulos', () => {
-  it('con los filtros vacíos, solo manda pagina y tamanio', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros())).toBe('?pagina=1&tamanio=25')
+  it('con todos los filtros en "todos", solo manda pagina y tamanio', () => {
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }))).toBe('?pagina=1&tamanio=25')
+  })
+
+  it('la grilla arranca filtrando activos', () => {
+    expect(construirQueryDeGrillaDeArticulos(filtros())).toBe('?activo=true&pagina=1&tamanio=25')
+  })
+
+  it('manda idFamilia cuando está seteado y sinFamilia es false', () => {
+    expect(construirQueryDeGrillaDeArticulos(filtros({ idFamilia: 12 }))).toContain('idFamilia=12')
+  })
+
+  it('manda sinFamilia=true y omite idFamilia; con ambos seteados gana sinFamilia (XOR)', () => {
+    const cadena = construirQueryDeGrillaDeArticulos(filtros({ idFamilia: 12, sinFamilia: true }))
+    expect(cadena).toContain('sinFamilia=true')
+    expect(cadena).not.toContain('idFamilia=')
+  })
+
+  it.each(['con', 'sin', 'negativo'] as const)('manda stock=%s tal cual, y nada con null', (stock) => {
+    expect(new URLSearchParams(construirQueryDeGrillaDeArticulos(filtros({ stock }))).get('stock')).toBe(stock)
+    expect(construirQueryDeGrillaDeArticulos(filtros({ stock: null }))).not.toContain('stock=')
   })
 
   it('manda conOfertaVigente con el punto de venta y la lista, antes de la paginación; con null no manda nada', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros({ ofertaVigente: { idPuntoVenta: 7, idListaPrecio: 3 } }))).toBe(
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null, ofertaVigente: { idPuntoVenta: 7, idListaPrecio: 3 } }))).toBe(
       '?conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=25',
     )
-    expect(construirQueryDeGrillaDeArticulos(filtros({ ofertaVigente: null }))).toBe('?pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null, ofertaVigente: null }))).toBe('?pagina=1&tamanio=25')
   })
 
   it('manda codigo recortado, nunca en blanco', () => {
@@ -54,6 +74,7 @@ describe('construirQueryDeGrillaDeArticulos', () => {
     expect(cadena).toContain('precioDesde=10')
     expect(cadena).toContain('precioHasta=99.5')
     expect(construirQueryDeGrillaDeArticulos(filtros())).not.toContain('precio')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ precioDesde: null, precioHasta: null }))).not.toContain('precio')
   })
 
   it('precioDesde/precioHasta en 0 SÍ viajan (0 es un filtro válido, no "vacío")', () => {
@@ -101,7 +122,7 @@ describe('construirQueryDeGrillaDeArticulos', () => {
 
 describe('construirQueryDeGrillaDeArticulos — orden', () => {
   it('sin orden no manda orden ni direccion', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros(), null)).toBe('?pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }), null)).toBe('?pagina=1&tamanio=25')
   })
 
   it('con orden manda columna y direccion tal cual las espera el servidor, junto a los filtros y la página', () => {
@@ -118,13 +139,17 @@ describe('construirQueryDeGrillaDeArticulos — orden', () => {
     expect([...COLUMNAS_ORDENABLES_DE_ARTICULOS]).toEqual([
       'codigo',
       'nombre',
+      'familia',
       'costo',
       'precio',
       'proveedor',
+      'stock',
       'disponibilidad',
       'estado',
     ])
     expect(esColumnaOrdenableDeArticulos('estado')).toBe(true)
+    expect(esColumnaOrdenableDeArticulos('familia')).toBe(true)
+    expect(esColumnaOrdenableDeArticulos('stock')).toBe(true)
     expect(esColumnaOrdenableDeArticulos('acciones')).toBe(false)
   })
 
@@ -134,20 +159,42 @@ describe('construirQueryDeGrillaDeArticulos — orden', () => {
 
     clienteDeArticulos.grilla(filtros(), { columna: 'nombre', direccion: 'ascendente' })
 
-    expect(apiGetMock).toHaveBeenCalledWith('/articulos/grilla?orden=nombre&direccion=ascendente&pagina=1&tamanio=25')
+    expect(apiGetMock).toHaveBeenCalledWith('/articulos/grilla?activo=true&orden=nombre&direccion=ascendente&pagina=1&tamanio=25')
+  })
+})
+
+describe('construirQueryDeExportacionDeArticulos', () => {
+  it('manda los mismos filtros y orden que la grilla, formato=xlsx y nunca pagina ni tamanio', () => {
+    const f = filtros({ codigo: 'A1', idFamilia: 4, idProveedor: 2, stock: 'negativo', activo: false, pagina: 3, tamanio: 50 })
+    const orden = { columna: 'stock', direccion: 'descendente' } as const
+    const exportacion = new URLSearchParams(construirQueryDeExportacionDeArticulos(f, orden))
+    const grilla = new URLSearchParams(construirQueryDeGrillaDeArticulos(f, orden))
+
+    grilla.delete('pagina')
+    grilla.delete('tamanio')
+    grilla.set('formato', 'xlsx')
+    expect(Object.fromEntries(exportacion)).toEqual(Object.fromEntries(grilla))
+    expect(exportacion.has('pagina')).toBe(false)
+    expect(exportacion.has('tamanio')).toBe(false)
+    expect(exportacion.get('formato')).toBe('xlsx')
+  })
+
+  it('sin filtros ni orden manda solo activo=true y el formato', () => {
+    expect(construirQueryDeExportacionDeArticulos(filtros())).toBe('?activo=true&formato=xlsx')
   })
 })
 
 describe('filtrosDeGrillaDeArticulosVacios', () => {
-  it('arranca en la página 1, tamaño 25, sin ningún filtro aplicado', () => {
+  it('arranca en la página 1, tamaño 25, solo con el filtro de activos', () => {
     expect(filtrosDeGrillaDeArticulosVacios()).toEqual({
       codigo: '',
       nombre: '',
-      precioDesde: null,
-      precioHasta: null,
       idProveedor: null,
       sinProveedor: false,
-      activo: null,
+      idFamilia: null,
+      sinFamilia: false,
+      stock: null,
+      activo: true,
       pagina: 1,
       tamanio: 25,
     })
