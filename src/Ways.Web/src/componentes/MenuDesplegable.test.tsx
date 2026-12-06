@@ -23,7 +23,15 @@ const administracion: GrupoDeMenu = {
 
 /** Anfitrión con el estado de apertura levantado, como lo va a tener `Layout` (`grupoAbierto`);
  * el botón "Afuera" es el destino de foco y de pointerdown externo. */
-function Anfitrion({ activo = false, alCerrar = () => {} }: { activo?: boolean; alCerrar?: () => void }) {
+function Anfitrion({
+  activo = false,
+  alCerrar = () => {},
+  alElegir,
+}: {
+  activo?: boolean
+  alCerrar?: () => void
+  alElegir?: () => void
+}) {
   const [abierto, setAbierto] = useState(false)
 
   return (
@@ -33,6 +41,7 @@ function Anfitrion({ activo = false, alCerrar = () => {} }: { activo?: boolean; 
           grupo={administracion}
           abierto={abierto}
           activo={activo}
+          alElegir={alElegir}
           alAlternar={() => setAbierto((previo) => !previo)}
           alCerrar={() => {
             setAbierto(false)
@@ -45,10 +54,15 @@ function Anfitrion({ activo = false, alCerrar = () => {} }: { activo?: boolean; 
   )
 }
 
-function renderMenu({ ruta = '/', activo = false, alCerrar }: { ruta?: string; activo?: boolean; alCerrar?: () => void } = {}) {
+function renderMenu({
+  ruta = '/',
+  activo = false,
+  alCerrar,
+  alElegir,
+}: { ruta?: string; activo?: boolean; alCerrar?: () => void; alElegir?: () => void } = {}) {
   return render(
     <MemoryRouter initialEntries={[ruta]}>
-      <Anfitrion activo={activo} alCerrar={alCerrar} />
+      <Anfitrion activo={activo} alCerrar={alCerrar} alElegir={alElegir} />
     </MemoryRouter>,
   )
 }
@@ -82,7 +96,7 @@ describe('MenuDesplegable', () => {
     expect(screen.queryByRole('link', { name: 'Artículos' })).not.toBeInTheDocument()
   })
 
-  it('abierto, muestra los encabezados de sección y un separador entre secciones', async () => {
+  it('abierto, muestra los encabezados de sección como columnas, sin separadores', async () => {
     const usuario = userEvent.setup()
     renderMenu()
 
@@ -90,7 +104,30 @@ describe('MenuDesplegable', () => {
 
     expect(screen.getByRole('heading', { name: 'Catálogo', level: 6 })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Terceros', level: 6 })).toBeInTheDocument()
-    expect(screen.getAllByRole('separator')).toHaveLength(1)
+    expect(screen.queryAllByRole('separator')).toHaveLength(0)
+    expect(document.getElementById(boton().getAttribute('aria-controls') ?? '')).toHaveStyle({ '--ways-menu-columnas': '2' })
+  })
+
+  it('una única sección corta queda en una columna y una larga en dos', async () => {
+    const enlaces = (cantidad: number) =>
+      Array.from({ length: cantidad }, (_, i) => ({ tipo: 'enlace' as const, etiqueta: `Ítem ${i}`, a: `/i/${i}` }))
+    const lista = () => document.getElementById(boton().getAttribute('aria-controls') ?? '')
+
+    for (const [cantidad, columnas] of [[3, '1'], [9, '2']] as const) {
+      const { unmount } = render(
+        <MemoryRouter>
+          <MenuDesplegable
+            grupo={{ tipo: 'grupo', etiqueta: 'Administración', secciones: [{ enlaces: enlaces(cantidad) }] }}
+            abierto
+            activo={false}
+            alAlternar={() => {}}
+            alCerrar={() => {}}
+          />
+        </MemoryRouter>,
+      )
+      expect(lista()).toHaveStyle({ '--ways-menu-columnas': columnas })
+      unmount()
+    }
   })
 
   it('Escape cierra y devuelve el foco al botón, aunque el foco estuviera en un ítem', async () => {
@@ -118,6 +155,17 @@ describe('MenuDesplegable', () => {
 
     expect(alCerrar).toHaveBeenCalledTimes(1)
     expect(boton()).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('elegir un ítem avisa alElegir, también si la ruta ya era la activa', async () => {
+    const usuario = userEvent.setup()
+    const alElegir = vi.fn()
+    renderMenu({ ruta: '/articulos', alElegir })
+
+    await usuario.click(boton())
+    await usuario.click(enlace('Artículos'))
+
+    expect(alElegir).toHaveBeenCalledTimes(1)
   })
 
   /**

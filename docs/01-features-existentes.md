@@ -516,6 +516,10 @@ un clon mal copiado que consulta `articulos` igual que `filtrarArticulo.php`.
 
 ---
 
+## H2. Funciones en pausa (fuera del menú)
+
+Presupuestos, Remitos de venta y Consulta de precios están **en pausa / fuera del menú**: no se usan por ahora. Se conserva el código (rutas, pantallas, endpoints y tests) para no tener que reconstruirlo; solo dejaron de enlazarse en la barra. Cuando se retomen, vuelven a `MODELO` en `src/Ways.Web/src/componentes/menu.ts`.
+
 ## I. Resumen de reglas de negocio a preservar
 
 1. Un artículo tiene **N códigos de barra** + un código interno corto.

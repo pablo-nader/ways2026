@@ -2,15 +2,18 @@ import { useCallback, useState } from 'react'
 import { aplicarTema, guardarTema, leerTemaGuardado } from './tema'
 import type { Tema } from './tema'
 
-export function useTema(): [Tema, () => void] {
+export function useTema(): [Tema, () => void, (tema: Tema) => void] {
   const [tema, setTema] = useState<Tema>(leerTemaGuardado)
 
-  const alternarTema = useCallback(() => {
-    const siguiente: Tema = tema === 'oscuro' ? 'claro' : 'oscuro'
-    aplicarTema(siguiente)
-    guardarTema(siguiente)
-    setTema(siguiente)
-  }, [tema])
+  const elegirTema = useCallback((elegido: Tema) => {
+    aplicarTema(elegido)
+    guardarTema(elegido)
+    setTema(elegido)
+  }, [])
 
-  return [tema, alternarTema]
+  const alternarTema = useCallback(() => {
+    elegirTema(tema === 'oscuro' ? 'claro' : 'oscuro')
+  }, [tema, elegirTema])
+
+  return [tema, alternarTema, elegirTema]
 }

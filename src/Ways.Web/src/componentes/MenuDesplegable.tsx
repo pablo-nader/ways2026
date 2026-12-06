@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useId, useRef } from 'react'
-import type { FocusEvent, KeyboardEvent } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import type { CSSProperties, FocusEvent, KeyboardEvent } from 'react'
 import { Link, useLocation } from 'react-router'
 import { esRutaActiva } from './menu'
 import type { GrupoDeMenu } from './menu'
@@ -10,6 +10,17 @@ type Props = {
   activo: boolean
   alAlternar: () => void
   alCerrar: () => void
+  /** Se llama al elegir un ítem, también cuando la ruta ya era la activa. */
+  alElegir?: () => void
+}
+
+const MAXIMO_DE_COLUMNAS = 4
+const ENLACES_PARA_DOS_COLUMNAS = 8
+
+/** Una columna por sección; una única sección larga se parte en dos. */
+function columnasDe(grupo: GrupoDeMenu): number {
+  if (grupo.secciones.length > 1) return Math.min(grupo.secciones.length, MAXIMO_DE_COLUMNAS)
+  return (grupo.secciones[0]?.enlaces.length ?? 0) > ENLACES_PARA_DOS_COLUMNAS ? 2 : 1
 }
 
 function enlacesDe(item: HTMLLIElement | null): HTMLAnchorElement[] {
@@ -36,7 +47,7 @@ function destinoDe(tecla: string, actual: number, cantidad: number): number | nu
  * comunes, sin `role="menu"`. La `<ul>` se renderiza siempre y se oculta con `hidden`, que es lo
  * que hace coincidir producción (Bootstrap) y jsdom sin depender de ninguna hoja de estilos.
  */
-export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar }: Props) {
+export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar, alElegir }: Props) {
   const idMenu = useId()
   const { pathname } = useLocation()
   const itemRef = useRef<HTMLLIElement>(null)
@@ -106,37 +117,34 @@ export function MenuDesplegable({ grupo, abierto, activo, alAlternar, alCerrar }
       </button>
       <ul
         id={idMenu}
-        className={abierto ? 'dropdown-menu show' : 'dropdown-menu'}
+        className={abierto ? 'dropdown-menu ways-menu show' : 'dropdown-menu ways-menu'}
+        style={{ '--ways-menu-columnas': columnasDe(grupo) } as CSSProperties}
         hidden={!abierto}
       >
         {grupo.secciones.map((seccion, indice) => (
-          <Fragment key={indice}>
-            {indice > 0 && (
-              <li>
-                <hr className="dropdown-divider" />
-              </li>
-            )}
-            {seccion.titulo && (
-              <li>
-                <h6 className="dropdown-header">{seccion.titulo}</h6>
-              </li>
-            )}
-            {seccion.enlaces.map((enlace) => {
-              const enlaceActivo = esRutaActiva(pathname, enlace)
-              return (
-                <li key={enlace.a}>
-                  <Link
-                    className={`dropdown-item${enlaceActivo ? ' active' : ''}`}
-                    aria-current={enlaceActivo ? 'page' : undefined}
-                    to={enlace.a}
-                    onClick={alCerrar}
-                  >
-                    {enlace.etiqueta}
-                  </Link>
-                </li>
-              )
-            })}
-          </Fragment>
+          <li key={indice} className="ways-menu-seccion">
+            {seccion.titulo && <h6 className="dropdown-header">{seccion.titulo}</h6>}
+            <ul className="list-unstyled m-0">
+              {seccion.enlaces.map((enlace) => {
+                const enlaceActivo = esRutaActiva(pathname, enlace)
+                return (
+                  <li key={enlace.a}>
+                    <Link
+                      className={`dropdown-item${enlaceActivo ? ' active' : ''}`}
+                      aria-current={enlaceActivo ? 'page' : undefined}
+                      to={enlace.a}
+                      onClick={() => {
+                        alCerrar()
+                        alElegir?.()
+                      }}
+                    >
+                      {enlace.etiqueta}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </li>
         ))}
       </ul>
     </li>
