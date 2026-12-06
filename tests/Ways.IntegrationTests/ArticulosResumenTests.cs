@@ -151,6 +151,39 @@ public class ArticulosResumenTests(WaysApiFixture fixture) : IClassFixture<WaysA
     }
 
     [Fact]
+    public async Task LaUltimaCompraSeAcotaALaEmpresaIndicadaYSinFiltroEsLaMasReciente()
+    {
+        var e = await SembrarAsync(nameof(LaUltimaCompraSeAcotaALaEmpresaIndicadaYSinFiltroEsLaMasReciente));
+        var idEmpresaB = await _apoyo.SembrarEmpresaAsync(e.Tenant, "Empresa B");
+        var puntoB = await _apoyo.SembrarPuntoVentaAsync(e.Tenant, "Local B", idEmpresaB);
+        await _apoyo.SembrarCompraAsync(e.Tenant, e.IdProveedorNorte, e.IdEmpleado, EstadoCompra.Confirmada, new(2026, 10, 5, 15, 0, 0, TimeSpan.Zero),
+            new(2026, 10, 4), "0001-0000500", [new(e.IdArticulo, 10m, 40m)]);
+        await _apoyo.SembrarCompraAsync(e.Tenant, e.IdProveedorSur, e.IdEmpleado, EstadoCompra.Confirmada, new(2026, 10, 9, 15, 0, 0, TimeSpan.Zero),
+            new(2026, 10, 8), "0001-0000600", [new(e.IdArticulo, 10m, 60m)], puntoB);
+        using var cliente = await ClienteAsync(e.Tenant, RolConocido.Admin);
+
+        async Task<JsonElement> UltimaAsync(string consulta)
+        {
+            using var json = JsonDocument.Parse(await cliente.GetStringAsync($"/api/articulos/{e.IdArticulo}/resumen{consulta}"));
+            return json.RootElement.GetProperty("ultimaCompra").Clone();
+        }
+
+        var deA = await UltimaAsync($"?idEmpresa={e.Tenant.IdEmpresa}");
+        Assert.Equal("2026-10-04", deA.GetProperty("fecha").GetString());
+        Assert.Equal("Distribuidora Norte", deA.GetProperty("proveedor").GetString());
+        Assert.Equal(40m, deA.GetProperty("costo").GetDecimal());
+
+        var deB = await UltimaAsync($"?idEmpresa={idEmpresaB}");
+        Assert.Equal("2026-10-08", deB.GetProperty("fecha").GetString());
+        Assert.Equal("Mayorista Sur", deB.GetProperty("proveedor").GetString());
+        Assert.Equal(60m, deB.GetProperty("costo").GetDecimal());
+
+        var global = await UltimaAsync("");
+        Assert.Equal("2026-10-08", global.GetProperty("fecha").GetString());
+        Assert.Equal("Mayorista Sur", global.GetProperty("proveedor").GetString());
+    }
+
+    [Fact]
     public async Task UnArticuloDeOtroTenantOInexistenteDa404SinFiltrarNada()
     {
         var a = await SembrarAsync(nameof(UnArticuloDeOtroTenantOInexistenteDa404SinFiltrarNada) + "-a");
