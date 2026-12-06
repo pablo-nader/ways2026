@@ -44,7 +44,7 @@ const ana: UsuarioAutenticado = {
 }
 
 function Sonda() {
-  const { usuario, cargando, iniciarSesion, cerrarSesion } = useAuth()
+  const { usuario, cargando, iniciarSesion, cerrarSesion, actualizarDatosDePerfil } = useAuth()
 
   if (cargando) return <p>cargando</p>
 
@@ -56,6 +56,9 @@ function Sonda() {
       </button>
       <button type="button" onClick={() => void cerrarSesion().catch(() => undefined)}>
         Salir
+      </button>
+      <button type="button" onClick={() => actualizarDatosDePerfil?.({ usuario: 'ana2', mail: 'ana2@ways.test' })}>
+        Guardar perfil
       </button>
     </div>
   )
@@ -77,6 +80,28 @@ beforeEach(() => {
   localStorage.clear()
   apiGetMock.mockReset()
   apiPostMock.mockReset()
+})
+
+describe('AuthProvider — datos de perfil', () => {
+  it('actualizarDatosDePerfil cambia usuario y mail y conserva el resto de la sesión', async () => {
+    apiGetMock.mockResolvedValue(ana)
+    montar()
+    await screen.findByText('Usuario: ana')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }))
+
+    expect(await screen.findByText('Usuario: ana2')).toBeInTheDocument()
+  })
+
+  it('sin sesión no inventa un usuario', async () => {
+    apiGetMock.mockRejectedValue(new ErrorApi(401, 'no_autenticado', 'Tu sesión expiró.'))
+    montar()
+    await screen.findByText('Usuario: nadie')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar perfil' }))
+
+    expect(screen.getByText('Usuario: nadie')).toBeInTheDocument()
+  })
 })
 
 describe('AuthProvider — ciclo de vida del punto de venta de sesión', () => {

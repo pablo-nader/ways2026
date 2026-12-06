@@ -12,7 +12,6 @@ import {
   leerPuntoVentaDeSesion,
   olvidarPuntoVentaDeSesion,
 } from './almacenDePuntoVenta'
-import { ElegirPuntoDeVenta } from './ElegirPuntoDeVenta'
 import { PuntoVentaContext } from './PuntoVentaContext'
 import type { EstadoDePuntoVenta } from './PuntoVentaContext'
 
@@ -34,11 +33,12 @@ const SIN_PUNTOS_VENTA: EstadoDePuntoVenta = {
 
 /**
  * Selección a partir de una lista recién recibida: con un solo punto de venta se elige solo;
- * con varios, el preferido (el guardado o el que estaba activo) solo si sigue en la lista.
+ * con varios, el preferido (el guardado o el que estaba activo) si sigue en la lista y, si no, el
+ * primero tal como vino de la API; sin ninguno, la selección queda vacía.
  */
 function listoCon(puntosVenta: PuntoVentaListado[], idPreferido: number | null): Estado {
   const puntoVenta =
-    puntosVenta.length === 1 ? puntosVenta[0] : (puntosVenta.find((p) => p.id === idPreferido) ?? null)
+    puntosVenta.find((p) => p.id === idPreferido) ?? puntosVenta[0] ?? null
 
   return { fase: 'listo', puntosVenta, puntoVenta }
 }
@@ -51,7 +51,7 @@ type Props = { children: ReactNode }
 
 /**
  * Resuelve el punto de venta de la sesión antes de dejar entrar a la aplicación: con uno solo lo
- * elige, con varios ofrece la pantalla de elección hasta que haya uno (o recupera el guardado), y
+ * elige, con varios recupera el guardado o toma el primero, y
  * sin ninguno deja pasar con la selección vacía. Se monta dentro de `RutaProtegida`.
  */
 export function PuertaDePuntoVenta({ children }: Props) {
@@ -198,10 +198,6 @@ function ProveedorDePuntoVenta({ usuario, children }: Props & { usuario: Usuario
 
   if (estado.fase === 'error') {
     return <PantallaDeError mensaje={estado.mensaje} ocupado={ocupado} alReintentar={reintentar} alSalir={salir} />
-  }
-
-  if (!estado.puntoVenta && estado.puntosVenta.length > 1) {
-    return <ElegirPuntoDeVenta puntosVenta={estado.puntosVenta} alElegir={elegir} />
   }
 
   return <PuntoVentaContext.Provider value={valor}>{children}</PuntoVentaContext.Provider>

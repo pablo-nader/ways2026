@@ -48,7 +48,6 @@ public static class RutasDeLaSpa
         "pos",
         "presupuestos",
         "proveedores",
-        "punto-de-venta",
         "remitos",
         "reportes",
         "stock",
