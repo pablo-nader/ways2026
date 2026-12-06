@@ -81,12 +81,12 @@ public class PagosAplicacionesRedisenoTests(WaysApiFixture fixture) : IClassFixt
 
         var proveedor = new Proveedor
         {
-            IdTenant = resultado.IdTenant, RazonSocial = nombre, IdCondicionFiscal = condicionFiscal.Id,
+            IdTenant = resultado.IdTenant, RazonSocial = nombre, Cuit = CuitsDePrueba.Siguiente(), IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
         var proveedor2 = new Proveedor
         {
-            IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-otro", IdCondicionFiscal = condicionFiscal.Id,
+            IdTenant = resultado.IdTenant, RazonSocial = $"{nombre}-otro", Cuit = CuitsDePrueba.Siguiente(), IdCondicionFiscal = condicionFiscal.Id,
             CreatedAt = ahora, UpdatedAt = ahora
         };
         db.Proveedores.AddRange(proveedor, proveedor2);
