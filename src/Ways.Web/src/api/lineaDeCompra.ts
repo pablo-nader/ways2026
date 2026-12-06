@@ -46,6 +46,14 @@ export type LineaGuardada = {
   vista: VistaDeLinea
 }
 
+/** Lo que hace falta del artículo para volver a precargar el importe de una fila cuando cambia el modo de precios del
+ * comprobante (con o sin IVA incluido): sus datos de costo y la alícuota con la que se guardó su costo de lista. */
+export type PrecargaDeCosto = {
+  articulo: Pick<ArticuloListado, 'costoLista' | 'descuentoProveedor' | 'costoNominal'> &
+    Partial<Pick<ArticuloListado, 'costoListaPor' | 'costoListaIncluyeIva' | 'unidadesPorBulto' | 'impuestoInterno'>>
+  porcentajeDelArticulo: number | null
+}
+
 export type LineaDeCompraFormulario = {
   /** Clave solo de React — el `PUT` es un replace-set completo (design decisión 2), ningún id de
    * línea persistido viaja en el request ni sobrevive entre saves. */
@@ -69,6 +77,9 @@ export type LineaDeCompraFormulario = {
   cantidad: string
   /** Precio por UM: por unidad o por bulto. `null` = vacío. */
   importe: number | null
+  /** El importe es el costo que precargó el artículo y nadie lo tocó: al cambiar el modo de precios se vuelve a precargar
+   * desde acá. `null` = tipeado a mano (o de un comprobante ya guardado): se convierte conservando el costo neto. */
+  precargaDeCosto: PrecargaDeCosto | null
   /** Porcentaje del bruto de la línea (0–100); `null` = sin descuento. */
   descuentoPorcentaje: number | null
   idAlicuotaIva: number | ''
@@ -109,6 +120,7 @@ export function lineaDeCompraVacia(clave: number): LineaDeCompraFormulario {
     unidadDeMedida: 'Unidad',
     cantidad: '',
     importe: null,
+    precargaDeCosto: null,
     descuentoPorcentaje: null,
     idAlicuotaIva: '',
     controlaLote: false,
@@ -152,6 +164,18 @@ function numero(valor: string): number {
   return parsearNumeroDecimal(valor, { permitirNegativo: true }) ?? 0
 }
 
+/** Una línea con cantidad negativa descuenta stock: no admite descuento ni impuestos internos. */
+export function esLineaDeCantidadNegativa(l: Pick<LineaDeCompraFormulario, 'cantidad'>): boolean {
+  return numero(l.cantidad) < 0
+}
+
+/** Cambios al tipear la cantidad: pasar a negativa deja sin descuento ni impuestos internos propios, que el servidor rechaza. */
+export function cambiosAlCambiarCantidad(texto: string): Partial<LineaDeCompraFormulario> {
+  return esLineaDeCantidadNegativa({ cantidad: texto })
+    ? { cantidad: texto, descuentoPorcentaje: null, impuestoInterno: null }
+    : { cantidad: texto }
+}
+
 /** Decimales que admite la columna `bultos` (`numeric(10,2)`): con más, la base redondea en silencio
  * y la cantidad registrada deja de coincidir con bultos × unidades por bulto. */
 const DECIMALES_DE_BULTOS = 2
@@ -168,8 +192,8 @@ function tieneBulto(l: LineaDeCompraFormulario): boolean {
  * los que guarda la base. */
 export function mensajeDeCantidadDeBultos(l: LineaDeCompraFormulario): string | null {
   if (tipoDeLinea(l) !== 'articulo' || l.unidadDeMedida !== 'Bulto' || !tieneBulto(l)) return null
-  const bultos = parsearNumeroDecimal(l.cantidad)
-  if (bultos === null || !(bultos > 0)) return null
+  const bultos = parsearNumeroDecimal(l.cantidad, { permitirNegativo: true })
+  if (bultos === null || bultos === 0) return null
 
   const escalada = bultos * 10 ** DECIMALES_DE_BULTOS
   return Math.abs(escalada - Math.round(escalada)) >= 1e-6 ? MENSAJE_DE_BULTOS_CON_DECIMALES_DE_MAS : null
@@ -187,11 +211,11 @@ export function camposInvalidosDeLinea(l: LineaDeCompraFormulario): CampoDeLinea
 
   if (esConcepto && l.descripcion.trim() === '') invalidos.push('detalle')
 
-  const cantidad = parsearNumeroDecimal(l.cantidad) ?? Number.NaN
+  const cantidad = parsearNumeroDecimal(l.cantidad, { permitirNegativo: true }) ?? Number.NaN
   const granularidad = esBulto
     ? mensajeDeCantidadDeBultos(l) === null
     : respetaGranularidad(esConcepto ? undefined : l.unidadVenta, cantidad)
-  if (!(cantidad > 0) || !granularidad || (esBulto && !tieneBulto(l))) invalidos.push('cantidad')
+  if (!Number.isFinite(cantidad) || cantidad === 0 || !granularidad || (esBulto && !tieneBulto(l))) invalidos.push('cantidad')
 
   if (l.importe === null) invalidos.push('importe')
   if (l.descuentoPorcentaje !== null && (l.descuentoPorcentaje < 0 || l.descuentoPorcentaje > 100)) invalidos.push('descuento')
@@ -287,7 +311,7 @@ export function valoresParaApi(l: LineaDeCompraFormulario): ValoresDeApi {
     bultos,
     unidadesPorBulto,
     costoUnitario,
-    descuento: descuentoDesdePorcentaje(bruto, l.descuentoPorcentaje),
+    descuento: cantidad < 0 ? 0 : descuentoDesdePorcentaje(bruto, l.descuentoPorcentaje),
   }
 }
 
@@ -322,7 +346,7 @@ export function impuestoInternoSugerido(l: LineaDeCompraFormulario): number {
 
 /** El importe de impuestos internos que rige para la línea: 0 si no lo admite, el tipeado si lo hay y, si no, el sugerido. */
 export function impuestoInternoDeLinea(l: LineaDeCompraFormulario, modo: ModoDePreciosDeCompra): number {
-  if (!admiteImpuestoInterno(l, modo)) return 0
+  if (!admiteImpuestoInterno(l, modo) || esLineaDeCantidadNegativa(l)) return 0
   return l.impuestoInterno ?? impuestoInternoSugerido(l)
 }
 
@@ -576,9 +600,21 @@ function costoSinImpuestoInterno(costoConIva: number, impuestoPorUnidad: number)
   return Math.max(0, redondearImporte(costoConIva - impuestoPorUnidad, 8))
 }
 
+function datosDeCostoDelArticulo(articulo: ArticuloListado): PrecargaDeCosto['articulo'] {
+  return {
+    costoLista: articulo.costoLista,
+    descuentoProveedor: articulo.descuentoProveedor,
+    costoNominal: articulo.costoNominal,
+    costoListaPor: articulo.costoListaPor,
+    costoListaIncluyeIva: articulo.costoListaIncluyeIva,
+    unidadesPorBulto: articulo.unidadesPorBulto,
+    impuestoInterno: articulo.impuestoInterno,
+  }
+}
+
 /**
- * Cambios que deja elegir (o crear) un artículo en una fila: Detalle con su nombre, UM `Unidad`,
- * importe y descuento del artículo, su alícuota y los datos que habilitan bultos y lote. La
+ * Cambios que deja elegir (o crear) un artículo en una fila: Detalle con su nombre, UM `Bulto` si el artículo
+ * tiene bulto (con el costo del bulto) y `Unidad` si no, importe y descuento del artículo, su alícuota y los datos que habilitan bultos y lote. La
  * cantidad no se toca. Cambiar de artículo invalida el lote ya cargado (era del anterior) y la
  * línea guardada, y el `actualizaCosto` vuelve a ser `true` (elegir el mismo artículo que la fila ya
  * tiene lo conserva). Elegir buscando deja el código sin consultar (queda por asociar al confirmar, sin importar si antes no se encontró). Un artículo recién creado desde la
@@ -599,7 +635,13 @@ export function cambiosAlElegirArticulo(
   const porcentajeIva = alicuotas.find((a) => a.id === idAlicuotaIva)?.porcentaje ?? null
   const porcentajeDelArticulo = alicuotas.find((a) => a.id === articulo.idAlicuotaIva)?.porcentaje ?? null
   const costo = costoDeArticuloParaCompra(articulo, { delArticulo: porcentajeDelArticulo, deLaFila: porcentajeIva }, modo)
-  const importe = conservarLoTipeado ? (l.importe ?? costo?.importe ?? null) : (costo?.importe ?? l.importe)
+  const importePorUnidad = conservarLoTipeado ? (l.importe ?? costo?.importe ?? null) : (costo?.importe ?? l.importe)
+  const importeEsDelArticulo = costo !== null && importePorUnidad === costo.importe && (!conservarLoTipeado || l.importe === null)
+  // Un artículo con bulto se carga por bulto, con el costo del bulto; un importe que no salió del artículo se deja como está, por unidad.
+  const porBulto = articulo.unidadesPorBulto !== null && articulo.unidadesPorBulto > 0
+  const enBultos = porBulto && (importeEsDelArticulo || importePorUnidad === null)
+  const importe =
+    enBultos && importePorUnidad !== null ? productoRedondeado([importePorUnidad, articulo.unidadesPorBulto as number], 4) : importePorUnidad
   const descuentoPorcentaje = conservarLoTipeado || costo === null ? l.descuentoPorcentaje : costo.descuentoPorcentaje
 
   return {
@@ -609,8 +651,9 @@ export function cambiosAlElegirArticulo(
     controlaLote: articulo.controlaLote,
     unidadVenta: articulo.unidadVenta,
     unidadesPorBulto: articulo.unidadesPorBulto !== null && articulo.unidadesPorBulto > 0 ? articulo.unidadesPorBulto : null,
-    unidadDeMedida: 'Unidad',
+    unidadDeMedida: enBultos ? 'Bulto' : 'Unidad',
     importe,
+    precargaDeCosto: importeEsDelArticulo ? { articulo: datosDeCostoDelArticulo(articulo), porcentajeDelArticulo } : null,
     descuentoPorcentaje,
     idAlicuotaIva,
     actualizaCosto: l.idArticulo === articulo.id ? l.actualizaCosto : true,
@@ -643,7 +686,9 @@ export function cambiosAlResolverPorCodigo(
   const cambios = cambiosAlElegirArticulo(actual, articulo, alicuotas, 'codigo', modo, ivaTocado)
   if (!Object.is(actual.unidadDeMedida, alLanzar.unidadDeMedida)) delete cambios.unidadDeMedida
   if (parTocado) {
+    delete cambios.unidadDeMedida
     delete cambios.importe
+    delete cambios.precargaDeCosto
     delete cambios.descuentoPorcentaje
   }
   if (ivaTocado) delete cambios.idAlicuotaIva
@@ -685,6 +730,7 @@ export function cambiosAlEscribirDetalle(l: LineaDeCompraFormulario, texto: stri
     unidadDeMedida: 'Unidad',
     impuestoInterno: null,
     impuestoInternoPorUnidad: 0,
+    precargaDeCosto: null,
     guardada: null,
   }
 }
@@ -707,6 +753,7 @@ export function cambiosAlDesresolver(): Partial<LineaDeCompraFormulario> {
     actualizaCosto: true,
     impuestoInterno: null,
     impuestoInternoPorUnidad: 0,
+    precargaDeCosto: null,
     guardada: null,
   }
 }
@@ -743,4 +790,62 @@ export function completarConArticulo(
     controlaLote: l.controlaLote || articulo.controlaLote,
     idAlicuotaIva: l.idAlicuotaIva === '' ? articulo.idAlicuotaIva : l.idAlicuotaIva,
   }
+}
+
+// ---- Modo de precios del comprobante ------------------------------------------------------------
+
+/** Importe con IVA a partir del neto, a los 4 decimales de la celda (inversa de `importeSegunModoDePrecios`). */
+export function importeConIvaDesdeNeto(neto: number, porcentajeIva: number): number {
+  return redondearImporte(productoRedondeado([neto, 100 + porcentajeIva, 0.01], 6), 4)
+}
+
+/** Texto de la UM Bulto: `bultos × unidades por bulto = unidades` ("3×12 = 36"); `null` si la fila no cuenta por bulto o la cantidad no es un número. */
+export function textoDeBultos(l: Pick<LineaDeCompraFormulario, 'idArticulo' | 'unidadDeMedida' | 'cantidad' | 'unidadesPorBulto'>): string | null {
+  if (l.idArticulo === '' || l.unidadDeMedida !== 'Bulto' || l.unidadesPorBulto === null || !(l.unidadesPorBulto > 0)) return null
+  const bultos = parsearNumeroDecimal(l.cantidad, { permitirNegativo: true })
+  if (bultos === null || bultos === 0) return null
+  return `${bultos}×${l.unidadesPorBulto} = ${cantidadDeLinea(0, bultos, l.unidadesPorBulto)}`
+}
+
+/** `true` si el importe de la línea trae el IVA: lo trae siempre salvo en un comprobante que discrimina IVA con precios netos. */
+function importeTraeIva(modo: ModoDePreciosDeCompra): boolean {
+  return !modo.discriminaIva || modo.preciosIncluyenIva
+}
+
+/**
+ * Cambiar el modo de precios (con IVA incluido, o si el comprobante discrimina IVA) reinterpreta el importe de cada línea sin
+ * cambiar lo que cuesta: una línea que todavía tiene el costo precargado del artículo lo vuelve a precargar en el modo nuevo
+ * (por bulto, si cuenta por bulto); una con importe tipeado lo convierte con la alícuota de la fila, conservando el costo neto
+ * (`× (1 + alícuota)` al pasar a IVA incluido, `÷ (1 + alícuota)` al volver). Una fila sin importe o sin alícuota no cambia.
+ */
+export function reconvertirImportesPorModo(
+  lineas: LineaDeCompraFormulario[],
+  antes: ModoDePreciosDeCompra,
+  ahora: ModoDePreciosDeCompra,
+  porcentajePorAlicuota: Record<number, number>,
+): LineaDeCompraFormulario[] {
+  const traiaIva = importeTraeIva(antes)
+  const traeIva = importeTraeIva(ahora)
+  if (traiaIva === traeIva) return lineas
+
+  return lineas.map((l) => {
+    if (l.importe === null || l.idAlicuotaIva === '') return l
+    const porcentaje = porcentajePorAlicuota[l.idAlicuotaIva]
+    if (porcentaje === undefined) return l
+
+    if (l.precargaDeCosto !== null) {
+      const costo = costoDeArticuloParaCompra(
+        l.precargaDeCosto.articulo,
+        { delArticulo: l.precargaDeCosto.porcentajeDelArticulo, deLaFila: porcentaje },
+        ahora,
+      )
+      if (costo !== null) {
+        const importe = l.unidadDeMedida === 'Bulto' && tieneBulto(l) ? productoRedondeado([costo.importe, l.unidadesPorBulto as number], 4) : costo.importe
+        return { ...l, importe, guardada: null }
+      }
+    }
+
+    const importe = traeIva ? importeConIvaDesdeNeto(l.importe, porcentaje) : importeSegunModoDePrecios(l.importe, porcentaje, ahora)
+    return { ...l, importe, guardada: null }
+  })
 }

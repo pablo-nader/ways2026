@@ -34,7 +34,7 @@ export function sePuedePagarConSaldo(compra: CompraListada, notaDeCredito: boole
   return motivoDeQueNoSePaga({ ...compra, saldoPendiente }, notaDeCredito) === null
 }
 
-function motivoDeQueNoSePaga(compra: CompraListada, notaDeCredito: boolean): string | null {
+function motivoDeQueNoSePaga(compra: Pick<CompraListada, 'estado' | 'saldoPendiente'>, notaDeCredito: boolean): string | null {
   if (compra.estado === 'Anulada') return 'No se puede pagar: está anulada'
   if (compra.estado === 'Borrador') return 'Confirmá la compra para pagarla'
   if (notaDeCredito) return 'Una nota de crédito no se paga'
@@ -42,7 +42,7 @@ function motivoDeQueNoSePaga(compra: CompraListada, notaDeCredito: boolean): str
   return null
 }
 
-function motivoDeQueNoSeAnula(compra: CompraListada): string | null {
+function motivoDeQueNoSeAnula(compra: Pick<CompraListada, 'estado'>): string | null {
   if (compra.estado === 'Anulada') return 'Ya está anulada'
   if (compra.estado === 'Borrador') return 'Un borrador no se anula: se descarta desde el detalle'
   return null
@@ -93,6 +93,38 @@ export function accionesDeCompra(
       compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos',
     ),
     accion('anular', 'Anular', `Anular compra ${numero}`, motivoDeQueNoSeAnula(compra)),
+  ]
+}
+
+export type TipoDeAccionDeCabecera = 'verPagos' | 'editar' | 'anular' | 'pagar'
+
+export type AccionDeCabeceraDeCompra = Omit<AccionDeCompra, 'tipo' | 'href'> & { tipo: TipoDeAccionDeCabecera }
+
+type CompraDeCabecera = Pick<CompraListada, 'estado' | 'saldoPendiente' | 'cantidadDePagos'>
+
+function accionDeCabecera(tipo: TipoDeAccionDeCabecera, tooltip: string, etiqueta: string, motivo: string | null): AccionDeCabeceraDeCompra {
+  const { href: _sinEnlace, ...resto } = accion(tipo, tooltip, etiqueta, motivo)
+  return { ...resto, tipo }
+}
+
+/**
+ * Acciones de la cabecera del editor de una compra confirmada, con las mismas reglas y los mismos motivos que las de la
+ * grilla; editar se hace en el lugar, así que no lleva enlace. Una compra que no está confirmada, o quien no escribe, no
+ * tiene acciones acá (un borrador tiene las suyas en el formulario).
+ */
+export function accionesDeCabeceraDeCompra(
+  compra: CompraDeCabecera,
+  tipoDeLaCompra: TipoComprobanteListado | null,
+  puedeEscribir: boolean,
+): AccionDeCabeceraDeCompra[] {
+  if (!puedeEscribir || compra.estado !== 'Confirmada') return []
+
+  const notaDeCredito = esNotaDeCredito(tipoDeLaCompra)
+  return [
+    accionDeCabecera('verPagos', 'Ver pagos', 'Ver pagos de la compra', compra.cantidadDePagos > 0 ? null : 'Todavía no tiene pagos'),
+    accionDeCabecera('editar', 'Editar', 'Editar compra', notaDeCredito ? 'Una nota de crédito no se edita' : null),
+    accionDeCabecera('anular', 'Anular', 'Anular compra', motivoDeQueNoSeAnula(compra)),
+    accionDeCabecera('pagar', 'Pagar', 'Pagar compra', motivoDeQueNoSePaga(compra, notaDeCredito)),
   ]
 }
 

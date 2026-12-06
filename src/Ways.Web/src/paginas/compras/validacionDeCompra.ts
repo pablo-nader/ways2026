@@ -1,10 +1,23 @@
 import {
+  fechaDeHoyParaPago,
   lineaCompletaParaEnvio,
   lineaTieneDatos,
   type EncabezadoDeCompraFormulario,
   type LineaDeCompraFormulario,
 } from '../../api/compras'
+import { MENSAJE_DE_TOTAL_NO_POSITIVO } from './erroresDeCompra'
+import { MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES } from './proveedorDeCompra'
 import { valorMedioLleno } from './numeroDeComprobante'
+
+export const MENSAJE_FECHA_FUTURA = 'La fecha del comprobante no puede ser futura.'
+
+/** Lo que el editor sabe además del formulario: el día de hoy, el total que muestra y si al proveedor le faltan datos fiscales. */
+export type ContextoDeValidacionDeCompra = {
+  hoy?: string
+  total?: number
+  /** El tipo registra libro IVA y el proveedor no tiene razón social y CUIT: solo bloquea confirmar. */
+  faltanDatosFiscales?: boolean
+}
 
 export const MENSAJE_NUMERO_INCOMPLETO =
   'El número del comprobante está incompleto: complete el punto de venta y el número, o deje ambos vacíos.'
@@ -21,14 +34,18 @@ function unirConY(items: string[]): string {
 /**
  * Lo que impide guardar, dicho antes de llamar a la API (`null` = se puede). Guardar un borrador
  * pide líneas sin huecos y un número de comprobante entero o vacío; guardar y confirmar pide además
- * lo que exige la confirmación del servidor: número, fecha y al menos una línea completa.
+ * lo que exige la confirmación del servidor: número, fecha y al menos una línea completa. Con líneas completas el total
+ * tiene que ser mayor a 0 (para devolver mercadería se carga una nota de crédito), y la fecha del comprobante no puede
+ * ser futura.
  */
 export function mensajeDeLoQueImpideGuardar(
   encabezado: Pick<EncabezadoDeCompraFormulario, 'numeroExterno' | 'fechaComprobante'>,
   lineas: LineaDeCompraFormulario[],
   confirmar: boolean,
+  contexto: ContextoDeValidacionDeCompra = {},
 ): string | null {
   const frases: string[] = []
+  const hoy = contexto.hoy ?? fechaDeHoyParaPago()
 
   if (valorMedioLleno(encabezado.numeroExterno)) {
     frases.push(MENSAJE_NUMERO_INCOMPLETO)
@@ -38,6 +55,12 @@ export function mensajeDeLoQueImpideGuardar(
     if (encabezado.fechaComprobante.trim() === '') falta.push('la fecha del comprobante')
     if (!lineas.some(lineaCompletaParaEnvio)) falta.push('al menos una línea completa')
     if (falta.length > 0) frases.push(`Para guardar y confirmar falta: ${unirConY(falta)}.`)
+  }
+
+  if (encabezado.fechaComprobante > hoy) frases.push(MENSAJE_FECHA_FUTURA)
+  if (confirmar && contexto.faltanDatosFiscales) frases.push(MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES)
+  if (contexto.total !== undefined && contexto.total <= 0 && lineas.some(lineaCompletaParaEnvio)) {
+    frases.push(MENSAJE_DE_TOTAL_NO_POSITIVO)
   }
 
   const incompletas = lineasIncompletas(lineas).length
@@ -84,14 +107,16 @@ export function hayCambiosSinGuardar(params: {
   encabezado: EncabezadoDeCompraFormulario
   lineas: LineaDeCompraFormulario[]
   huellaGuardada: string | null
+  /** Fecha con la que arranca un comprobante nuevo: no cuenta como algo cargado por el operador. */
+  fechaPorDefecto?: string
 }): boolean {
-  const { esNuevo, encabezado, lineas, huellaGuardada } = params
+  const { esNuevo, encabezado, lineas, huellaGuardada, fechaPorDefecto = '' } = params
   if (!esNuevo) return huellaGuardada !== null && huellaDeFormulario(encabezado, lineas) !== huellaGuardada
 
   return (
     lineas.some(lineaTieneDatos) ||
     encabezado.numeroExterno.trim() !== '' ||
-    encabezado.fechaComprobante !== '' ||
+    encabezado.fechaComprobante !== fechaPorDefecto ||
     encabezado.observaciones.trim() !== '' ||
     encabezado.idProveedor !== '' ||
     encabezado.idTipoComprobante !== ''

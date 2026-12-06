@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CompraEditor } from './CompraEditor'
+import { respuestaDeOpcionesDeCompra } from './compras/ayudasDePruebaDeGrilla'
 import { ROL } from '../api/tipos'
 import type {
   AlicuotaIvaListado,
@@ -192,7 +193,7 @@ const FACTURA_ASOCIABLE: CompraListada = {
 
 function mockearApi(detalle: CompraDetalle) {
   apiGetMock.mockImplementation((ruta: string) => {
-    if (ruta.startsWith('/proveedores')) return Promise.resolve({ items: PROVEEDORES, total: PROVEEDORES.length, pagina: 1, tamanio: 200 })
+    if (ruta.startsWith('/proveedores')) return Promise.resolve(respuestaDeOpcionesDeCompra(PROVEEDORES))
     if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve(TIPOS)
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve(ALICUOTAS)
     if (ruta === '/puntos-venta') return Promise.resolve(PUNTOS_VENTA)
@@ -295,21 +296,23 @@ describe('CompraEditor — nota de crédito', () => {
     expect(screen.getAllByText('Total').length).toBeGreaterThan(0)
   })
 
-  it('una nota de crédito confirmada no ofrece Editar compra ni Pagar, y una factura con saldo sí', async () => {
+  it('una nota de crédito confirmada tiene Editar y Pagar inertes con su motivo, y una factura con saldo las tiene disponibles', async () => {
     const confirmada = { estado: 'Confirmada', fechaRecepcion: '2026-08-05T12:00:00Z', saldoPendiente: 500 } as const
     mockearApi(compra({ ...confirmada, idTipoComprobante: ID_NOTA }))
     const { unmount } = renderEditor()
 
     expect(await screen.findByText('Total a favor (crédito)')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Editar compra' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Editar compra (Una nota de crédito no se edita)' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByRole('button', { name: 'Pagar compra' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pagar compra (Una nota de crédito no se paga)' })).toHaveAttribute('aria-disabled', 'true')
     unmount()
 
     // Control: con los mismos datos, una factura confirmada con saldo muestra ambas acciones.
     mockearApi(compra({ ...confirmada, idTipoComprobante: ID_FACTURA }))
     renderEditor()
 
-    expect(await screen.findByRole('button', { name: 'Editar compra' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Pagar' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Editar compra' })).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByRole('button', { name: 'Pagar compra' })).not.toHaveAttribute('aria-disabled')
   })
 })

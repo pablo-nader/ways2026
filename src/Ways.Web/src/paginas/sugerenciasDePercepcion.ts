@@ -8,11 +8,14 @@ import type {
   TipoDePercepcion,
 } from '../api/tipos'
 
+/** Lo que se sabe de un proveedor para sugerir percepciones y el modo de precios: lo trae también el selector del editor. */
+export type ProveedorDePercepciones = Pick<ProveedorListado, 'id' | 'percibeIibb' | 'percibeIva' | 'preciosIncluyenIva'>
+
 /** Datos de referencia que el editor ya cargó: lo que hace falta para pre-cargar percepciones sin
  * volver a pedir nada al servidor. `empresas` puede venir vacío (un rol sin acceso a empresas no
  * recibe sus alícuotas): en ese caso simplemente no hay sugerencia y la percepción se carga a mano. */
 export type ReferenciaDePercepciones = {
-  proveedores: ProveedorListado[]
+  proveedores: ProveedorDePercepciones[]
   tipos: TipoComprobanteListado[]
   puntosVenta: PuntoVentaListado[]
   empresas: EmpresaListado[]
@@ -45,7 +48,7 @@ function alicuotaDeLaEmpresa(empresa: EmpresaListado | null, tipo: TipoDePercepc
   return tipo === 'iibb' ? empresa.alicuotaPercepcionIibb : empresa.alicuotaPercepcionIva
 }
 
-function proveedorPercibe(proveedor: ProveedorListado | null, tipo: TipoDePercepcion): boolean {
+function proveedorPercibe(proveedor: ProveedorDePercepciones | null, tipo: TipoDePercepcion): boolean {
   if (proveedor === null) return false
   return tipo === 'iibb' ? proveedor.percibeIibb : proveedor.percibeIva
 }
