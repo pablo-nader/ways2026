@@ -167,6 +167,54 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     expect(onGuardar).not.toHaveBeenCalled()
   })
 
+  it('quitar el séptimo renglón deja el foco en el botón de agregar, ya habilitado', async () => {
+    const dias = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ diaPedido: d, diaEntrega: d }))
+    const usuario = montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias } })
+
+    await usuario.click(screen.getByRole('button', { name: 'Quitar el día de pedido 7' }))
+
+    expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toHaveFocus()
+  })
+
+  it('un día repetido marca y describe los dos selects, y al guardar enfoca el primero', async () => {
+    const dias = [
+      { diaPedido: 2, diaEntrega: 3 },
+      { diaPedido: 4, diaEntrega: 5 },
+      { diaPedido: 4, diaEntrega: 6 },
+    ]
+    const usuario = montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias } })
+    const sano = screen.getByLabelText('Día de pedido 1')
+
+    expect(sano).not.toHaveAttribute('aria-invalid')
+    expect(sano).not.toHaveAttribute('aria-describedby')
+    for (const etiqueta of ['Día de pedido 2', 'Día de pedido 3']) {
+      const repetido = screen.getByLabelText(etiqueta)
+      expect(repetido).toHaveAttribute('aria-invalid', 'true')
+      expect(repetido).toHaveAccessibleDescription('Un día de pedido no puede figurar dos veces.')
+    }
+    expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).not.toHaveAttribute('aria-describedby')
+
+    await guardar(usuario)
+
+    expect(onGuardar).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Día de pedido 2')).toHaveFocus()
+  })
+
+  it('sin renglones, el botón de agregar queda descrito por el error', () => {
+    montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias: [] } })
+
+    expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toHaveAccessibleDescription(
+      'Indicá al menos un día de pedido o marcá cualquier día.',
+    )
+  })
+
+  it('con la modal bloqueada y cualquier día, la demora queda inerte', () => {
+    montar({}, { bloqueado: true })
+
+    expect(screen.getByLabelText('Entrega a los')).toBeDisabled()
+    expect(screen.getByLabelText('Se le puede pedir cualquier día')).toBeDisabled()
+  })
+
   it('con la modal bloqueada los controles de pedidos quedan inertes', () => {
     montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias: [{ diaPedido: 1, diaEntrega: 2 }] } }, { bloqueado: true })
 
@@ -229,6 +277,60 @@ describe('ModalDeProveedor — rechazos del servidor', () => {
     expect(within(grupo(seccion)).getByRole('alert')).toHaveTextContent('Rechazado.')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
+
+  it('el error de CUIT del servidor marca y describe el campo', () => {
+    montar({}, { error: { campo: 'cuit', mensaje: 'Rechazado.' } })
+    const cuit = screen.getByLabelText('CUIT')
+
+    expect(cuit).toHaveAttribute('aria-invalid', 'true')
+    expect(cuit).toHaveAccessibleDescription('Rechazado.')
+  })
+
+  it('cambiar el CUIT borra su error del servidor', async () => {
+    const usuario = montar({}, { error: { campo: 'cuit', mensaje: 'Rechazado.' } })
+    const cuit = screen.getByLabelText('CUIT')
+
+    await usuario.type(cuit, '3')
+
+    expect(screen.queryByText('Rechazado.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['cualquier día', async (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByLabelText('Se le puede pedir cualquier día'))],
+    ['la demora', async (u: ReturnType<typeof userEvent.setup>) => u.selectOptions(screen.getByLabelText('Entrega a los'), '3')],
+  ])('cambiar %s borra el error de pedidos del servidor', async (_, cambiar) => {
+    const usuario = montar({}, { error: { campo: 'pedidos', mensaje: 'Rechazado.' } })
+
+    await cambiar(usuario)
+
+    expect(screen.queryByText('Rechazado.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['cuit' as const, 'Razón social'],
+    ['pedidos' as const, 'CUIT'],
+  ])('cambiar otro campo conserva el error de %s', async (campo, otro) => {
+    const usuario = montar({}, { error: { campo, mensaje: 'Rechazado.' } })
+
+    await usuario.type(screen.getByLabelText(otro), '3')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Rechazado.')
+  })
+
+  it.each(['cuit' as const, 'pedidos' as const, null])(
+    'un envío frenado en el cliente borra el rechazo anterior (%s)',
+    async (campo) => {
+      const usuario = montar(
+        { pedidos: { cualquierDia: false, demoraDias: 1, dias: [] } },
+        { error: { campo, mensaje: 'Rechazado.' } },
+      )
+
+      await guardar(usuario)
+
+      expect(onGuardar).not.toHaveBeenCalled()
+      expect(screen.queryByText('Rechazado.')).not.toBeInTheDocument()
+    },
+  )
 
   it('un error general se muestra fuera de las secciones', () => {
     montar({}, { error: { campo: null, mensaje: 'Rechazado.' } })

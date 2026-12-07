@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { CondicionFiscalListado } from '../../api/tipos'
 import { ErrorDeFormulario } from '../../componentes/ErrorDeFormulario'
@@ -11,6 +11,7 @@ import { PedidosYEntregas } from './PedidosYEntregas'
 
 const ID_FORMULARIO_PROVEEDOR = 'formulario-proveedor'
 const ID_ERROR_DE_CUIT = 'p-cuit-error'
+const ID_RECHAZO_DE_CUIT = 'p-cuit-rechazo'
 
 /** Alta y edición de un proveedor en un modal: lo comparten el ABM de proveedores y el editor de compras. */
 export function ModalDeProveedor({
@@ -39,10 +40,23 @@ export function ModalDeProveedor({
   const cuitRef = useRef<HTMLInputElement>(null)
   const pedidosRef = useRef<HTMLDivElement>(null)
 
-  const errorDelServidorEn = (campo: ErrorDeProveedor['campo']) => (error?.campo === campo ? error.mensaje : '')
+  /** El rechazo que ya no corresponde mostrar; el siguiente guardado trae otro objeto y vuelve a verse. */
+  const [descartado, setDescartado] = useState<ErrorDeProveedor | null>(null)
+  const rechazo = error === descartado ? null : error
+  const errorDelServidorEn = (campo: ErrorDeProveedor['campo']) => (rechazo?.campo === campo ? rechazo.mensaje : '')
+  const rechazoDelCuit = errorDelServidorEn('cuit')
+  const descripcionDelCuit = [errorDelCuit && ID_ERROR_DE_CUIT, rechazoDelCuit && ID_RECHAZO_DE_CUIT]
+    .filter(Boolean)
+    .join(' ')
+
+  function descartarRechazoDe(campo: ErrorDeProveedor['campo']) {
+    if (error?.campo === campo) setDescartado(error)
+  }
 
   /** Lo inválido ya está dicho junto a su control: no se guarda y se lleva el foco ahí. */
   function enviar() {
+    if (errorDelCuit || errorDePedidos(valor.pedidos)) setDescartado(error)
+
     if (errorDelCuit) {
       cuitRef.current?.focus()
     } else if (errorDePedidos(valor.pedidos)) {
@@ -124,13 +138,16 @@ export function ModalDeProveedor({
               <input
                 ref={cuitRef}
                 id="p-cuit"
-                className={`form-control${errorDelCuit ? ' is-invalid' : ''}`}
+                className={`form-control${descripcionDelCuit ? ' is-invalid' : ''}`}
                 maxLength={13}
                 placeholder="20-12345678-6"
-                aria-invalid={errorDelCuit ? true : undefined}
-                aria-describedby={errorDelCuit ? ID_ERROR_DE_CUIT : undefined}
+                aria-invalid={descripcionDelCuit ? true : undefined}
+                aria-describedby={descripcionDelCuit || undefined}
                 value={valor.cuit}
-                onChange={(e) => onCambio({ ...valor, cuit: e.target.value })}
+                onChange={(e) => {
+                  descartarRechazoDe('cuit')
+                  onCambio({ ...valor, cuit: e.target.value })
+                }}
                 disabled={bloqueado}
               />
               {errorDelCuit && (
@@ -138,7 +155,9 @@ export function ModalDeProveedor({
                   {errorDelCuit}
                 </div>
               )}
-              <ErrorDeFormulario mensaje={errorDelServidorEn('cuit')} />
+              <div id={ID_RECHAZO_DE_CUIT}>
+                <ErrorDeFormulario mensaje={rechazoDelCuit} />
+              </div>
             </div>
 
             <div className="col-md-3">
@@ -340,7 +359,10 @@ export function ModalDeProveedor({
             valor={valor.pedidos}
             bloqueado={bloqueado}
             errorDelServidor={errorDelServidorEn('pedidos')}
-            onCambio={(pedidos) => onCambio({ ...valor, pedidos })}
+            onCambio={(pedidos) => {
+              descartarRechazoDe('pedidos')
+              onCambio({ ...valor, pedidos })
+            }}
           />
         </div>
 

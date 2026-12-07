@@ -613,7 +613,7 @@ describe('Proveedores — impuestos de la compra', () => {
 describe('Proveedores — pedidos y entregas de la modal', () => {
   const pedidos = { cualquierDia: false, demoraDias: 2, dias: [{ diaPedido: 3, diaEntrega: 5 }] }
 
-  it('editar carga los pedidos de la fila y los manda de vuelta sin cambios', async () => {
+  it('editar carga los pedidos de la fila y, sin cambios, no los manda', async () => {
     mockearConCondicion([proveedorFixture({ pedidos })])
     apiPutMock.mockResolvedValue(proveedorFixture())
     const usuario = userEvent.setup()
@@ -628,7 +628,25 @@ describe('Proveedores — pedidos y entregas de la modal', () => {
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
-    expect(apiPutMock.mock.calls[0][1]).toMatchObject({ pedidos })
+    expect(apiPutMock.mock.calls[0][1]).not.toHaveProperty('pedidos')
+  })
+
+  it('editar manda los pedidos cuando se cambiaron', async () => {
+    mockearConCondicion([proveedorFixture({ pedidos })])
+    apiPutMock.mockResolvedValue(proveedorFixture())
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await screen.findByText('Proveedor Uno SA')
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
+    await screen.findByRole('option', { name: 'Responsable Inscripto' })
+    await usuario.selectOptions(screen.getByLabelText('Día de entrega 1'), '6')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({
+      pedidos: { ...pedidos, dias: [{ diaPedido: 3, diaEntrega: 6 }] },
+    })
   })
 
   it('un cuit_invalido del servidor se muestra junto al CUIT', async () => {

@@ -85,14 +85,43 @@ describe('pedidos y CUIT guardado', () => {
     expect(aAlta(formularioVacio()).pedidos).toEqual({ cualquierDia: true, demoraDias: 1, dias: [] })
   })
 
-  it('una edición devuelve los mismos pedidos que tenía el proveedor', () => {
-    expect(aAlta(aFormulario(proveedor({ pedidos }))).pedidos).toEqual(pedidos)
+  it('una edición sin cambios en los pedidos no los manda: el servidor conserva los guardados', () => {
+    expect(aAlta(aFormulario(proveedor({ pedidos })))).not.toHaveProperty('pedidos')
+  })
+
+  it.each([
+    ['el día de pedido', { ...pedidos, dias: [{ diaPedido: 5, diaEntrega: 6 }] }],
+    ['el día de entrega', { ...pedidos, dias: [{ diaPedido: 4, diaEntrega: 5 }] }],
+    ['la cantidad de renglones', { ...pedidos, dias: [...pedidos.dias, { diaPedido: 1, diaEntrega: 2 }] }],
+    ['cualquier día', { ...pedidos, cualquierDia: true }],
+    ['la demora', { ...pedidos, demoraDias: 5 }],
+  ])('una edición que cambia %s manda los pedidos', (_, cambiados) => {
+    const alta = aAlta({ ...aFormulario(proveedor({ pedidos })), pedidos: cambiados })
+
+    expect(alta).toHaveProperty('pedidos')
+  })
+
+  it('los mismos renglones en otro orden no cuentan como cambio', () => {
+    const dias = [
+      { diaPedido: 1, diaEntrega: 2 },
+      { diaPedido: 4, diaEntrega: 6 },
+    ]
+    const formulario = aFormulario(proveedor({ pedidos: { ...pedidos, dias } }))
+
+    expect(aAlta({ ...formulario, pedidos: { ...pedidos, dias: [dias[1], dias[0]] } })).not.toHaveProperty('pedidos')
+  })
+
+  it('con cualquier día, destildar y volver a tildar no cuenta como cambio', () => {
+    const formulario = aFormulario(proveedor())
+    const idaYVuelta = { cualquierDia: true, demoraDias: 1, dias: [{ diaPedido: 1, diaEntrega: 2 }] }
+
+    expect(aAlta({ ...formulario, pedidos: idaYVuelta })).not.toHaveProperty('pedidos')
   })
 
   it('con cualquier día los renglones del formulario no viajan', () => {
     const formulario = aFormulario(proveedor({ pedidos }))
 
-    expect(aAlta({ ...formulario, pedidos: { ...formulario.pedidos, cualquierDia: true } }).pedidos).toEqual({
+    expect(aAlta({ ...formulario, pedidos: { ...pedidos, cualquierDia: true } }).pedidos).toEqual({
       cualquierDia: true,
       demoraDias: 3,
       dias: [],

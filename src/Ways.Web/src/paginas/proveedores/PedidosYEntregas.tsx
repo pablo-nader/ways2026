@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { PedidosDeProveedor } from '../../api/proveedores'
 import { BotonIcono } from '../../componentes/BotonIcono'
 import { ErrorDeFormulario } from '../../componentes/ErrorDeFormulario'
@@ -12,6 +12,8 @@ import {
   errorDePedidos,
   quitarDiaDePedido,
 } from './pedidosDeProveedor'
+
+const ID_ERROR_DE_PEDIDOS = 'p-pedidos-error'
 
 function SelectorDeDia({
   etiqueta,
@@ -30,6 +32,8 @@ function SelectorDeDia({
     <select
       className={`form-select w-auto${invalido ? ' is-invalid' : ''}`}
       aria-label={etiqueta}
+      aria-invalid={invalido ? true : undefined}
+      aria-describedby={invalido ? ID_ERROR_DE_PEDIDOS : undefined}
       value={valor}
       disabled={deshabilitado}
       onChange={(e) => onCambio(Number(e.target.value))}
@@ -56,6 +60,15 @@ export function PedidosYEntregas({
 }) {
   const agregarRef = useRef<HTMLButtonElement>(null)
   const error = errorDePedidos(valor)
+  const enfocarAgregarRef = useRef(false)
+
+  // Recién con el renglón ya quitado: con los siete días cargados, el botón de agregar todavía estaba deshabilitado.
+  useLayoutEffect(() => {
+    if (!enfocarAgregarRef.current) return
+
+    enfocarAgregarRef.current = false
+    agregarRef.current?.focus()
+  })
 
   return (
     <fieldset className="border rounded p-3 m-0">
@@ -120,17 +133,22 @@ export function PedidosYEntregas({
                 disabled={bloqueado}
                 onClick={() => {
                   // El botón del último renglón desaparece: el foco no puede quedar fuera de la modal.
-                  agregarRef.current?.focus()
+                  enfocarAgregarRef.current = true
                   onCambio(quitarDiaDePedido(valor, i))
                 }}
               />
             </div>
           ))}
-          {error && <div className="invalid-feedback d-block">{error}</div>}
+          {error && (
+            <div id={ID_ERROR_DE_PEDIDOS} className="invalid-feedback d-block">
+              {error}
+            </div>
+          )}
           <button
             ref={agregarRef}
             type="button"
             className="btn btn-link btn-sm p-0 fw-semibold"
+            aria-describedby={valor.dias.length === 0 ? ID_ERROR_DE_PEDIDOS : undefined}
             disabled={bloqueado || valor.dias.length >= DIAS_DE_LA_SEMANA.length}
             onClick={() => onCambio(agregarDiaDePedido(valor))}
           >

@@ -76,7 +76,7 @@ describe('EdicionDeProveedorEnLugar', () => {
     expect(screen.queryByText('No se pudieron cargar las condiciones fiscales.')).not.toBeInTheDocument()
   })
 
-  it('carga los pedidos del proveedor y los devuelve sin cambios al guardar', async () => {
+  it('carga los pedidos del proveedor y, sin cambios, no los manda al guardar', async () => {
     condicionesMock.mockResolvedValue([{ id: 1, nombre: 'Responsable Inscripto' }])
     actualizarMock.mockResolvedValue(proveedor)
     const usuario = userEvent.setup()
@@ -90,7 +90,7 @@ describe('EdicionDeProveedorEnLugar', () => {
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(actualizarMock).toHaveBeenCalledTimes(1))
-    expect(actualizarMock.mock.calls[0][1].pedidos).toEqual(proveedor.pedidos)
+    expect(actualizarMock.mock.calls[0][1]).not.toHaveProperty('pedidos')
   })
 
   it('un rechazo de los pedidos se muestra en su sección', async () => {

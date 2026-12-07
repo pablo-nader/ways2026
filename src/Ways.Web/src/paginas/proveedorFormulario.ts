@@ -1,7 +1,7 @@
 import { ErrorApi } from '../api/cliente'
 import type { AltaProveedorConPedidos, PedidosDeProveedor, ProveedorConPedidos } from '../api/proveedores'
 import { parsearNumeroDecimal } from '../formato/numeros'
-import { PEDIDOS_INICIALES, pedidosParaGuardar } from './proveedores/pedidosDeProveedor'
+import { mismosPedidos, PEDIDOS_INICIALES, pedidosParaGuardar } from './proveedores/pedidosDeProveedor'
 
 /** Estado del formulario del ABM de proveedores: texto para los campos libres, `''` para los
  * numéricos vacíos. `aAlta` lo convierte al cuerpo del request (vacío → `null`). */
@@ -29,6 +29,8 @@ export type Formulario = {
   /** CUIT con el que se abrió la edición: mientras no cambie, no se valida. */
   cuitGuardado: string | null
   pedidos: PedidosDeProveedor
+  /** Pedidos con los que se abrió la edición; `null` en un alta. */
+  pedidosGuardados: PedidosDeProveedor | null
 }
 
 export function formularioVacio(): Formulario {
@@ -54,6 +56,7 @@ export function formularioVacio(): Formulario {
     idEmpresa: null,
     cuitGuardado: null,
     pedidos: PEDIDOS_INICIALES,
+    pedidosGuardados: null,
   }
 }
 
@@ -80,6 +83,7 @@ export function aFormulario(p: ProveedorConPedidos): Formulario {
     idEmpresa: p.idEmpresa,
     cuitGuardado: p.cuit,
     pedidos: p.pedidos,
+    pedidosGuardados: p.pedidos,
   }
 }
 
@@ -88,7 +92,11 @@ function aVacioNulo(valor: string): string | null {
   return limpio === '' ? null : limpio
 }
 
+/** En una edición que no tocó los pedidos, `pedidos` se omite: el servidor conserva los guardados, que pueden ser más
+ * nuevos que la fila con la que se abrió el formulario. */
 export function aAlta(f: Formulario): AltaProveedorConPedidos {
+  const sinCambiosEnPedidos = f.pedidosGuardados !== null && mismosPedidos(f.pedidos, f.pedidosGuardados)
+
   return {
     razonSocial: f.razonSocial.trim(),
     nombreFantasia: aVacioNulo(f.nombreFantasia),
@@ -108,7 +116,7 @@ export function aAlta(f: Formulario): AltaProveedorConPedidos {
     percibeIibb: f.percibeIibb,
     percibeIva: f.percibeIva,
     preciosIncluyenIva: f.preciosIncluyenIva,
-    pedidos: pedidosParaGuardar(f.pedidos),
+    ...(sinCambiosEnPedidos ? {} : { pedidos: pedidosParaGuardar(f.pedidos) }),
   }
 }
 

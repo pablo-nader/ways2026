@@ -54,6 +54,17 @@ export function errorDePedidos({ cualquierDia, dias }: PedidosDeProveedor): stri
   return null
 }
 
+/** Si guardar `a` o `b` deja lo mismo: no cuentan el orden de los renglones ni los que no viajan. */
+export function mismosPedidos(a: PedidosDeProveedor, b: PedidosDeProveedor): boolean {
+  const clave = (pedidos: PedidosDeProveedor) => {
+    const { cualquierDia, demoraDias, dias } = pedidosParaGuardar(pedidos)
+
+    return JSON.stringify([cualquierDia, demoraDias, dias.map((r) => `${r.diaPedido}-${r.diaEntrega}`).sort()])
+  }
+
+  return clave(a) === clave(b)
+}
+
 /** Con cualquier día, los renglones que queden en el formulario no viajan. */
 export function pedidosParaGuardar(pedidos: PedidosDeProveedor): PedidosDeProveedor {
   return { ...pedidos, dias: pedidos.cualquierDia ? [] : pedidos.dias }
