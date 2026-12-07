@@ -74,6 +74,7 @@ function loteFixture(sobrescribir: Partial<LoteRecurrenteCreado> = {}): LoteRecu
     hasta: '2026-12-20',
     dias: [1, 3],
     observaciones: null,
+    repetido: false,
     ordenes: [
       { id: 1, numero: 101, fechaEsperada: '2026-12-07', totalEstimado: 1210 },
       { id: 2, numero: 102, fechaEsperada: '2026-12-09', totalEstimado: 1210 },
@@ -183,6 +184,8 @@ async function dejarSoloLosDias(usuario: Usuario, conservar: string[]) {
     if (!conservar.includes(dia)) await usuario.click(screen.getByRole('button', { name: dia }))
   }
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const botonCrear = () => screen.getByRole('button', { name: /^Crear (\d+ órdenes?|órdenes)$/ })
 
@@ -366,6 +369,7 @@ describe('ModalDeOrdenRecurrente — creación', () => {
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
     expect(apiPostMock.mock.calls[0][0]).toBe('/ordenes-compra/recurrentes')
     expect(apiPostMock.mock.calls[0][1]).toEqual({
+      claveDeIdempotencia: expect.stringMatching(UUID),
       idProveedor: 4,
       idPuntoVenta: 9,
       desde: '2026-12-07',
@@ -469,6 +473,7 @@ describe('ModalDeOrdenRecurrente — creación', () => {
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
     expect(apiPostMock.mock.calls[0][1]).toEqual({
+      claveDeIdempotencia: expect.stringMatching(UUID),
       idProveedor: 4,
       idPuntoVenta: 9,
       desde: '2026-12-07',
@@ -542,5 +547,87 @@ describe('ModalDeOrdenRecurrente — creación', () => {
       envio.resolver(loteFixture())
     })
     expect(onCreado).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ModalDeOrdenRecurrente — clave de idempotencia', () => {
+  async function completarFormulario(usuario: Usuario) {
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await elegirRango(usuario, '07/12/2026', '20/12/2026')
+    await dejarSoloLosDias(usuario, ['Lunes', 'Miércoles'])
+    await cargarConcepto(usuario, 0)
+  }
+
+  const clavesEnviadas = () => apiPostMock.mock.calls.map((llamada) => (llamada[1] as { claveDeIdempotencia: string }).claveDeIdempotencia)
+
+  it('el reintento de la misma solicitud tras un corte de red o un 503 reutiliza la clave', async () => {
+    const { ErrorApi } = await import('../../api/cliente')
+    apiPostMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ErrorApi(503, 'resultado_incierto', 'No se pudo confirmar.'))
+      .mockResolvedValueOnce(loteFixture({ repetido: true }))
+    const usuario = await abrirModal(userEvent.setup())
+    await completarFormulario(usuario)
+
+    for (let intento = 0; intento < 3; intento++) {
+      await usuario.click(await screen.findByRole('button', { name: 'Crear 4 órdenes' }))
+      await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(intento + 1))
+      if (intento < 2) await screen.findByRole('alert')
+    }
+
+    const claves = clavesEnviadas()
+    expect(new Set(claves).size).toBe(1)
+    expect(claves[0]).toMatch(UUID)
+    await waitFor(() => expect(onCreado).toHaveBeenCalledTimes(1))
+  })
+
+  it('cambiar cualquier dato después de un intento fallido genera una clave nueva', async () => {
+    apiPostMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const usuario = await abrirModal(userEvent.setup())
+    await completarFormulario(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await screen.findByRole('alert')
+    await usuario.type(screen.getByLabelText('Observaciones'), 'Con otra nota')
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(2))
+    await screen.findByRole('alert')
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(3))
+
+    const [primera, segunda, tercera] = clavesEnviadas()
+    expect(segunda).not.toBe(primera)
+    expect(tercera).toBe(segunda)
+  })
+
+  it('un cambio de líneas también renueva la clave', async () => {
+    apiPostMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    const usuario = await abrirModal(userEvent.setup())
+    await completarFormulario(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await screen.findByRole('alert')
+    await usuario.clear(celda(0, 'Cantidad'))
+    await usuario.type(celda(0, 'Cantidad'), '7')
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(2))
+
+    const [primera, segunda] = clavesEnviadas()
+    expect(segunda).not.toBe(primera)
+  })
+
+  it('si el servidor dice que la clave se reutilizó, lo explica y el próximo envío lleva otra', async () => {
+    const { ErrorApi } = await import('../../api/cliente')
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'crudo')).mockResolvedValue(loteFixture())
+    const usuario = await abrirModal(userEvent.setup())
+    await completarFormulario(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ese pedido ya se envió con otros datos. Volvé a crear las órdenes.')
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+    await waitFor(() => expect(onCreado).toHaveBeenCalledTimes(1))
+
+    const [primera, segunda] = clavesEnviadas()
+    expect(segunda).not.toBe(primera)
   })
 })

@@ -24,6 +24,9 @@ import { useUnidadesDeVentaDeLineas } from '../useUnidadesDeVentaDeLineas'
 import {
   aSolicitudDeLoteRecurrente,
   DIAS_DE_LA_SEMANA,
+  esRechazoDeLaClaveDeLote,
+  intentoDeLote,
+  type IntentoDeLote,
   mensajeDeLoQueImpideCrearLote,
   MENSAJE_DE_TOPE,
   pisoDeFechaDeLote,
@@ -154,6 +157,9 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
   // ---- escritura: una sola creación en vuelo, con su reentrada síncrona ------------------------------------------------------
   const [guardando, setGuardando] = useState(false)
   const guardandoRef = useRef(false)
+  // Clave de idempotencia del último envío: un reintento de la MISMA solicitud la reutiliza (no duplica el lote si el primero llegó al
+  // servidor); si cambia cualquier dato, el envío siguiente lleva una nueva. Se descarta al crear.
+  const intentoRef = useRef<IntentoDeLote | null>(null)
   const [error, setError] = useState('')
   const [consultando, setConsultando] = useState(false)
   const [creandoArticulo, setCreandoArticulo] = useState(false)
@@ -205,11 +211,14 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
     setError('')
     let cerrado = false
     try {
-      const lote = await clienteDeOrdenesDeCompra.crearLote(aSolicitudDeLoteRecurrente(entrada, lineas))
+      intentoRef.current = intentoDeLote(intentoRef.current, JSON.stringify(aSolicitudDeLoteRecurrente(entrada, lineas, '')))
+      const lote = await clienteDeOrdenesDeCompra.crearLote(aSolicitudDeLoteRecurrente(entrada, lineas, intentoRef.current.clave))
+      intentoRef.current = null
       if (!montado.current) return
       cerrado = true
       onCreado(lote)
     } catch (e) {
+      if (esRechazoDeLaClaveDeLote(e)) intentoRef.current = null
       if (!montado.current) return
       setError(textoDeErrorDeLote(e))
     } finally {

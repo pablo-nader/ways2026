@@ -352,6 +352,13 @@ public class ManejadorDeErrores(
                 when string.Equals(uxOrdenCompraNumero, "ux_ordenes_compra_numero", StringComparison.OrdinalIgnoreCase) =>
                 (StatusCodes.Status409Conflict, "Ya existe una orden de compra con ese número en este punto de venta.", "numero_de_orden_duplicado"),
 
+            // Rediseño de órdenes de compra, S19: una sola creación por clave de idempotencia y tenant. El servicio ya
+            // resuelve la carrera (el perdedor relee el lote del ganador y lo devuelve), así que esta rama es el respaldo
+            // de una escritura que llegara cruda: nunca un 500.
+            { SqlState: "23505", ConstraintName: "ux_ordenes_compra_recurrentes_clave" } =>
+                (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para crear un lote.",
+                    "clave_de_idempotencia_reutilizada"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que

@@ -3969,8 +3969,10 @@ export type PaginaDeOrdenesDeCompra = {
 }
 
 /** Cuerpo de `POST /api/ordenes-compra/recurrentes` (espejo de `SolicitudDeLoteRecurrente`): una orden por cada día elegido de
- * `desde`..`hasta` (extremos incluidos). `dias` son números ISO, 1 = lunes … 7 = domingo. */
+ * `desde`..`hasta` (extremos incluidos). `dias` son números ISO, 1 = lunes … 7 = domingo. `claveDeIdempotencia` es un GUID que
+ * genera el cliente: el mismo para reintentar la misma solicitud, uno nuevo cuando la solicitud cambia. */
 export type SolicitudDeLoteRecurrente = {
+  claveDeIdempotencia: string
   idProveedor: number
   idPuntoVenta: number
   desde: string
@@ -3993,6 +3995,8 @@ export type LoteRecurrenteCreado = {
   dias: number[]
   observaciones: string | null
   ordenes: OrdenDeLoteCreada[]
+  /** `true` cuando el servidor devolvió un lote ya creado con la misma clave de idempotencia (HTTP 200, no 201). */
+  repetido: boolean
 }
 
 /** Una compra ligada a la orden, de `GET /api/ordenes-compra/{id}/compras` (`CompraLigadaAOrden`); `total` es `null` para quien no ve costos. */

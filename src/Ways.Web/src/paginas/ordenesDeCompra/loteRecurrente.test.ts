@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ErrorApi } from '../../api/cliente'
 import { lineaDeCompraVacia, type LineaDeCompraFormulario } from '../../api/lineaDeCompra'
 import {
   aSolicitudDeLoteRecurrente,
   DIAS_DE_LA_SEMANA,
   diaIsoDeFecha,
+  esRechazoDeLaClaveDeLote,
+  intentoDeLote,
   mensajeDeLoQueImpideCrearLote,
+  nuevaClaveDeIdempotencia,
   planDeLote,
   textoDeDiasDeLote,
   textoDeErrorDeLote,
@@ -138,9 +141,14 @@ describe('aSolicitudDeLoteRecurrente', () => {
   }
 
   it('manda los días ISO ordenados, las fechas tal cual y solo las líneas completas', () => {
-    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea(), linea({ clave: 2, idArticulo: '', descripcion: '', cantidad: '', importe: null, idAlicuotaIva: '' })])
+    const solicitud = aSolicitudDeLoteRecurrente(
+      entrada,
+      [linea(), linea({ clave: 2, idArticulo: '', descripcion: '', cantidad: '', importe: null, idAlicuotaIva: '' })],
+      'clave-1',
+    )
 
     expect(solicitud).toEqual({
+      claveDeIdempotencia: 'clave-1',
       idProveedor: 4,
       idPuntoVenta: 9,
       desde: '2026-12-07',
@@ -163,14 +171,14 @@ describe('aSolicitudDeLoteRecurrente', () => {
   })
 
   it('un día repetido viaja una vez y sin observaciones va null', () => {
-    const solicitud = aSolicitudDeLoteRecurrente({ ...entrada, dias: [3, 3, 1], observaciones: '  ' }, [linea()])
+    const solicitud = aSolicitudDeLoteRecurrente({ ...entrada, dias: [3, 3, 1], observaciones: '  ' }, [linea()], 'clave-1')
 
     expect(solicitud.dias).toEqual([1, 3])
     expect(solicitud.observaciones).toBeNull()
   })
 
   it('una línea de lote nunca reenvía un costo cargado', () => {
-    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea({ costoEstimadoCargado: 80 })])
+    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea({ costoEstimadoCargado: 80 })], 'clave-1')
 
     expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
   })
@@ -228,6 +236,9 @@ describe('textoDeErrorDeLote', () => {
     ['lote_desde_en_el_pasado', 'La fecha desde no puede ser anterior a hoy.'],
     ['orden_compra_sin_items', 'La orden necesita al menos una línea.'],
     ['concepto_sin_alicuota_iva', 'Una línea por concepto necesita su alícuota de IVA.'],
+    ['clave_de_idempotencia_reutilizada', 'Ese pedido ya se envió con otros datos. Volvé a crear las órdenes.'],
+    ['clave_de_idempotencia_requerida', 'No se pudo identificar el pedido. Volvé a crear las órdenes.'],
+    ['clave_de_idempotencia_invalida', 'No se pudo identificar el pedido. Volvé a crear las órdenes.'],
   ])('%s → mensaje corto', (codigo, mensaje) => {
     expect(textoDeErrorDeLote(new ErrorApi(400, codigo, 'texto del servidor'))).toBe(mensaje)
   })
@@ -235,5 +246,45 @@ describe('textoDeErrorDeLote', () => {
   it('un código desconocido usa el mensaje del servidor y un error ajeno el genérico', () => {
     expect(textoDeErrorDeLote(new ErrorApi(409, 'otra_cosa', 'Mensaje del servidor.'))).toBe('Mensaje del servidor.')
     expect(textoDeErrorDeLote(new Error('x'))).toBe('No se pudieron crear las órdenes.')
+  })
+})
+
+describe('clave de idempotencia del lote', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('genera GUID v4 distintos', () => {
+    const claves = new Set(Array.from({ length: 20 }, () => nuevaClaveDeIdempotencia()))
+
+    expect(claves.size).toBe(20)
+    for (const clave of claves) expect(clave).toMatch(UUID)
+  })
+
+  it('sin crypto.randomUUID el respaldo conserva el formato GUID v4', () => {
+    vi.stubGlobal('crypto', {})
+
+    expect(nuevaClaveDeIdempotencia()).toMatch(UUID)
+  })
+
+  it('la misma solicitud reutiliza la clave y una distinta genera otra', () => {
+    let n = 0
+    const generar = () => `clave-${++n}`
+
+    const primero = intentoDeLote(null, 'A', generar)
+    const reintento = intentoDeLote(primero, 'A', generar)
+    const corregido = intentoDeLote(reintento, 'B', generar)
+
+    expect(reintento).toBe(primero)
+    expect(primero.clave).toBe('clave-1')
+    expect(corregido).toEqual({ huella: 'B', clave: 'clave-2' })
+  })
+
+  it('solo los tres rechazos de la clave piden renovarla', () => {
+    expect(esRechazoDeLaClaveDeLote(new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'x'))).toBe(true)
+    expect(esRechazoDeLaClaveDeLote(new ErrorApi(400, 'clave_de_idempotencia_invalida', 'x'))).toBe(true)
+    expect(esRechazoDeLaClaveDeLote(new ErrorApi(400, 'clave_de_idempotencia_requerida', 'x'))).toBe(true)
+    expect(esRechazoDeLaClaveDeLote(new ErrorApi(503, 'resultado_incierto', 'x'))).toBe(false)
+    expect(esRechazoDeLaClaveDeLote(new Error('red'))).toBe(false)
   })
 })
