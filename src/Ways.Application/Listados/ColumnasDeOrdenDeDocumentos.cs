@@ -46,4 +46,6 @@ public enum ColumnaDeOrdenDeOrdenesDeCompra
     Estado,
     FechaEmision,
     FechaEsperada,
+    TotalEstimado,
+    SinRecibir,
 }

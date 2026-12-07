@@ -55,7 +55,9 @@ public static class EscriturasDeOrdenDeCompra
 
     /// <summary>Statement 2 — la derivación, en su PROPIO statement (snapshot nuevo: ve el commit del ganador de una carrera).
     /// Agrupa por <c>id_articulo</c> en AMBOS lados (un artículo puede repetirse en cualquiera de las dos tablas); una línea
-    /// por concepto (<c>id_articulo IS NULL</c>) no cuenta en la cobertura, no recibe mercadería — <c>completa</c> exige que
+    /// por concepto (<c>id_articulo IS NULL</c>), de la orden o de la compra, no cuenta en la cobertura, no recibe mercadería:
+    /// sin el filtro del lado pedido, el grupo nulo nunca se une con ningún recibido y la orden jamás quedaría completa —
+    /// <c>completa</c> exige que
     /// TODO artículo pedido esté cubierto por el neto recibido, así que un neto negativo (líneas de devolución) nunca cubre
     /// de más. <c>hayRecepcion</c> es que algún artículo tenga neto recibido positivo, cubra o no lo pedido: esa compra ES la
     /// recepción, incluso una por sustitución (recibido no pedido). Una compra solo por concepto, o cuyas líneas negativas
@@ -69,7 +71,7 @@ public static class EscriturasDeOrdenDeCompra
             "WITH pedido AS (" +
             "    SELECT i.id_articulo, SUM(i.cantidad_pedida) AS pedida " +
             "    FROM items_orden_compra i " +
-            "    WHERE i.id_orden_compra = $1 AND i.id_tenant = $2 AND i.deleted_at IS NULL " +
+            "    WHERE i.id_orden_compra = $1 AND i.id_tenant = $2 AND i.deleted_at IS NULL AND i.id_articulo IS NOT NULL " +
             "    GROUP BY i.id_articulo), " +
             "recibido AS (" +
             "    SELECT ic.id_articulo, SUM(ic.cantidad) AS recibida " +

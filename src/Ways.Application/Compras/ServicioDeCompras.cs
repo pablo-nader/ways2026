@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
 using Ways.Application.CuentaCorriente;
@@ -51,7 +52,7 @@ namespace Ways.Application.Compras;
 /// </summary>
 public partial class ServicioDeCompras(
     IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDePrecios servicioDePrecios,
-    ServicioDeParametros servicioDeParametros)
+    ServicioDeParametros servicioDeParametros, ILogger<ServicioDeCompras>? log = null)
 {
     // ---- lectura --------------------------------------------------------------------------------
 
@@ -815,12 +816,17 @@ public partial class ServicioDeCompras(
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        return await estrategia.ExecuteAsync(async () =>
-            await EjecutarConfirmarAsync(id, idTenant, idEmpleado, momento, ct));
+        List<int> idsConCostoCambiado = [];
+        var detalle = await estrategia.ExecuteAsync(async () =>
+            await EjecutarConfirmarAsync(id, idTenant, idEmpleado, momento, idsConCostoCambiado, ct));
+
+        // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
+        return detalle;
     }
 
     private async Task<CompraDetalle> EjecutarConfirmarAsync(
-        int id, int idTenant, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        int id, int idTenant, int idEmpleado, DateTimeOffset momento, List<int> idsConCostoCambiado, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -1060,7 +1066,15 @@ public partial class ServicioDeCompras(
 
             var articulosConCosto = await BloquearArticulosConCostoAsync(
                 conexion, transaccionCruda, idTenant, costosAActualizar, ct);
+            var costosAnteriores = await LeerCostosNominalesAsync(
+                conexion, transaccionCruda, idTenant, [.. articulosConCosto.Select(a => a.IdArticulo)], ct);
             await ActualizarCostosNominalesAsync(conexion, transaccionCruda, idTenant, articulosConCosto, momento, ct);
+
+            idsConCostoCambiado.AddRange(
+                articulosConCosto
+                    .Where(a => !costosAnteriores.TryGetValue(a.IdArticulo, out var previo)
+                        || previo != Math.Round(a.Costo, 2, MidpointRounding.AwayFromZero))
+                    .Select(a => a.IdArticulo));
         }
 
         // 4.b. Códigos de proveedor de las líneas con artículo (doc 10 §3, codigos_proveedor): se asocian dentro de

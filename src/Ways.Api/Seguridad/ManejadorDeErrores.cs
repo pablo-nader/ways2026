@@ -352,6 +352,13 @@ public class ManejadorDeErrores(
                 when string.Equals(uxOrdenCompraNumero, "ux_ordenes_compra_numero", StringComparison.OrdinalIgnoreCase) =>
                 (StatusCodes.Status409Conflict, "Ya existe una orden de compra con ese número en este punto de venta.", "numero_de_orden_duplicado"),
 
+            // Rediseño de órdenes de compra, S19: una sola creación por clave de idempotencia y tenant. El servicio ya
+            // resuelve la carrera (el perdedor relee el lote del ganador y lo devuelve), así que esta rama es el respaldo
+            // de una escritura que llegara cruda: nunca un 500.
+            { SqlState: "23505", ConstraintName: "ux_ordenes_compra_recurrentes_clave" } =>
+                (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para crear un lote.",
+                    "clave_de_idempotencia_reutilizada"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que
@@ -1552,6 +1559,18 @@ public class ManejadorDeErrores(
                     "Una orden de compra que no está anulada tiene que tener número.",
                     "orden_compra_sin_numero"),
 
+            // Lote recurrente: server-derivadas (días y rango ya los valida el servicio con 400), así que acá solo llegan por
+            // una escritura cruda.
+            "ck_ordenes_compra_recurrentes_dias" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los días de un lote recurrente son de lunes a domingo y tiene que haber al menos uno.",
+                    "lote_dias_invalidos"),
+
+            "ck_ordenes_compra_recurrentes_rango" =>
+                (StatusCodes.Status400BadRequest,
+                    "La fecha desde de un lote recurrente no puede ser posterior a la fecha hasta.",
+                    "lote_rango_invalido"),
+
             "ck_items_orden_compra_cantidad_positiva" =>
                 (StatusCodes.Status400BadRequest,
                     "La cantidad pedida de un ítem de orden de compra tiene que ser positiva.",
@@ -1561,6 +1580,21 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status400BadRequest,
                     "El costo estimado de un ítem de orden de compra no puede ser negativo.",
                     "costo_estimado_invalido"),
+
+            "ck_items_orden_compra_descuento_porcentaje" =>
+                (StatusCodes.Status400BadRequest,
+                    "El descuento de un ítem de orden de compra tiene que estar entre 0 y 100 por ciento.",
+                    "descuento_de_item_invalido"),
+
+            "ck_items_orden_compra_bultos_no_negativos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los bultos y las unidades por bulto de un ítem de orden de compra no pueden ser negativos.",
+                    "cantidad_de_item_invalida"),
+
+            "ck_items_orden_compra_concepto_sin_bultos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Una línea por concepto de una orden de compra no admite bultos ni unidades por bulto.",
+                    "concepto_con_bultos"),
 
             _ => null
         };

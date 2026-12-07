@@ -835,18 +835,105 @@ ordenes_compra (               -- [operativa]
     fecha_emision          timestamptz NOT NULL,   -- IRelojDelSistema, sin DEFAULT now()
     fecha_esperada         date        NULL,       -- ETA declarada
     observaciones,
-    estado estado_orden_compra NOT NULL            -- enum: pendiente | parcial | recibida | anulada
+    estado estado_orden_compra NOT NULL,           -- enum: pendiente | parcial | recibida | anulada
+    id_orden_compra_recurrente NULL                -- lote de una orden recurrente; NULL = orden común (S16)
 );
 
 items_orden_compra (
     id_item, id_orden_compra, orden,
-    id_articulo,                       -- NOT NULL: sin artículo no puede recibirse contra stock
+    id_articulo            NULL,       -- NULL = línea por concepto (flete, servicio): sin stock, costo ni cobertura
     descripcion text,                  -- snapshot
-    cantidad_pedida         numeric(12,3),
-    costo_unitario_estimado numeric(14,4) NULL     -- intención, jamás un hecho; NULL = no cotizado
+    cantidad_pedida         numeric(12,3),         -- EN UNIDADES, derivada: unidades + bultos × unidades_por_bulto
+    bultos                  numeric(10,2) NULL,    -- inputs de la cantidad, conservados; solo con artículo
+    unidades_por_bulto      numeric(10,2) NULL,
+    costo_unitario_estimado numeric(14,4) NULL,    -- SIN IVA y antes del descuento; intención, jamás un hecho; NULL = no cotizado
+    descuento_porcentaje    numeric(5,2)  NOT NULL DEFAULT 0,   -- 0 a 100, sobre cantidad × costo
+    id_alicuota_iva,                   -- FK alicuotas_iva (global); NOT NULL
+    porcentaje_iva          numeric(5,2) NOT NULL,             -- snapshot al guardar
+    costo_estimado_manual   boolean NOT NULL DEFAULT false     -- true: el costo estimado no sigue al costo del artículo (S17)
     -- SIN cantidad_recibida: siempre se deriva del libro de recepción, nunca se cachea.
 );
+
+ordenes_compra_recurrentes (   -- [operativa] el LOTE de una orden recurrente (S16)
+    id_orden_compra_recurrente, id_tenant, id_punto_venta,
+    id_proveedor, id_empleado,                   -- quién lo creó
+    desde                  date     NOT NULL,   -- primer día del rango, inclusive (fecha local del PV)
+    hasta                  date     NOT NULL,   -- último día, inclusive
+    dias_semana            smallint NOT NULL,   -- máscara de bits: bit (n - 1) = día ISO n (1 lunes ... 7 domingo)
+    observaciones          text     NULL,
+    clave_de_idempotencia  uuid     NULL,       -- GUID que genera el cliente por intento de crear (S19); NULL en los lotes anteriores
+    huella_de_solicitud    varchar(64) NULL     -- SHA-256 hex de la solicitud normalizada que creó el lote (S19)
+    -- UNIQUE (id_tenant, clave_de_idempotencia): ux_ordenes_compra_recurrentes_clave
+);
 ```
+
+**Idempotencia de la creación del lote (S19).** `POST /api/ordenes-compra/recurrentes` exige `claveDeIdempotencia` en el cuerpo (un
+GUID que genera el cliente; 400 `clave_de_idempotencia_requerida` si falta o está en blanco, 400 `clave_de_idempotencia_invalida` si
+no es un GUID). Se guarda en `clave_de_idempotencia` con la `huella_de_solicitud` (SHA-256 de proveedor, punto de venta, desde, hasta,
+máscara de días, observaciones normalizadas y las líneas en orden). La unicidad es por tenant (`ux_ordenes_compra_recurrentes_clave`,
+23505 → 409 `clave_de_idempotencia_reutilizada`). Misma clave y misma huella con el lote ya comprometido: 200 con el MISMO lote y
+`repetido: true`, sin reservar bloque de numeración ni escribir nada (se busca antes de reservar); sus órdenes y totales se leen de
+los datos de ahora. Misma clave y otra huella: 409 `clave_de_idempotencia_reutilizada`. Dos pedidos simultáneos con la misma clave:
+el índice único es el árbitro; el perdedor recibe 23505 al insertar el lote, deshace su transacción, relee el lote del ganador y lo
+devuelve igual (había reservado su bloque, que queda como hueco). Un primer intento que falla no deja fila, así que reintentar con la
+misma clave crea normalmente. Migración `OrdenesDeCompraRecurrentesIdempotencia`: aditiva y sin backfill (los lotes existentes quedan
+con NULL; los NULL no chocan en el índice único).
+
+**Orden recurrente (S16).** `POST /api/ordenes-compra/recurrentes` genera POR ADELANTADO, sin tarea en segundo plano, una orden
+`pendiente` y numerada (serie `'OC'` del punto de venta) por cada día de la semana elegido dentro de `desde`..`hasta` (extremos
+incluidos), con `fecha_esperada` = ese día, las líneas copiadas y `id_orden_compra_recurrente` = el lote nuevo. Los días viajan
+como números ISO 1 a 7. Topes: al menos un día y una orden (`lote_sin_dias`, `lote_sin_ordenes`), `desde <= hasta`
+(`lote_rango_invalido`), `desde` no anterior a hoy en la zona del PV (`lote_desde_en_el_pasado`) y como máximo 120 órdenes
+(`lote_demasiado_grande`), todos 400. Atomicidad: lote, órdenes y líneas se escriben en UNA transacción; los números se reservan
+antes, en un bloque consecutivo comprometido aparte (como una orden común), así que un fallo de la escritura no deja nada y el
+bloque queda como hueco de la serie. FK compuesta `(id_orden_compra_recurrente, id_tenant)` nullable, sin cascada
+(`fk_ordenes_compra_orden_compra_recurrente`, RESTRICT); el lote tiene baja lógica (`deleted_at`), nunca física. CHECKs
+`ck_ordenes_compra_recurrentes_dias` (`dias_semana BETWEEN 1 AND 127`) y `ck_ordenes_compra_recurrentes_rango` (`desde <= hasta`),
+backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo (el de la clave de idempotencia llegó en S19). Migración `OrdenesDeCompraRecurrentes`: aditiva, sin
+backfill (las órdenes existentes quedan con lote NULL), RLS de tenant.
+
+**Edición con alcance y costos automáticos (S17).** `PUT /api/ordenes-compra/{id}` de una orden de un lote exige `alcance` en el
+cuerpo, como texto (`SoloEsta` | `TodasLasPendientesDelLote`, sin distinguir mayúsculas; 400 `alcance_requerido` si falta, `alcance_invalido` si es cualquier otro valor: vacío, desconocido o un número); en una
+orden que no es de un lote, o en el `POST`, indicarlo es 400 `alcance_no_aplica` (nada se descarta en silencio). El proveedor de una
+orden de un lote no se puede cambiar (400 `orden_lote_proveedor_inmutable`): es el del lote, y por eso la baja de un proveedor o de un
+punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario de dependientes, FK compuesta al proveedor y al PV).
+
+- **`TodasLasPendientesDelLote`**: las líneas y las observaciones se aplican a TODA orden pendiente del lote, en UNA transacción. Los
+  locks de las órdenes del lote se toman con un solo `SELECT … ORDER BY id_orden_compra FOR UPDATE` (id ascendente, el mismo orden
+  de la actualización automática y de la confirmación de compras), el estado se lee bajo ese lock y las entidades se leen una sola
+  vez después. Proveedor, punto de venta y fecha esperada son de cada orden y no se propagan. Las líneas y las observaciones sí; el
+  costo estimado y su marca de cada línea, no se pisan: si el costo de una línea NO cambió en la orden editada, cada orden conserva el
+  suyo y su marca (una hermana con un costo manual propio, o con uno automático más nuevo, no recibe el valor guardado en la editada);
+  si cambió, el costo nuevo y la marca manual llegan a todas. Las órdenes parciales, recibidas o
+  anuladas no se tocan; la respuesta trae `propagacion { actualizadas, omitidas[{ id, numero, estadoOc }] }`. La editada tiene que
+  estar pendiente (409 `orden_compra_no_editable`).
+- **`SoloEsta`**: solo esa orden.
+- **`costo_estimado_manual`** (por línea, default `false`, las filas existentes quedan en `false`). Como el guardado reemplaza todas las
+  líneas y el cuerpo no trae el id de cada una, una línea nueva se empareja con la guardada de la misma clave (el artículo, o la
+  descripción en un concepto) por orden de aparición. Si su costo estimado difiere del guardado en la orden editada, la línea queda
+  `true` —en la editada y en las que reciben la propagación—; si no, conserva la marca que tenía su pareja en cada orden, y una línea sin
+  pareja nace `false`. Solo se calcula en órdenes de un lote. Los ítems de las respuestas exponen `costoEstimadoManual`. El costo del
+  cuerpo se redondea a los 4 decimales de la columna antes de compararlo y guardarlo (`10,00004` es `10`: ni cambia ni marca).
+  **`costoEstimadoCargado`** (opcional, por línea del `PUT`): el `costoUnitarioEstimado` que el cliente leyó de esa línea y reenvía tal
+  cual. Si viene, la línea cambió cuando el cuerpo difiere de ese valor (no del guardado) y, si no cambió, conserva el costo GUARDADO: una
+  actualización automática ocurrida entre que el cliente leyó y guardó no se revierte ni deja la línea manual. Si falta, se compara con
+  el guardado y se escribe el costo del cuerpo, como antes.
+- **Actualización automática del costo.** Cuando cambia el costo de un artículo (edición de artículo y de familia, alineación de una
+  familia, confirmación de una compra con "actualiza costo" y edición de una compra confirmada), se recalcula `costo_unitario_estimado` de
+  las líneas de ese artículo, de órdenes PENDIENTES de un lote, con `costo_estimado_manual = false`. El valor es el que la web precarga en una
+  línea (`CalculadorDeCostoEstimadoDeOrden`): costo de lista por unidad si es utilizable, si no el nominal; sin IVA con la alícuota de la
+  línea y sin el impuesto interno; el descuento de la línea no se toca. No hay nada más que persistir: los totales se derivan al leer.
+  Corre DESPUÉS del commit del cambio de costo y no dentro de su transacción (`PropagadorDeCostoAOrdenesDeCompra`): el `FOR UPDATE` que la
+  edición de un artículo toma sobre su fila choca con el `FOR KEY SHARE` de la FK de `items_orden_compra.id_articulo`, y una edición de
+  orden (lock de la orden, insertando líneas) y la de artículo (lock del artículo, pidiendo el de la orden) se esperarían en ciclo. Es
+  idempotente (calcula desde el costo vigente, no desde un delta), toma los locks de las órdenes por id ascendente y lee las líneas
+  una vez, bajo esos locks; un fallo transitorio se reintenta. Un fallo definitivo NO convierte en error la operación ya comiteada: se
+  registra (nivel error, con los ids de artículo) y quien llamó recibe su respuesta normal; las líneas quedan viejas hasta la próxima
+  edición o guardado de ese artículo, que propaga SIEMPRE (haya cambiado el costo o no: el propagador es idempotente y sin líneas
+  automáticas pendientes de lote de ese artículo termina en una consulta por `ix_items_orden_compra_articulo`, sin transacción ni
+  locks). Si la reconciliación de lotes de stock de la misma edición falla, la propagación corre igual. Las compras (confirmación y
+  edición) y la alineación de una familia propagan solo los artículos cuyo costo cambió. Una prueba estructural exige que todo
+  escritor del costo de un artículo —y quien delega en uno que no propaga— la llame o figure con quien lo cubre.
 
 **Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
 recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,
@@ -862,6 +949,73 @@ orden de creación por punto de venta desde el contador de la serie `'OC'` (un b
 sin número); `enviada` → `pendiente`; `recibida_parcial` → `parcial`; `cerrada` → `recibida` si TODAS las compras confirmadas
 ligadas cubren lo pedido, `parcial` si no. Una orden con 2+ compras ligadas sigue la misma regla y conserva todas sus ligaduras:
 la regla de una sola recepción rige hacia adelante.
+
+**Líneas con la forma de una compra (rediseño de órdenes de compra, S12).** Una línea de la orden lleva lo mismo que una de
+compra y se calcula con la misma aritmética (`CalculadorDeCompra`, vía `CalculadorDeOrdenDeCompra`; sin fórmulas propias de
+importes):
+
+- **Cantidad.** `cantidad_pedida` es siempre la cantidad en UNIDADES: `unidades + (bultos ?? 0) × (unidades_por_bulto ?? 0)`. La
+  solicitud manda las unidades sueltas en `cantidadPedida` y, opcionales, `bultos` y `unidadesPorBulto` (puede ser 0 si los bultos
+  aportan la cantidad); la respuesta devuelve la total en `cantidadPedida` y las sueltas en `unidades`. La cobertura, la
+  proyección del estado y el faltante comparan SIEMPRE en unidades. La unidad de medida no se guarda: es la del artículo.
+- **Costo estimado SIN IVA.** `costo_unitario_estimado` va sin IVA y antes del descuento, y `null` es "no cotizado". La orden no
+  estima percepciones ni impuestos internos. El costo REAL que compara el detalle también se expresa sin IVA (el de la compra
+  confirmada, dividido por `1 + alícuota` cuando el comprobante no discrimina IVA o trae precios finales), sin impuestos internos.
+  Los costos estimados de las líneas anteriores a esta migración se conservan tal como se cargaron: el sistema no puede saber si
+  traían IVA, así que no los convierte.
+- **Descuento en porcentaje** (`ck_items_orden_compra_descuento_porcentaje`, 0 a 100): el importe que usa la aritmética de compra
+  es `round(round(cantidad × costo, 2) × % / 100, 2)`. Total de línea (sin IVA) = bruto − descuento; el IVA se redondea una vez por
+  alícuota, como una factura; `Total estimado` = neto + IVA. Sin ninguna línea cotizada los totales son `null`.
+- **IVA.** `id_alicuota_iva` (FK a `alicuotas_iva`, `fk_items_orden_compra_alicuota_iva`) y su `porcentaje_iva` congelado. Si la
+  solicitud no la trae, una línea de artículo toma la del artículo; un concepto
+  la exige (400 `concepto_sin_alicuota_iva`).
+- **Línea por concepto** (`id_articulo` NULL): descripción libre, importe y alícuota; no admite bultos
+  (`ck_items_orden_compra_concepto_sin_bultos`), no mueve stock ni costo y **no cuenta para la cobertura**: la derivación del
+  estado filtra `id_articulo IS NOT NULL` del lado pedido (si no, el grupo nulo no se une con ningún recibido y la orden nunca
+  quedaría completa). Una orden puede mezclar líneas de artículo y de concepto.
+- `ck_items_orden_compra_bultos_no_negativos`. Backstops en `ManejadorDeErrores`: las tres CHECK nuevas → 400 con el mismo código
+  que el servicio (`descuento_de_item_invalido`, `cantidad_de_item_invalida`, `concepto_con_bultos`); la FK nueva la cubre el
+  `23503` genérico. El servicio valida ANTES de calcular la escala y el rango de cada entrada contra su columna, para que lo
+  calculado sea exactamente lo guardado (la respuesta del `POST`/`PUT` igual a la del `GET`): `cantidad_pedida` (unidades sueltas y
+  cantidad total) hasta 3 decimales y menos de mil millones, `bultos` y `unidades_por_bulto` hasta 2 decimales y menos de cien
+  millones (todos `cantidad_de_item_invalida`), `descuento_porcentaje` de 0 a 100 con hasta 2 decimales (`descuento_de_item_invalido`) y
+  `costo_unitario_estimado` con hasta 4 decimales (`costo_de_item_invalido`); el `22003` queda como último respaldo (400
+  `valor_fuera_de_rango`).
+
+Migración `OrdenesDeCompraLineasDeCompra` (aditiva, determinista, no consulta producción): cada línea existente queda con
+descuento 0, bultos y unidades por bulto nulos (sus unidades sueltas son su cantidad pedida) y la alícuota de IVA de su artículo con
+el porcentaje congelado de `alicuotas_iva`; sin artículo en el catálogo (no ocurre hoy) toma la del 21%, o la de menor id. El bloque
+de datos arranca con `SET LOCAL app.acceso = 'plataforma'` y se prueba bajo `ways_app`. `Down` se niega (excepción) si hay líneas por
+concepto: perderlas no es reversible.
+
+**Lecturas derivadas (S12).** Ninguna columna guarda importes ni faltantes; se calculan al leer.
+
+- **Listado** (`GET /api/ordenes-compra`): por fila, `totalEstimado` (con IVA), **`sinRecibir`** (importe con IVA, a costo estimado, de
+  lo pedido y todavía no recibido, sobre el MISMO total que `totalEstimado` —IVA redondeado una vez por alícuota—: pendiente = el
+  `totalEstimado` exacto, líneas por concepto incluidas; parcial = `totalEstimado` menos el valor a costo estimado de lo recibido de
+  las líneas de artículo, con los conceptos todavía faltando hasta que la orden queda recibida, sin bajar de 0; recibida o anulada = 0;
+  `null` si ninguna línea está cotizada) y
+  `sinRecibirUnidades`, `atrasada`, `cantidadDeCompras` (compras ligadas de cualquier estado, sin baja lógica) y los nombres de
+  proveedor y punto de venta. Pie `totales` sobre TODO el conjunto filtrado: suma las mismas filas del listado (las anuladas con su
+  total y 0 sin recibir; filtrar por estado las excluye). Orden en el servidor por todas las columnas de datos (`numero`,
+  `proveedor`, `puntoVenta`, `estado`, `fechaEmision`, `fechaEsperada`, `totalEstimado`, `sinRecibir`), desempate por id; el valor
+  ausente va al final en las dos direcciones. Quien no ve costos (Vendedor) no recibe importes y no puede ordenar por ellos (400
+  `orden_no_permitido`).
+- **`atrasada`**: la orden está `pendiente` y su `fecha_esperada` es anterior a "hoy" en la zona horaria del punto de venta (parámetro
+  `zona_horaria`), no en UTC: vence al terminar el día de la fecha esperada.
+- **Detalle** (`GET /{id}`): `lineas` (pedida, recibida, faltante, costo estimado y costo real SIN IVA, y `desvio` por línea) y `totales`
+  (`totalEstimado`, `recibido` a costo real, `faltante` y `desvio`, todos con el IVA de la alícuota de cada línea). `faltante` sigue la
+  misma regla que `sinRecibir` del listado y el pie (parte de `totalEstimado`, así que no hay diferencias de redondeo entre ambos).
+  Lo recibido de un artículo se reparte entre sus líneas en orden de la orden (la cobertura es por artículo; este reparto es la forma
+  de mostrarla por línea). `desvio` = (real − estimado) / estimado, a dos decimales, `null` cuando algún lado falta (nunca 0); el del
+  total compara lo recibido a costo real contra esas mismas unidades a costo estimado. Una anulada no espera nada: faltante 0.
+  `cobertura` por artículo (la recepción de compras la usa para precargar lo pendiente) y `comprobantesLigados` completan el detalle. El estado viaja
+  en `estadoOc` (`Pendiente`, `Parcial`, `Recibida`, `Anulada`); el filtro `estado` del listado acepta solo esos cuatro nombres (400 `estado_invalido`
+  con cualquier otro) y no existen las rutas `/enviar` ni `/cerrar`.
+- **`GET /{id}/compras`**: las compras ligadas (id, número externo, fechas, estado, total). **`GET /{id}/faltantes`** (Admin): precarga
+  SIN efectos de una orden nueva desde una orden `parcial` (409 `orden_compra_no_parcial` en otro estado): mismo proveedor y punto de
+  venta, una línea por cada línea de artículo con faltante, por ese faltante en unidades y con el costo estimado y el descuento
+  originales; la web la envía al `POST` normal.
 
 **Estado (Etapa 16, DB CHANGE GATE ejercido y aprobado 2026-08-18): implementada — etapa
 completa (PRs #140-#145).** Creadas por la migración `OrdenesDeCompraEtapa16`, aditiva pura, cero
@@ -881,8 +1035,7 @@ nunca también con `HasPostgresEnum`. `ManejadorDeErrores.cs` gana 6 ramas exact
 trap, resuelta por encima de `ClasificarUnicidad`; `ux_items_orden_compra_orden` →
 `orden_de_item_duplicado`) + 4 `23514` (las dos CHECKs de `items_orden_compra`, y la de `ordenes_compra`, hoy `ck_ordenes_compra_numero_asignado`). El proyector puro
 (`ProyectorDeEstadoDeOrden`, `Ways.Domain.Compras`) y el motor de escritura
-(`EscriturasDeOrdenDeCompra`) son slice 3; `ServicioDeOrdenesDeCompra` (draft CRUD, `enviar`,
-`cerrar`, `anular`, lectura) es slices 2-5.
+(`EscriturasDeOrdenDeCompra`) son slice 3; `ServicioDeOrdenesDeCompra` (alta, edición, `anular`, lectura) es slices 2-5.
 
 
 #### Notas de crédito de compra

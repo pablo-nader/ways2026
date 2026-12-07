@@ -163,8 +163,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
             await using var insertarItem = cruda.CreateCommand();
             insertarItem.CommandText =
                 "INSERT INTO items_orden_compra " +
-                "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-                "VALUES ($1, $2, 1, $3, 'seed', 7, NULL, now(), now(), NULL) RETURNING id_item";
+                "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+                "VALUES ($1, $2, 1, $3, 'seed', 7, NULL, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL) RETURNING id_item";
             insertarItem.Parameters.Add(new NpgsqlParameter { Value = a.IdTenant });
             insertarItem.Parameters.Add(new NpgsqlParameter { Value = idOrden });
             insertarItem.Parameters.Add(new NpgsqlParameter { Value = a.IdArticulo });
@@ -255,8 +255,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         await using var comando = cruda.CreateCommand();
         comando.CommandText =
             "INSERT INTO items_orden_compra " +
-            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-            "VALUES ($1, $2, 1, $3, 'seed', 0, NULL, now(), now(), NULL)";
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+            "VALUES ($1, $2, 1, $3, 'seed', 0, NULL, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL)";
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
         comando.Parameters.Add(new NpgsqlParameter { Value = idOrden });
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdArticulo });
@@ -276,8 +276,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         await using var comando = cruda.CreateCommand();
         comando.CommandText =
             "INSERT INTO items_orden_compra " +
-            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-            "VALUES ($1, $2, 1, $3, 'seed', 3, -1, now(), now(), NULL)";
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+            "VALUES ($1, $2, 1, $3, 'seed', 3, -1, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL)";
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
         comando.Parameters.Add(new NpgsqlParameter { Value = idOrden });
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdArticulo });
@@ -285,6 +285,72 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
         Assert.Equal("23514", excepcion.SqlState);
         Assert.Equal("ck_items_orden_compra_costo_no_negativo", excepcion.ConstraintName);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Líneas de compra en la orden: las tres CHECK nuevas y la línea por concepto
+    // ---------------------------------------------------------------------------------------
+
+    private async Task<PostgresException> InsertarLineaAsync(string nombre, string columnasYValores)
+    {
+        var e = await SembrarEscenarioAsync(nombre);
+        var idOrden = await InsertarBorradorAsync(e);
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", e.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText =
+            "INSERT INTO items_orden_compra " +
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, id_alicuota_iva, porcentaje_iva, " +
+            "created_at, updated_at, " + columnasYValores.Split('|')[0] + ") " +
+            "VALUES ($1, $2, 1, $3, 'seed', 3, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), " +
+            columnasYValores.Split('|')[1] + ")";
+        comando.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
+        comando.Parameters.Add(new NpgsqlParameter { Value = idOrden });
+        comando.Parameters.Add(new NpgsqlParameter { Value = columnasYValores.EndsWith("|sinarticulo") ? DBNull.Value : e.IdArticulo });
+
+        return await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+    }
+
+    [Theory]
+    [InlineData("descuento_porcentaje|100.01", "ck_items_orden_compra_descuento_porcentaje")]
+    [InlineData("descuento_porcentaje|-1", "ck_items_orden_compra_descuento_porcentaje")]
+    [InlineData("bultos|-1", "ck_items_orden_compra_bultos_no_negativos")]
+    [InlineData("unidades_por_bulto|-2", "ck_items_orden_compra_bultos_no_negativos")]
+    public async Task UnaLineaConDescuentoOBultosFueraDeRangoViolaLaCheck(string columnaYValor, string check)
+    {
+        var excepcion = await InsertarLineaAsync(
+            nameof(UnaLineaConDescuentoOBultosFueraDeRangoViolaLaCheck) + columnaYValor.Replace("|", "_"), columnaYValor);
+
+        Assert.Equal("23514", excepcion.SqlState);
+        Assert.Equal(check, excepcion.ConstraintName);
+    }
+
+    [Fact]
+    public async Task UnaLineaPorConceptoConBultosViolaLaCheck()
+    {
+        var excepcion = await InsertarLineaAsync(
+            nameof(UnaLineaPorConceptoConBultosViolaLaCheck), "bultos|2|sinarticulo");
+
+        Assert.Equal("23514", excepcion.SqlState);
+        Assert.Equal("ck_items_orden_compra_concepto_sin_bultos", excepcion.ConstraintName);
+    }
+
+    [Fact]
+    public async Task UnaLineaPorConceptoSinArticuloNiBultosEsValida()
+    {
+        var e = await SembrarEscenarioAsync(nameof(UnaLineaPorConceptoSinArticuloNiBultosEsValida));
+        var idOrden = await InsertarBorradorAsync(e);
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", e.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText =
+            "INSERT INTO items_orden_compra " +
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, id_alicuota_iva, porcentaje_iva, created_at, updated_at) " +
+            "VALUES ($1, $2, 1, NULL, 'Flete', 1, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now())";
+        comando.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
+        comando.Parameters.Add(new NpgsqlParameter { Value = idOrden });
+
+        Assert.Equal(1, await comando.ExecuteNonQueryAsync());
     }
 
     // ---------------------------------------------------------------------------------------
@@ -303,8 +369,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         {
             primero.CommandText =
                 "INSERT INTO items_orden_compra " +
-                "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-                "VALUES ($1, $2, 1, $3, 'primero', 5, NULL, now(), now(), NULL)";
+                "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+                "VALUES ($1, $2, 1, $3, 'primero', 5, NULL, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL)";
             primero.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
             primero.Parameters.Add(new NpgsqlParameter { Value = idOrden });
             primero.Parameters.Add(new NpgsqlParameter { Value = e.IdArticulo });
@@ -314,8 +380,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         await using var segundo = cruda.CreateCommand();
         segundo.CommandText =
             "INSERT INTO items_orden_compra " +
-            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-            "VALUES ($1, $2, 1, $3, 'duplicado', 9, NULL, now(), now(), NULL)";
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+            "VALUES ($1, $2, 1, $3, 'duplicado', 9, NULL, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL)";
         segundo.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
         segundo.Parameters.Add(new NpgsqlParameter { Value = idOrden });
         segundo.Parameters.Add(new NpgsqlParameter { Value = e.IdArticulo });
@@ -414,7 +480,7 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
     /// Cualquier índice extra que ForeignKeyIndexConvention agregue sin que este contrato lo
     /// nombre reabre el gate.</summary>
     [Fact]
-    public async Task ElConteoTotalDeIndicesDeOrdenesDeCompraEsExactamenteOnce()
+    public async Task ElConteoTotalDeIndicesDeOrdenesDeCompraEsExactamenteTrece()
     {
         using var _ = fixture.CreateClient();
 
@@ -423,12 +489,13 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
 
         var indicesOrdenesCompra = await ListarIndicesAsync(cruda, "ordenes_compra");
         var indicesDeSoporteOrdenes = indicesOrdenesCompra.Where(n => n != "pk_ordenes_compra").ToList();
-        Assert.Equal(6, indicesDeSoporteOrdenes.Count);
+        Assert.Equal(7, indicesDeSoporteOrdenes.Count);
         Assert.Equal(
             new[]
             {
                 "ak_ordenes_compra_id_orden_compra_id_tenant",
                 "ix_ordenes_compra_empleado",
+                "ix_ordenes_compra_orden_compra_recurrente",
                 "ix_ordenes_compra_proveedor",
                 "ix_ordenes_compra_punto_venta_fecha",
                 "ix_ordenes_compra_tenant",
@@ -438,10 +505,11 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
 
         var indicesItems = await ListarIndicesAsync(cruda, "items_orden_compra");
         var indicesDeSoporteItems = indicesItems.Where(n => n != "pk_items_orden_compra").ToList();
-        Assert.Equal(4, indicesDeSoporteItems.Count);
+        Assert.Equal(5, indicesDeSoporteItems.Count);
         Assert.Equal(
             new[]
             {
+                "ix_items_orden_compra_alicuota_iva",
                 "ix_items_orden_compra_articulo",
                 "ix_items_orden_compra_orden_compra",
                 "ix_items_orden_compra_tenant",
@@ -466,8 +534,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         var autogenerados = (long)(await comandoSinAutogenerado.ExecuteScalarAsync())!;
         Assert.Equal(0, autogenerados);
 
-        // El total del gate: 7 (ordenes_compra) + 4 (items_orden_compra) + 1 (comprobantes_compra) = 12.
-        Assert.Equal(11, indicesDeSoporteOrdenes.Count + indicesDeSoporteItems.Count + 1);
+        // El total del gate: 7 (ordenes_compra, con el del lote recurrente) + 5 (items_orden_compra, con el de la alícuota de IVA) + 1 (comprobantes_compra) = 13.
+        Assert.Equal(13, indicesDeSoporteOrdenes.Count + indicesDeSoporteItems.Count + 1);
     }
 
     /// <summary>Hallazgo MAJOR de judgment-day (juez B): el conteo de arriba compara solo
@@ -643,8 +711,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         await using var comando = cruda.CreateCommand();
         comando.CommandText =
             "INSERT INTO items_orden_compra " +
-            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, created_at, updated_at, deleted_at) " +
-            "VALUES ($1, $2, 1, $3, 'seed', 4, NULL, now(), now(), NULL)";
+            "(id_tenant, id_orden_compra, orden, id_articulo, descripcion, cantidad_pedida, costo_unitario_estimado, id_alicuota_iva, porcentaje_iva, created_at, updated_at, deleted_at) " +
+            "VALUES ($1, $2, 1, $3, 'seed', 4, NULL, (SELECT min(id_alicuota_iva) FROM alicuotas_iva), 21, now(), now(), NULL)";
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdTenant });
         comando.Parameters.Add(new NpgsqlParameter { Value = 999_999_999 }); // id_orden_compra inexistente
         comando.Parameters.Add(new NpgsqlParameter { Value = e.IdArticulo });

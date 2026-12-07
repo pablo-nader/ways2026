@@ -105,6 +105,20 @@ public class ManejadorDeErroresOrdenesDeCompraTests
         Assert.Equal("orden_de_item_duplicado", codigo);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UxOrdenesCompraRecurrentesClaveSeTraduceA409ClaveDeIdempotenciaReutilizada(bool caminoRawAdo)
+    {
+        var postgres = CrearExcepcion("23505", "ux_ordenes_compra_recurrentes_clave");
+        Exception excepcion = caminoRawAdo ? postgres : new DbUpdateException("dup", postgres);
+
+        var (estado, codigo) = await ManejarAsync(excepcion);
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("clave_de_idempotencia_reutilizada", codigo);
+    }
+
     // ---- ClasificarCheckDeOrdenesDeCompra (detrás del guard de prefijo) ------------------------
 
     [Fact]
@@ -115,6 +129,28 @@ public class ManejadorDeErroresOrdenesDeCompraTests
 
         Assert.Equal(StatusCodes.Status409Conflict, estado);
         Assert.Equal("orden_compra_sin_numero", codigo);
+    }
+
+    [Theory]
+    [InlineData("ck_ordenes_compra_recurrentes_dias", "lote_dias_invalidos")]
+    [InlineData("ck_ordenes_compra_recurrentes_rango", "lote_rango_invalido")]
+    public async Task LasChecksDelLoteRecurrenteSeTraducenA400ConSuCodigo(string constraint, string codigoEsperado)
+    {
+        var postgres = CrearExcepcion("23514", constraint);
+        var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, estado);
+        Assert.Equal(codigoEsperado, codigo);
+    }
+
+    [Fact]
+    public async Task LaFkDeLaOrdenAlLoteRecurrenteSeTraduceAlGenerico400ReferenciaInvalida()
+    {
+        var postgres = CrearExcepcion("23503", "fk_ordenes_compra_orden_compra_recurrente");
+        var (estado, codigo) = await ManejarAsync(new DbUpdateException("fk", postgres));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, estado);
+        Assert.Equal("referencia_invalida", codigo);
     }
 
     [Fact]
@@ -137,6 +173,19 @@ public class ManejadorDeErroresOrdenesDeCompraTests
         Assert.Equal("costo_estimado_invalido", codigo);
     }
 
+    [Theory]
+    [InlineData("ck_items_orden_compra_descuento_porcentaje", "descuento_de_item_invalido")]
+    [InlineData("ck_items_orden_compra_bultos_no_negativos", "cantidad_de_item_invalida")]
+    [InlineData("ck_items_orden_compra_concepto_sin_bultos", "concepto_con_bultos")]
+    public async Task LasCheckDeLineasDeCompraDeLaOrdenSeTraducenA400ConElCodigoDelServicio(string check, string codigoEsperado)
+    {
+        var postgres = CrearExcepcion("23514", check);
+        var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, estado);
+        Assert.Equal(codigoEsperado, codigo);
+    }
+
     // ---- FKs exentas: el match genérico por prefijo "fk_" ya las cubre, sin cambio de código ---
 
     [Theory]
@@ -148,6 +197,7 @@ public class ManejadorDeErroresOrdenesDeCompraTests
     [InlineData("fk_items_orden_compra_tenant")]
     [InlineData("fk_items_orden_compra_orden_compra")]
     [InlineData("fk_items_orden_compra_articulo")]
+    [InlineData("fk_items_orden_compra_alicuota_iva")]
     [InlineData("fk_comprobantes_compra_orden_compra")]
     public async Task CadaFkNuevaSeTraduceA400ReferenciaInvalida(string nombreDeFk)
     {

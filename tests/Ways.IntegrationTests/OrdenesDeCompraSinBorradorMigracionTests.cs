@@ -175,6 +175,9 @@ public class OrdenesDeCompraSinBorradorMigracionTests(WaysApiFixture fixture) : 
 
     private static async Task<Sembrado> SembrarAsync(NpgsqlConnection owner)
     {
+        // Las líneas existentes toman una alícuota de IVA al migrar al esquema siguiente: el catálogo no puede estar vacío.
+        await Insertar(owner, "alicuotas_iva", new() { ["nombre"] = "21%", ["porcentaje"] = 21m }, "id_alicuota_iva");
+
         // Contador de la serie 'OC' del punto de venta 10: la próxima numeración es 10. El 11 no tiene contador.
         await Insertar(owner, "numeraciones_comprobante", new()
         {

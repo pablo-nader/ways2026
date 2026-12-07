@@ -403,6 +403,7 @@ public class BajasEstructuralesTests
     [InlineData("turnos_caja", "turnos de caja")]
     [InlineData("puntos_venta", "puntos de venta")]
     [InlineData("arqueos_turno", "arqueos de caja")]
+    [InlineData("ordenes_compra_recurrentes", "órdenes de compra recurrentes")]
     [InlineData("numeraciones_articulos", EtiquetasDeTablas.Generica)]
     [InlineData("una_tabla_que_no_existe", EtiquetasDeTablas.Generica)]
     public void CadaTablaMapeadaRindeSuPalabraYLaNoMapeadaDegradaALaGenerica(string tabla, string esperado) =>
