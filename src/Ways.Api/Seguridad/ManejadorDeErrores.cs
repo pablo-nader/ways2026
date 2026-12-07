@@ -865,7 +865,7 @@ public class ManejadorDeErrores(
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops, design
             // decisión 10, proposal §E): switch por nombre EXACTO detrás de un guard de prefijo
             // "ck_ordenes_compra_"/"ck_items_orden_compra_" — mismo criterio que ckCompra de
-            // arriba. Las dos CHECKs de ordenes_compra son server-derivadas (ninguna llega desde
+            // arriba. La CHECK de ordenes_compra es server-derivada (no llega desde
             // input de cliente); las dos de items_orden_compra sí reciben input de cliente
             // (cantidad/costo) y ya se validan en el servicio antes de escribir (Slice 2) — bajo
             // operación normal ninguna de las cuatro ramas es alcanzable, quedan como backstop
@@ -1536,10 +1536,10 @@ public class ManejadorDeErrores(
         };
 
     /// <summary>stage-16-ordenes-de-compra (Slice 1, task 1.19, design decisión 10, proposal §E):
-    /// switch por nombre EXACTO de las cuatro CHECKs nuevas de <c>ordenes_compra</c>/
-    /// <c>items_orden_compra</c>, detrás del guard de prefijo del caso de arriba. CHECK 1/CHECK 2
-    /// son 409 (server-derivadas, ninguna entra por input de cliente — un rechazo de esquema acá
-    /// solo puede significar una escritura cruda). CHECK 3/CHECK 4 son 400, misma familia y
+    /// switch por nombre EXACTO de las tres CHECKs de <c>ordenes_compra</c>/
+    /// <c>items_orden_compra</c>, detrás del guard de prefijo del caso de arriba. La CHECK de
+    /// <c>ordenes_compra</c> es 409 (server-derivada, no entra por input de cliente — un rechazo de esquema acá
+    /// solo puede significar una escritura cruda). Las dos de <c>items_orden_compra</c> son 400, misma familia y
     /// mismo status que <c>ck_items_comprobante_compra_cantidad_no_cero</c>/
     /// <c>..._costo_no_negativo</c> en <see cref="ClasificarCheckDeCompras"/>: ambas reciben
     /// input real de cliente (cantidad pedida, costo estimado) y el servicio ya las valida
@@ -1547,15 +1547,10 @@ public class ManejadorDeErrores(
     private static (int EstadoHttp, string Titulo, string Codigo)? ClasificarCheckDeOrdenesDeCompra(string nombreDeCheck) =>
         nombreDeCheck switch
         {
-            "ck_ordenes_compra_envio_completo" =>
+            "ck_ordenes_compra_numero_asignado" =>
                 (StatusCodes.Status409Conflict,
-                    "El número y la fecha de envío de la orden de compra tienen que llegar juntos.",
-                    "orden_compra_envio_incompleto"),
-
-            "ck_ordenes_compra_cierre" =>
-                (StatusCodes.Status409Conflict,
-                    "El cierre de la orden de compra es inconsistente.",
-                    "orden_compra_cierre_incoherente"),
+                    "Una orden de compra que no está anulada tiene que tener número.",
+                    "orden_compra_sin_numero"),
 
             "ck_items_orden_compra_cantidad_positiva" =>
                 (StatusCodes.Status400BadRequest,

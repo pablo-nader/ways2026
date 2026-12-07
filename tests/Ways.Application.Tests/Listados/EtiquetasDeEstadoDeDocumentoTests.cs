@@ -38,10 +38,9 @@ public class EtiquetasDeEstadoDeDocumentoTests
     {
         Assert.Equal(
             [
-                ("Borrador", "Borrador"),
-                ("Enviada", "Enviada"),
-                ("RecibidaParcial", "Recibida parcial"),
-                ("Cerrada", "Cerrada"),
+                ("Pendiente", "Pendiente"),
+                ("Parcial", "Parcial"),
+                ("Recibida", "Recibida"),
                 ("Anulada", "Anulada"),
             ],
             EtiquetasDeEstadoDeDocumento.OrdenCompra.Select(p => (p.Key.ToString(), p.Value)).ToList());

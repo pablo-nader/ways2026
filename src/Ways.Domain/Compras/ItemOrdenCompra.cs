@@ -6,7 +6,7 @@ namespace Ways.Domain.Compras;
 /// Línea de una <see cref="OrdenCompra"/> (proposal: Modelo de datos propuesto — §C). Child scope:
 /// <c>id_tenant</c> únicamente, sin FK propia a <c>puntos_venta</c> — se deriva de la orden padre,
 /// criterio verbatim de <c>ItemComprobanteCompraConfiguration.cs:12-14</c>. <c>EntidadBase</c>: SÍ,
-/// como <see cref="ItemComprobanteCompra"/> — el replace-set del borrador las reescribe físicamente.
+/// como <see cref="ItemComprobanteCompra"/> — el replace-set de la edición las reescribe físicamente.
 ///
 /// Deliberadamente SIN <c>CantidadRecibida</c> (proposal decisión 2/§F): la cantidad recibida
 /// siempre se deriva del libro de recepción (<c>items_comprobante_compra</c> vía comprobantes
@@ -26,7 +26,7 @@ public class ItemOrdenCompra : EntidadTenant
     /// criterio que <c>ItemComprobanteCompra.IdArticulo</c> (proposal §C).</summary>
     public int IdArticulo { get; set; }
 
-    /// <summary>Snapshot al momento del guardado del borrador — el proveedor lee un nombre.</summary>
+    /// <summary>Snapshot al momento del guardado de la orden — el proveedor lee un nombre.</summary>
     public required string Descripcion { get; set; }
 
     /// <summary><c>numeric(12,3)</c> (proposal §C, doc-10 principio 5) — <c>&gt; 0</c>

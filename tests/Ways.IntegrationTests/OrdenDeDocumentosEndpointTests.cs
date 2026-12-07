@@ -512,10 +512,10 @@ public class OrdenesDeCompraOrdenEndpointTests(WaysApiFixture fixture) : IClassF
 
         (long? Numero, int Prov, int Pv, EstadoOrdenCompra Estado, DateTimeOffset Emision, DateOnly? Espera)[] filas =
         [
-            (30, pb.Id, e.PvA, EstadoOrdenCompra.Enviada, SembradoDeDocumentos.Dia(5, 3), new DateOnly(2026, 6, 10)),
-            (null, pa.Id, e.PvB, EstadoOrdenCompra.Borrador, SembradoDeDocumentos.Dia(5, 1), null),
-            (10, baja.Id, e.PvA, EstadoOrdenCompra.RecibidaParcial, SembradoDeDocumentos.Dia(5, 5), new DateOnly(2026, 6, 1)),
-            (20, pc.Id, e.PvB, EstadoOrdenCompra.Cerrada, SembradoDeDocumentos.Dia(5, 2), new DateOnly(2026, 7, 1)),
+            (30, pb.Id, e.PvA, EstadoOrdenCompra.Pendiente, SembradoDeDocumentos.Dia(5, 3), new DateOnly(2026, 6, 10)),
+            (null, pa.Id, e.PvB, EstadoOrdenCompra.Anulada, SembradoDeDocumentos.Dia(5, 1), null),
+            (10, baja.Id, e.PvA, EstadoOrdenCompra.Parcial, SembradoDeDocumentos.Dia(5, 5), new DateOnly(2026, 6, 1)),
+            (20, pc.Id, e.PvB, EstadoOrdenCompra.Recibida, SembradoDeDocumentos.Dia(5, 2), new DateOnly(2026, 7, 1)),
             (5, baja2.Id, e.PvA, EstadoOrdenCompra.Anulada, SembradoDeDocumentos.Dia(5, 4), null),
         ];
         var ids = new int[filas.Length];
@@ -525,9 +525,8 @@ public class OrdenesDeCompraOrdenEndpointTests(WaysApiFixture fixture) : IClassF
             var orden = new OrdenCompra
             {
                 IdTenant = e.IdTenant, IdPuntoVenta = f.Pv, IdProveedor = f.Prov, IdEmpleado = e.IdEmpleado,
-                Numero = f.Numero, FechaEnvio = f.Numero is null ? null : f.Emision, Estado = f.Estado,
+                Numero = f.Numero, Estado = f.Estado,
                 FechaEmision = f.Emision, FechaEsperada = f.Espera,
-                FechaCierre = f.Estado == EstadoOrdenCompra.Cerrada ? f.Emision : null,
                 CreatedAt = SembradoDeDocumentos.Ahora, UpdatedAt = SembradoDeDocumentos.Ahora
             };
             db.OrdenesCompra.Add(orden);

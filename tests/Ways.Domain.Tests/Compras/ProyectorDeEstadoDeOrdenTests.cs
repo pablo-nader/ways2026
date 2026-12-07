@@ -2,91 +2,59 @@ using Ways.Domain.Compras;
 
 namespace Ways.Domain.Tests.Compras;
 
-/// <summary>
-/// stage-16-ordenes-de-compra, Slice 1 (task 1.20, design decisión 4): la matriz de verdad
-/// completa de <see cref="ProyectorDeEstadoDeOrden.Proyectar"/> — pura, sin base de datos, patrón
-/// <c>PoliticaDeRoles</c>. Cubre los cinco brazos de prioridad: <c>Anulada</c> terminal desde
-/// cualquier input, cierre manual nunca revertido, <c>completa</c> le gana a <c>algoRecibido</c>,
-/// y el caso base (nada recibido) se mantiene <c>Enviada</c>.
-/// </summary>
+/// <summary>Reglas puras del ciclo de vida de la orden de compra: proyección desde el libro de recepción y
+/// transiciones admitidas por cada estado, sin base de datos.</summary>
 public class ProyectorDeEstadoDeOrdenTests
 {
-    // estadoActual × cierreManual × completa × algoRecibido — 2 estados no terminales
-    // (Enviada, RecibidaParcial) cruzados con los 3 booleanos: 2 × 2 × 2 × 2 = 16 casos.
+    // estadoActual × hayRecepcion × completa: los tres estados no terminales cruzados con los dos booleanos.
     [Theory]
-    [InlineData(EstadoOrdenCompra.Enviada, false, false, false, EstadoOrdenCompra.Enviada)]
-    [InlineData(EstadoOrdenCompra.Enviada, false, false, true, EstadoOrdenCompra.RecibidaParcial)]
-    [InlineData(EstadoOrdenCompra.Enviada, false, true, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.Enviada, false, true, true, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, false, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, false, true, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, true, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, true, true, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, false, false, EstadoOrdenCompra.Enviada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, false, true, EstadoOrdenCompra.RecibidaParcial)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, true, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, true, true, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, false, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, false, true, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, true, false, EstadoOrdenCompra.Cerrada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, true, true, EstadoOrdenCompra.Cerrada)]
+    [InlineData(EstadoOrdenCompra.Pendiente, false, false, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Pendiente, false, true, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Pendiente, true, false, EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Pendiente, true, true, EstadoOrdenCompra.Recibida)]
+    [InlineData(EstadoOrdenCompra.Parcial, false, false, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Parcial, false, true, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Parcial, true, false, EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Parcial, true, true, EstadoOrdenCompra.Recibida)]
+    [InlineData(EstadoOrdenCompra.Recibida, false, false, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Recibida, false, true, EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Recibida, true, false, EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Recibida, true, true, EstadoOrdenCompra.Recibida)]
     public void LaMatrizDeVerdadCompletaProyectaElEstadoEsperado(
-        EstadoOrdenCompra estadoActual, bool cierreManual, bool completa, bool algoRecibido,
-        EstadoOrdenCompra esperado)
+        EstadoOrdenCompra estadoActual, bool hayRecepcion, bool completa, EstadoOrdenCompra esperado)
     {
-        var resultado = ProyectorDeEstadoDeOrden.Proyectar(estadoActual, cierreManual, completa, algoRecibido);
-
-        Assert.Equal(esperado, resultado);
+        Assert.Equal(esperado, ProyectorDeEstadoDeOrden.Proyectar(estadoActual, hayRecepcion, completa));
     }
 
-    /// <summary><c>Anulada</c> es terminal: ningún input (cierre manual, derivación completa o
-    /// parcial) la abandona — design decisión 9.</summary>
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    public void AnuladaEsTerminalDesdeCualquierInput(bool cierreManual, bool completa, bool algoRecibido)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnuladaEsTerminalSeaCualSeaElLibro(bool hayRecepcion, bool completa)
     {
-        var resultado = ProyectorDeEstadoDeOrden.Proyectar(
-            EstadoOrdenCompra.Anulada, cierreManual, completa, algoRecibido);
-
-        Assert.Equal(EstadoOrdenCompra.Anulada, resultado);
+        Assert.Equal(
+            EstadoOrdenCompra.Anulada,
+            ProyectorDeEstadoDeOrden.Proyectar(EstadoOrdenCompra.Anulada, hayRecepcion, completa));
     }
 
-    /// <summary>Un cierre manual (<c>id_empleado_cierre IS NOT NULL</c>) nunca se revierte, sea
-    /// cual sea la derivación — design decisión 5.</summary>
     [Theory]
-    [InlineData(EstadoOrdenCompra.Enviada, false, false)]
-    [InlineData(EstadoOrdenCompra.Enviada, false, true)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, false)]
-    [InlineData(EstadoOrdenCompra.Enviada, true, true)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, false)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, false, true)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, false)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial, true, true)]
-    public void ElCierreManualNuncaSeRevierte(EstadoOrdenCompra estadoActual, bool completa, bool algoRecibido)
+    [InlineData(EstadoOrdenCompra.Pendiente, true)]
+    [InlineData(EstadoOrdenCompra.Parcial, false)]
+    [InlineData(EstadoOrdenCompra.Recibida, false)]
+    [InlineData(EstadoOrdenCompra.Anulada, false)]
+    public void EditarAnularYRecibirSoloAdmitenPendiente(EstadoOrdenCompra estado, bool admitida)
     {
-        var resultado = ProyectorDeEstadoDeOrden.Proyectar(
-            estadoActual, cierreManual: true, completa, algoRecibido);
-
-        Assert.Equal(EstadoOrdenCompra.Cerrada, resultado);
+        Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteEdicion(estado));
+        Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteAnulacion(estado));
+        Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteNuevaRecepcion(estado));
     }
 
-    /// <summary><c>completa</c> le gana a <c>algoRecibido</c>: con las dos en <c>true</c> el
-    /// resultado es <c>Cerrada</c>, nunca <c>RecibidaParcial</c> (design decisión 4).</summary>
-    [Theory]
-    [InlineData(EstadoOrdenCompra.Enviada)]
-    [InlineData(EstadoOrdenCompra.RecibidaParcial)]
-    public void CompletaLeGanaAAlgoRecibido(EstadoOrdenCompra estadoActual)
+    [Fact]
+    public void ElEnumConservaElOrdenDelTipoNativo()
     {
-        var resultado = ProyectorDeEstadoDeOrden.Proyectar(
-            estadoActual, cierreManual: false, completa: true, algoRecibido: true);
-
-        Assert.Equal(EstadoOrdenCompra.Cerrada, resultado);
+        Assert.Equal(
+            [EstadoOrdenCompra.Pendiente, EstadoOrdenCompra.Parcial, EstadoOrdenCompra.Recibida, EstadoOrdenCompra.Anulada],
+            Enum.GetValues<EstadoOrdenCompra>());
     }
 }

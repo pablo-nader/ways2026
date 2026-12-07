@@ -108,23 +108,13 @@ public class ManejadorDeErroresOrdenesDeCompraTests
     // ---- ClasificarCheckDeOrdenesDeCompra (detrás del guard de prefijo) ------------------------
 
     [Fact]
-    public async Task CkOrdenesCompraEnvioCompletoSeTraduceA409OrdenCompraEnvioIncompleto()
+    public async Task CkOrdenesCompraNumeroAsignadoSeTraduceA409OrdenCompraSinNumero()
     {
-        var postgres = CrearExcepcion("23514", "ck_ordenes_compra_envio_completo");
+        var postgres = CrearExcepcion("23514", "ck_ordenes_compra_numero_asignado");
         var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
 
         Assert.Equal(StatusCodes.Status409Conflict, estado);
-        Assert.Equal("orden_compra_envio_incompleto", codigo);
-    }
-
-    [Fact]
-    public async Task CkOrdenesCompraCierreSeTraduceA409OrdenCompraCierreIncoherente()
-    {
-        var postgres = CrearExcepcion("23514", "ck_ordenes_compra_cierre");
-        var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
-
-        Assert.Equal(StatusCodes.Status409Conflict, estado);
-        Assert.Equal("orden_compra_cierre_incoherente", codigo);
+        Assert.Equal("orden_compra_sin_numero", codigo);
     }
 
     [Fact]

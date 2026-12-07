@@ -183,7 +183,8 @@ public partial class ServicioDeCompras
 
         // 2. Órdenes de compra afectadas, ascendentes por id y con lock exclusivo: la que la compra deja y la que toma. La
         // ligadura de la nueva (existe, no anulada, mismo proveedor y punto de venta) se verifica solo cuando la ligadura
-        // cambia o cambia el proveedor o el punto de venta: una orden que se anuló después de ligarse no impide editar.
+        // cambia o cambia el proveedor o el punto de venta: una orden que se anuló después de ligarse no impide editar. Que
+        // además esté pendiente (una sola recepción termina la orden) se exige solo si la compra pasa a ser su recepción.
         var ordenesAfectadas = new[] { idOrdenAnterior, solicitud.IdOrdenCompra }
             .Where(o => o is not null)
             .Select(o => o!.Value)
@@ -197,7 +198,9 @@ public partial class ServicioDeCompras
 
             if (idOrden == solicitud.IdOrdenCompra && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta))
             {
-                await ExigirOrdenLigableAsync(idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct);
+                await ExigirOrdenLigableAsync(
+                    idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
+                    esRecepcionNueva: idOrden != idOrdenAnterior);
             }
         }
 

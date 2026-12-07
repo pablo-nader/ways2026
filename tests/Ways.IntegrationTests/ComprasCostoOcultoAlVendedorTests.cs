@@ -141,7 +141,7 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
         var compra = await LeerAsync<CompraDetalle>(
             await admin.PostAsync($"/api/compras/{compraCreada.Id}/confirmar", null), HttpStatusCode.OK);
 
-        var borradorDeOrden = await LeerAsync<OrdenDeCompraBorrador>(
+        var borradorDeOrden = await LeerAsync<OrdenDeCompraEscrita>(
             await admin.PostAsJsonAsync(
                 "/api/ordenes-compra",
                 new SolicitudDeOrdenDeCompra(
@@ -151,9 +151,6 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
                         new LineaDeOrdenSolicitada(idArticulo2, "Pedido 2", 2m, 40m)
                     ])),
             HttpStatusCode.Created);
-        await LeerAsync<OrdenDeCompraBorrador>(
-            await admin.PostAsync($"/api/ordenes-compra/{borradorDeOrden.Id}/enviar", null), HttpStatusCode.OK);
-
         var recepcion = await LeerAsync<CompraDetalle>(
             await admin.PostAsJsonAsync(
                 "/api/compras",

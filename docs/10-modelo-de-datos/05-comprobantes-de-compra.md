@@ -282,7 +282,7 @@ según margen del grupo/proveedor. `anulada` revierte con contramovimientos.
 > `fk_comprobantes_compra_orden_compra` compuesta `(id_orden_compra, id_tenant)` contra
 > `ordenes_compra`, RESTRICT, MATCH SIMPLE (el default): con `id_orden_compra` NULL la
 > constraint no se chequea, mismo precedente que `pagos.id_comprobante_compra`. Ninguna CHECK
-> ata `id_orden_compra` a `estado`: el link se setea mientras `borrador` y se congela después
+> ata `id_orden_compra` a `estado`: el link se setea mientras la compra está `borrador` (y la orden `pendiente`) y se congela después
 > por el guard de servicio (`ExigirOrdenLigableAsync`, slice 3), no por esquema. `NULL` sigue
 > siendo el 100% del tráfico anterior a esta etapa, un estado permanentemente legítimo: no toda
 > compra viene de una orden.
@@ -830,16 +830,12 @@ ordenes_compra (               -- [operativa]
     id_orden_compra, id_tenant, id_punto_venta,  -- a qué local llega la mercadería
     id_proveedor,
     id_empleado,                                 -- quién la creó
-    numero                bigint      NULL,       -- correlativo propio por PV, serie 'OC';
-                                                  -- se asigna únicamente al ENVIAR
+    numero                bigint      NULL,       -- correlativo propio por PV, serie 'OC', asignado al CREAR;
+                                                  -- NULL solo en una anulada que antes era borrador
     fecha_emision          timestamptz NOT NULL,   -- IRelojDelSistema, sin DEFAULT now()
-    fecha_envio            timestamptz NULL,       -- par de `numero`
     fecha_esperada         date        NULL,       -- ETA declarada
-    fecha_cierre           timestamptz NULL,       -- solo con estado = 'cerrada'
-    id_empleado_cierre     integer     NULL,       -- NOT NULL ⇒ cierre MANUAL, nunca revertido
     observaciones,
-    estado estado_orden_compra NOT NULL            -- enum: borrador | enviada | recibida_parcial
-                                                    --     | cerrada | anulada
+    estado estado_orden_compra NOT NULL            -- enum: pendiente | parcial | recibida | anulada
 );
 
 items_orden_compra (
@@ -852,15 +848,29 @@ items_orden_compra (
 );
 ```
 
+**Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
+recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,
+`parcial` si no; con otro estado que no sea `pendiente` no se liga ni se confirma otra recepción (`409
+orden_compra_ya_recibida`). Editar (`PUT`) y anular solo en `pendiente` (`409 orden_compra_no_editable` /
+`orden_compra_con_recepciones`); anular la compra recibida devuelve la orden a `pendiente`. `anulada` es terminal. Se quitan
+los botones y las rutas de enviar y de cerrar a mano, y las columnas `fecha_envio`, `fecha_cierre` e `id_empleado_cierre`.
+CHECK `ck_ordenes_compra_numero_asignado`: `estado = 'anulada' OR numero IS NOT NULL` (server-derivada; backstop
+`orden_compra_sin_numero`, 409).
+
+Migración `OrdenesDeCompraSinBorrador` (SQL puro, determinista, no consulta producción): `borrador` → `pendiente` con número, en
+orden de creación por punto de venta desde el contador de la serie `'OC'` (un borrador dado de baja lógica pasa a `anulada`
+sin número); `enviada` → `pendiente`; `recibida_parcial` → `parcial`; `cerrada` → `recibida` si TODAS las compras confirmadas
+ligadas cubren lo pedido, `parcial` si no. Una orden con 2+ compras ligadas sigue la misma regla y conserva todas sus ligaduras:
+la regla de una sola recepción rige hacia adelante.
+
 **Estado (Etapa 16, DB CHANGE GATE ejercido y aprobado 2026-08-18): implementada — etapa
 completa (PRs #140-#145).** Creadas por la migración `OrdenesDeCompraEtapa16`, aditiva pura, cero
-data statements. El circuito completo vive: borrador/envío con serie propia 'OC' (slice 2),
-ligadura y proyección de estado desde el libro (slice 3), cierre manual y anulación gobernada
-por el libro (slice 4), read model con cobertura por artículo y desvío informativo (slice 5),
+data statements (el ciclo actual está arriba). El circuito original: ligadura y proyección de estado desde el libro (slice 3),
+anulación (slice 4), read model con cobertura por artículo y desvío informativo (slice 5),
 y las pantallas web con el botón de generar OC desde Reposición (slice 6). `EntidadBase`: **SÍ** en las dos tablas — a diferencia de
 `movimientos_cuenta_corriente_proveedor`/`auditoria` (ledgers append-only, etapas 14/15), una OC
-es mutable durante `borrador` (replace-set completo bajo `SELECT … FOR UPDATE`) y se edita de
-nuevo en `enviar`/`cerrar`/`anular` — hereda el filtro de tenant estándar y `EstamparTenant()`
+es mutable mientras está `pendiente` (replace-set completo bajo `SELECT … FOR UPDATE`) y se edita de
+nuevo en `anular` — hereda el filtro de tenant estándar y `EstamparTenant()`
 como `ComprobanteCompra`, sin filtro clonado. `ux_ordenes_compra_numero` es **UNIQUE PARCIAL**
 `WHERE numero IS NOT NULL` — a diferencia de `ux_comprobantes_compra_numero_externo`, NO excluye
 `anulada`: una serie propia jamás reusa números (los huecos son legítimos), el `numero_externo`
@@ -869,7 +879,7 @@ vía `npgsql.MapEnum<EstadoOrdenCompra>` en `DependencyInjection.cs`/`WaysDbCont
 nunca también con `HasPostgresEnum`. `ManejadorDeErrores.cs` gana 6 ramas exactas: 2 `23505`
 (`ux_ordenes_compra_numero` → `numero_de_orden_duplicado`, **tercera ocurrencia** del ordering
 trap, resuelta por encima de `ClasificarUnicidad`; `ux_items_orden_compra_orden` →
-`orden_de_item_duplicado`) + 4 `23514` (las dos CHECKs de cada tabla). El proyector puro
+`orden_de_item_duplicado`) + 4 `23514` (las dos CHECKs de `items_orden_compra`, y la de `ordenes_compra`, hoy `ck_ordenes_compra_numero_asignado`). El proyector puro
 (`ProyectorDeEstadoDeOrden`, `Ways.Domain.Compras`) y el motor de escritura
 (`EscriturasDeOrdenDeCompra`) son slice 3; `ServicioDeOrdenesDeCompra` (draft CRUD, `enviar`,
 `cerrar`, `anular`, lectura) es slices 2-5.

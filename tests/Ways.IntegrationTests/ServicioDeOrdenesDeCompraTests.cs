@@ -21,10 +21,8 @@ using Ways.Infrastructure.Seguridad;
 namespace Ways.IntegrationTests;
 
 /// <summary>
-/// stage-16-ordenes-de-compra, Slice 2 (tasks 2.8-2.24; design: Transactions — ENVIAR OC; tasks.md
-/// decisión 4/conflict #1: los DOS shapes de concurrencia de <c>enviar</c>). Borrador CRUD
-/// (replace-set) + <c>enviar</c> con numeración propia (serie <c>'OC'</c>), consumida ANTES de la
-/// transacción de escritura (design decisión 6).
+/// Ciclo de escritura de las órdenes de compra: creación ya numerada (serie <c>'OC'</c>) y pendiente, replace-set de la
+/// edición, anulación, y que las rutas de enviar y de cerrar a mano ya no existen. Todo pasa por HTTP contra Postgres real.
 /// </summary>
 [Collection("Ways.IntegrationTests secuencial")]
 public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixture<WaysApiFixture>
@@ -139,28 +137,28 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
     private static SolicitudDeOrdenDeCompra SolicitudSinItems(Contexto ctx, int? idPuntoVenta = null) =>
         new(ctx.IdProveedor, idPuntoVenta ?? ctx.IdPuntoVenta, null, null, []);
 
-    private static async Task<OrdenDeCompraBorrador> CrearBorradorAsync(
+    private static async Task<OrdenDeCompraEscrita> CrearAsync(
         HttpClient cliente, SolicitudDeOrdenDeCompra solicitud)
     {
         var respuesta = await cliente.PostAsJsonAsync("/api/ordenes-compra", solicitud);
         var cuerpo = await respuesta.Content.ReadAsStringAsync();
         Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
-        return JsonSerializer.Deserialize<OrdenDeCompraBorrador>(cuerpo, OpcionesJson)!;
+        return JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, OpcionesJson)!;
     }
 
-    // ---- task 2.8/2.9: replace-set del borrador ----------------------------------------------------
+    // ---- replace-set de la edición ----------------------------------------------------
 
     [Fact]
     public async Task ItemsSeReemplazanCompletosEnUnRequestAgregandoYQuitando()
     {
         var ctx = await PrepararAsync(nameof(ItemsSeReemplazanCompletosEnUnRequestAgregandoYQuitando));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
         Assert.Single(creada.Items);
 
         // Regla 12c: una OC HERMANA del mismo tenant con items propios discriminantes — el
         // replace-set de "creada" nunca debe tocarla (el DELETE del replace-set debe seguir
         // scopeado a IdOrdenCompra == creada.Id, jamás ensanchado a toda la tabla).
-        var hermana = await CrearBorradorAsync(
+        var hermana = await CrearAsync(
             ctx.Admin,
             new SolicitudDeOrdenDeCompra(
                 ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
@@ -179,7 +177,7 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         var respuestaPut = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", conDosItems);
         var cuerpoPut = await respuestaPut.Content.ReadAsStringAsync();
         Assert.True(respuestaPut.StatusCode == HttpStatusCode.OK, cuerpoPut);
-        var actualizada = JsonSerializer.Deserialize<OrdenDeCompraBorrador>(cuerpoPut, OpcionesJson)!;
+        var actualizada = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpoPut, OpcionesJson)!;
         Assert.Equal(2, actualizada.Items.Count);
         Assert.Equal([1, 2], actualizada.Items.Select(i => i.Orden));
 
@@ -188,7 +186,7 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
             [new LineaDeOrdenSolicitada(ctx.IdArticulo2, "Solo item 2", 9m, 90m)]);
         var respuestaPut2 = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", conUnItemDistinto);
         Assert.Equal(HttpStatusCode.OK, respuestaPut2.StatusCode);
-        var final = (await respuestaPut2.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        var final = (await respuestaPut2.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
         Assert.Single(final.Items);
         Assert.Equal(ctx.IdArticulo2, final.Items[0].IdArticulo);
         Assert.Equal(1, final.Items[0].Orden); // server-reasignado, nunca hereda el 2 del request anterior
@@ -225,7 +223,7 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
             ctx.IdProveedor, ctx.IdPuntoVenta, fechaEsperadaInicial, "Observación inicial discriminante",
             [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de prueba", 10m, 100m)]);
 
-        var creada = await CrearBorradorAsync(ctx.Admin, solicitudInicial);
+        var creada = await CrearAsync(ctx.Admin, solicitudInicial);
         Assert.Equal(fechaEsperadaInicial, creada.FechaEsperada);
         Assert.Equal("Observación inicial discriminante", creada.Observaciones);
 
@@ -243,7 +241,7 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         var respuestaPut = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", solicitudActualizada);
         var cuerpoPut = await respuestaPut.Content.ReadAsStringAsync();
         Assert.True(respuestaPut.StatusCode == HttpStatusCode.OK, cuerpoPut);
-        var actualizada = JsonSerializer.Deserialize<OrdenDeCompraBorrador>(cuerpoPut, OpcionesJson)!;
+        var actualizada = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpoPut, OpcionesJson)!;
         Assert.Equal(fechaEsperadaNueva, actualizada.FechaEsperada);
         Assert.Equal("Observación actualizada distinta", actualizada.Observaciones);
 
@@ -253,7 +251,7 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         var respuestaPutLimpiando = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", solicitudLimpiando);
         var cuerpoPutLimpiando = await respuestaPutLimpiando.Content.ReadAsStringAsync();
         Assert.True(respuestaPutLimpiando.StatusCode == HttpStatusCode.OK, cuerpoPutLimpiando);
-        var limpia = JsonSerializer.Deserialize<OrdenDeCompraBorrador>(cuerpoPutLimpiando, OpcionesJson)!;
+        var limpia = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpoPutLimpiando, OpcionesJson)!;
         Assert.Null(limpia.FechaEsperada);
         Assert.Null(limpia.Observaciones);
 
@@ -265,96 +263,68 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         }
     }
 
-    [Fact]
-    public async Task EditarUnaOrdenNoBorradorEsRechazada409()
-    {
-        var ctx = await PrepararAsync(nameof(EditarUnaOrdenNoBorradorEsRechazada409));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-
-        var enviar = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        Assert.Equal(HttpStatusCode.OK, enviar.StatusCode);
-
-        var respuesta = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", SolicitudSimple(ctx));
-
-        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
-        var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("orden_compra_no_editable", problema.GetProperty("codigo").GetString());
-    }
-
-    // ---- task 2.10/2.11: enviar asigna numero propio, per PV ---------------------------------------
+    // ---- creación: numerada y pendiente ------------------------------------------------------------
 
     [Fact]
-    public async Task EnviarAsignaElPrimerNumeroParaUnPuntoDeVentaFresco()
+    public async Task LaOrdenNaceNumeradaYPendienteConNumeroPropioPorPuntoDeVenta()
     {
-        var ctx = await PrepararAsync(nameof(EnviarAsignaElPrimerNumeroParaUnPuntoDeVentaFresco));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-        Assert.Null(creada.Numero);
+        var ctx = await PrepararAsync(nameof(LaOrdenNaceNumeradaYPendienteConNumeroPropioPorPuntoDeVenta));
 
-        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        var cuerpo = await respuesta.Content.ReadAsStringAsync();
-        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, cuerpo);
-        var enviada = JsonSerializer.Deserialize<OrdenDeCompraBorrador>(cuerpo, OpcionesJson)!;
+        var primera = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        var segunda = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        var otroPuntoDeVenta = await CrearAsync(ctx.Admin, SolicitudSimple(ctx, idPuntoVenta: ctx.IdPuntoVenta2));
 
-        Assert.Equal(1, enviada.Numero);
-        Assert.NotNull(enviada.FechaEnvio);
-        Assert.Equal(EstadoOrdenCompra.Enviada, enviada.Estado);
-    }
-
-    [Fact]
-    public async Task ReenviarUnaOrdenYaEnviadaEsRechazada409SinReasignarNumero()
-    {
-        var ctx = await PrepararAsync(nameof(ReenviarUnaOrdenYaEnviadaEsRechazada409SinReasignarNumero));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-        var primerEnvio = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        Assert.Equal(HttpStatusCode.OK, primerEnvio.StatusCode);
-        var enviada = (await primerEnvio.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var segundoEnvio = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-
-        Assert.Equal(HttpStatusCode.Conflict, segundoEnvio.StatusCode);
-        var problema = await segundoEnvio.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("orden_compra_no_enviable", problema.GetProperty("codigo").GetString());
+        Assert.Equal(EstadoOrdenCompra.Pendiente, primera.Estado);
+        Assert.Equal(1, primera.Numero);
+        Assert.Equal(2, segunda.Numero);
+        Assert.Equal(1, otroPuntoDeVenta.Numero);
 
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        var actual = await db.OrdenesCompra.FirstAsync(o => o.Id == creada.Id);
-        Assert.Equal(enviada.Numero, actual.Numero);
+        var persistida = await db.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == primera.Id);
+        Assert.Equal(1, persistida.Numero);
+        Assert.Equal(EstadoOrdenCompra.Pendiente, persistida.Estado);
     }
 
-    // ---- task 2.12: conflict #3 — OC vacía ----------------------------------------------------------
-
     [Fact]
-    public async Task EnviarUnaOrdenSinItemsEsRechazadaConOrdenCompraSinItems400()
+    public async Task DosCreacionesConcurrentesEnElMismoPuntoDeVentaDanNumerosDistintosSin409()
     {
-        var ctx = await PrepararAsync(nameof(EnviarUnaOrdenSinItemsEsRechazadaConOrdenCompraSinItems400));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSinItems(ctx));
+        var ctx = await PrepararAsync(nameof(DosCreacionesConcurrentesEnElMismoPuntoDeVentaDanNumerosDistintosSin409));
 
-        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
+        var respuestas = await Task.WhenAll(
+            ctx.Admin.PostAsJsonAsync("/api/ordenes-compra", SolicitudSimple(ctx)),
+            ctx.Admin.PostAsJsonAsync("/api/ordenes-compra", SolicitudSimple(ctx)));
+
+        Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        var numeros = new List<long?>();
+        foreach (var respuesta in respuestas)
+        {
+            numeros.Add((await respuesta.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!.Numero);
+        }
+
+        Assert.Equal(2, numeros.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnaOrdenSinLineasEsRechazadaConOrdenCompraSinItems400(bool alEditar)
+    {
+        var ctx = await PrepararAsync(nameof(UnaOrdenSinLineasEsRechazadaConOrdenCompraSinItems400) + alEditar);
+        var existente = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+
+        var respuesta = alEditar
+            ? await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{existente.Id}", SolicitudSinItems(ctx))
+            : await ctx.Admin.PostAsJsonAsync("/api/ordenes-compra", SolicitudSinItems(ctx));
 
         Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
         var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("orden_compra_sin_items", problema.GetProperty("codigo").GetString());
-
-        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        var actual = await db.OrdenesCompra.FirstAsync(o => o.Id == creada.Id);
-        Assert.Equal(EstadoOrdenCompra.Borrador, actual.Estado);
-        Assert.Null(actual.Numero);
     }
 
-    // ---- task 2.13: mutation target #16 — el offset -03:00 sobrevive la normalización -------------
-
-    private sealed class RelojFijo(DateTimeOffset ahora) : IRelojDelSistema
-    {
-        public DateTimeOffset Ahora { get; } = ahora;
-    }
-
-    /// <summary>Decisión 13 (tasks.md): <c>RelojFijo</c> devuelve el mismo instante que
-    /// <c>2026-08-19T12:00:00Z</c> pero expresado con offset real <c>-03:00</c> — si
-    /// <c>EnviarHeaderAsync</c> alguna vez construyera el parámetro de <c>fecha_envio</c> a mano
-    /// (sin pasar por <see cref="ParametrosDeComando"/>, mutation target #16), Npgsql rechaza
-    /// escribir un <c>timestamptz</c> con offset != 0 y la respuesta pasaría de <c>200</c> a un
-    /// <c>500</c> silencioso.</summary>
+    /// <summary>Un reloj con offset real <c>-03:00</c>: si la inserción construyera <c>fecha_emision</c> sin pasar por la
+    /// normalización a UTC, Npgsql rechazaría escribir un <c>timestamptz</c> con offset distinto de cero.</summary>
     [Fact]
-    public async Task EnviarConOffsetMenosTresPersisteElInstanteFijoExacto()
+    public async Task CrearConOffsetMenosTresPersisteElInstanteFijoExacto()
     {
         var instanteFijo = new DateTimeOffset(2026, 8, 19, 12, 0, 0, TimeSpan.Zero);
         var mismoInstanteConOffset = new DateTimeOffset(2026, 8, 19, 9, 0, 0, TimeSpan.FromHours(-3));
@@ -365,159 +335,89 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
                 services.AddSingleton<IRelojDelSistema>(new RelojFijo(mismoInstanteConOffset))));
 
         var ctx = await PrepararAsyncConFactory(
-            nameof(EnviarConOffsetMenosTresPersisteElInstanteFijoExacto), factoryConRelojFijo);
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
+            nameof(CrearConOffsetMenosTresPersisteElInstanteFijoExacto), factoryConRelojFijo);
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
 
-        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var actual = await db.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == creada.Id);
+        Assert.Equal(instanteFijo, actual.FechaEmision);
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : IRelojDelSistema
+    {
+        public DateTimeOffset Ahora { get; } = ahora;
+    }
+
+    // ---- editar y anular: solo pendiente -----------------------------------------------------------
+
+    private async Task ForzarEstadoAsync(Contexto ctx, int id, EstadoOrdenCompra estado)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var filas = await db.OrdenesCompra.Where(o => o.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Estado, estado));
+        Assert.Equal(1, filas);
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Recibida)]
+    [InlineData(EstadoOrdenCompra.Anulada)]
+    public async Task EditarOAnularUnaOrdenQueNoEstaPendienteEsRechazada409(EstadoOrdenCompra estado)
+    {
+        var ctx = await PrepararAsync(nameof(EditarOAnularUnaOrdenQueNoEstaPendienteEsRechazada409) + estado);
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        await ForzarEstadoAsync(ctx, creada.Id, estado);
+
+        var editar = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", SolicitudSimple(ctx, cantidad: 99m));
+        Assert.Equal(HttpStatusCode.Conflict, editar.StatusCode);
+        Assert.Equal(
+            "orden_compra_no_editable",
+            (await editar.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+
+        var anular = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/anular", null);
+        Assert.Equal(HttpStatusCode.Conflict, anular.StatusCode);
+        Assert.Equal(
+            "orden_compra_con_recepciones",
+            (await anular.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(estado, (await db.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == creada.Id)).Estado);
+        Assert.Equal(10m, (await db.ItemsOrdenCompra.AsNoTracking().FirstAsync(i => i.IdOrdenCompra == creada.Id)).CantidadPedida);
+    }
+
+    [Fact]
+    public async Task AnularUnaOrdenPendienteConservaSuNumeroYLaDejaAnulada()
+    {
+        var ctx = await PrepararAsync(nameof(AnularUnaOrdenPendienteConservaSuNumeroYLaDejaAnulada));
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+
+        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/anular", null);
         var cuerpo = await respuesta.Content.ReadAsStringAsync();
         Assert.True(respuesta.StatusCode == HttpStatusCode.OK, cuerpo);
+        var anulada = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, OpcionesJson)!;
 
-        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        var actual = await db.OrdenesCompra.FirstAsync(o => o.Id == creada.Id);
-        Assert.Equal(instanteFijo, actual.FechaEnvio);
+        Assert.Equal(EstadoOrdenCompra.Anulada, anulada.Estado);
+        Assert.Equal(creada.Numero, anulada.Numero);
     }
 
-    // ---- task 2.14/2.15: los DOS binding gate tests de concurrencia (conflict #1) -------------------
-
-    /// <summary>Binding gate test (b), parte 1 (tasks.md decisión 4, spec: "Two concurrent enviar
-    /// calls at the same punto de venta never collide"): dos OCs DISTINTAS del mismo punto de
-    /// venta, enviadas en simultáneo, sacan números distintos — NINGUNA responde 409. Mutation
-    /// target #12: si <c>AsignarComprometidoAsync</c> se reemplazara por <c>MAX(numero)+1</c>,
-    /// ambas leerían el mismo máximo y colisionarían.</summary>
+    /// <summary>update-404-first: una orden inexistente responde 404 aunque el cuerpo sea inválido (sin líneas).</summary>
     [Fact]
-    public async Task DosEnviarConcurrentesDeOrdenesDistintasEnElMismoPuntoDeVentaDanNumerosDistintosSin409()
+    public async Task EditarUnaOrdenInexistenteResponde404AunqueElCuerpoSeaInvalido()
     {
-        var ctx = await PrepararAsync(nameof(DosEnviarConcurrentesDeOrdenesDistintasEnElMismoPuntoDeVentaDanNumerosDistintosSin409));
-        var ordenA = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-        var ordenB = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
+        var ctx = await PrepararAsync(nameof(EditarUnaOrdenInexistenteResponde404AunqueElCuerpoSeaInvalido));
 
-        var tareaA = ctx.Admin.PostAsync($"/api/ordenes-compra/{ordenA.Id}/enviar", null);
-        var tareaB = ctx.Admin.PostAsync($"/api/ordenes-compra/{ordenB.Id}/enviar", null);
-        var respuestas = await Task.WhenAll(tareaA, tareaB);
+        var respuesta = await ctx.Admin.PutAsJsonAsync("/api/ordenes-compra/987654", SolicitudSinItems(ctx));
 
-        foreach (var respuesta in respuestas)
-        {
-            Assert.NotEqual(HttpStatusCode.Conflict, respuesta.StatusCode);
-            Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
-        }
-
-        var enviadaA = await respuestas[0].Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson);
-        var enviadaB = await respuestas[1].Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson);
-
-        Assert.NotNull(enviadaA!.Numero);
-        Assert.NotNull(enviadaB!.Numero);
-        Assert.NotEqual(enviadaA.Numero, enviadaB.Numero);
+        Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
     }
 
-    /// <summary>Binding gate test (b), parte 2 (tasks.md decisión 4, design.md T1, conflict #1):
-    /// dos <c>enviar</c> concurrentes de la MISMA OC producen un <c>200</c> + un <c>409</c> — nunca
-    /// dos <c>200</c>. El número del perdedor queda quemado (design decisión 6, residuo aceptado):
-    /// ambas tareas ya dibujaron un número ANTES del <c>UPDATE</c> final (el asignador comitea su
-    /// propia transacción incondicionalmente), así que el conteo total de números consumidos para
-    /// este PV es 2 aunque solo una OC haya quedado <c>enviada</c>.</summary>
-    [Fact]
-    public async Task DosEnviarConcurrentesDeLaMismaOrdenDanUn200YUn409ConNumeroQuemado()
-    {
-        var ctx = await PrepararAsync(nameof(DosEnviarConcurrentesDeLaMismaOrdenDanUn200YUn409ConNumeroQuemado));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-
-        var tareaA = ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        var tareaB = ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        var respuestas = await Task.WhenAll(tareaA, tareaB);
-
-        var ganadores = respuestas.Count(r => r.StatusCode == HttpStatusCode.OK);
-        var perdedores = respuestas.Count(r => r.StatusCode == HttpStatusCode.Conflict);
-        Assert.Equal(1, ganadores);
-        Assert.Equal(1, perdedores);
-
-        var perdedor = respuestas.First(r => r.StatusCode == HttpStatusCode.Conflict);
-        var problema = await perdedor.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("orden_compra_no_enviable", problema.GetProperty("codigo").GetString());
-
-        // Una siguiente OC del MISMO punto de venta prueba el hueco: el perdedor quemó un número
-        // que nadie más va a ver, así que el próximo enviar salta a 3 (1=ganador, 2=quemado por el
-        // perdedor, 3=el siguiente).
-        var siguienteOrden = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
-        var siguienteEnvio = await ctx.Admin.PostAsync($"/api/ordenes-compra/{siguienteOrden.Id}/enviar", null);
-        Assert.Equal(HttpStatusCode.OK, siguienteEnvio.StatusCode);
-        var siguienteEnviada = (await siguienteEnvio.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(3, siguienteEnviada.Numero);
-
-        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        Assert.Equal(EstadoOrdenCompra.Enviada, (await db.OrdenesCompra.FirstAsync(o => o.Id == creada.Id)).Estado);
-    }
-
-    // ---- task 2.16: mutation target #11 — la carrera del relink de PV -------------------------------
-
-    /// <summary>Mutation target #11 (task 2.16, design decisión 6): un <c>PUT</c> que mueve la OC
-    /// del punto de venta 1 al punto de venta 2 gana la carrera y COMMITEA DESPUÉS de que el número
-    /// ya fue dibujado (serie del PV 1) pero ANTES de que el <c>UPDATE</c> final de <c>enviar</c>
-    /// corra — pausado justo tras <c>BeginTransactionAsync</c> de <c>EjecutarEnvioAsync</c>, vía
-    /// <see cref="InterceptorDePausaTrasIniciarLaTransaccion"/>.
-    /// El <c>WHERE id_punto_venta = $pv</c> (pineado al PV 1, capturado en la pre-lectura) no
-    /// matchea la fila ya movida al PV 2 ⇒ 0 filas ⇒ <c>409</c>, el número dibujado para el PV 1
-    /// queda quemado SIN aparecer en ninguna orden — nunca aterriza en la serie del PV 2.</summary>
-    [Fact]
-    public async Task UnPutQueMuevePuntoDeVentaConcurrenteConEnviarReclasificaA409YElNumeroQuedaEnLaSerieVieja()
-    {
-        var ctx = await PrepararAsync(nameof(UnPutQueMuevePuntoDeVentaConcurrenteConEnviarReclasificaA409YElNumeroQuedaEnLaSerieVieja));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx, idPuntoVenta: ctx.IdPuntoVenta));
-
-        var transaccionIniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var puedeContinuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interceptor = new InterceptorDePausaTrasIniciarLaTransaccion(transaccionIniciada, puedeContinuar);
-
-        await using var factory = fixture.WithWebHostBuilder(builder =>
-            builder.ConfigureServices(services =>
-                services.AddDbContext<WaysDbContext>((_, options) => options.AddInterceptors(interceptor))));
-
-        using var clienteEnviar = factory.CreateClient();
-        var login = await clienteEnviar.PostAsJsonAsync("/api/auth/login", new SolicitudDeLogin(ctx.MailAdmin, ctx.PasswordAdmin));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-
-        var tareaEnviar = clienteEnviar.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-
-        await transaccionIniciada.Task;
-
-        // El PUT gana la carrera: mueve la OC al PV 2 y COMMITEA antes de que el UPDATE final de
-        // enviar corra.
-        var solicitudRelink = new SolicitudDeOrdenDeCompra(
-            ctx.IdProveedor, ctx.IdPuntoVenta2, null, null,
-            [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de prueba", 10m, 100m)]);
-        var respuestaPut = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", solicitudRelink);
-        var cuerpoPut = await respuestaPut.Content.ReadAsStringAsync();
-        Assert.True(respuestaPut.StatusCode == HttpStatusCode.OK, cuerpoPut);
-
-        puedeContinuar.TrySetResult();
-
-        var respuestaEnviar = await tareaEnviar;
-        var cuerpoEnviar = await respuestaEnviar.Content.ReadAsStringAsync();
-        Assert.True(respuestaEnviar.StatusCode == HttpStatusCode.Conflict, cuerpoEnviar);
-        var problema = JsonSerializer.Deserialize<JsonElement>(cuerpoEnviar, OpcionesJson);
-        Assert.Equal("orden_compra_no_enviable", problema.GetProperty("codigo").GetString());
-
-        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        var actual = await db.OrdenesCompra.FirstAsync(o => o.Id == creada.Id);
-        Assert.Equal(EstadoOrdenCompra.Borrador, actual.Estado);
-        Assert.Null(actual.Numero);
-        Assert.Equal(ctx.IdPuntoVenta2, actual.IdPuntoVenta);
-
-        // El número quemado (serie del PV 1) nunca aparece en ninguna orden de ese punto de venta:
-        // un envío siguiente del PV 1 salta directo al 2.
-        var siguienteOrdenPv1 = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx, idPuntoVenta: ctx.IdPuntoVenta));
-        var siguienteEnvioPv1 = await ctx.Admin.PostAsync($"/api/ordenes-compra/{siguienteOrdenPv1.Id}/enviar", null);
-        Assert.Equal(HttpStatusCode.OK, siguienteEnvioPv1.StatusCode);
-        var siguienteEnviadaPv1 = (await siguienteEnvioPv1.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(2, siguienteEnviadaPv1.Numero);
-    }
-
-    // ---- autorización — spot-check (la matriz completa la cierra la slice 4) ------------------------
+    // ---- autorización — spot-check ------------------------------------------------------------------
 
     [Fact]
     public async Task VendedorEsBloqueadoEnElCicloDeEscrituraDeOrdenesDeCompra()
     {
         var ctx = await PrepararAsync(nameof(VendedorEsBloqueadoEnElCicloDeEscrituraDeOrdenesDeCompra));
-        var creada = await CrearBorradorAsync(ctx.Admin, SolicitudSimple(ctx));
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
 
         var crear = await ctx.Vendedor.PostAsJsonAsync("/api/ordenes-compra", SolicitudSimple(ctx));
         Assert.Equal(HttpStatusCode.Forbidden, crear.StatusCode);
@@ -525,22 +425,31 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         var editar = await ctx.Vendedor.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", SolicitudSimple(ctx));
         Assert.Equal(HttpStatusCode.Forbidden, editar.StatusCode);
 
-        var enviar = await ctx.Vendedor.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null);
-        Assert.Equal(HttpStatusCode.Forbidden, enviar.StatusCode);
+        var anular = await ctx.Vendedor.PostAsync($"/api/ordenes-compra/{creada.Id}/anular", null);
+        Assert.Equal(HttpStatusCode.Forbidden, anular.StatusCode);
     }
 
-    // ---- gate guard (task 2.25) ----------------------------------------------------------------------
+    /// <summary>Las rutas de enviar y de cerrar a mano ya no existen.</summary>
+    [Theory]
+    [InlineData("enviar")]
+    [InlineData("cerrar")]
+    public async Task LasRutasDeEnviarYCerrarFueronRetiradas(string accion)
+    {
+        var ctx = await PrepararAsync(nameof(LasRutasDeEnviarYCerrarFueronRetiradas) + accion);
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
 
-    /// <summary>Gate guard (task 2.25, decisión 2 de tasks.md): esta slice no agrega DDL — el
-    /// modelo EF sigue coincidiendo exactamente con la migración de slice 1.</summary>
+        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/{accion}", null);
+
+        Assert.True(respuesta.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, respuesta.StatusCode.ToString());
+    }
+
     [Fact]
-    public async Task NoHayCambiosPendientesDeModeloRespectoDeLaMigracionDeLaSlice1()
+    public async Task NoHayCambiosPendientesDeModeloRespectoDeLaMigracion()
     {
         using var _ = fixture.CreateClient();
         await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
 
-        var hayPendientes = db.Database.HasPendingModelChanges();
-        Assert.False(hayPendientes);
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 
     /// <summary>Variante de <see cref="PrepararAsync"/> que arranca el host desde un

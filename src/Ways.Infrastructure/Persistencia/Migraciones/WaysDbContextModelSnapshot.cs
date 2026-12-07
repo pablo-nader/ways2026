@@ -40,7 +40,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_compra", new[] { "anulada", "borrador", "confirmada" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_comprobante", new[] { "anulado", "emitido" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_facturacion_venta", new[] { "cancelada", "emitida", "pendiente", "rechazada" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_orden_compra", new[] { "anulada", "borrador", "cerrada", "enviada", "recibida_parcial" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_orden_compra", new[] { "anulada", "parcial", "pendiente", "recibida" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_presupuesto", new[] { "anulado", "borrador", "convertido", "enviado" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_remito", new[] { "anulado", "borrador", "emitido", "facturado" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "estado_tenant", new[] { "activo", "baja", "suspendido" });
@@ -2844,17 +2844,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("estado_orden_compra")
                         .HasColumnName("estado");
 
-                    b.Property<DateTimeOffset?>("FechaCierre")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("fecha_cierre");
-
                     b.Property<DateTimeOffset>("FechaEmision")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_emision");
-
-                    b.Property<DateTimeOffset?>("FechaEnvio")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("fecha_envio");
 
                     b.Property<DateOnly?>("FechaEsperada")
                         .HasColumnType("date")
@@ -2863,10 +2855,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("IdEmpleado")
                         .HasColumnType("integer")
                         .HasColumnName("id_empleado");
-
-                    b.Property<int?>("IdEmpleadoCierre")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_empleado_cierre");
 
                     b.Property<int>("IdProveedor")
                         .HasColumnType("integer")
@@ -2901,9 +2889,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdEmpleado")
                         .HasDatabaseName("ix_ordenes_compra_empleado");
 
-                    b.HasIndex("IdEmpleadoCierre")
-                        .HasDatabaseName("ix_ordenes_compra_empleado_cierre");
-
                     b.HasIndex("IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_tenant");
 
@@ -2920,9 +2905,7 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.ToTable("ordenes_compra", null, t =>
                         {
-                            t.HasCheckConstraint("ck_ordenes_compra_cierre", "((fecha_cierre IS NULL) = (estado <> 'cerrada')) AND (id_empleado_cierre IS NULL OR fecha_cierre IS NOT NULL)");
-
-                            t.HasCheckConstraint("ck_ordenes_compra_envio_completo", "((numero IS NULL) = (fecha_envio IS NULL)) AND (estado IN ('borrador','anulada') OR numero IS NOT NULL)");
+                            t.HasCheckConstraint("ck_ordenes_compra_numero_asignado", "estado = 'anulada' OR numero IS NOT NULL");
                         });
                 });
 
@@ -8417,12 +8400,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_ordenes_compra_empleado");
-
-                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
-                        .WithMany()
-                        .HasForeignKey("IdEmpleadoCierre")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_ordenes_compra_empleado_cierre");
 
                     b.HasOne("Ways.Domain.Organizacion.Tenant", null)
                         .WithMany()
