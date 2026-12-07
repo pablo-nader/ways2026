@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Compras;
 using Ways.Application.Bajas;
 using Ways.Application.Familias;
 using Ways.Application.Parametros;
@@ -624,6 +625,8 @@ public partial class ServicioDeArticulos(
         // vez de dejarlas a medio asignar. Con una estrategia reintentable esto sería una trampa.
         Articulo? articulo = null;
         List<int> idsConControlDeLoteActivado = [];
+        List<int> idsConCostoCambiado = [];
+        var momentoDeLaEdicion = default(DateTimeOffset);
 
         await estrategia.ExecuteAsync(async () =>
         {
@@ -634,13 +637,17 @@ public partial class ServicioDeArticulos(
 
             // Desde acá solo se escribe. Un solo "ahora" para todos los artículos que se escriben.
             var ahora = reloj.Ahora;
-            idsConControlDeLoteActivado = await AplicarEdicionAsync(edicion, decision, idTenant, ahora, ct);
+            var aplicada = await AplicarEdicionAsync(edicion, decision, idTenant, ahora, ct);
+            idsConControlDeLoteActivado = aplicada.ActivadosControlDeLote;
+            idsConCostoCambiado = aplicada.ConCostoCambiado;
+            momentoDeLaEdicion = aplicada.Momento;
 
             await db.SaveChangesAsync(ct);
             await transaccion.CommitAsync(ct);
         });
 
         await ReconciliarLotesActivadosAsync(idsConControlDeLoteActivado, ct);
+        await PropagarCostoAOrdenesDeCompraAsync(idsConCostoCambiado, idTenant, momentoDeLaEdicion, ct);
 
         return Proyectar(articulo!, edicion.IdsEmpresasDelDetalle)
             with { TieneImagen = await db.ImagenesArticulo.AnyAsync(i => i.IdArticulo == id, ct) };
@@ -844,7 +851,7 @@ public partial class ServicioDeArticulos(
     /// del editado, la salida de la familia de "solo este" y el subconjunto de empresas. No guarda ni confirma. Devuelve
     /// los artículos que encendieron el control de lote, que el llamador reconcilia después del commit.
     /// </summary>
-    private async Task<List<int>> AplicarEdicionAsync(
+    private async Task<ResultadoDeAplicarEdicion> AplicarEdicionAsync(
         EdicionPreparada edicion, DecisionDeEdicion decision, int idTenant, DateTimeOffset ahora, CancellationToken ct)
     {
         var datos = edicion.Datos;
@@ -852,6 +859,7 @@ public partial class ServicioDeArticulos(
         var editado = decision.Bloqueados.Editado;
         var pedido = decision.Pedido;
         List<int> idsConControlDeLoteActivado = [];
+        List<int> idsConCostoCambiado = [];
 
         // Task 4.2 (design: Reconciliation triggers): el valor de controla_lote de cada artículo se
         // captura ANTES de sobrescribirlo —es el único momento en que "antes" y "después" conviven en
@@ -879,8 +887,14 @@ public partial class ServicioDeArticulos(
 
             // A los demás miembros de una familia con composición propia solo les llegan los once campos que siguen
             // compartidos; el editado recibe siempre su composición.
+            var antes = ValoresCompartidosDeFamilia.De(objetivo);
             pedido.AplicarA(objetivo, conservarComposicion: decision.ComposicionPropia && objetivo.Id != editado.Id);
             objetivo.UpdatedAt = ahora;
+
+            if (antes.CambiaElCosto(ValoresCompartidosDeFamilia.De(objetivo)))
+            {
+                idsConCostoCambiado.Add(objetivo.Id);
+            }
         }
 
         // Los campos propios son siempre del artículo editado: los demás miembros no los tocan.
@@ -907,8 +921,18 @@ public partial class ServicioDeArticulos(
             AgregarFilasDeSubset(id, idTenant, idsEmpresas);
         }
 
-        return idsConControlDeLoteActivado;
+        return new ResultadoDeAplicarEdicion(idsConControlDeLoteActivado, idsConCostoCambiado, ahora);
     }
+
+    /// <summary>Lo que una edición ya comiteada le debe a los pasos posteriores al commit: los artículos que encendieron el
+    /// control de lote (se reconcilian) y los que cambiaron de costo (<see cref="PropagadorDeCostoAOrdenesDeCompra"/>).</summary>
+    private sealed record ResultadoDeAplicarEdicion(List<int> ActivadosControlDeLote, List<int> ConCostoCambiado, DateTimeOffset Momento);
+
+    /// <summary>Actualiza el costo estimado de las órdenes pendientes de lote que tienen alguno de los artículos de la edición.
+    /// Corre después del commit y fuera de la transacción de la edición: ver <see cref="PropagadorDeCostoAOrdenesDeCompra"/>.</summary>
+    private Task PropagarCostoAOrdenesDeCompraAsync(
+        IReadOnlyList<int> idsConCostoCambiado, int idTenant, DateTimeOffset momento, CancellationToken ct) =>
+        PropagadorDeCostoAOrdenesDeCompra.PropagarAsync(db, idTenant, idsConCostoCambiado, momento, ct);
 
     /// <summary>
     /// Task 4.2 (design: Reconciliation triggers — "articulos.controla_lote flipped false → true"): alcance = cada

@@ -3,6 +3,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Compras;
 using Ways.Application.Bajas;
 using Ways.Application.Precios;
 using Ways.Application.Stock;
@@ -280,6 +281,8 @@ public class ServicioDeAgrupacionDeFamilias(
         var yaRastreadas = RastreoDeEntidades.Instantanea(db);
 
         List<int> idsConControlDeLoteActivado = [];
+        List<int> idsConCostoCambiado = [];
+        var ahoraDeLaAgrupacion = default(DateTimeOffset);
         ResultadoDeAgrupacion? resultado = null;
 
         try
@@ -388,6 +391,7 @@ public class ServicioDeAgrupacionDeFamilias(
                 await servicioDePrecios.TomarLocksDeParesAsync(idTenant, destinos, idsListas, ct);
 
                 var ahora = reloj.Ahora;
+                ahoraDeLaAgrupacion = ahora;
 
                 var plan = await servicioDePrecios.PlanificarAlineacionAsync(
                     referencia.Id, destinos, idsListas, idTenant, ahora, ct);
@@ -448,6 +452,11 @@ public class ServicioDeAgrupacionDeFamilias(
 
                     valores.AplicarA(destino, conservarComposicion: permiteDesglosarCosto);
 
+                    if (actuales.CambiaElCosto(ValoresCompartidosDeFamilia.De(destino)))
+                    {
+                        idsConCostoCambiado.Add(destino.Id);
+                    }
+
                     if (entra)
                     {
                         destino.IdFamilia = idFamilia;
@@ -479,6 +488,8 @@ public class ServicioDeAgrupacionDeFamilias(
         {
             await servicioDeLotes.ReconciliarAsync(idConControlDeLote, idPuntoVenta: null, ct);
         }
+
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarAsync(db, idTenant, idsConCostoCambiado, ahoraDeLaAgrupacion, ct);
 
         return resultado!;
     }

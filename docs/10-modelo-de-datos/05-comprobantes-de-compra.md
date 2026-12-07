@@ -849,7 +849,8 @@ items_orden_compra (
     costo_unitario_estimado numeric(14,4) NULL,    -- SIN IVA y antes del descuento; intención, jamás un hecho; NULL = no cotizado
     descuento_porcentaje    numeric(5,2)  NOT NULL DEFAULT 0,   -- 0 a 100, sobre cantidad × costo
     id_alicuota_iva,                   -- FK alicuotas_iva (global); NOT NULL
-    porcentaje_iva          numeric(5,2) NOT NULL              -- snapshot al guardar
+    porcentaje_iva          numeric(5,2) NOT NULL,             -- snapshot al guardar
+    costo_estimado_manual   boolean NOT NULL DEFAULT false     -- true: el costo estimado no sigue al costo del artículo (S17)
     -- SIN cantidad_recibida: siempre se deriva del libro de recepción, nunca se cachea.
 );
 
@@ -875,6 +876,36 @@ bloque queda como hueco de la serie. FK compuesta `(id_orden_compra_recurrente, 
 `ck_ordenes_compra_recurrentes_dias` (`dias_semana BETWEEN 1 AND 127`) y `ck_ordenes_compra_recurrentes_rango` (`desde <= hasta`),
 backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo. Migración `OrdenesDeCompraRecurrentes`: aditiva, sin
 backfill (las órdenes existentes quedan con lote NULL), RLS de tenant.
+
+**Edición con alcance y costos automáticos (S17).** `PUT /api/ordenes-compra/{id}` de una orden de un lote exige `alcance` en el
+cuerpo (`SoloEsta` | `TodasLasPendientesDelLote`; 400 `alcance_requerido` si falta, `alcance_invalido` si no es uno de los dos); en una
+orden que no es de un lote, o en el `POST`, indicarlo es 400 `alcance_no_aplica` (nada se descarta en silencio). El proveedor de una
+orden de un lote no se puede cambiar (400 `orden_lote_proveedor_inmutable`): es el del lote, y por eso la baja de un proveedor o de un
+punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario de dependientes, FK compuesta al proveedor y al PV).
+
+- **`TodasLasPendientesDelLote`**: las líneas y las observaciones se aplican a TODA orden pendiente del lote, en UNA transacción. Los
+  locks de las órdenes del lote se toman con un solo `SELECT … ORDER BY id_orden_compra FOR UPDATE` (id ascendente, el mismo orden
+  de la actualización automática y de la confirmación de compras), el estado se lee bajo ese lock y las entidades se leen una sola
+  vez después. Proveedor, punto de venta y fecha esperada son de cada orden y no se propagan. Las órdenes parciales, recibidas o
+  anuladas no se tocan; la respuesta trae `propagacion { actualizadas, omitidas[{ id, numero, estadoOc }] }`. La editada tiene que
+  estar pendiente (409 `orden_compra_no_editable`).
+- **`SoloEsta`**: solo esa orden.
+- **`costo_estimado_manual`** (por línea, default `false`, las filas existentes quedan en `false`). Como el guardado reemplaza todas las
+  líneas y el cuerpo no trae el id de cada una, una línea nueva se empareja con la guardada de la misma clave (el artículo, o la
+  descripción en un concepto) por orden de aparición. Si su costo estimado difiere del guardado en la orden editada, la línea queda
+  `true` —en la editada y en las que reciben la propagación—; si no, conserva la marca que tenía su pareja en cada orden, y una línea sin
+  pareja nace `false`. Solo se calcula en órdenes de un lote. Los ítems de las respuestas exponen `costoEstimadoManual`.
+- **Actualización automática del costo.** Cuando cambia el costo de un artículo (edición de artículo y de familia, alineación de una
+  familia, confirmación de una compra con "actualiza costo" y edición de una compra confirmada), se recalcula `costo_unitario_estimado` de
+  las líneas de ese artículo, de órdenes PENDIENTES de un lote, con `costo_estimado_manual = false`. El valor es el que la web precarga en una
+  línea (`CalculadorDeCostoEstimadoDeOrden`): costo de lista por unidad si es utilizable, si no el nominal; sin IVA con la alícuota de la
+  línea y sin el impuesto interno; el descuento de la línea no se toca. No hay nada más que persistir: los totales se derivan al leer.
+  Corre DESPUÉS del commit del cambio de costo y no dentro de su transacción (`PropagadorDeCostoAOrdenesDeCompra`): el `FOR UPDATE` que la
+  edición de un artículo toma sobre su fila choca con el `FOR KEY SHARE` de la FK de `items_orden_compra.id_articulo`, y una edición de
+  orden (lock de la orden, insertando líneas) y la de artículo (lock del artículo, pidiendo el de la orden) se esperarían en ciclo. Es
+  idempotente (calcula desde el costo vigente, no desde un delta), toma los locks de las órdenes por id ascendente y lee las líneas
+  una vez, bajo esos locks; un fallo transitorio se reintenta y uno definitivo deja el cambio de costo comiteado, con las líneas al
+  día en la próxima propagación del artículo. Una prueba estructural exige que todo escritor del costo de un artículo la llame.
 
 **Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
 recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,

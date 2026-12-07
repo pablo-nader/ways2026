@@ -2766,6 +2766,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("cantidad_pedida");
 
+                    b.Property<bool>("CostoEstimadoManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("costo_estimado_manual");
+
                     b.Property<decimal?>("CostoUnitarioEstimado")
                         .HasColumnType("numeric(14,4)")
                         .HasColumnName("costo_unitario_estimado");

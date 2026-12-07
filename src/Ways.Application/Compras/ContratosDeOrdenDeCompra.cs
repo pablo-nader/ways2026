@@ -26,13 +26,38 @@ public sealed record LineaDeOrdenSolicitada(
 
 /// <summary>Cuerpo de <c>POST /api/ordenes-compra</c> (crea la orden ya numerada y pendiente) y de <c>PUT
 /// /api/ordenes-compra/{id}</c> (replace-set completo del header + los items, solo mientras está pendiente — un PUT
-/// reemplaza <see cref="Items"/> entero, nunca un CRUD incremental por item).</summary>
+/// reemplaza <see cref="Items"/> entero, nunca un CRUD incremental por item). <see cref="Alcance"/> solo existe en el <c>PUT</c> de
+/// una orden que pertenece a un lote recurrente, donde es obligatorio; en cualquier otro caso se rechaza (400
+/// <c>alcance_no_aplica</c>) en vez de ignorarse.</summary>
 public sealed record SolicitudDeOrdenDeCompra(
     int IdProveedor,
     int IdPuntoVenta,
     DateOnly? FechaEsperada,
     string? Observaciones,
-    IReadOnlyList<LineaDeOrdenSolicitada> Items);
+    IReadOnlyList<LineaDeOrdenSolicitada> Items,
+    AlcanceDeEdicionDeOrden? Alcance = null);
+
+/// <summary>A qué órdenes de su lote recurrente alcanza la edición de una de ellas. <see cref="SoloEsta"/> edita solo esa orden y
+/// marca como manuales las líneas cuyo costo estimado cambió, para que dejen de seguir al costo del artículo.
+/// <see cref="TodasLasPendientesDelLote"/> aplica las mismas líneas y observaciones a toda orden pendiente del lote; proveedor,
+/// punto de venta y fecha esperada son de cada orden y no se propagan. Las órdenes del lote que ya no están pendientes no se tocan.</summary>
+public enum AlcanceDeEdicionDeOrden
+{
+    SoloEsta,
+    TodasLasPendientesDelLote
+}
+
+/// <summary>Una orden del lote que una edición con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/> no
+/// tocó porque ya no está pendiente.</summary>
+public sealed record OrdenOmitidaDeLote(
+    int Id,
+    long? Numero,
+    [property: JsonPropertyName("estadoOc")]
+    EstadoOrdenCompra Estado);
+
+/// <summary>Lo que alcanzó una edición con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/>: las órdenes
+/// actualizadas (la editada incluida, por id ascendente) y las que se omitieron por no estar pendientes.</summary>
+public sealed record PropagacionDeLote(IReadOnlyList<int> Actualizadas, IReadOnlyList<OrdenOmitidaDeLote> Omitidas);
 
 /// <summary>Un item ya persistido — <see cref="Orden"/> es el valor server-asignado. <see cref="CantidadPedida"/> es el total
 /// en unidades; <see cref="Unidades"/> las sueltas (la <c>cantidadPedida</c> de la solicitud). <see cref="Total"/> es el neto
@@ -51,10 +76,13 @@ public sealed record ItemDeOrden(
     int IdAlicuotaIva = 0,
     decimal PorcentajeIva = 0m,
     decimal? Total = null,
-    decimal? TotalConIva = null);
+    decimal? TotalConIva = null,
+    bool CostoEstimadoManual = false);
 
 /// <summary>Respuesta de <c>POST /api/ordenes-compra</c>, <c>PUT /api/ordenes-compra/{id}</c> y <c>POST /{id}/anular</c>:
-/// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.</summary>
+/// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.
+/// <see cref="Propagacion"/> solo viene en un <c>PUT</c> con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/>;
+/// en cualquier otra respuesta es <c>null</c>.</summary>
 public sealed record OrdenDeCompraEscrita(
     int Id,
     int IdProveedor,
@@ -65,7 +93,8 @@ public sealed record OrdenDeCompraEscrita(
     string? Observaciones,
     [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
-    IReadOnlyList<ItemDeOrden> Items);
+    IReadOnlyList<ItemDeOrden> Items,
+    PropagacionDeLote? Propagacion = null);
 
 /// <summary>Slice 5 (design decisión 13, task 5.1): cobertura POR ARTÍCULO, nunca por línea —
 /// agrupar por <c>id_articulo</c> en ambos lados (design decisión 3) hace que un desglose por
