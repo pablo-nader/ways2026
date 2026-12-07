@@ -19,7 +19,7 @@
 Strategy: ask-on-risk → stacked-to-main (owner's standing choice). Forecast: T1 ~400 lines, T2 ~700 lines. One PR per task.
 
 ## Tasks
-- [ ] T1 — Derived % over offers and combos (server offers + escalón curves, `ResolvedorDeCombos` + `motorDeCombos.ts` parity). Route: delegated (writer trigger, 2+ non-trivial files).
+- [x] T1 — Derived % over offers and combos (server offers + escalón curves, `ResolvedorDeCombos` + `motorDeCombos.ts` parity). Route: delegated (writer trigger, 2+ non-trivial files).
 - [ ] T2 — Cost floor: parameter, server clamp in sale + reliquidación, `precioMinimo` in POS snapshot, web offline mirror. Route: delegated.
 
 ## Progress
@@ -28,4 +28,4 @@ Strategy: ask-on-risk → stacked-to-main (owner's standing choice). Forecast: T
 - 2026-12-07 T1 (writer): commits `096eb732` (server: SobreListaDerivada, PreciosDeListaEnLoteAsync, combos con porcentaje) y `aebba133` (web: motorDeCombos + instantaneaOffline). RED observado (6/8 fallaban en ResolucionSobreListaDerivadaTests; paridad TS 2/25; C# por compilación), GREEN después; mutación: Preparar con Monto en vez de MontoBase (7/8 fallan) y cobro de combo sin factor (C# 2 y TS 3 fallan), revertidas. Domain 2963 OK, Application 1920 OK, vitest src/pos 1375 OK, tsc -b OK, oxlint sin hallazgos nuevos. Diseño: las ofertas se resuelven sobre el precio base y `ResolvedorDeOfertas.SobreListaDerivada` lleva el resultado a la lista (el snapshot offline y `coberturaDeOfertas.ts` heredan los valores ya escalados); `ResultadoDeResolucion.PorcentajeDeLista` (JsonIgnore) alimenta a los combos del servidor.
 
 ## Next step
-T1 pendiente de integración y revisión (judgment-day); luego T2.
+T1: judgment-day APPROVED (sin CRITICAL; se corrigió igual el centavo de deriva entre ofertas aplicadas y descuento de línea). Integración la cubre CI del PR. Sigue T2.

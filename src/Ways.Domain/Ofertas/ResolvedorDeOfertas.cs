@@ -105,7 +105,17 @@ public static class ResolvedorDeOfertas
             })
             .ToList();
 
-        return new PrecioConOfertas(precioDeLista, precioFinal, precioDeLista - precioFinal, aplicadas);
+        var descuentoUnitario = precioDeLista - precioFinal;
+        if (aplicadas.Count > 0)
+        {
+            // El centavo de redondeo va a la última oferta: las aplicadas suman exactamente el descuento de la línea,
+            // y el precio reconstruido offline desde ellas coincide con el del servidor.
+            var residuo = descuentoUnitario - aplicadas.Sum(a => a.DescuentoUnitario);
+            var ultima = aplicadas[^1];
+            aplicadas[^1] = ultima with { DescuentoUnitario = Math.Clamp(ultima.DescuentoUnitario + residuo, 0m, precioDeLista) };
+        }
+
+        return new PrecioConOfertas(precioDeLista, precioFinal, descuentoUnitario, aplicadas);
     }
 
     private static bool GanaLaBase(
