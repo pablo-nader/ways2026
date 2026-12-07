@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ArticuloListado } from '../../api/tipos'
 import { ConfirmacionDeBaja } from '../../componentes/ConfirmacionDeBaja'
 import { ModalDeArticulo } from '../articulos/ModalDeArticulo'
 import { useFormularioDeArticulo, type PrecargaDeAlta } from '../articulos/useFormularioDeArticulo'
 
-// Al cerrar, `Modal` devuelve el foco a quien lo abrió; no hay un destino de reserva que sumar.
+// Al cerrar, `Modal` devuelve el foco a quien lo abrió; sin un destino de reserva propio queda eso solo.
 const sinReserva = { current: null }
 
 type Props = {
@@ -15,6 +15,8 @@ type Props = {
   /** `codigoProveedor` es el que quedó asociado al proveedor de la compra, o `null` si no se asoció ninguno. */
   onCreado: (articulo: ArticuloListado, codigoProveedor: string | null) => void
   onCancelar: () => void
+  /** A dónde vuelve el foco si quien abrió el alta ya no está (se llegó desde otro modal que se cerró). */
+  focoDeReserva?: RefObject<HTMLElement | null>
 }
 
 /**
@@ -25,7 +27,7 @@ type Props = {
  * El alta no navega: tras crear, avisa con `onCreado`. Una respuesta que llega con el modal ya cerrado no avisa: el
  * artículo existe, pero la fila que lo pidió no cambia.
  */
-export function AltaDeArticuloDesdeCompra({ precarga, idProveedor, onCreado, onCancelar }: Props) {
+export function AltaDeArticuloDesdeCompra({ precarga, idProveedor, onCreado, onCancelar, focoDeReserva = sinReserva }: Props) {
   const [precargaInicial] = useState(precarga)
   // Cerrar por cualquier camino (cancelar, quitar la fila, salir de la pantalla) desmonta este componente: lo que
   // llegue después no es de nadie.
@@ -60,7 +62,7 @@ export function AltaDeArticuloDesdeCompra({ precarga, idProveedor, onCreado, onC
 
   return (
     <>
-      <ModalDeArticulo {...alta.propsDelModal({ ocupado: alta.ocupado, focoDeReserva: sinReserva, onCerrar: cerrar })} />
+      <ModalDeArticulo {...alta.propsDelModal({ ocupado: alta.ocupado, focoDeReserva, onCerrar: cerrar })} />
       {confirmandoDescarte && (
         <ConfirmacionDeBaja
           titulo="los cambios sin guardar del artículo"
