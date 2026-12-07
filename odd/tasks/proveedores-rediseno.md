@@ -21,7 +21,7 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 ## Slices (stacked-to-main)
 - [x] S1 backend: saldo en listado, orden por saldo, filtros saldo/estado, totales (debo/a favor), validador de CUIT con dígito verificador en alta/edición (400 cuit_invalido).
 - [x] S2 backend: pedidos y entregas (migración + tabla hija + flag/demora), DTO de listado con resumen, filtro por día de pedido y "se pide hoy", orden por pedido.
-- [ ] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
+- [x] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
 - [ ] S4 web: grilla + modal + validador de CUIT + pedidos y entregas + Pagar/Eliminar.
 - [ ] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
 
@@ -57,3 +57,11 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Mutación judgment-day F1 (vista en rojo y revertida): quitar `DeletedAt == null` de `DiasVivos()` hace fallar `ConIncluirEliminadosElFiltroYElOrdenPorPedidoIgnoranLosDiasDadosDeBaja` y `ElFiltroDeDiaConviveConLosDemasFiltrosYConIncluirEliminados` (Postgres). Con la corrección, un proveedor dado de baja ya no coincide por sus días (se dan de baja con él).
 - Mutación judgment-day F2 (vista en rojo y revertida): cambiar el default de `demoraDias` omitida de 1 a 0 hace fallar `UnaDemoraOmitidaVale1YUnCeroExplicitoSeGuardaComoCero` (Postgres). La demora omitida vale 1 en el alta y en la edición con `pedidos`; el cuerpo usa `PedidosSolicitados` (`int?`) y la respuesta sigue siendo `PedidosDeProveedor`. F3: un renglón nulo en `dias` responde 400 `dia_invalido`.
 - Verificación S2: Application.Tests 1806 verdes, Domain.Tests 2765 verdes (con las guardas `InventarioDeDependientesTests` y `EscriturasSinReintentoEstructuralesTests`), integración filtrada 44 verdes. La suite de integración completa corre en CI (en local se cuelga el host de pruebas con el Docker compartido).
+
+### S3 (backend cuenta corriente)
+- API: `tipos` repetible (compra, pago, notaDeCredito, ajuste, redondeo; Apertura siempre se devuelve; el header no se filtra), claves de orden `debe`/`haber`, `comprobante`, `esNotaDeCredito`, `pagoParcialDeLaCompra`, `detalle` compuesto; `POST ajustes` con `fecha` opcional (400 `ajuste_fecha_futura` / `ajuste_fecha_invalida`).
+- Ajuste retroactivo: queda en la medianoche local de ese día y desplaza el `saldo_resultante` de las filas posteriores bajo el lock del proveedor (docs/10 §8).
+- Orden por tipo/comprobante/detalle: se arma en memoria sobre el libro filtrado de un proveedor.
+- Judgment-day: ronda 1 (orden de la pantalla vigente distinto de lo mostrado, desempate por fecha, borde `fecha >` sin test, comentario), un arreglo, re-juicio limpio: APPROVED.
+- Abierto (sugerencia de ambos jueces): un ajuste puede fecharse antes del renglón de apertura.
+- Verificación: Domain 2841, Application 1869, integración del ledger 95, web 11702 (verdes).
