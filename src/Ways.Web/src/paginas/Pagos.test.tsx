@@ -205,6 +205,12 @@ function mockearRutas(opciones: {
       return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 200 })
     }
     if (ruta.startsWith('/pagos/administracion')) return Promise.resolve(opciones.pagina ?? paginaFixture())
+    // Modal «Compras de este pago»: cada compra aplicada y la tolerancia de redondeo.
+    const compra = /^\/compras\/(\d+)$/.exec(ruta)
+    if (compra) {
+      return Promise.resolve({ id: Number(compra[1]), idPuntoVenta: 7, fechaComprobante: '2026-11-28', saldoPendiente: 0 })
+    }
+    if (ruta.startsWith('/parametros/')) return Promise.resolve({ clave: 'tolerancia_redondeo_pago_proveedor', valor: '500' })
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
@@ -2183,7 +2189,7 @@ describe('Pagos (administración) — compras de un pago', () => {
       ],
     })
 
-  it('Ver compras lista cada aplicación en solo lectura, con enlace a la compra y lo que queda sin aplicar', async () => {
+  it('Ver compras lista cada aplicación con su importe editable, el enlace a la compra y lo que queda sin aplicar', async () => {
     mockearRutas({ pagina: paginaFixture([conCompras()]) })
     renderPagos()
 
@@ -2191,9 +2197,8 @@ describe('Pagos (administración) — compras de un pago', () => {
     const dialogo = await screen.findByRole('dialog', { name: 'Compras de este pago' })
 
     const fila = within(dialogo).getByText('0001-00004388').closest('tr')!
-    expect(within(fila).getByText(/\$\s87\.120,00/)).toBeInTheDocument()
+    expect(within(fila).getByLabelText('Importe aplicado a 0001-00004388')).toHaveValue('87.120,00')
     expect(within(dialogo).getByText('#12')).toBeInTheDocument()
-    expect(within(dialogo).queryByRole('textbox')).not.toBeInTheDocument()
     const enlace = within(fila).getByRole('link', { name: 'Ver compra 0001-00004388 en una pestaña nueva' })
     expect(enlace).toHaveAttribute('href', '/compras/11')
     expect(enlace).toHaveAttribute('target', '_blank')
@@ -2211,6 +2216,33 @@ describe('Pagos (administración) — compras de un pago', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' }))
 
     expect(within(await screen.findByRole('dialog')).getByText('Sin diferencia')).toBeInTheDocument()
+  })
+
+  it('cerrar sin haber guardado no vuelve a pedir el listado; después de guardar, sí', async () => {
+    mockearRutas({ pagina: paginaFixture([conCompras()]) })
+    apiPutMock.mockResolvedValue({})
+    renderPagos()
+    const pedidosDelListado = () => apiGetMock.mock.calls.filter(([ruta]) => String(ruta).startsWith('/pagos/administracion?')).length
+    const abrir = () => userEvent.click(screen.getByRole('button', { name: 'Ver compras del pago Pago facturas' }))
+
+    await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' })
+    await abrir()
+    const antes = pedidosDelListado()
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cerrar' }))
+    expect(pedidosDelListado()).toBe(antes)
+
+    await abrir()
+    const dialogo = within(screen.getByRole('dialog'))
+    const campo = dialogo.getByLabelText('Importe aplicado a 0001-00004388')
+    await waitFor(() => expect(campo).toBeEnabled())
+    await userEvent.clear(campo)
+    await userEvent.type(campo, '100')
+    await userEvent.click(dialogo.getByRole('button', { name: 'Guardar cambios' }))
+
+    await toastDeExito('Aplicaciones actualizadas.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(pedidosDelListado()).toBe(antes + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ver compras del pago Pago facturas' })).toHaveFocus())
   })
 
   it('"Aplicado a" bajo el concepto: la compra única o la cantidad', async () => {

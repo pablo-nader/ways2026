@@ -70,6 +70,8 @@ const CLASE_POR_TAMANO: Record<TamanoDeModal, string> = {
 
 type PropsModalBase = {
   titulo: string
+  /** Segunda línea del encabezado, bajo el título. */
+  subtitulo?: string
   children: React.ReactNode
   pie?: React.ReactNode
   tamano?: TamanoDeModal
@@ -129,6 +131,7 @@ export type PropsModal = PropsModalBase &
  */
 export function Modal({
   titulo,
+  subtitulo,
   children,
   pie,
   tamano,
@@ -291,9 +294,18 @@ export function Modal({
         <div className={claseDialogo} role="document">
           <div className="modal-content" ref={contenidoRef}>
             <div className="modal-header">
-              <h5 className="modal-title" id={idTitulo}>
-                {titulo}
-              </h5>
+              {subtitulo ? (
+                <div className="min-w-0">
+                  <h5 className="modal-title" id={idTitulo}>
+                    {titulo}
+                  </h5>
+                  <div className="small text-body-secondary">{subtitulo}</div>
+                </div>
+              ) : (
+                <h5 className="modal-title" id={idTitulo}>
+                  {titulo}
+                </h5>
+              )}
               {!noDescartable && (
                 <BotonCerrarModal etiqueta={etiquetaCerrar} disabled={ocupado} onClick={onCerrar} />
               )}
