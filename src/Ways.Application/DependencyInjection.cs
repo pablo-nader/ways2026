@@ -201,6 +201,7 @@ public static class DependencyInjection
         services.AddScoped<ServicioDeReportesDeVentas>();
         services.AddScoped<ServicioDeConsultasDeVentas>();
         services.AddScoped<ServicioDeFichaDeArticulo>();
+        services.AddScoped<ServicioDeResumenDeArticulo>();
 
         // stage-10-agregacion-dashboard, Slice 5: ServicioDeReportesDeEgresos reusa
         // LectorDeSerieTemporal para pagos/resumen; compras/por-proveedor es LINQ puro.

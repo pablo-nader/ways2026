@@ -27,6 +27,12 @@ public sealed record CompraDeFicha(
 
 public sealed record CostosDeFicha(decimal? CostoNominal, int TotalDeCompras, IReadOnlyList<CompraDeFicha> Compras);
 
+public sealed record StockPorSucursal(int IdSucursal, string Sucursal, decimal Cantidad);
+
+public sealed record UltimaCompraDeResumen(DateOnly Fecha, string Proveedor, decimal? Costo);
+
+public sealed record ResumenDeArticulo(IReadOnlyList<StockPorSucursal> Stock, UltimaCompraDeResumen? UltimaCompra, bool CostosOcultos);
+
 public sealed record FichaDeArticulo(
     int Id, string Codigo, string Nombre, bool Activo, bool EsProducto, string UnidadDeVenta, string Area, string Grupo,
     string Categoria, string Marca, string Proveedor, string Alcance, IReadOnlyList<PrecioDeListaDeFicha> Precios,
@@ -178,7 +184,12 @@ public class ServicioDeFichaDeArticulo(
     /// Sin empresa, una sucursal dada de baja que conserva stock se muestra como "(sucursal id N)"; con empresa no
     /// aparece, porque no se puede saber de qué empresa era. El mínimo solo se lee con permiso de reportes, igual que en
     /// la web.</summary>
-    private async Task<IReadOnlyList<StockDeFicha>> LeerStockAsync(int idArticulo, int? idEmpresa, bool verMinimo, CancellationToken ct)
+    private async Task<IReadOnlyList<StockDeFicha>> LeerStockAsync(int idArticulo, int? idEmpresa, bool verMinimo, CancellationToken ct) =>
+        [.. (await LeerFilasDeStockAsync(idArticulo, idEmpresa, ct)).Select(f => new StockDeFicha(f.Sucursal, f.Cantidad, verMinimo ? f.Minimo : null))];
+
+    private sealed record FilaDeStock(int IdSucursal, string Sucursal, decimal Cantidad, decimal? Minimo);
+
+    private async Task<IReadOnlyList<FilaDeStock>> LeerFilasDeStockAsync(int idArticulo, int? idEmpresa, CancellationToken ct)
     {
         var filas = await (
             from s in db.Stock.AsNoTracking()
@@ -212,9 +223,27 @@ public class ServicioDeFichaDeArticulo(
                     nombre = $"{nombre} ({nombresDeEmpresa.GetValueOrDefault(empresa) ?? $"empresa id {empresa}"})";
                 }
 
-                return new StockDeFicha(nombre, f.Cantidad, verMinimo ? f.Minimo : null);
+                return new FilaDeStock(f.IdSucursal, nombre, f.Cantidad, f.Minimo);
             })
         ];
+    }
+
+    /// <summary>Resumen para la cabecera del editor: el stock por sucursal y, solo con <paramref name="verCostos"/>, la
+    /// última compra confirmada, ambas acotadas a la empresa si se indicó una. Sin permiso de costos no consulta compras en absoluto. El artículo tiene que existir:
+    /// lo resuelve el llamador.</summary>
+    public async Task<ResumenDeArticulo> ResumirAsync(int idArticulo, int? idEmpresa, bool verCostos, CancellationToken ct = default)
+    {
+        var stock = (await LeerFilasDeStockAsync(idArticulo, idEmpresa, ct))
+            .Select(f => new StockPorSucursal(f.IdSucursal, f.Sucursal, f.Cantidad))
+            .ToList();
+        if (!verCostos)
+        {
+            return new ResumenDeArticulo(stock, null, true);
+        }
+
+        var ultima = (await LeerComprasAsync(idArticulo, idEmpresa, 1, ct)).FirstOrDefault();
+        return new ResumenDeArticulo(
+            stock, ultima is null ? null : new UltimaCompraDeResumen(ultima.Fecha, ultima.Proveedor, ultima.CostoEfectivo), false);
     }
 
     /// <summary>Compras confirmadas con una línea de este artículo (borradores y anuladas no cuentan), en los puntos

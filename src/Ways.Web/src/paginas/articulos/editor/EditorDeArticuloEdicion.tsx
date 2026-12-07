@@ -42,6 +42,7 @@ import {
 import type { CatalogosDeArticulo, SituacionDelEditor } from './EditorDeArticuloNuevo'
 import { costoNominalDelEditor, type EstadoDelEditor } from './estadoDelEditor'
 import { ModalDeUnionAFamilia } from './ModalDeUnionAFamilia'
+import { ResumenDeLaCabecera } from './ResumenDeLaCabecera'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaFamilia } from './PestanaFamilia'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
@@ -51,6 +52,7 @@ import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
 import { useGrillaDeLaFamilia } from './useGrillaDeLaFamilia'
 import { useMultiploDeRedondeo } from './useMultiploDeRedondeo'
 import { useOfertasYCombos } from './useOfertasYCombos'
+import { useResumenDelArticulo } from './useResumenDelArticulo'
 import { useUnionAFamilia } from './useUnionAFamilia'
 import { combosDelArticulo } from './ofertasYCombos'
 import '../../../estilos/editor-articulo.css'
@@ -131,6 +133,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
   const union = useUnionAFamilia()
   const ofertasYCombos = useOfertasYCombos({ idArticulo: idArticulo ?? 0, idFamilia: idDeLaFamilia, habilitado: puedeOfertas && detalle !== null })
+  const resumen = useResumenDelArticulo({ idArticulo: idArticulo ?? 0, recarga, habilitado: detalle !== null })
   const grilla = useGrillaDeLaFamilia({
     idArticulo: idArticulo ?? 0,
     codigoInterno: detalle?.codigoInterno ?? '',
@@ -580,6 +583,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                   <span key={dato}>{dato}</span>
                 ))}
               </div>
+              <ResumenDeLaCabecera resumen={resumen} />
               <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDeEdicion)} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 
