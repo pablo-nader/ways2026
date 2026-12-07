@@ -18,11 +18,12 @@ import {
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../api/proveedores'
 import { ROL } from '../api/tipos'
-import type { AlicuotaIvaListado, OrdenDeCompraDetalle, PuntoVentaListado } from '../api/tipos'
+import type { AlcanceDeEdicionDeOrden, AlicuotaIvaListado, OrdenDeCompraDetalle, PropagacionDeLote, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
 import { CampoFecha } from '../componentes/CampoFecha'
 import { Cargando } from '../componentes/Cargando'
+import { pluralizar } from '../formato/pluralizar'
 import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../toasts/toasts'
 import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
@@ -33,6 +34,7 @@ import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
 import { proveedoresOfrecidos } from './compras/proveedorDeCompra'
 import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { BloqueDeTotalesDeOrden } from './ordenesDeCompra/BloqueDeTotalesDeOrden'
+import { DialogoDeAlcanceDeEdicion } from './ordenesDeCompra/DialogoDeAlcanceDeEdicion'
 import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
 import { fechaEsperadaDePrecarga, precargaDeOrdenDesdeEstado, type PrecargaDeOrden } from './ordenesDeCompra/precargaDeOrden'
 import { ordenCambioDeEstado, textoDeErrorDeGuardadoDeOrden } from './ordenesDeCompra/erroresDeOrden'
@@ -50,6 +52,19 @@ function ValorDeCabecera({ etiqueta, children }: { etiqueta: string; children: s
       <div>{children}</div>
     </div>
   )
+}
+
+// Una línea cuyo artículo cambió ya no es la que el servidor devolvió: no hereda su costo cargado ni su marca de manual.
+const SIN_COSTO_CARGADO: Partial<LineaDeCompraFormulario> = { costoEstimadoCargado: undefined, costoEstimadoManual: false }
+
+function cambiaElArticulo(linea: LineaDeCompraFormulario, cambios: Partial<LineaDeCompraFormulario>): boolean {
+  return 'idArticulo' in cambios && cambios.idArticulo !== linea.idArticulo
+}
+
+function textoDePropagacion({ actualizadas, omitidas }: PropagacionDeLote): string {
+  // El estado va con el mismo texto que el badge de la grilla; el número solo, sin "N°", no se distingue de un id.
+  const omitidasTexto = omitidas.map((o) => `${o.numero === null ? `#${o.id}` : `N° ${o.numero}`} (${o.estadoOc})`).join(', ')
+  return `Cambios aplicados a ${pluralizar(actualizadas.length, 'orden', 'órdenes')}. No se tocaron: ${omitidasTexto}.`
 }
 
 /** Remontada por `key` (react-async-state regla 8): ningún estado de acá (formulario, avisos, modales) sobrevive a un cambio de orden
@@ -157,6 +172,8 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   const fechaOriginal = detalle?.fechaEsperada ?? ''
   const editable = puedeEscribir && (esNuevo || detalle?.estadoOc === 'Pendiente')
+  // El proveedor de una orden recurrente es el de su lote, y guardar pregunta a qué órdenes del lote alcanza el cambio.
+  const esDeLote = detalle?.idLoteRecurrente != null
   useUnidadesDeVentaDeLineas(lineas, setLineas, editable, completarConArticulo)
 
   useEffect(() => {
@@ -239,6 +256,8 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const pidiendoFaltantesRef = useRef(false)
   const [errorDeAccion, setErrorDeAccion] = useState('')
   const [verCompras, setVerCompras] = useState(false)
+  const [eligiendoAlcance, setEligiendoAlcance] = useState(false)
+  const [propagacion, setPropagacion] = useState<PropagacionDeLote | null>(null)
 
   const ocupado = guardando || pidiendoFaltantes
 
@@ -246,7 +265,12 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     if (ocupado) return
     // Updater funcional: nunca lee `lineas` del cierre. La clave de la fila vacía que `normalizarFilas` puede necesitar se toma acá.
     const claveNueva = proximaClaveRef.current++
-    setLineas((prev) => normalizarFilas(prev.map((l) => (l.clave === clave ? { ...l, ...cambios } : l)), claveNueva))
+    setLineas((prev) =>
+      normalizarFilas(
+        prev.map((l) => (l.clave === clave ? { ...l, ...cambios, ...(cambiaElArticulo(l, cambios) ? SIN_COSTO_CARGADO : {}) } : l)),
+        claveNueva,
+      ),
+    )
   }
 
   function quitarLinea(clave: number) {
@@ -256,7 +280,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   }
 
   function cambiarProveedor(valor: string) {
-    if (ocupado) return
+    if (ocupado || esDeLote) return
     setEncabezado((prev) => ({ ...prev, idProveedor: valor === '' ? '' : Number(valor) }))
     setCambiosDeProveedor((n) => n + 1)
   }
@@ -265,7 +289,28 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const totales = useMemo(() => totalesDeOrdenEnPantalla(lineas, porcentajePorAlicuota), [lineas, porcentajePorAlicuota])
   const puedeGuardar = referenciaOk && !ocupado && !consultando && !creandoArticulo
 
-  async function guardar() {
+  /** Una orden de un lote pregunta el alcance antes de guardar; el resto guarda directo. */
+  function pedirGuardado() {
+    if (guardandoRef.current) return
+    if (idOrden === null || !esDeLote) {
+      void guardar()
+      return
+    }
+    setIntentoFallido(true)
+    const impedimento = mensajeDeLoQueImpideGuardarOrden({ encabezado, lineas, hoy, fechaOriginal })
+    if (impedimento !== null) {
+      setError(impedimento)
+      return
+    }
+    setEligiendoAlcance(true)
+  }
+
+  function elegirAlcance(alcance: AlcanceDeEdicionDeOrden) {
+    setEligiendoAlcance(false)
+    void guardar(alcance)
+  }
+
+  async function guardar(alcance?: AlcanceDeEdicionDeOrden) {
     if (guardandoRef.current) return
     setIntentoFallido(true)
     const impedimento = mensajeDeLoQueImpideGuardarOrden({ encabezado, lineas, hoy, fechaOriginal })
@@ -277,20 +322,33 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     guardandoRef.current = true
     setGuardando(true)
     setError('')
+    setPropagacion(null)
     // Una lectura en vuelo no puede pisar el formulario mientras se escribe.
     generacionRef.current += 1
 
+    // La pantalla se va con la escritura confirmada, salvo que un guardado con alcance "todas" haya omitido órdenes: ahí se queda a decirlo.
     let confirmada = false
     try {
-      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas)
+      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, alcance)
       if (idOrden === null) {
         const creada = await clienteDeOrdenesDeCompra.crear(solicitud)
         confirmada = true
         toast.exito(creada.numero === null ? 'Orden creada.' : `Orden ${creada.numero} creada.`)
       } else {
-        await clienteDeOrdenesDeCompra.actualizar(idOrden, solicitud)
+        const escrita = await clienteDeOrdenesDeCompra.actualizar(idOrden, solicitud)
+        const alcanzadas = escrita.propagacion
+        if (alcanzadas && alcanzadas.omitidas.length > 0) {
+          if (montado.current) {
+            setPropagacion(alcanzadas)
+            // El costo cargado de cada línea sale de lo que se acaba de escribir: no depende de que la relectura funcione.
+            const filas = escrita.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item))
+            setLineas(normalizarFilas(filas, proximaClaveRef.current++))
+            cargarDetalle()
+          }
+          return
+        }
         confirmada = true
-        toast.exito('Cambios guardados.')
+        toast.exito(alcanzadas ? `Cambios aplicados a ${pluralizar(alcanzadas.actualizadas.length, 'orden', 'órdenes')}.` : 'Cambios guardados.')
       }
       if (montado.current) navigate('/ordenes-compra')
     } catch (e) {
@@ -403,6 +461,10 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
             {error}
           </div>
         )}
+        {/* La región en vivo está siempre montada: un texto que aparece junto con su región no se anuncia. */}
+        <div role="status" className={propagacion ? 'alert alert-warning py-1 px-2 small' : undefined}>
+          {propagacion && textoDePropagacion(propagacion)}
+        </div>
         {errorDeAccion && (
           <div className="alert alert-danger py-1 px-2 small" role="alert">
             {errorDeAccion}
@@ -434,7 +496,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   id="oc-proveedor"
                   className="form-select"
                   value={encabezado.idProveedor}
-                  disabled={ocupado || !referenciaOk || proveedores === null}
+                  disabled={ocupado || esDeLote || !referenciaOk || proveedores === null}
                   onChange={(e) => cambiarProveedor(e.target.value)}
                 >
                   <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
@@ -533,7 +595,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
               <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => navigate('/ordenes-compra')}>
                 Cancelar
               </button>
-              <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardar()}>
+              <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={pedirGuardado}>
                 {guardando ? (esNuevo ? 'Creando…' : 'Guardando…') : esNuevo ? 'Crear orden' : 'Guardar'}
               </button>
             </div>
@@ -560,6 +622,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
           )
         )}
       </Box>
+      {eligiendoAlcance && <DialogoDeAlcanceDeEdicion numero={numeroDeLaOrden} onElegir={elegirAlcance} onCancelar={() => setEligiendoAlcance(false)} />}
       {verCompras && detalle && (
         <ModalDeComprasDeLaOrden idOrden={detalle.id} numero={numeroDeLaOrden} veCostos={veCostos} onCerrar={() => setVerCompras(false)} />
       )}

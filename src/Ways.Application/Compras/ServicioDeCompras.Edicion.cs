@@ -131,16 +131,22 @@ public partial class ServicioDeCompras
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        return await estrategia.ExecuteAsync(async () =>
+        List<int> idsConCostoCambiado = [];
+        var detalle = await estrategia.ExecuteAsync(async () =>
             await EjecutarEdicionConfirmadaAsync(
                 id, idTenant, idEmpleado, solicitud, numeroExterno, discriminaIva, lineas, calculada, codigosDeProveedor,
-                puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, ct));
+                puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, idsConCostoCambiado, ct));
+
+        // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
+        return detalle;
     }
 
     private async Task<CompraDetalle> EjecutarEdicionConfirmadaAsync(
         int id, int idTenant, int idEmpleado, SolicitudDeCompra solicitud, string numeroExterno, bool discriminaIva,
         IReadOnlyList<LineaDeCompra> lineas, CompraCalculada calculada, IReadOnlyList<string?> codigosDeProveedor,
-        int idEmpresaNueva, bool registraLibroIva, DateTimeOffset momento, CancellationToken ct)
+        int idEmpresaNueva, bool registraLibroIva, DateTimeOffset momento, List<int> idsConCostoCambiado,
+        CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -408,6 +414,10 @@ public partial class ServicioDeCompras
             conexion, transaccionCruda, idTenant, id, comprobante.FechaRecepcion ?? momento,
             LineasDeCosto(itemsExistentes, comprobante.DiscriminaIva, comprobante.PreciosIncluyenIva),
             LineasDeCosto(itemsNuevos, discriminaIva, solicitud.PreciosIncluyenIva), momento, ct);
+        idsConCostoCambiado.AddRange(
+            costos.Actualizados
+                .Where(a => a.CostoAnterior != Math.Round(a.Costo, 2, MidpointRounding.AwayFromZero))
+                .Select(a => a.IdArticulo));
 
         // 6. Encabezado, líneas, alícuotas y percepciones: replace-set por EF (RemoveRange + AddRange, el mismo del
         // borrador). El SaveChanges traduce la unicidad del número del proveedor (23505 → compra_duplicada). La fecha de

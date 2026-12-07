@@ -38,4 +38,8 @@ public class OrdenCompra : EntidadTenant
     public string? Observaciones { get; set; }
 
     public EstadoOrdenCompra Estado { get; set; } = EstadoOrdenCompra.Pendiente;
+
+    /// <summary>El lote de una orden recurrente del que salió. <c>NULL</c> = una orden común, el estado de todas las que ya
+    /// existían y de las que se crean una por una.</summary>
+    public int? IdOrdenCompraRecurrente { get; set; }
 }

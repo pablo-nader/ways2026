@@ -3786,7 +3786,7 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
 // --- Órdenes de compra (stage-16-ordenes-de-compra, Slice 6) --------------------------------
 // Espejo de `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`EstadoOrdenCompra`
 // (`Ways.Domain.Compras`) — la intención puesta en un proveedor antes de que exista un
-// `comprobantes_compra`. `estado` viaja como el string del enum nativo (`JsonStringEnumConverter`
+// `comprobantes_compra`. `estadoOc` viaja como el string del enum nativo (`JsonStringEnumConverter`
 // sin naming policy, mismo criterio que `EstadoCompra`).
 
 /** Ciclo de vida vigente de una orden (`estadoOc` de las respuestas): nace Pendiente, una recepción la deja Parcial o Recibida y solo
@@ -3807,7 +3807,12 @@ export type LineaDeOrdenSolicitada = {
   unidadesPorBulto?: number | null
   descuentoPorcentaje?: number | null
   idAlicuotaIva?: number | null
+  /** Solo en el `PUT` de una orden de un lote: el `costoUnitarioEstimado` que el editor leyó de esa línea. Una línea nueva no lo manda. */
+  costoEstimadoCargado?: number | null
 }
+
+/** A qué órdenes de su lote alcanza la edición de una de ellas (espejo de `AlcanceDeEdicionDeOrden`, viaja como texto). */
+export type AlcanceDeEdicionDeOrden = 'SoloEsta' | 'TodasLasPendientesDelLote'
 
 /** Cuerpo de `POST /api/ordenes-compra` (crea la orden pendiente y numerada) y `PUT /api/ordenes-compra/{id}` (replace-set
  * completo del header + los items — espejo de `SolicitudDeOrdenDeCompra`). */
@@ -3817,6 +3822,8 @@ export type SolicitudDeOrdenDeCompra = {
   fechaEsperada: string | null
   observaciones: string | null
   items: LineaDeOrdenSolicitada[]
+  /** Solo en el `PUT` de una orden de un lote recurrente, donde es obligatorio; en cualquier otra orden el servidor lo rechaza. */
+  alcance?: AlcanceDeEdicionDeOrden
 }
 
 /** Un item ya persistido — `orden` es el valor server-asignado (espejo de `ItemDeOrden`). `cantidadPedida` es el total en
@@ -3836,7 +3843,15 @@ export type ItemDeOrden = {
   porcentajeIva: number
   total: number | null
   totalConIva: number | null
+  /** El costo de la línea se tocó a mano y ya no sigue al costo del artículo. */
+  costoEstimadoManual?: boolean
 }
+
+/** Una orden del lote que una edición con alcance `TodasLasPendientesDelLote` no tocó porque ya no está pendiente. */
+export type OrdenOmitidaDeLote = { id: number; numero: number | null; estadoOc: EstadoOc }
+
+/** Lo que alcanzó una edición con alcance `TodasLasPendientesDelLote` (espejo de `PropagacionDeLote`). */
+export type PropagacionDeLote = { actualizadas: number[]; omitidas: OrdenOmitidaDeLote[] }
 
 /** Respuesta de `POST /`, `PUT /{id}` y `POST /{id}/anular` (espejo de `OrdenDeCompraEscrita`): header + items, sin cobertura. */
 export type OrdenDeCompraBorrador = {
@@ -3849,6 +3864,8 @@ export type OrdenDeCompraBorrador = {
   observaciones: string | null
   estadoOc: EstadoOc
   items: ItemDeOrden[]
+  /** Solo viene en un `PUT` con alcance `TodasLasPendientesDelLote`. */
+  propagacion?: PropagacionDeLote | null
 }
 
 /** Cobertura POR ARTÍCULO (nunca por línea — espejo de `CoberturaDeArticulo`); la recepción de la grilla de compras la usa para precargar
@@ -3902,14 +3919,17 @@ export type OrdenDeCompraDetalle = {
   estadoOc: EstadoOc
   items: ItemDeOrden[]
   cobertura: CoberturaDeArticulo[]
-  totalEstimado: number | null
-  totalReal: number | null
-  desvioTotal: number | null
   comprobantesLigados: number[]
   lineas: LineaDeOrdenDetalle[]
   totales: TotalesDeOrden
   atrasada: boolean
+  /** `null` o ausente en una orden común; el id del lote en una orden recurrente. */
+  idLoteRecurrente?: number | null
 }
+
+/** Lo que la grilla muestra del lote de una orden recurrente (espejo de `ResumenDeLoteRecurrente`). `dias` son ISO, 1 = lunes … 7 = domingo;
+ * `nombreProveedor` es `null` para el rol que no ve proveedores. */
+export type ResumenDeLoteRecurrente = { id: number; desde: string; hasta: string; dias: number[]; nombreProveedor: string | null }
 
 /** Fila de `GET /api/ordenes-compra` — shape reducido, sin cobertura ni desvío (espejo de
  * `OrdenDeCompraListada`). */
@@ -3932,6 +3952,8 @@ export type OrdenDeCompraListada = {
   /** Pendiente con fecha esperada anterior a hoy en la zona del punto de venta. */
   atrasada: boolean
   cantidadDeCompras: number
+  idLoteRecurrente?: number | null
+  lote?: ResumenDeLoteRecurrente | null
 }
 
 /** Pie de la grilla: la suma sobre todo el conjunto filtrado, no solo la página (`TotalesDeListadoDeOrdenes`). */
@@ -3944,6 +3966,37 @@ export type PaginaDeOrdenesDeCompra = {
   pagina: number
   tamanio: number
   totales?: TotalesDeListadoDeOrdenes | null
+}
+
+/** Cuerpo de `POST /api/ordenes-compra/recurrentes` (espejo de `SolicitudDeLoteRecurrente`): una orden por cada día elegido de
+ * `desde`..`hasta` (extremos incluidos). `dias` son números ISO, 1 = lunes … 7 = domingo. `claveDeIdempotencia` es un GUID que
+ * genera el cliente: el mismo para reintentar la misma solicitud, uno nuevo cuando la solicitud cambia. */
+export type SolicitudDeLoteRecurrente = {
+  claveDeIdempotencia: string
+  idProveedor: number
+  idPuntoVenta: number
+  desde: string
+  hasta: string
+  dias: number[]
+  observaciones: string | null
+  items: LineaDeOrdenSolicitada[]
+}
+
+/** Una orden que generó el lote (espejo de `OrdenDeLoteCreada`). */
+export type OrdenDeLoteCreada = { id: number; numero: number | null; fechaEsperada: string; totalEstimado: number | null }
+
+/** Respuesta de `POST /api/ordenes-compra/recurrentes` (espejo de `LoteRecurrenteCreado`), con las órdenes en orden cronológico. */
+export type LoteRecurrenteCreado = {
+  idLote: number
+  idProveedor: number
+  idPuntoVenta: number
+  desde: string
+  hasta: string
+  dias: number[]
+  observaciones: string | null
+  ordenes: OrdenDeLoteCreada[]
+  /** `true` cuando el servidor devolvió un lote ya creado con la misma clave de idempotencia (HTTP 200, no 201). */
+  repetido: boolean
 }
 
 /** Una compra ligada a la orden, de `GET /api/ordenes-compra/{id}/compras` (`CompraLigadaAOrden`); `total` es `null` para quien no ve costos. */

@@ -112,6 +112,18 @@ public sealed record ValoresCompartidosDeFamilia(
         ImpuestoInterno = otros.ImpuestoInterno
     };
 
+    /// <summary><c>true</c> si <paramref name="otros"/> difiere de este registro en algo que cuenta para el costo con el que
+    /// una orden de compra estima una línea (<c>CalculadorDeCostoEstimadoDeOrden</c>): el costo de lista y su base, las
+    /// unidades por bulto, el impuesto interno, el costo nominal y la alícuota de IVA del artículo.</summary>
+    public bool CambiaElCosto(ValoresCompartidosDeFamilia otros) =>
+        CostoLista != otros.CostoLista
+        || CostoListaPor != otros.CostoListaPor
+        || CostoListaIncluyeIva != otros.CostoListaIncluyeIva
+        || UnidadesPorBulto != otros.UnidadesPorBulto
+        || ImpuestoInterno != otros.ImpuestoInterno
+        || CostoNominal != otros.CostoNominal
+        || IdAlicuotaIva != otros.IdAlicuotaIva;
+
     /// <summary>Nombres de columna (<c>id_area</c>, <c>costo_lista</c>, …) de los campos en que
     /// este registro difiere de <paramref name="otros"/>, en el orden de declaración. Vacío si son
     /// idénticos. Con <paramref name="permiteDesglosarCosto"/> la composición del costo es propia de cada artículo y

@@ -111,8 +111,7 @@ CUALQUIER punto de venta de su tenant, no solo el suyo. El alcance real, explíc
 - **Solo la mitad dispositivo** aplica a remitos, presupuestos y órdenes de compra
   (`PoliticaDeModoDePuntoVenta.ExigirPuntoVentaPropioDelDispositivoAsync`): un actor de dispositivo
   únicamente puede tocar el punto de venta que ese dispositivo tiene vinculado. La superficie
-  cubierta es **crear, editar, emitir/enviar, anular (los tres documentos) y cerrar (órdenes de
-  compra)** — el guard se re-verifica en cada uno de esos write sites, nunca solo al crear/editar.
+  cubierta es **crear, editar y anular (los tres documentos), más emitir en remitos y enviar en presupuestos**; en órdenes de compra son `POST /api/ordenes-compra`, `PUT /api/ordenes-compra/{id}` y `POST /api/ordenes-compra/{id}/anular` — el guard se re-verifica en cada uno de esos write sites, nunca solo al crear/editar.
   La razón no es la numeración (REM/PRES/OC son filas separadas en `numeraciones_comprobante` por PK
   `(id_punto_venta, tipo_comprobante)`, doc 09 — un bloque `TX` reservado offline no puede colisionar
   con ellas): es que `ServicioDeRemitos.EmitirAsync` decrementa `stock`/`stock_lotes` del punto de

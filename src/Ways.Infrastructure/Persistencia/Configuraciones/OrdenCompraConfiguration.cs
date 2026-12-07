@@ -54,6 +54,8 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .HasColumnType("estado_orden_compra")
             .IsRequired();
 
+        builder.Property(o => o.IdOrdenCompraRecurrente).HasColumnName("id_orden_compra_recurrente");
+
         builder.Property(o => o.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(o => o.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.Property(o => o.DeletedAt).HasColumnName("deleted_at");
@@ -84,6 +86,18 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .HasDatabaseName("ux_ordenes_compra_numero")
             .IsUnique()
             .HasFilter("numero IS NOT NULL");
+
+        // Compuesta y nullable (MATCH SIMPLE: con NULL no se chequea): una orden común no tiene lote. Restrict: el lote no se
+        // borra físicamente, su baja es lógica.
+        builder.HasOne<OrdenCompraRecurrente>()
+            .WithMany()
+            .HasForeignKey(o => new { o.IdOrdenCompraRecurrente, o.IdTenant })
+            .HasPrincipalKey(r => new { r.Id, r.IdTenant })
+            .HasConstraintName("fk_ordenes_compra_orden_compra_recurrente")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(o => new { o.IdOrdenCompraRecurrente, o.IdTenant })
+            .HasDatabaseName("ix_ordenes_compra_orden_compra_recurrente");
 
         builder.HasOne<Tenant>()
             .WithMany()

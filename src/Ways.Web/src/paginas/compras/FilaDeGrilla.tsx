@@ -200,6 +200,11 @@ export function FilaDeGrilla({
               {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}).
             </div>
           )}
+          {esOrden && linea.costoEstimadoManual === true && (
+            <span className="badge text-bg-secondary" title="Ya no sigue el costo del artículo" data-aviso="costo-manual">
+              Manual
+            </span>
+          )}
           {!esOrden && !esConcepto && !linea.actualizaCosto && <div className="small text-muted">No actualiza el costo del artículo</div>}
         </td>
         <td style={{ width: 100 }}>

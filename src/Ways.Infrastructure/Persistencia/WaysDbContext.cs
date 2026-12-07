@@ -180,6 +180,7 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
     // ServicioDeOrdenesDeCompra (slices 2-5) son los primeros consumidores de Application.
     public DbSet<OrdenCompra> OrdenesCompra => Set<OrdenCompra>();
     public DbSet<ItemOrdenCompra> ItemsOrdenCompra => Set<ItemOrdenCompra>();
+    public DbSet<OrdenCompraRecurrente> OrdenesCompraRecurrentes => Set<OrdenCompraRecurrente>();
 
     // stage-17-presupuestos-y-remitos, Slice 1 (schema + backstops, DB CHANGE GATE aprobado):
     // modelo adelantado a la migración, mismo trámite que OrdenCompra/ItemOrdenCompra en
