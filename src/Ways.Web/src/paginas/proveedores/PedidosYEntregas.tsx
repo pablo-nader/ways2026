@@ -30,7 +30,7 @@ function SelectorDeDia({
 }) {
   return (
     <select
-      className={`form-select w-auto${invalido ? ' is-invalid' : ''}`}
+      className={`form-select ws-selector-dia${invalido ? ' is-invalid' : ''}`}
       aria-label={etiqueta}
       aria-invalid={invalido ? true : undefined}
       aria-describedby={invalido ? ID_ERROR_DE_PEDIDOS : undefined}
@@ -94,7 +94,7 @@ export function PedidosYEntregas({
           <label htmlFor="p-demora">Entrega a los</label>
           <select
             id="p-demora"
-            className="form-select w-auto"
+            className="form-select ws-selector-corto"
             value={valor.demoraDias}
             disabled={bloqueado}
             onChange={(e) => onCambio({ ...valor, demoraDias: Number(e.target.value) })}
@@ -147,7 +147,7 @@ export function PedidosYEntregas({
           <button
             ref={agregarRef}
             type="button"
-            className="btn btn-link btn-sm p-0 fw-semibold"
+            className="btn btn-link btn-sm p-0 fw-semibold text-decoration-none"
             aria-describedby={valor.dias.length === 0 ? ID_ERROR_DE_PEDIDOS : undefined}
             disabled={bloqueado || valor.dias.length >= DIAS_DE_LA_SEMANA.length}
             onClick={() => onCambio(agregarDiaDePedido(valor))}

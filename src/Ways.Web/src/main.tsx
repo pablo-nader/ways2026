@@ -7,6 +7,7 @@ import 'bootstrap/dist/css/bootstrap.min.css'
 import './estilos/tema.css'
 import './estilos/componentes.css'
 import './estilos/template.css'
+import './estilos/gestion.css'
 import './estilos/ways.css'
 import './estilos/impresion.css'
 

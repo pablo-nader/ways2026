@@ -51,6 +51,9 @@ const AVISO_REFRESCO_FALLIDO_BAJA = 'Se eliminó, pero no se pudo actualizar la 
 const AVISO_REFRESCO_FALLIDO_PAGO = 'El pago se registró, pero no se pudo actualizar la vista. Recargá la pantalla.'
 const AVISO_RELECTURA_FALLIDA = 'No se pudo actualizar la vista. Recargá la pantalla.'
 
+/** El orden de siempre del servidor: se marca como activo mientras no se pida otro. */
+const ORDEN_POR_DEFECTO = { columna: 'razonSocial', direccion: 'ascendente' } as const
+
 const COLUMNAS: readonly { clave: ColumnaOrdenableDeProveedores; titulo: string; numerica?: boolean }[] = [
   { clave: 'razonSocial', titulo: 'Proveedor' },
   { clave: 'cuit', titulo: 'CUIT' },
@@ -143,7 +146,11 @@ export function Proveedores() {
    * recarga `consultaRef`, nunca el texto tipeado en un filtro y todavía no aplicado. */
   const padron = usePadronEnServidor<FiltrosDeProveedores, ColumnaOrdenableDeProveedores>(
     FILTROS_DE_PROVEEDORES_INICIALES,
-    { esColumnaOrdenable: esColumnaOrdenableDeProveedores, ocupado: () => ocupadoRef.current || bloqueadoRef.current },
+    {
+      esColumnaOrdenable: esColumnaOrdenableDeProveedores,
+      ocupado: () => ocupadoRef.current || bloqueadoRef.current,
+      ordenPorDefecto: ORDEN_POR_DEFECTO,
+    },
   )
   const { irAPagina } = padron
 
@@ -373,10 +380,10 @@ export function Proveedores() {
   })
 
   const herramientas = (
-    <nav className="p-2">
+    <nav>
       <button
         type="button"
-        className="btn btn-sm btn-primary d-inline-flex align-items-center gap-1 text-nowrap"
+        className="btn btn-primary text-nowrap"
         onClick={() => abrirFormulario(formularioVacio())}
         disabled={bloqueado}
       >
@@ -390,9 +397,9 @@ export function Proveedores() {
   const ultima = pagina ? ultimaPaginaDePadron(pagina.total, pagina.tamanio) : 1
 
   return (
-    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
-      <Box titulo="Proveedores" variante="inverse" herramientas={herramientas}>
-        {error && !baja && <div className="alert alert-danger">{error}</div>}
+    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4 ws-gestion">
+      <Box titulo="Proveedores" herramientas={herramientas} sinRelleno>
+        {error && !baja && <div className="alert alert-danger m-3">{error}</div>}
 
         {baja && (
           <ConfirmacionDeBaja
@@ -408,6 +415,9 @@ export function Proveedores() {
             ocupado={ocupadoBaja !== null}
             disparador={disparadorDeLaPuerta}
             error={error}
+            cancelarPrimero
+            centrado
+            clase="ws-gestion"
             onConfirmar={confirmarBaja}
             onCancelar={cancelarBaja}
           />
@@ -448,7 +458,7 @@ export function Proveedores() {
                       <EncabezadoOrdenable
                         key={c.clave}
                         columna={c.clave}
-                        orden={padron.consulta.orden}
+                        orden={padron.consulta.orden ?? ORDEN_POR_DEFECTO}
                         onAlternar={(columna) => {
                           // Reordenar pide otro listado, que dejaría sin efecto la relectura de la escritura.
                           if (!bloqueado) padron.alternarOrden(columna)
@@ -549,7 +559,7 @@ export function Proveedores() {
                           </span>
                         </td>
                         <td className="text-end text-nowrap">
-                          <div className="d-inline-flex gap-1">
+                          <div className="d-inline-flex ws-acciones">
                             <EnlaceIcono
                               icono="cuentaCorriente"
                               etiqueta={`Cuenta corriente de ${p.razonSocial}`}
@@ -619,7 +629,7 @@ export function Proveedores() {
               </table>
             </div>
             {pagina && (
-              <div className="d-flex justify-content-end align-items-center gap-2">
+              <div className="ws-pie d-flex justify-content-end align-items-center gap-2">
                 <span className="small text-muted">
                   Página {pagina.pagina} de {ultima}
                 </span>

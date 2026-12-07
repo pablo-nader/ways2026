@@ -82,7 +82,8 @@ export function ModalDeProveedor({
     <Modal
       titulo={esNuevo ? 'Nuevo proveedor' : 'Editar proveedor'}
       tamano="xl"
-      desplazable
+      centrado
+      clase="ws-gestion"
       ocupado={bloqueado}
       focoDeReserva={focoDeReserva}
       pie={pie}
@@ -183,11 +184,11 @@ export function ModalDeProveedor({
               </select>
             </div>
 
-            <div className="col-md-2">
+            <div className="col-md-auto ws-campo-corto">
               <label className="form-label" htmlFor="p-margen">
                 Margen
               </label>
-              <div className="input-group">
+              <div className="ws-sufijo">
                 <input
                   id="p-margen"
                   {...atributosDeCampoDecimal({ decimales: 2 })}
@@ -196,13 +197,13 @@ export function ModalDeProveedor({
                   onChange={(e) => onCambio({ ...valor, margen: e.target.value })}
                   disabled={bloqueado}
                 />
-                <span className="input-group-text" aria-hidden="true">
+                <span aria-hidden="true">
                   %
                 </span>
               </div>
             </div>
 
-            <div className="col-md-10 d-flex flex-wrap align-items-end column-gap-4 pb-1">
+            <div className="ws-casillas col-md d-flex flex-wrap align-items-end column-gap-4 pb-2">
               <div className="form-check">
                 <input
                   id="p-percibe-iva"

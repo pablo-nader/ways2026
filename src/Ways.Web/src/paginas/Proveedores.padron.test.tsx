@@ -145,16 +145,44 @@ describe('Proveedores — orden en el servidor', () => {
     await usuario.click(screen.getByRole('button', { name: 'Margen' }))
     await waitFor(() => expect(rutasDelListado().at(-1)).toBe(LISTADO))
     expect(screen.getByRole('columnheader', { name: 'Margen' })).toHaveAttribute('aria-sort', 'none')
+    expect(screen.getByRole('columnheader', { name: 'Proveedor' })).toHaveAttribute('aria-sort', 'ascending')
+  })
+
+  it('al entrar marca Proveedor ascendente sin pedir orden, y es la única columna activa', async () => {
+    responder()
+    renderProveedores()
+    await screen.findByText('Proveedor Uno SA')
+
+    expect(rutasDelListado()).toEqual([LISTADO])
+    expect(screen.getAllByRole('columnheader').map((th) => th.getAttribute('aria-sort'))).toEqual(
+      ['ascending', 'none', 'none', 'none', 'none', 'none', null],
+    )
+  })
+
+  it('desde el orden de siempre, Proveedor pasa a descendente y el segundo clic vuelve a él', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    renderProveedores()
+    await screen.findByText('Proveedor Uno SA')
+    const encabezado = () => screen.getByRole('columnheader', { name: 'Proveedor' })
+
+    await usuario.click(screen.getByRole('button', { name: 'Proveedor' }))
+    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(`${LISTADO}&orden=razonSocial&direccion=descendente`))
+    expect(encabezado()).toHaveAttribute('aria-sort', 'descending')
+
+    await usuario.click(screen.getByRole('button', { name: 'Proveedor' }))
+    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(LISTADO))
+    expect(encabezado()).toHaveAttribute('aria-sort', 'ascending')
   })
 
   it.each([
-    ['Proveedor', 'razonSocial'],
-    ['CUIT', 'cuit'],
-    ['Pedido → entrega', 'pedido'],
-    ['Margen', 'margen'],
-    ['Saldo', 'saldo'],
-    ['Estado', 'estado'],
-  ])('el encabezado %s ordena por la clave %s del servidor', async (titulo, clave) => {
+    ['Proveedor', 'razonSocial', 'descendente', 'descending'],
+    ['CUIT', 'cuit', 'ascendente', 'ascending'],
+    ['Pedido → entrega', 'pedido', 'ascendente', 'ascending'],
+    ['Margen', 'margen', 'ascendente', 'ascending'],
+    ['Saldo', 'saldo', 'ascendente', 'ascending'],
+    ['Estado', 'estado', 'ascendente', 'ascending'],
+  ])('el encabezado %s ordena por la clave %s del servidor', async (titulo, clave, direccion, ariaSort) => {
     const usuario = userEvent.setup()
     responder()
     renderProveedores()
@@ -162,8 +190,8 @@ describe('Proveedores — orden en el servidor', () => {
 
     await usuario.click(screen.getByRole('button', { name: titulo }))
 
-    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(`${LISTADO}&orden=${clave}&direccion=ascendente`))
-    expect(screen.getByRole('columnheader', { name: titulo })).toHaveAttribute('aria-sort', 'ascending')
+    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(`${LISTADO}&orden=${clave}&direccion=${direccion}`))
+    expect(screen.getByRole('columnheader', { name: titulo })).toHaveAttribute('aria-sort', ariaSort)
   })
 
   it('todas las columnas menos Acciones son ordenables, y son las del prototipo', async () => {
@@ -208,7 +236,7 @@ describe('Proveedores — orden en el servidor', () => {
     expect(await screen.findByText('No se pudieron cargar los proveedores.')).toBeInTheDocument()
     expect(screen.queryByText('Proveedor Uno SA')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Siguiente' })).toBeNull()
-    expect(screen.getByRole('columnheader', { name: 'Proveedor' })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByRole('columnheader', { name: 'Proveedor' })).toHaveAttribute('aria-sort', 'descending')
     expect(screen.getByLabelText(RAZON)).toBe(filtro)
   })
 })
@@ -354,7 +382,7 @@ describe('Proveedores — filtros por columna en el servidor', () => {
 
     await usuario.click(screen.getByRole('button', { name: 'Limpiar' }))
 
-    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(`${LISTADO}&orden=razonSocial&direccion=ascendente`))
+    await waitFor(() => expect(rutasDelListado().at(-1)).toBe(`${LISTADO}&orden=razonSocial&direccion=descendente`))
     expect(screen.getByLabelText('Filtrar por estado')).toHaveDisplayValue('Activos')
     expect(screen.getByLabelText('Filtrar por saldo')).toHaveDisplayValue('Todos')
   })

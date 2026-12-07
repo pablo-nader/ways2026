@@ -111,6 +111,9 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
       'Vas a eliminar a Proveedor Uno SA. No tiene compras ni pagos.',
     )
     expect(screen.getByRole('alertdialog')).not.toHaveTextContent('no se pierde nada')
+    const botones = within(screen.getByRole('alertdialog')).getAllByRole('button')
+    expect(botones.map((b) => b.textContent)).toEqual(['', 'Cancelar', 'Eliminar'])
+    expect(botones[1]).toHaveFocus()
 
     await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')

@@ -176,3 +176,34 @@ describe('usePadronEnServidor', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('usePadronEnServidor — orden por defecto declarado', () => {
+  function montarConDefecto() {
+    return renderHook(() =>
+      usePadronEnServidor<Filtros, Columna>(VACIOS, {
+        esColumnaOrdenable: esColumna,
+        ocupado: () => false,
+        ordenPorDefecto: { columna: 'a', direccion: 'ascendente' },
+      }),
+    )
+  }
+
+  it('no viaja en la consulta, y el clic en su columna parte de él', () => {
+    const { result } = montarConDefecto()
+    expect(result.current.consulta.orden).toBeNull()
+
+    act(() => result.current.alternarOrden('a'))
+    expect(result.current.consulta.orden).toEqual({ columna: 'a', direccion: 'descendente' })
+
+    act(() => result.current.alternarOrden('a'))
+    expect(result.current.consulta.orden).toBeNull()
+  })
+
+  it('otra columna arranca ascendente', () => {
+    const { result } = montarConDefecto()
+
+    act(() => result.current.alternarOrden('b'))
+
+    expect(result.current.consulta.orden).toEqual({ columna: 'b', direccion: 'ascendente' })
+  })
+})
