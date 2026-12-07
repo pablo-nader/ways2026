@@ -133,6 +133,20 @@ public class ManejadorDeErroresOrdenesDeCompraTests
         Assert.Equal("clave_de_idempotencia_reutilizada", codigo);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UxMovimientosPersonalClaveSeTraduceA409ClaveDeIdempotenciaReutilizada(bool caminoRawAdo)
+    {
+        var postgres = CrearExcepcion("23505", "ux_movimientos_personal_clave");
+        Exception excepcion = caminoRawAdo ? postgres : new DbUpdateException("dup", postgres);
+
+        var (estado, codigo) = await ManejarAsync(excepcion);
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("clave_de_idempotencia_reutilizada", codigo);
+    }
+
     // ---- ClasificarCheckDeOrdenesDeCompra (detrás del guard de prefijo) ------------------------
 
     [Fact]

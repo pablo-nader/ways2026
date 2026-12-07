@@ -1,0 +1,64 @@
+# Idempotencia del pago de personal
+
+## Objetivo
+Que repetir un pago de personal cuya respuesta se perdió no pague dos veces al empleado.
+
+## Problema
+`POST /api/personal/{id}/pagos` y `POST /api/pos/personal/{id}/pagos` no tienen clave de idempotencia: cada envío escribe un
+asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administrativa de pagos ya la tiene (ver
+`odd/tasks/pagos-rediseno.md`).
+
+## Alcance
+- Clave opcional `claveDeIdempotencia` en las dos rutas. Sin clave el comportamiento no cambia (main se despliega solo y las
+  cajas instaladas tardarán en mandarla).
+- La web y la app de escritorio quedan para un slice posterior.
+
+## Decisiones
+- La clave vive en `movimientos_personal`: el asiento `pago` es lo único que se escribe exactamente una vez por pedido (el pago de
+  sueldos no existe en un pago de solo descuento). Columnas `clave_de_idempotencia` y `huella_de_solicitud` nullable, índice
+  único `ux_movimientos_personal_clave (id_tenant, clave_de_idempotencia)`. Sin backfill.
+- Las dos rutas comparten el espacio de claves (un solo índice) y la ruta entra en la huella: usar en una ruta la clave de la
+  otra es 409, nunca un reintento. El espacio es independiente del de `pagos` (alta administrativa).
+- El 404 del personal y los 403 de cada ruta se deciden antes de buscar la clave.
+- Pago anulado, o reasignado a otro empleado: 409 `clave_de_idempotencia_reutilizada`.
+
+## Tareas
+
+### Backend
+- [x] B1: tests en rojo (integración y huella).
+- [x] B2: modelo, migración, servicio, endpoints, respaldo 23505.
+- [x] B3: doc 10, verificación, mutaciones y commit.
+
+### Web (slice posterior)
+- [ ] W1: un GUID por alta en el pago de personal del back office (cuenta del empleado y pantalla Pagos con empleado elegido).
+- [ ] W2: un GUID por alta en el pago de personal del POS.
+- [ ] W3: avisos de `repetido: true` y de 409 `clave_de_idempotencia_reutilizada`.
+
+## Verificaciones
+- `dotnet test tests/Ways.Application.Tests`
+- `dotnet test tests/Ways.Domain.Tests`
+- `dotnet test tests/Ways.IntegrationTests` filtrado: clases de pago de personal, `PagoDePersonalIdempotenciaTests`,
+  `PagosIdempotenciaTests`, `SuperficieDeAutorizacion`, `AislamientoDeTenant` y `ManejadorDeErrores`.
+
+## Evidencia
+- Ruta: delegada (un escritor).
+- RED antes de implementar: 32 de 36 casos de `PagoDePersonalIdempotenciaTests` fallando; `HuellaDePagoDePersonalTests` no
+  compilaba (sin la clase ni el campo).
+- Ways.Application.Tests 1952 y Ways.Domain.Tests 2954 correctas; integración filtrada (las clases que tocan el personal y sus
+  pagos, `PagosIdempotenciaTests`, `SuperficieDeAutorizacion`, `AislamientoDeTenant` y `ManejadorDeErrores`) 577 correctas.
+- Mutaciones (revertidas), casos que fallan en cada una: sin la búsqueda previa 2; sin atrapar `ErrorDominio` 3; sin atrapar
+  23505 4; sin el chequeo de anulado 2; sin comparar la huella 4; sin el chequeo de reasignado 1; índice no único 8; sin la rama
+  de `ManejadorDeErrores` 2; ruta fuera de la huella 2 de integración y 1 unitario; cada campo y subcampo fuera de la huella,
+  su caso y el valor literal.
+- `PagoDePersonalDelPosTests` pasa a esperar `repetido` en el recibo.
+- La judgment-day queda pendiente antes del PR.
+- Límite: un chequeo previo a la transacción (turno, medio) no vuelve a buscar la clave, igual que en el alta administrativa.
+
+## Contrato para la web
+- Pedido (las dos rutas): `claveDeIdempotencia?: string` (GUID).
+- Respuesta de `/api/personal/{id}/pagos`: el movimiento de siempre más `repetido: boolean`.
+- Respuesta de `/api/pos/personal/{id}/pagos`: `idMovimiento`, `fecha`, `importe`, `repetido`.
+- 201 con `repetido: false` al crear; 200 con `repetido: true` al repetir; 400 `clave_de_idempotencia_invalida`; 409
+  `clave_de_idempotencia_reutilizada`.
+- La clave se reenvía mientras el resultado sea desconocido, aunque cambie el contenido; tras un 409 de clave reutilizada hay
+  que mandar al usuario a revisar la cuenta del empleado antes de usar una nueva.

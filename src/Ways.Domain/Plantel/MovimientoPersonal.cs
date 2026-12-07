@@ -52,5 +52,12 @@ public class MovimientoPersonal
     /// Un pago se anula una sola vez.</summary>
     public int? IdMovimientoAnulado { get; set; }
 
+    /// <summary>La clave del cliente del pedido que escribió este asiento <see cref="TipoMovimientoPersonal.Pago"/>, si trajo
+    /// una. El asiento es lo único que todo pago de personal escribe exactamente una vez.</summary>
+    public Guid? ClaveDeIdempotencia { get; set; }
+
+    /// <summary>La huella de esa solicitud; va siempre junto con la clave.</summary>
+    public string? HuellaDeSolicitud { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

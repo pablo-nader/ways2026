@@ -64,6 +64,13 @@ public class MovimientoPersonalConfiguration : IEntityTypeConfiguration<Movimien
         builder.Property(m => m.Detalle).HasColumnName("detalle").HasColumnType("text");
         builder.Property(m => m.IdMovimientoAnulado).HasColumnName("id_movimiento_anulado");
         builder.Property(m => m.CreatedAt).HasColumnName("created_at").IsRequired();
+        builder.Property(m => m.ClaveDeIdempotencia).HasColumnName("clave_de_idempotencia").HasColumnType("uuid");
+        builder.Property(m => m.HuellaDeSolicitud).HasColumnName("huella_de_solicitud").HasColumnType("character varying(64)").HasMaxLength(64);
+
+        // Árbitro de la idempotencia del pago de personal, de las dos rutas. Los NULL (asientos sin clave) no chocan entre sí.
+        builder.HasIndex(m => new { m.IdTenant, m.ClaveDeIdempotencia })
+            .IsUnique()
+            .HasDatabaseName("ux_movimientos_personal_clave");
 
         builder.HasIndex(m => m.IdTenant).HasDatabaseName("ix_movimientos_personal_tenant");
 

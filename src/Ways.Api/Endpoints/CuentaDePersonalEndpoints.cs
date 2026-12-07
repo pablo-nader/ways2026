@@ -45,11 +45,17 @@ public static class CuentaDePersonalEndpoints
             ServicioDePagoDePersonal servicio, int id, SolicitudDePagoDePersonal solicitud, CancellationToken ct) =>
         {
             var movimiento = await servicio.PagarAsync(id, solicitud, ct);
-            return Results.Created($"/api/personal/{id}/cuenta", movimiento);
+            return movimiento.Repetido
+                ? Results.Ok(movimiento)
+                : Results.Created($"/api/personal/{id}/cuenta", movimiento);
         })
         .WithTags("CuentaDePersonal")
         .RequireAuthorization(Politicas.GestionDeCuentaDePersonal)
-        .WithSummary("Registra un pago al personal: descuento de la cuenta corriente del cliente vinculado y líneas de dinero, en una sola transacción.");
+        .WithSummary(
+            "Registra un pago al personal: descuento de la cuenta corriente del cliente vinculado y líneas de dinero, en una " +
+            "sola transacción. Con claveDeIdempotencia (opcional, un GUID), repetir el pedido responde 200 con el mismo pago y " +
+            "repetido = true sin escribir nada; con otra solicitud, otro empleado, la clave usada en la ruta del POS o el pago " +
+            "anulado o reasignado, 409 clave_de_idempotencia_reutilizada.");
 
         // Solo Admin: deshace pagos y egresos de tesorería, igual que la baja administrativa de un pago.
         app.MapPost("/api/personal/{id:int}/pagos/{idMovimiento:int}/anular", async (
@@ -74,7 +80,9 @@ public static class CuentaDePersonalEndpoints
             ServicioDePagoDePersonal servicio, int id, SolicitudDePagoDePersonal solicitud, CancellationToken ct) =>
         {
             var recibo = await servicio.PagarDesdeElPosAsync(id, solicitud, ct);
-            return Results.Created($"/api/pos/personal/{id}/pagos/{recibo.IdMovimiento}", recibo);
+            return recibo.Repetido
+                ? Results.Ok(recibo)
+                : Results.Created($"/api/pos/personal/{id}/pagos/{recibo.IdMovimiento}", recibo);
         })
         .WithTags("CuentaDePersonal")
         .RequireAuthorization(Politicas.OperacionDePos)
@@ -82,7 +90,9 @@ public static class CuentaDePersonalEndpoints
             "Pago de personal desde el POS: solo del cajón del turno abierto (origenFondos CajaTurno) y sin descuento de " +
             "cuenta corriente; cualquier otro origen o descuento responde 403 prohibido. La fecha es siempre hoy en la zona " +
             "del punto de venta: se puede omitir y una fecha distinta responde 400 fecha_no_es_hoy. Responde id, fecha e " +
-            "importe del movimiento, nunca el saldo del empleado.");
+            "importe del movimiento, nunca el saldo del empleado. Con claveDeIdempotencia (opcional, un GUID), repetir el pedido " +
+            "responde 200 con el mismo recibo y repetido = true sin escribir nada; con otra solicitud, otro empleado, la clave " +
+            "usada en la otra ruta o el pago anulado o reasignado, 409 clave_de_idempotencia_reutilizada.");
 
         return app;
     }
