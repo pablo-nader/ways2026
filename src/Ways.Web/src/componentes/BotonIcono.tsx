@@ -14,6 +14,7 @@ export type IconoDeAccion =
   | 'imprimir'
   | 'limpiar'
   | 'aplicar'
+  | 'sinAplicar'
   | 'compras'
   | 'pagar'
   | 'verPagos'
@@ -38,6 +39,7 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   imprimir: 'Imprimir',
   limpiar: 'Limpiar filtros',
   aplicar: 'Aplicar',
+  sinAplicar: 'Sin aplicar',
   compras: 'Ver compras',
   pagar: 'Pagar',
   verPagos: 'Ver pagos',
@@ -63,6 +65,7 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   imprimir: 'btn-outline-secondary',
   limpiar: 'btn-outline-secondary',
   aplicar: 'btn-outline-secondary',
+  sinAplicar: 'btn-outline-secondary',
   compras: 'btn-outline-secondary',
   pagar: 'btn-outline-secondary',
   verPagos: 'btn-outline-secondary',
@@ -192,6 +195,13 @@ const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
     <>
       <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
       <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </>
+  ),
+  sinAplicar: (
+    <>
+      <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+      <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+      <path d="M3 3l18 18" />
     </>
   ),
   pagar: (

@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ContextType } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CuentaCorrienteDeProveedor } from './CuentaCorrienteDeProveedor'
@@ -13,6 +14,7 @@ import type {
   PuntoVentaListado,
   UsuarioAutenticado,
 } from '../api/tipos'
+import { PuntoVentaContext } from '../puntoVenta/PuntoVentaContext'
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -132,15 +134,34 @@ function paginaFixture(sobrescribir: Partial<PaginaDeEstadoDeCuentaDeProveedor> 
   }
 }
 
-function renderPantalla(idProveedor: number | string = 1, state?: { proveedor: ProveedorListado }) {
-  return render(
+function renderPantalla(
+  idProveedor: number | string = 1,
+  state?: { proveedor: ProveedorListado },
+  idPuntoVentaDeSesion: number | null = null,
+) {
+  const pantalla = (
     <MemoryRouter initialEntries={[{ pathname: `/proveedores/${idProveedor}/cuenta-corriente`, state }]}>
       <Routes>
         <Route path="/proveedores/:id/cuenta-corriente" element={<CuentaCorrienteDeProveedor />} />
       </Routes>
       <Toaster />
-    </MemoryRouter>,
+    </MemoryRouter>
   )
+  if (idPuntoVentaDeSesion === null) return render(pantalla)
+
+  const sesion = { puntoVenta: puntoVentaFixture({ id: idPuntoVentaDeSesion }) } as unknown as ContextType<
+    typeof PuntoVentaContext
+  >
+  return render(<PuntoVentaContext.Provider value={sesion}>{pantalla}</PuntoVentaContext.Provider>)
+}
+
+const llamadasAlLibro = () =>
+  apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((ruta) => ruta.includes('/cuenta-corriente'))
+
+const filaDe = (texto: string) => screen.getByText(texto).closest('tr')!
+
+function hoyEnTexto(): string {
+  return new Date().toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 /** El resultado de una escritura se avisa con un toast de éxito, nunca con un banner. */
@@ -173,7 +194,7 @@ async function abrirModalDeAjuste() {
 
   await screen.findByText('$ 500,00')
   await userEvent.click(screen.getByRole('button', { name: 'Ajuste manual' }))
-  await screen.findByText('Ajuste manual de cuenta corriente')
+  await screen.findByRole('dialog', { name: 'Ajuste manual' })
 }
 
 describe('CuentaCorrienteDeProveedor — header y ledger', () => {
@@ -182,8 +203,7 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
-    expect(screen.getByText('Compra')).toBeInTheDocument()
-    expect(screen.getByText('Compra #10')).toBeInTheDocument()
+    expect(within(filaDe('Compra #10')).getByText('Compra')).toBeInTheDocument()
     expect(screen.getByText(/Página 1 de 1/)).toBeInTheDocument()
   })
 
@@ -217,7 +237,7 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     expect(within(screen.getByText('Diferencia de lista').closest('tr')!).getByText('—')).toBeInTheDocument()
   })
 
-  it('un saldo negativo en el header y en una fila muestra "(saldo a favor)", nunca clampeado a cero', async () => {
+  it('un saldo negativo en el header y en una fila se muestra con el signo menos, nunca clampeado a cero', async () => {
     mockearRutasBase((ruta) => {
       if (ruta.includes('/cuenta-corriente')) {
         return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
@@ -231,8 +251,8 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     })
     renderPantalla(1, { proveedor: proveedorFixture() })
 
-    expect(await screen.findByText('-$ 500,00 (saldo a favor)')).toBeInTheDocument()
-    expect(screen.getByText('-$ 200,00 (saldo a favor)')).toBeInTheDocument()
+    expect(await screen.findByText('−$ 500,00')).toBeInTheDocument()
+    expect(screen.getByText('−$ 200,00')).toBeInTheDocument()
   })
 
   it('el header muestra lo disponible en pagos sin aplicar solo cuando es mayor a cero', async () => {
@@ -246,10 +266,10 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     })
     renderPantalla(1, { proveedor: proveedorFixture() })
 
-    expect(await screen.findByText('Disponible en pagos sin aplicar: $ 120,00')).toBeInTheDocument()
+    expect((await screen.findByText('Pagos sin aplicar')).parentElement).toHaveTextContent('$ 120,00')
   })
 
-  it('un header sin crédito en pagos no muestra la línea de disponible', async () => {
+  it('un header sin crédito en pagos no muestra la caja de pagos sin aplicar', async () => {
     mockearRutasBase((ruta) => {
       if (ruta.includes('/cuenta-corriente')) {
         return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
@@ -261,7 +281,7 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
-    expect(screen.queryByText(/Disponible en pagos sin aplicar/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Pagos sin aplicar')).not.toBeInTheDocument()
   })
 
   describe('crédito de notas de crédito sin aplicar', () => {
@@ -275,22 +295,22 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
       disponible,
     })
 
-    it('un Admin ve la suma del disponible de sus notas junto al de pagos sin aplicar', async () => {
+    it('un Admin ve la suma del disponible de sus notas de crédito', async () => {
       usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
       mockearRutasBase((ruta) => (ruta === RUTA_NOTAS ? Promise.resolve({ notas: [nota(1, 300), nota(2, 450.5)] }) : undefined))
       renderPantalla(1, { proveedor: proveedorFixture() })
 
-      expect(await screen.findByText('Disponible en notas de crédito sin aplicar: $ 750,50')).toBeInTheDocument()
+      expect((await screen.findByText('Notas de crédito sin aplicar')).parentElement).toHaveTextContent('$ 750,50')
     })
 
-    it('sin notas con crédito no muestra la línea', async () => {
+    it('sin notas con crédito no muestra la caja', async () => {
       usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
       mockearRutasBase((ruta) => (ruta === RUTA_NOTAS ? Promise.resolve({ notas: [] }) : undefined))
       renderPantalla(1, { proveedor: proveedorFixture() })
 
       await screen.findByText('$ 500,00')
       await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(RUTA_NOTAS))
-      expect(screen.queryByText(/Disponible en notas de crédito/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Notas de crédito sin aplicar')).not.toBeInTheDocument()
     })
 
     it('un Supervisor no pide ni ve el crédito de notas (la lectura es solo de Admin)', async () => {
@@ -308,7 +328,7 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
 
       expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
       await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(RUTA_NOTAS))
-      expect(screen.queryByText(/Disponible en notas de crédito/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Notas de crédito sin aplicar')).not.toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
   })
@@ -383,9 +403,9 @@ describe('CuentaCorrienteDeProveedor — el ajuste NUNCA depende del fetch del n
     expect(boton).toBeEnabled()
 
     await userEvent.click(boton)
-    await screen.findByText('Ajuste manual de cuenta corriente')
+    await screen.findByRole('dialog', { name: 'Ajuste manual' })
     await userEvent.type(screen.getByLabelText('Importe'), '-50')
-    await userEvent.type(screen.getByLabelText('Detalle (obligatorio)'), 'motivo válido')
+    await userEvent.type(screen.getByLabelText('Motivo'), 'motivo válido')
     await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
 
     await waitFor(() =>
@@ -408,7 +428,7 @@ describe('CuentaCorrienteDeProveedor — el ajuste NUNCA depende del fetch del n
 
     renderPantalla(1)
 
-    expect(await screen.findByText('Estado de cuenta — Proveedor #1')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Proveedor #1' })).toBeInTheDocument()
   })
 })
 
@@ -459,13 +479,14 @@ describe('CuentaCorrienteDeProveedor — filtros (react-async-state regla 2, mut
 })
 
 describe('CuentaCorrienteDeProveedor — pager', () => {
-  it('está deshabilitado en ambos bordes cuando hay una sola página', async () => {
+  it('con una sola página no ofrece "Anterior" ni "Siguiente"', async () => {
     mockearRutasBase()
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     await screen.findByText('$ 500,00')
-    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled()
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Anterior' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Siguiente' })).not.toBeInTheDocument()
   })
 
   it('navega entre páginas, con "Anterior"/"Siguiente" habilitados solo del lado correcto', async () => {
@@ -505,7 +526,7 @@ describe('CuentaCorrienteDeProveedor — modal de ajuste manual', () => {
 
     await abrirModalDeAjuste()
     await userEvent.type(screen.getByLabelText('Importe'), '-200')
-    await userEvent.type(screen.getByLabelText('Detalle (obligatorio)'), '  nota de ajuste  ')
+    await userEvent.type(screen.getByLabelText('Motivo'), '  nota de ajuste  ')
     await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
 
     await waitFor(() =>
@@ -526,10 +547,10 @@ describe('CuentaCorrienteDeProveedor — modal de ajuste manual', () => {
   it('importe cero se rechaza localmente, sin llamar al servidor', async () => {
     await abrirModalDeAjuste()
     await userEvent.type(screen.getByLabelText('Importe'), '0')
-    await userEvent.type(screen.getByLabelText('Detalle (obligatorio)'), 'motivo válido')
+    await userEvent.type(screen.getByLabelText('Motivo'), 'motivo válido')
     await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
 
-    expect(await screen.findByText('El importe del ajuste no puede ser cero.')).toBeInTheDocument()
+    expect(await screen.findByText('Ingresá un importe.')).toBeInTheDocument()
     expect(apiPostMock).not.toHaveBeenCalled()
   })
 
@@ -543,7 +564,7 @@ describe('CuentaCorrienteDeProveedor — modal de ajuste manual', () => {
   it('doble click en el mismo tick en "Registrar ajuste" dispara exactamente un POST', async () => {
     await abrirModalDeAjuste()
     await userEvent.type(screen.getByLabelText('Importe'), '-200')
-    await userEvent.type(screen.getByLabelText('Detalle (obligatorio)'), 'motivo válido')
+    await userEvent.type(screen.getByLabelText('Motivo'), 'motivo válido')
 
     let resolverAjuste: (m: MovimientoDeCuentaDeProveedor) => void = () => {}
     const ajustePendiente = new Promise<MovimientoDeCuentaDeProveedor>((resolve) => {
@@ -587,10 +608,10 @@ describe('CuentaCorrienteDeProveedor — modal de ajuste manual', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
     await screen.findByText('$ 500,00')
     await userEvent.click(screen.getByRole('button', { name: 'Ajuste manual' }))
-    await screen.findByText('Ajuste manual de cuenta corriente')
+    await screen.findByRole('dialog', { name: 'Ajuste manual' })
 
     await userEvent.type(screen.getByLabelText('Importe'), '-200')
-    await userEvent.type(screen.getByLabelText('Detalle (obligatorio)'), 'motivo válido')
+    await userEvent.type(screen.getByLabelText('Motivo'), 'motivo válido')
     await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
 
     // El ajuste 2xx se reporta como éxito (toast visible) SIEMPRE — el refetch fallido es un
@@ -636,7 +657,7 @@ describe('CuentaCorrienteDeProveedor — pagar una compra desde su fila', () => 
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     await screen.findByText('Compra #11')
-    expect(screen.getAllByRole('button', { name: 'Pagar' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Pagar Compra/ })).toHaveLength(1)
   })
 
   it('un Supervisor no ve "Pagar" aunque la compra tenga saldo pendiente', async () => {
@@ -644,7 +665,7 @@ describe('CuentaCorrienteDeProveedor — pagar una compra desde su fila', () => 
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     await screen.findByText('Compra #10')
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Pagar/ })).not.toBeInTheDocument()
   })
 
   it('pagar abre el modal con el saldo de esa compra, registra el pago y refresca el estado de cuenta', async () => {
@@ -658,7 +679,7 @@ describe('CuentaCorrienteDeProveedor — pagar una compra desde su fila', () => 
     const usuario = userEvent.setup()
 
     renderPantalla(1, { proveedor: proveedorFixture() })
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar Compra #10' }))
 
     expect(await screen.findByRole('dialog', { name: 'Pagar compra #10' })).toBeInTheDocument()
     expect(screen.getByLabelText('Importe de la línea 1')).toHaveValue('120,00')
@@ -695,7 +716,7 @@ describe('CuentaCorrienteDeProveedor — el modal de pago nuevo', () => {
     const usuario = userEvent.setup()
 
     renderPantalla(1, { proveedor: proveedorFixture() })
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar Compra #10' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra #10' })
 
     expect(await within(dialogo).findByText('No hay pagos a cuenta de este proveedor.')).toBeInTheDocument()
@@ -737,7 +758,7 @@ describe('CuentaCorrienteDeProveedor — el modal de pago nuevo', () => {
     const usuario = userEvent.setup()
 
     renderPantalla(1, { proveedor: proveedorFixture() })
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar Compra #10' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra #10' })
     await within(dialogo).findByRole('checkbox', { name: 'Aplicar el pago #70' })
     await usuario.click(within(dialogo).getByRole('checkbox', { name: 'Aplicar el pago #70' }))
@@ -782,9 +803,6 @@ describe('CuentaCorrienteDeProveedor — el modal de pago nuevo', () => {
 })
 
 describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
-  const llamadasAlLibro = () =>
-    apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((ruta) => ruta.includes('/cuenta-corriente'))
-
   it('sin clic el pedido no lleva orden y el clic en un encabezado recorre ascendente, descendente y el orden del libro', async () => {
     mockearRutasBase()
     const usuario = userEvent.setup()
@@ -792,24 +810,25 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
     await screen.findByText('Compra #10')
     expect(llamadasAlLibro().every((ruta) => !ruta.includes('orden='))).toBe(true)
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
-    await waitFor(() => expect(llamadasAlLibro().at(-1)).toContain('orden=importe&direccion=ascendente'))
-    expect(screen.getByRole('columnheader', { name: /Importe/ })).toHaveAttribute('aria-sort', 'ascending')
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
+    await waitFor(() => expect(llamadasAlLibro().at(-1)).toContain('orden=debe&direccion=ascendente'))
+    expect(screen.getByRole('columnheader', { name: /Debe/ })).toHaveAttribute('aria-sort', 'ascending')
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
-    await waitFor(() => expect(llamadasAlLibro().at(-1)).toContain('orden=importe&direccion=descendente'))
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
+    await waitFor(() => expect(llamadasAlLibro().at(-1)).toContain('orden=debe&direccion=descendente'))
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
     await waitFor(() => expect(llamadasAlLibro().at(-1)).not.toContain('orden='))
   })
 
   it.each([
     ['Fecha', 'fecha'],
     ['Tipo', 'tipo'],
-    ['Comprobante/Pago', 'referencia'],
+    ['Comprobante', 'referencia'],
     ['Detalle', 'detalle'],
-    ['Importe', 'importe'],
-    ['Saldo resultante', 'saldoResultante'],
+    ['Debe', 'debe'],
+    ['Haber', 'haber'],
+    ['Saldo', 'saldoResultante'],
   ])('la columna %s ordena por la clave %s', async (titulo, clave) => {
     mockearRutasBase()
     const usuario = userEvent.setup()
@@ -835,7 +854,7 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
     await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
     await screen.findByText(/Página 2 de 2/)
 
-    await usuario.click(screen.getByRole('button', { name: /^Saldo resultante/ }))
+    await usuario.click(screen.getByRole('button', { name: /^Saldo/ }))
 
     await waitFor(() => {
       const ultima = llamadasAlLibro().at(-1)!
@@ -848,7 +867,7 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
 
   it('las filas conservan el saldo resultante que manda el servidor: ordenar nunca lo recalcula', async () => {
     mockearRutasBase((ruta) =>
-      ruta.includes('orden=importe')
+      ruta.includes('orden=debe')
         ? Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
             paginaFixture({
               items: [
@@ -864,7 +883,7 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
     await screen.findByText('Compra #10')
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
 
     const fila = (await screen.findByText('Compra #11')).closest('tr')!
     expect(within(fila).getByText('$ 777,00')).toBeInTheDocument()
@@ -875,7 +894,7 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
     let resolverPorImporte: (v: PaginaDeEstadoDeCuentaDeProveedor) => void = () => {}
     let promesaPorImporte: Promise<PaginaDeEstadoDeCuentaDeProveedor> = Promise.resolve(paginaFixture())
     mockearRutasBase((ruta) => {
-      if (ruta.includes('orden=importe')) {
+      if (ruta.includes('orden=debe')) {
         promesaPorImporte = new Promise((resolve) => (resolverPorImporte = resolve))
         return promesaPorImporte
       }
@@ -890,7 +909,7 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
     await screen.findByText('Compra #10')
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
     await usuario.click(screen.getByRole('button', { name: /^Fecha/ }))
     await screen.findByText('Compra #20')
 
@@ -905,15 +924,421 @@ describe('CuentaCorrienteDeProveedor — orden en el servidor', () => {
   })
 
   it('si la consulta con orden falla, la tabla y su encabezado desaparecen: nunca queda un orden que las filas no tienen', async () => {
-    mockearRutasBase((ruta) => (ruta.includes('orden=importe') ? Promise.reject(new Error('caída')) : undefined))
+    mockearRutasBase((ruta) => (ruta.includes('orden=debe') ? Promise.reject(new Error('caída')) : undefined))
     const usuario = userEvent.setup()
     renderPantalla(1, { proveedor: proveedorFixture() })
     await screen.findByText('Compra #10')
 
-    await usuario.click(screen.getByRole('button', { name: /^Importe/ }))
+    await usuario.click(screen.getByRole('button', { name: /^Debe/ }))
 
     await screen.findByText('No se pudo cargar el estado de cuenta.')
-    expect(screen.queryByRole('columnheader', { name: /Importe/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: /Debe/ })).not.toBeInTheDocument()
     expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — columnas de la tabla', () => {
+  const columnas = () => screen.getAllByRole('columnheader').filter((th) => th.textContent !== 'Acciones')
+
+  it('las siete columnas de datos son ordenables y Acciones no', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+    mockearRutasBase()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+
+    expect(columnas().map((th) => th.textContent)).toEqual(['Fecha', 'Tipo', 'Comprobante', 'Detalle', 'Debe', 'Haber', 'Saldo'])
+    for (const th of columnas()) expect(within(th).getByRole('button')).toBeInTheDocument()
+    expect(within(screen.getByRole('columnheader', { name: 'Acciones' })).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('un importe positivo va en Debe y uno negativo en Haber sin signo', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente')
+        ? Promise.resolve(
+            paginaFixture({
+              items: [
+                movimientoFixture({ importe: 300, saldoResultante: 200 }),
+                movimientoFixture({ idMovimiento: 2, tipo: 'Pago', importe: -80, saldoResultante: 120, comprobante: 'Pago #7' }),
+              ],
+              total: 2,
+            }),
+          )
+        : undefined,
+    )
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Pago #7')
+
+    const celdas = (texto: string) => within(filaDe(texto)).getAllByRole('cell').map((td) => td.textContent)
+    expect(celdas('Compra #10').slice(4, 7)).toEqual(['$ 300,00', '', '$ 200,00'])
+    expect(celdas('Pago #7').slice(4, 7)).toEqual(['', '$ 80,00', '$ 120,00'])
+  })
+
+  const filasConDestino = [
+    movimientoFixture({ comprobante: 'FC-A 1', idComprobanteCompra: 10 }),
+    movimientoFixture({ idMovimiento: 2, tipo: 'Pago', comprobante: 'Pago #7', idComprobanteCompra: 10, idGasto: 7 }),
+    movimientoFixture({ idMovimiento: 3, tipo: 'Redondeo', comprobante: 'Sin destino', idComprobanteCompra: null }),
+  ]
+  const mockearDestinos = () =>
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente') ? Promise.resolve(paginaFixture({ items: filasConDestino, total: 3 })) : undefined,
+    )
+
+  it('el comprobante abre el pago o la compra en una pestaña nueva, y sin ninguno no es un enlace', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+    mockearDestinos()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    const compra = await screen.findByRole('link', { name: 'FC-A 1' })
+    expect(compra).toHaveAttribute('href', '/compras/10')
+    expect(compra).toHaveAttribute('target', '_blank')
+    const pago = screen.getByRole('link', { name: 'Pago #7' })
+    expect(pago).toHaveAttribute('href', '/pagos?id=7')
+    expect(pago).toHaveAttribute('target', '_blank')
+    expect(screen.queryByRole('link', { name: 'Sin destino' })).not.toBeInTheDocument()
+  })
+
+  it('un Supervisor no tiene enlace al pago, que es de Admin', async () => {
+    mockearDestinos()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await screen.findByRole('link', { name: 'FC-A 1' })
+    expect(screen.queryByRole('link', { name: 'Pago #7' })).not.toBeInTheDocument()
+    expect(screen.getByText('Pago #7')).toBeInTheDocument()
+  })
+
+  it('marca la compra pendiente y el pago sin aplicar con su aviso', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente')
+        ? Promise.resolve(
+            paginaFixture({
+              items: [
+                movimientoFixture({ saldoPendienteDeLaCompra: 120, pagoParcialDeLaCompra: true }),
+                movimientoFixture({ idMovimiento: 2, tipo: 'Pago', comprobante: 'Pago #7', disponibleDelPago: 50 }),
+              ],
+              total: 2,
+            }),
+          )
+        : undefined,
+    )
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Pago #7')
+
+    expect(within(filaDe('Compra #10')).getByRole('img', { name: 'Pago parcial · falta $ 120,00' })).toBeInTheDocument()
+    expect(within(filaDe('Pago #7')).getByRole('img', { name: 'Sin aplicar · $ 50,00' })).toBeInTheDocument()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — pastillas de tipo', () => {
+  const TIPOS = ['Compra', 'Pago', 'Nota de crédito', 'Ajuste', 'Redondeo']
+  const tiposDe = (ruta: string) => new URL(ruta, 'http://ways.test').searchParams.getAll('tipos')
+  const pastilla = (nombre: string) =>
+    within(screen.getByRole('group', { name: 'Filtrar por tipo' })).getByRole('button', { name: nombre })
+
+  it('arrancan todas encendidas y sin `tipos`; apagar una pide las demás desde la página 1', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente')
+        ? Promise.resolve(paginaFixture({ total: 50, pagina: ruta.includes('pagina=2') ? 2 : 1 }))
+        : undefined,
+    )
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Página 1 de 2')
+    for (const nombre of TIPOS) expect(pastilla(nombre)).toHaveAttribute('aria-pressed', 'true')
+    expect(tiposDe(llamadasAlLibro().at(-1)!)).toEqual([])
+    await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
+    await screen.findByText('Página 2 de 2')
+
+    await usuario.click(pastilla('Pago'))
+
+    expect(pastilla('Pago')).toHaveAttribute('aria-pressed', 'false')
+    await waitFor(() => expect(tiposDe(llamadasAlLibro().at(-1)!)).toEqual(['compra', 'notaDeCredito', 'ajuste', 'redondeo']))
+    expect(llamadasAlLibro().at(-1)).toContain('pagina=1')
+  })
+
+  it('con todas apagadas muestra la lista vacía sin pedir nada, y al encender una vuelve a pedir', async () => {
+    mockearRutasBase()
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    for (const nombre of TIPOS.slice(0, 4)) await usuario.click(pastilla(nombre))
+    await screen.findByText('Compra #10')
+    const antes = llamadasAlLibro().length
+
+    await usuario.click(pastilla('Redondeo'))
+
+    expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+    expect(screen.getByText('No hay movimientos.')).toBeInTheDocument()
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument()
+    expect(screen.getByText('$ 500,00')).toBeInTheDocument()
+    expect(llamadasAlLibro()).toHaveLength(antes)
+
+    await usuario.click(pastilla('Compra'))
+    await waitFor(() => expect(tiposDe(llamadasAlLibro().at(-1)!)).toEqual(['compra']))
+  })
+
+  it('tras un ajuste con todas apagadas se relee el saldo y la lista sigue vacía', async () => {
+    let registrado = false
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente')
+        ? Promise.resolve(paginaFixture(registrado ? { header: { idProveedor: 1, saldo: 650 } } : {}))
+        : undefined,
+    )
+    apiPostMock.mockImplementation(() => {
+      registrado = true
+      return Promise.resolve(movimientoFixture({ tipo: 'Ajuste', importe: 150 }))
+    })
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    for (const nombre of TIPOS) await usuario.click(pastilla(nombre))
+
+    await usuario.click(screen.getByRole('button', { name: 'Ajuste manual' }))
+    await usuario.type(screen.getByLabelText('Importe'), '150')
+    await usuario.type(screen.getByLabelText('Motivo'), 'motivo válido')
+    await usuario.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
+
+    expect(await screen.findByText('$ 650,00')).toBeInTheDocument()
+    expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — encabezado', () => {
+  const condiciones = [{ id: 1, codigo: 'RI', nombre: 'Responsable inscripto' }]
+  const mockearCondiciones = () =>
+    mockearRutasBase((ruta) => (ruta === '/catalogos-fiscales/condiciones-fiscales' ? Promise.resolve(condiciones) : undefined))
+
+  it('muestra la razón social como título, con el CUIT y la condición fiscal', async () => {
+    mockearCondiciones()
+    renderPantalla(1, { proveedor: proveedorFixture({ cuit: '30-70897654-3' }) })
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Proveedor Uno SA' })).toBeInTheDocument()
+    expect(await screen.findByText('CUIT 30-70897654-3 · Responsable inscripto')).toBeInTheDocument()
+  })
+
+  it('sin CUIT muestra solo la condición fiscal', async () => {
+    mockearCondiciones()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    expect(await screen.findByText('Responsable inscripto')).toBeInTheDocument()
+    expect(screen.queryByText(/CUIT/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [500, '$ 500,00', 'warning'],
+    [-500, '−$ 500,00', 'info'],
+    [0, '$ 0,00', 'success'],
+  ])('la caja de un saldo %s se pinta según su signo', async (saldo, texto, color) => {
+    mockearRutasBase((ruta) =>
+      ruta.includes('/cuenta-corriente')
+        ? Promise.resolve(paginaFixture({ header: { idProveedor: 1, saldo }, items: [] }))
+        : undefined,
+    )
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    expect((await screen.findByText(texto)).parentElement).toHaveClass(`bg-${color}-subtle`, `text-${color}-emphasis`)
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — Pagar desde el encabezado', () => {
+  const compra = { id: 10, numeroExterno: 'FC-A 1', fechaComprobante: '2026-08-01', saldoPendiente: 120 }
+  const medio = {
+    id: 1,
+    nombre: 'Efectivo',
+    activo: true,
+    idEmpresa: null,
+    orden: 1,
+    comportamiento: 'Efectivo',
+    admiteVuelto: true,
+    requiereReferencia: false,
+    recargoPorcentaje: null,
+  }
+
+  function mockearPago(libro: () => Promise<unknown> = () => Promise.resolve(paginaFixture())) {
+    usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+    mockearRutasBase((ruta) => {
+      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: [compra], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta === '/catalogos/medios-pago') return Promise.resolve([medio])
+      if (ruta.includes('/cuenta-corriente')) return libro()
+      return undefined
+    })
+    apiPostMock.mockResolvedValue({ pago: { id: 9, importe: 120 }, pagado: 300, saldoPendiente: 0 })
+  }
+
+  async function pagar(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra FC-A 1' })
+    await screen.findByRole('option', { name: 'Efectivo' })
+    await usuario.selectOptions(within(dialogo).getByLabelText('Medio de la línea 1'), 'Efectivo')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+  }
+
+  it('un Supervisor no ve el botón', async () => {
+    mockearRutasBase()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await screen.findByText('$ 500,00')
+    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [0, 'No le debés nada'],
+    [-10, 'Tiene saldo a favor'],
+  ])('con saldo %s queda deshabilitado con su motivo y no abre nada', async (saldo, motivo) => {
+    mockearPago(() => Promise.resolve(paginaFixture({ header: { idProveedor: 1, saldo }, items: [] })))
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    const boton = await screen.findByRole('button', { name: 'Pagar' })
+    expect(boton).toHaveAttribute('aria-disabled', 'true')
+    expect(boton).toHaveAttribute('title', motivo)
+    await userEvent.click(boton)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('paga con el flujo de la grilla, relee el libro y deja el foco en el botón', async () => {
+    mockearPago()
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await pagar(usuario)
+
+    await toastDeExito('Pago registrado: $ 120,00.')
+    expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/10', expect.anything())
+    await waitFor(() => expect(llamadasAlLibro()).toHaveLength(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pagar' })).toHaveFocus())
+  })
+
+  it('mientras se relee el saldo no se puede volver a pagar ni ajustar', async () => {
+    let lecturas = 0
+    let resolver: (v: PaginaDeEstadoDeCuentaDeProveedor) => void = () => {}
+    mockearPago(() => {
+      lecturas += 1
+      return lecturas === 1 ? Promise.resolve(paginaFixture()) : new Promise((r) => (resolver = r))
+    })
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await pagar(usuario)
+    await toastDeExito('Pago registrado: $ 120,00.')
+
+    expect(screen.getByRole('button', { name: 'Pagar' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeDisabled()
+
+    await act(async () => resolver(paginaFixture()))
+    expect(screen.getByRole('button', { name: 'Pagar' })).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeEnabled()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — campos del ajuste manual', () => {
+  const dosPuntos = [puntoVentaFixture(), puntoVentaFixture({ id: 8, nombre: 'Local Norte' })]
+  const mockearDosPuntos = () =>
+    mockearRutasBase((ruta) => (ruta === '/puntos-venta' ? Promise.resolve(dosPuntos) : undefined))
+
+  async function abrir(idPuntoVentaDeSesion: number | null = null) {
+    renderPantalla(1, { proveedor: proveedorFixture() }, idPuntoVentaDeSesion)
+    await screen.findByText('$ 500,00')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'Ajuste manual' }))
+    return screen.findByRole('dialog', { name: 'Ajuste manual' })
+  }
+
+  async function completarYRegistrar(dialogo: HTMLElement, motivo = 'motivo válido') {
+    await userEvent.type(within(dialogo).getByLabelText('Importe'), '10')
+    await userEvent.type(within(dialogo).getByLabelText('Motivo'), motivo)
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar ajuste' }))
+  }
+
+  it('muestra la razón social, la fecha de hoy y el punto de venta de la sesión', async () => {
+    mockearDosPuntos()
+    const dialogo = await abrir(8)
+
+    expect(within(dialogo).getByText('Proveedor Uno SA')).toBeInTheDocument()
+    expect(within(dialogo).getByLabelText('Fecha')).toHaveValue(hoyEnTexto())
+    expect(within(dialogo).getByLabelText('Punto de venta')).toHaveValue('8')
+  })
+
+  it('el panel muestra el saldo actual y cómo queda con el signo del importe', async () => {
+    mockearRutasBase()
+    const dialogo = await abrir()
+    const actual = () => within(dialogo).getByText('Saldo actual').parentElement
+    const queda = () => within(dialogo).getByText('Queda').parentElement
+
+    expect(actual()).toHaveTextContent('$ 500,00 a pagar')
+    expect(queda()).toHaveTextContent('$ 500,00 a pagar')
+
+    await userEvent.type(within(dialogo).getByLabelText('Importe'), '-700,50')
+    expect(queda()).toHaveTextContent('$ 200,50 a favor')
+    expect(actual()).toHaveTextContent('$ 500,00 a pagar')
+  })
+
+  it('una fecha anterior viaja en el cuerpo, y el punto como decimal sigue valiendo', async () => {
+    mockearRutasBase()
+    apiPostMock.mockResolvedValue(movimientoFixture({ tipo: 'Ajuste', importe: 12.5 }))
+    const dialogo = await abrir()
+    await userEvent.type(within(dialogo).getByLabelText('Importe'), '12.5')
+    await userEvent.clear(within(dialogo).getByLabelText('Fecha'))
+    await userEvent.type(within(dialogo).getByLabelText('Fecha'), '03/02/2026')
+    await userEvent.type(within(dialogo).getByLabelText('Motivo'), 'motivo válido')
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/proveedores/1/cuenta-corriente/ajustes', {
+        idPuntoVenta: 7,
+        importe: 12.5,
+        detalle: 'motivo válido',
+        fecha: '2026-02-03',
+      }),
+    )
+  })
+
+  it('una fecha futura no se registra', async () => {
+    mockearRutasBase()
+    const dialogo = await abrir()
+    await userEvent.clear(within(dialogo).getByLabelText('Fecha'))
+    await userEvent.type(within(dialogo).getByLabelText('Fecha'), '01/01/2999')
+    await completarYRegistrar(dialogo)
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Elegí una fecha de hoy o anterior.')
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('un motivo corto muestra el mínimo dentro del modal', async () => {
+    mockearRutasBase()
+    const dialogo = await abrir()
+    await completarYRegistrar(dialogo, 'abc')
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Contá el motivo del ajuste (al menos 5 caracteres).')
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('el rechazo del servidor se muestra dentro del modal, que sigue abierto, sin releer el libro', async () => {
+    mockearRutasBase()
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'ajuste_fecha_futura', 'La fecha del ajuste no puede ser futura.'))
+    const dialogo = await abrir()
+    await completarYRegistrar(dialogo)
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('La fecha del ajuste no puede ser futura.')
+    expect(llamadasAlLibro()).toHaveLength(1)
+  })
+
+  it('un rechazo con una lectura del libro en vuelo la vuelve a pedir', async () => {
+    let lecturas = 0
+    mockearRutasBase((ruta) => {
+      if (!ruta.includes('/cuenta-corriente')) return undefined
+      lecturas += 1
+      if (lecturas === 2) return new Promise(() => {})
+      return Promise.resolve(paginaFixture())
+    })
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'x', 'rechazado'))
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('$ 500,00')
+    await userEvent.click(screen.getByRole('button', { name: /^Fecha/ }))
+    expect(screen.getByText('Actualizando…')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ajuste manual' }))
+    await completarYRegistrar(await screen.findByRole('dialog', { name: 'Ajuste manual' }))
+
+    await waitFor(() => expect(screen.queryByText('Actualizando…')).not.toBeInTheDocument())
+    expect(lecturas).toBe(3)
   })
 })
