@@ -141,7 +141,7 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
         var compra = await LeerAsync<CompraDetalle>(
             await admin.PostAsync($"/api/compras/{compraCreada.Id}/confirmar", null), HttpStatusCode.OK);
 
-        var borradorDeOrden = await LeerAsync<OrdenDeCompraBorrador>(
+        var borradorDeOrden = await LeerAsync<OrdenDeCompraEscrita>(
             await admin.PostAsJsonAsync(
                 "/api/ordenes-compra",
                 new SolicitudDeOrdenDeCompra(
@@ -151,9 +151,6 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
                         new LineaDeOrdenSolicitada(idArticulo2, "Pedido 2", 2m, 40m)
                     ])),
             HttpStatusCode.Created);
-        await LeerAsync<OrdenDeCompraBorrador>(
-            await admin.PostAsync($"/api/ordenes-compra/{borradorDeOrden.Id}/enviar", null), HttpStatusCode.OK);
-
         var recepcion = await LeerAsync<CompraDetalle>(
             await admin.PostAsJsonAsync(
                 "/api/compras",
@@ -189,9 +186,6 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
         Assert.Equal(210m, alicuota.Iva);
 
         var orden = await LeerOrdenAsync(cliente, escenario.IdOrden);
-        Assert.Equal(1080m, orden.TotalEstimado);
-        Assert.Equal(440m, orden.TotalReal);
-        Assert.Equal(-59.26m, orden.DesvioTotal);
         Assert.Equal(100m, orden.Items.Single(i => i.IdArticulo == escenario.IdArticulo1).CostoUnitarioEstimado);
         Assert.Equal(40m, orden.Items.Single(i => i.IdArticulo == escenario.IdArticulo2).CostoUnitarioEstimado);
 
@@ -256,9 +250,6 @@ public class ComprasCostoOcultoAlVendedorTests(WaysApiFixture fixture) : IClassF
 
         var orden = await LeerOrdenAsync(escenario.Vendedor, escenario.IdOrden);
 
-        Assert.Null(orden.TotalEstimado);
-        Assert.Null(orden.TotalReal);
-        Assert.Null(orden.DesvioTotal);
         Assert.All(orden.Items, i => Assert.Null(i.CostoUnitarioEstimado));
         Assert.All(orden.Cobertura, c =>
         {

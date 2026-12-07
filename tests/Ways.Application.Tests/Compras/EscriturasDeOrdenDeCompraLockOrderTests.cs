@@ -8,7 +8,7 @@ namespace Ways.Application.Tests.Compras;
 /// llamada está SIEMPRE detrás del null-check <c>if (encabezado.IdOrdenCompra is { } idOc)</c>.
 ///
 /// Resuelto con aserción de TEXTO FUENTE, no de comportamiento — mismo criterio documentado en
-/// <c>ServicioDeComprasLockOrderTests</c>: <c>EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync</c>/
+/// <c>ServicioDeComprasLockOrderTests</c>: <c>EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync</c>/
 /// <c>ProyectarEstadoAsync</c> corren sobre un <c>DbCommand</c> crudo (<c>conexion.CreateCommand()</c>),
 /// fuera del pipeline de <c>DbCommandInterceptor</c> de EF Core — verificado empíricamente por esa
 /// misma clase (mutation-proof-tests rule 2/3). Por la misma razón, la "binding gate test (a)
@@ -58,7 +58,7 @@ public class EscriturasDeOrdenDeCompraLockOrderTests
 
         var indiceHeaderLock = metodo.IndexOf("ConfirmarHeaderAsync(conexion, transaccionCruda, id, idTenant, momento, ct)", StringComparison.Ordinal);
         var indiceGuardNulo = metodo.IndexOf("if (encabezado.IdOrdenCompra is { } idOc)", StringComparison.Ordinal);
-        var indiceBloquearNoAnulada = metodo.IndexOf("EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync(", StringComparison.Ordinal);
+        var indiceBloquearNoAnulada = metodo.IndexOf("EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync(", StringComparison.Ordinal);
         var indiceProyectar = metodo.IndexOf("EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(", StringComparison.Ordinal);
         var indiceItemsQuery = metodo.IndexOf("db.ItemsComprobanteCompra", StringComparison.Ordinal);
         var indiceLotes = metodo.IndexOf("ServicioDeLotes.ResolverOCrearAsync(", StringComparison.Ordinal);
@@ -67,7 +67,7 @@ public class EscriturasDeOrdenDeCompraLockOrderTests
 
         Assert.True(indiceHeaderLock >= 0, "No se encontró el lock del header (ConfirmarHeaderAsync).");
         Assert.True(indiceGuardNulo >= 0, "No se encontró el null-check guard de IdOrdenCompra.");
-        Assert.True(indiceBloquearNoAnulada >= 0, "No se encontró la llamada a BloquearYExigirNoAnuladaAsync.");
+        Assert.True(indiceBloquearNoAnulada >= 0, "No se encontró la llamada a BloquearYExigirRecibibleAsync.");
         Assert.True(indiceProyectar >= 0, "No se encontró la llamada a ProyectarEstadoAsync.");
         Assert.True(indiceItemsQuery >= 0, "No se encontró el read set de items (paso 2).");
         Assert.True(indiceLotes >= 0, "No se encontró la resolución de lotes (paso 2.b).");
@@ -79,10 +79,10 @@ public class EscriturasDeOrdenDeCompraLockOrderTests
         Assert.True(indiceGuardNulo > indiceHeaderLock, "El guard de la OC debe ir DESPUÉS del lock del header.");
         Assert.True(
             indiceBloquearNoAnulada > indiceGuardNulo && indiceBloquearNoAnulada < indiceItemsQuery,
-            "BloquearYExigirNoAnuladaAsync debe estar DENTRO del guard nulo y ANTES del read set de items.");
+            "BloquearYExigirRecibibleAsync debe estar DENTRO del guard nulo y ANTES del read set de items.");
         Assert.True(
             indiceProyectar > indiceBloquearNoAnulada && indiceProyectar < indiceItemsQuery,
-            "ProyectarEstadoAsync debe correr DESPUÉS de BloquearYExigirNoAnuladaAsync y ANTES del read set de items.");
+            "ProyectarEstadoAsync debe correr DESPUÉS de BloquearYExigirRecibibleAsync y ANTES del read set de items.");
 
         // ANTES de lotes/stock/proveedores — nunca después (mutation target #21: moverlo tras
         // proveedores debe hacer fallar el rendezvous de confirm×confirm por deadlock).
@@ -120,11 +120,11 @@ public class EscriturasDeOrdenDeCompraLockOrderTests
         // no el nombre pelado de la clase — los doc-comments de esta misma clase mencionan
         // "EscriturasDeOrdenDeCompra" en prosa (referencian el método por nombre), lo que un
         // `DoesNotContain` sobre el prefijo pelado confundiría con una llamada real.
-        Assert.DoesNotContain("EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync(conexion", antesDelGuard, StringComparison.Ordinal);
+        Assert.DoesNotContain("EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync(conexion", antesDelGuard, StringComparison.Ordinal);
         Assert.DoesNotContain("EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(conexion", antesDelGuard, StringComparison.Ordinal);
-        Assert.DoesNotContain("EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync(conexion", despuesDelGuard, StringComparison.Ordinal);
+        Assert.DoesNotContain("EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync(conexion", despuesDelGuard, StringComparison.Ordinal);
         Assert.DoesNotContain("EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(conexion", despuesDelGuard, StringComparison.Ordinal);
-        Assert.Contains("EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync(conexion", dentroDelGuard, StringComparison.Ordinal);
+        Assert.Contains("EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync(conexion", dentroDelGuard, StringComparison.Ordinal);
         Assert.Contains("EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(conexion", dentroDelGuard, StringComparison.Ordinal);
     }
 

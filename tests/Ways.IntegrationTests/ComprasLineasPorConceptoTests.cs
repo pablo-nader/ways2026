@@ -482,8 +482,7 @@ public class ComprasLineasPorConceptoTests(WaysApiFixture fixture) : IClassFixtu
                 ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
                 [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de orden", 10m, 100m)]));
         Assert.Equal(HttpStatusCode.Created, respuestaOrden.StatusCode);
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         var recepcion = await CrearBorradorAsync(ctx, Solicitud(ctx, ctx.IdTipoCFB, [Concepto(ctx)], orden.Id));
         await ConfirmarAsync(ctx, recepcion.Id);
@@ -491,7 +490,7 @@ public class ComprasLineasPorConceptoTests(WaysApiFixture fixture) : IClassFixtu
         await using (var h = Db(ctx))
         {
             var estado = (await h.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == orden.Id)).Estado;
-            Assert.Equal(EstadoOrdenCompra.Enviada, estado);
+            Assert.Equal(EstadoOrdenCompra.Pendiente, estado);
         }
 
         var anulacion = await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/anular", null);
@@ -508,8 +507,7 @@ public class ComprasLineasPorConceptoTests(WaysApiFixture fixture) : IClassFixtu
             new SolicitudDeOrdenDeCompra(
                 ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
                 [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de orden", 10m, 100m)]));
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         var recepcion = await CrearBorradorAsync(
             ctx, Solicitud(ctx, ctx.IdTipoCFB, [Concepto(ctx, "Flete", 500m), DeArticulo(ctx, unidades: 4m)], orden.Id));

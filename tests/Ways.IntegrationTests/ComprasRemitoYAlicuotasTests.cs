@@ -306,8 +306,7 @@ public class ComprasRemitoYAlicuotasTests(WaysApiFixture fixture) : IClassFixtur
             new SolicitudDeOrdenDeCompra(
                 ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
                 [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de orden", 10m, 100m)]));
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         var recepcion = await CrearBorradorAsync(
             ctx, Solicitud(ctx, ctx.IdTipoCRM, [DeArticulo(ctx, unidades: 4m)], discriminaIva: true, idOrdenCompra: orden.Id));

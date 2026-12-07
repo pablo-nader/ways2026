@@ -432,17 +432,17 @@ public class ComprasEdicionConfirmadaTests(WaysApiFixture fixture) : IClassFixtu
         var ordenA = await CrearYEnviarOrdenAsync(ctx);
         var ordenB = await CrearYEnviarOrdenAsync(ctx);
         var creada = await CrearYConfirmarAsync(ctx, Solicitud(ctx, ctx.IdArticulo, 10m, idOrden: ordenA));
-        Assert.Equal(EstadoOrdenCompra.Cerrada, await EstadoDeLaOrdenAsync(ctx, ordenA));
-        Assert.Equal(EstadoOrdenCompra.Enviada, await EstadoDeLaOrdenAsync(ctx, ordenB));
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeLaOrdenAsync(ctx, ordenA));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, await EstadoDeLaOrdenAsync(ctx, ordenB));
 
         await EditarConExitoAsync(ctx, creada.Id, Solicitud(ctx, ctx.IdArticulo, 10m, creada.NumeroExterno, idOrden: ordenB));
 
-        Assert.Equal(EstadoOrdenCompra.Enviada, await EstadoDeLaOrdenAsync(ctx, ordenA));
-        Assert.Equal(EstadoOrdenCompra.Cerrada, await EstadoDeLaOrdenAsync(ctx, ordenB));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, await EstadoDeLaOrdenAsync(ctx, ordenA));
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeLaOrdenAsync(ctx, ordenB));
 
         // Sin cambiar de orden, recibir menos de lo pedido la re-proyecta a recibida parcial.
         await EditarConExitoAsync(ctx, creada.Id, Solicitud(ctx, ctx.IdArticulo, 4m, creada.NumeroExterno, idOrden: ordenB));
-        Assert.Equal(EstadoOrdenCompra.RecibidaParcial, await EstadoDeLaOrdenAsync(ctx, ordenB));
+        Assert.Equal(EstadoOrdenCompra.Parcial, await EstadoDeLaOrdenAsync(ctx, ordenB));
     }
 
     [Fact]
@@ -1167,8 +1167,6 @@ public class ComprasEdicionConfirmadaTests(WaysApiFixture fixture) : IClassFixtu
         Assert.True(alta.StatusCode == HttpStatusCode.Created, cuerpoAlta);
         var id = JsonDocument.Parse(cuerpoAlta).RootElement.GetProperty("id").GetInt32();
 
-        var envio = await ctx.Admin.PostAsync($"/api/ordenes-compra/{id}/enviar", null);
-        Assert.True(envio.StatusCode == HttpStatusCode.OK, await envio.Content.ReadAsStringAsync());
         return id;
     }
 

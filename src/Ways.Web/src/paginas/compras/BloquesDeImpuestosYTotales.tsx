@@ -51,10 +51,12 @@ type PropsDeTotales = {
   /** Los precios traen el IVA: el subtotal lo incluye. */
   conIva?: boolean
   esNota?: boolean
+  /** Nombre del total cuando no es el de un comprobante ("Total estimado" en una orden de compra). */
+  etiquetaDeTotal?: string
 }
 
 /** Bloque "Totales": subtotal, descuento y total del comprobante. */
-export function BloqueDeTotales({ subtotal, descuento, total, conIva = false, esNota = false }: PropsDeTotales) {
+export function BloqueDeTotales({ subtotal, descuento, total, conIva = false, esNota = false, etiquetaDeTotal }: PropsDeTotales) {
   const titulo = useId()
   return (
     <section aria-labelledby={titulo} className="mb-3">
@@ -71,7 +73,7 @@ export function BloqueDeTotales({ subtotal, descuento, total, conIva = false, es
           <div className={claseDeImporteConSigno(descuento)}>{moneda(descuento)}</div>
         </div>
         <div className="col-md-3">
-          <div className="small text-muted">{esNota ? 'Total a favor (crédito)' : 'Total'}</div>
+          <div className="small text-muted">{etiquetaDeTotal ?? (esNota ? 'Total a favor (crédito)' : 'Total')}</div>
           <div className={`fs-6 ${claseDeImporteConSigno(total)}`.trim()}>{moneda(total)}</div>
         </div>
       </div>

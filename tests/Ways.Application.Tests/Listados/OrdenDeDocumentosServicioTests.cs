@@ -433,10 +433,10 @@ public class OrdenDeOrdenesDeCompraServicioTests : OrdenDeDocumentosBase
 
             (long? Numero, int Prov, int Pv, EstadoOrdenCompra Estado, DateTimeOffset Emision, DateOnly? Espera)[] filas =
             [
-                (30, pb.Id, pvA.Id, EstadoOrdenCompra.Enviada, Dia(5, 3), new DateOnly(2026, 6, 10)),
-                (null, pa.Id, pvB.Id, EstadoOrdenCompra.Borrador, Dia(5, 1), null),
-                (10, baja.Id, pvA.Id, EstadoOrdenCompra.RecibidaParcial, Dia(5, 5), new DateOnly(2026, 6, 1)),
-                (20, pc.Id, pvB.Id, EstadoOrdenCompra.Cerrada, Dia(5, 2), new DateOnly(2026, 7, 1)),
+                (30, pb.Id, pvA.Id, EstadoOrdenCompra.Pendiente, Dia(5, 3), new DateOnly(2026, 6, 10)),
+                (null, pa.Id, pvB.Id, EstadoOrdenCompra.Anulada, Dia(5, 1), null),
+                (10, baja.Id, pvA.Id, EstadoOrdenCompra.Parcial, Dia(5, 5), new DateOnly(2026, 6, 1)),
+                (20, pc.Id, pvB.Id, EstadoOrdenCompra.Recibida, Dia(5, 2), new DateOnly(2026, 7, 1)),
                 (5, IdColgante, pvA.Id, EstadoOrdenCompra.Anulada, Dia(5, 4), null),
             ];
             for (var i = 0; i < filas.Length; i++)
@@ -477,8 +477,8 @@ public class OrdenDeOrdenesDeCompraServicioTests : OrdenDeDocumentosBase
     [InlineData("proveedor", "descendente", "4,1,2,3,5")]
     [InlineData("puntoVenta", "ascendente", "2,4,1,3,5")]
     [InlineData("puntoVenta", "descendente", "1,3,5,2,4")]
-    [InlineData("estado", "ascendente", "5,2,4,1,3")]
-    [InlineData("estado", "descendente", "3,1,4,2,5")]
+    [InlineData("estado", "ascendente", "2,5,3,1,4")]
+    [InlineData("estado", "descendente", "4,1,3,2,5")]
     [InlineData("fechaEmision", "ascendente", "2,4,1,5,3")]
     [InlineData("fechaEmision", "descendente", "3,5,1,4,2")]
     [InlineData("fechaEsperada", "ascendente", "3,1,4,2,5")]
@@ -516,7 +516,7 @@ public class OrdenDeOrdenesDeCompraServicioTests : OrdenDeDocumentosBase
     public void LasClavesAceptadasSonExactamenteLasColumnasDeDatosDeLaPantalla()
     {
         Assert.Equal(
-            ["numero", "proveedor", "puntoVenta", "estado", "fechaEmision", "fechaEsperada"],
+            ["numero", "proveedor", "puntoVenta", "estado", "fechaEmision", "fechaEsperada", "totalEstimado", "sinRecibir"],
             ServicioDeOrdenesDeCompra.ClavesDeOrden.Keys.ToArray());
     }
 }

@@ -20,18 +20,8 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
     {
         builder.ToTable("ordenes_compra", t =>
         {
-            // CHECK 1 (proposal §B): numero y fecha_envio llegan JUNTOS, y todo estado
-            // posterior a enviada tiene los dos. anulada se admite sin número porque un
-            // borrador puede anularse antes de ser enviado (design decisión 9).
-            t.HasCheckConstraint(
-                "ck_ordenes_compra_envio_completo",
-                "((numero IS NULL) = (fecha_envio IS NULL)) AND (estado IN ('borrador','anulada') OR numero IS NOT NULL)");
-
-            // CHECK 2 (proposal §B): cerrada y fecha_cierre son el mismo hecho; un cierre
-            // manual sin fecha_cierre es irrepresentable (design decisión 5).
-            t.HasCheckConstraint(
-                "ck_ordenes_compra_cierre",
-                "((fecha_cierre IS NULL) = (estado <> 'cerrada')) AND (id_empleado_cierre IS NULL OR fecha_cierre IS NOT NULL)");
+            // La orden nace numerada: solo una anulada que en el modelo anterior era borrador puede no tener número.
+            t.HasCheckConstraint("ck_ordenes_compra_numero_asignado", "estado = 'anulada' OR numero IS NOT NULL");
         });
 
         builder.HasKey(o => o.Id).HasName("pk_ordenes_compra");
@@ -56,17 +46,15 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
         builder.Property(o => o.Numero).HasColumnName("numero").HasColumnType("bigint");
 
         builder.Property(o => o.FechaEmision).HasColumnName("fecha_emision").IsRequired();
-        builder.Property(o => o.FechaEnvio).HasColumnName("fecha_envio");
         builder.Property(o => o.FechaEsperada).HasColumnName("fecha_esperada").HasColumnType("date");
-        builder.Property(o => o.FechaCierre).HasColumnName("fecha_cierre");
-        builder.Property(o => o.IdEmpleadoCierre).HasColumnName("id_empleado_cierre");
-
         builder.Property(o => o.Observaciones).HasColumnName("observaciones").HasColumnType("text");
 
         builder.Property(o => o.Estado)
             .HasColumnName("estado")
             .HasColumnType("estado_orden_compra")
             .IsRequired();
+
+        builder.Property(o => o.IdOrdenCompraRecurrente).HasColumnName("id_orden_compra_recurrente");
 
         builder.Property(o => o.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(o => o.UpdatedAt).HasColumnName("updated_at").IsRequired();
@@ -86,7 +74,6 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
         // Simple, no compuesto: un índice liderado por id_tenant NO cubre una FK simple
         // (proposal §B, la trampa documentada de la enmienda de la etapa 14).
         builder.HasIndex(o => o.IdEmpleado).HasDatabaseName("ix_ordenes_compra_empleado");
-        builder.HasIndex(o => o.IdEmpleadoCierre).HasDatabaseName("ix_ordenes_compra_empleado_cierre");
 
         // ux_ordenes_compra_numero: UNIQUE PARCIAL (proposal §B, gate §A). Filtra SOLO
         // numero IS NOT NULL, sin excluir anuladas a propósito — a diferencia de
@@ -99,6 +86,18 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .HasDatabaseName("ux_ordenes_compra_numero")
             .IsUnique()
             .HasFilter("numero IS NOT NULL");
+
+        // Compuesta y nullable (MATCH SIMPLE: con NULL no se chequea): una orden común no tiene lote. Restrict: el lote no se
+        // borra físicamente, su baja es lógica.
+        builder.HasOne<OrdenCompraRecurrente>()
+            .WithMany()
+            .HasForeignKey(o => new { o.IdOrdenCompraRecurrente, o.IdTenant })
+            .HasPrincipalKey(r => new { r.Id, r.IdTenant })
+            .HasConstraintName("fk_ordenes_compra_orden_compra_recurrente")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(o => new { o.IdOrdenCompraRecurrente, o.IdTenant })
+            .HasDatabaseName("ix_ordenes_compra_orden_compra_recurrente");
 
         builder.HasOne<Tenant>()
             .WithMany()
@@ -127,13 +126,6 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .WithMany()
             .HasForeignKey(o => o.IdEmpleado)
             .HasConstraintName("fk_ordenes_compra_empleado")
-            .OnDelete(DeleteBehavior.Restrict);
-
-        // Nullable, misma razón que la de arriba.
-        builder.HasOne<Usuario>()
-            .WithMany()
-            .HasForeignKey(o => o.IdEmpleadoCierre)
-            .HasConstraintName("fk_ordenes_compra_empleado_cierre")
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

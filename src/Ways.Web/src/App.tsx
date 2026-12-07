@@ -490,7 +490,7 @@ export function App() {
 
             {/* stage-16-ordenes-de-compra (Slice 6, design: Web composition, decisión 16): mismo
                 gate de lectura que /compras (Politicas.OperacionDePos) — la escritura
-                (borrador/enviar/cerrar/anular) es Admin-only, cosmético acá y real en
+                (alta/edición/anular) es Admin-only, cosmético acá y real en
                 GestionDeCatalogo del lado del servidor (puedeEscribir oculta esas acciones para
                 el resto de los roles, mismo criterio que /compras). */}
             <Route

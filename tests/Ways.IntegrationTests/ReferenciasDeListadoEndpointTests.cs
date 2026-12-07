@@ -66,7 +66,7 @@ public class ReferenciasDeListadoEndpointTests(WaysApiFixture fixture) : IClassF
             var orden = new OrdenCompra
             {
                 IdTenant = e.IdTenant, IdPuntoVenta = e.PvA, IdProveedor = proveedor, IdEmpleado = e.IdEmpleado,
-                Estado = EstadoOrdenCompra.Borrador, FechaEmision = SembradoDeDocumentos.Ahora,
+                Numero = Random.Shared.NextInt64(1, 1_000_000_000), Estado = EstadoOrdenCompra.Pendiente, FechaEmision = SembradoDeDocumentos.Ahora,
                 CreatedAt = SembradoDeDocumentos.Ahora, UpdatedAt = SembradoDeDocumentos.Ahora
             };
             db.ComprobantesCompra.Add(compra);

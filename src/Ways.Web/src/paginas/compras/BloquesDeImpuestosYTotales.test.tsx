@@ -50,6 +50,14 @@ describe('BloqueDeImpuestos', () => {
 })
 
 describe('BloqueDeTotales', () => {
+  it('con etiquetaDeTotal el total lleva ese nombre y no el de comprobante ni el de nota', () => {
+    render(<BloqueDeTotales subtotal={100} descuento={0} total={121} esNota etiquetaDeTotal="Total estimado" />)
+
+    expect(valorDe('Total estimado')).toHaveTextContent('$ 121,00')
+    expect(screen.queryByText('Total a favor (crédito)')).not.toBeInTheDocument()
+    expect(screen.queryByText('Total', { selector: 'div' })).not.toBeInTheDocument()
+  })
+
   it('es una región "Totales" con subtotal, descuento y total', () => {
     render(<BloqueDeTotales subtotal={1000} descuento={50} total={1155} />)
 

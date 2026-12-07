@@ -2,9 +2,8 @@ namespace Ways.Application.Tests.Compras;
 
 /// <summary>
 /// stage-16-ordenes-de-compra, Slice 4 (design decisión 9; ANULAR OC statements 2/3; mutation
-/// target #33). Regresión ESTRUCTURAL PERMANENTE del invariante "estos dos guards son lock-free"
-/// de <see cref="ServicioDeOrdenesDeCompra"/>: <c>TieneRecepcionConfirmadaAsync</c> (statement 2) y
-/// <c>TieneComprobanteLigadoEnBorradorAsync</c> (statement 3) deben seguir siendo un
+/// target #33). Regresión ESTRUCTURAL PERMANENTE del invariante "este guard es lock-free"
+/// de <see cref="ServicioDeOrdenesDeCompra"/>: <c>TieneComprobanteLigadoEnBorradorAsync</c> (statement 2 de la anulación) debe seguir siendo un
 /// <c>SELECT EXISTS</c> simple, SIN <c>FOR SHARE</c>/<c>FOR UPDATE</c> — agregar cualquiera de los
 /// dos cierra el ciclo de deadlock contra <c>EjecutarConfirmarAsync</c> (que toma
 /// <c>comprobantes_compra</c> primero y <c>ordenes_compra</c> después, el orden inverso exacto de
@@ -53,26 +52,6 @@ public class ServicioDeOrdenesDeCompraLockFreeGuardsTests
     }
 
     [Fact]
-    public void TieneRecepcionConfirmadaAsyncSigueSiendoUnExistsLockFreeSinForShareNiForUpdate()
-    {
-        var fuente = LeerFuente();
-        var metodo = ExtraerMetodo(
-            fuente,
-            "private static async Task<bool> TieneRecepcionConfirmadaAsync(",
-            // Se corta ANTES del doc-comment XML del método siguiente, no en su firma: ese
-            // doc-comment describe en prosa por qué NO se agrega `FOR SHARE` al statement 3 (mismo
-            // riesgo de confusión de substring que EscriturasDeOrdenDeCompraLockOrderTests ya
-            // documenta para el nombre pelado de una clase en prosa) y un corte en la firma lo
-            // incluiría dentro del método extraído, haciendo que este test falle por una mención en
-            // prosa en vez de por SQL real.
-            "/// <summary>design: Transactions — ANULAR OC, statement 3");
-
-        Assert.Contains("SELECT EXISTS (", metodo, StringComparison.Ordinal);
-        Assert.DoesNotContain("FOR SHARE", metodo, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("FOR UPDATE", metodo, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void TieneComprobanteLigadoEnBorradorAsyncSigueSiendoUnExistsLockFreeSinForShareNiForUpdate()
     {
         var fuente = LeerFuente();
@@ -80,6 +59,22 @@ public class ServicioDeOrdenesDeCompraLockFreeGuardsTests
             fuente,
             "private static async Task<bool> TieneComprobanteLigadoEnBorradorAsync(",
             "private static async Task<string?> MarcarOrdenAnuladaAsync(");
+
+        Assert.Contains("SELECT EXISTS (", metodo, StringComparison.Ordinal);
+        Assert.DoesNotContain("FOR SHARE", metodo, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("FOR UPDATE", metodo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La lectura de compras ligadas vigentes del cambio de proveedor corre bajo el lock de la orden: tampoco toma lock
+    /// de fila, por el mismo orden de locks de la confirmación.</summary>
+    [Fact]
+    public void TieneComprobanteLigadoVigenteAsyncEsUnExistsLockFreeSinForShareNiForUpdate()
+    {
+        var fuente = LeerFuente();
+        var metodo = ExtraerMetodo(
+            fuente,
+            "private static async Task<bool> TieneComprobanteLigadoVigenteAsync(",
+            "/// <summary>EXISTS de un comprobante ligado todavía en <c>borrador</c>");
 
         Assert.Contains("SELECT EXISTS (", metodo, StringComparison.Ordinal);
         Assert.DoesNotContain("FOR SHARE", metodo, StringComparison.OrdinalIgnoreCase);
