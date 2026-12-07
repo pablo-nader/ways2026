@@ -42,6 +42,7 @@ import { formatearImporte } from '../formato/importes'
 import { toast } from '../toasts/toasts'
 import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import { avisoTrasElAlta } from './pagos/avisosDelAlta'
 import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { motivoDeNoPagar, textoDeSaldo } from './proveedores/grillaDeProveedores'
 import { ModalDeAjusteDeProveedor } from './proveedores/ModalDeAjusteDeProveedor'
@@ -263,10 +264,10 @@ function PantallaCuentaCorrienteDeProveedor({
     cargar()
   }
 
-  /** El alta del encabezado avisa su propio éxito: acá se cierra, se deja a la vista el `aviso` si vino uno y se relee. */
+  /** El alta del encabezado avisa su propio éxito: acá se cierra, se actualiza el aviso a la vista y se relee. */
   function alTerminarElAlta({ aviso }: ResultadoDelAlta) {
     setPagoAbierto(false)
-    if (aviso) setAvisoIncierto(aviso)
+    setAvisoIncierto((vigente) => avisoTrasElAlta(vigente, aviso))
     setVersionDelCredito((v) => v + 1)
     releerTrasEscribir()
   }

@@ -419,3 +419,77 @@ describe('Proveedores — relectura fallida tras un aviso', () => {
     expect(screen.queryByText(/El pago se registró/)).not.toBeInTheDocument()
   })
 })
+
+const TRES_PUERTAS = [
+  {
+    puerta: 'Pagos',
+    boton: 'Nuevo pago',
+    pantalla: () => (
+      <MemoryRouter>
+        <Pagos />
+        <Toaster />
+      </MemoryRouter>
+    ),
+    pagar: () => registrarDesdePagos('100'),
+  },
+  ...PUERTAS.map(({ puerta, boton, pantalla }) => ({ puerta, pantalla, pagar: () => pagarDesde(boton), boton })),
+]
+
+describe.each(TRES_PUERTAS)('un alta posterior desde $puerta', ({ boton, pantalla, pagar }) => {
+  /** La pantalla queda inerte mientras relee: se espera al botón antes de volver a usarlo. */
+  async function terminado() {
+    await sinDialogo()
+    await waitFor(() => {
+      const disparador = screen.getByRole('button', { name: boton })
+      expect(disparador).toBeEnabled()
+      expect(disparador).not.toHaveAttribute('aria-disabled', 'true')
+    })
+  }
+
+  async function dejarAviso(aviso: string, responder: () => void) {
+    responder()
+    render(conSesion(usuarioAdmin, pantalla()))
+    await pagar()
+    expect(await screen.findByText(aviso)).toBeInTheDocument()
+    await terminado()
+  }
+
+  it.each([
+    ['repetido', AVISO_REPETIDO, () => apiPostMock.mockResolvedValueOnce({ id: 99, repetido: true })],
+    ['de clave reutilizada', AVISO_CLAVE_USADA, () => apiPostMock.mockRejectedValueOnce(claveReutilizada())],
+  ])('si crea el pago, borra el aviso %s', async (_caso, aviso, responder) => {
+    apiPostMock.mockResolvedValue({ id: 100 })
+    await dejarAviso(aviso, responder)
+
+    await pagar()
+
+    expect(await screen.findByText('Pago registrado.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(aviso)).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Ya lo revisé' })).not.toBeInTheDocument()
+  })
+
+  it('si crea el pago, conserva el aviso de resultado incierto', async () => {
+    apiPostMock.mockResolvedValue({ id: 100 })
+    await dejarAviso(AVISO_INCIERTO, () => apiPostMock.mockRejectedValueOnce(new Error('red')))
+
+    await pagar()
+
+    expect(await screen.findByText('Pago registrado.')).toBeInTheDocument()
+    await terminado()
+    expect(screen.getByText(AVISO_INCIERTO)).toBeInTheDocument()
+  })
+
+  it('si es rechazado y después se cancela, el aviso queda', async () => {
+    await dejarAviso(AVISO_REPETIDO, () => apiPostMock.mockResolvedValueOnce({ id: 99, repetido: true }))
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(400, 'gasto_fecha_futura', 'La fecha del pago no puede ser futura.'))
+
+    await pagar()
+    const d = within(screen.getByRole('dialog'))
+    expect(await d.findByText('La fecha del pago no puede ser futura.')).toBeInTheDocument()
+    expect(screen.getByText(AVISO_REPETIDO)).toBeInTheDocument()
+    await userEvent.click(d.getByRole('button', { name: 'Cancelar' }))
+    await sinDialogo()
+
+    expect(screen.getByText(AVISO_REPETIDO)).toBeInTheDocument()
+  })
+})

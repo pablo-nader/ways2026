@@ -44,6 +44,7 @@ import {
 } from './proveedores/grillaDeProveedores'
 import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import { avisoTrasElAlta } from './pagos/avisosDelAlta'
 import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { ModalDeProveedor } from './proveedores/ModalDeProveedor'
 
@@ -341,15 +342,15 @@ export function Proveedores() {
     }
   }
 
-  /** El pago lo escribe su propio modal, que también avisa el éxito: acá se cierra, se deja a la vista el `aviso` si
-   * vino uno y se relee el saldo, con la pantalla inerte hasta que llega una página con el saldo releído (o la lectura
+  /** El pago lo escribe su propio modal, que también avisa el éxito: acá se cierra, se actualiza el aviso a la vista
+   * y se relee el saldo, con la pantalla inerte hasta que llega una página con el saldo releído (o la lectura
    * falla). */
   function alPagar({ aviso }: ResultadoDelAlta) {
     ocupadoRef.current = true
     esperandoSaldoRef.current = true
     setRefrescandoPago(true)
     setAPagar(null)
-    if (aviso) setAvisoIncierto(aviso)
+    setAvisoIncierto((vigente) => avisoTrasElAlta(vigente, aviso))
     void refrescarTrasEscribir(++generacion.current, null, aviso ? AVISO_RELECTURA_FALLIDA : AVISO_REFRESCO_FALLIDO_PAGO)
   }
 

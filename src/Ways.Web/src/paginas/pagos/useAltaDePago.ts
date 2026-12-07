@@ -16,6 +16,7 @@ import { toast } from '../../toasts/toasts'
 import { etiquetaDeProveedor } from '../articulos/helpers'
 import { errorDeEscritura, esRechazoCierto } from '../cuentaDePersonalErrores'
 import { areaPorDefecto } from '../utilidadesPagosDelTurno'
+import { AVISO_CLAVE_REUTILIZADA, AVISO_PAGO_REPETIDO } from './avisosDelAlta'
 import { claveDelProximoEnvio, retirarClave, type DestinoDelAlta } from './claveDeAlta'
 import type { AplicacionesDelAlta } from './ModalDeAltaDePago'
 import type { CatalogosCargados } from './useCatalogosDePago'
@@ -52,10 +53,6 @@ type Opciones = {
   /** Proveedor con el que abre el formulario. */
   idProveedorInicial?: number
 }
-
-const AVISO_PAGO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
-const AVISO_CLAVE_REUTILIZADA =
-  'Este pago no se registró: un intento anterior ya se había guardado (puede haberse eliminado). Revisá el listado de pagos.'
 
 /** `aviso`: lo que la pantalla deja a la vista hasta que el operador lo revisa; vacío si el pago se creó. */
 export type ResultadoDelAlta = { aviso: string }
