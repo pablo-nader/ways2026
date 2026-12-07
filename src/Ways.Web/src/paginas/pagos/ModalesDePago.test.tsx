@@ -547,3 +547,51 @@ describe('Tabla de compras pendientes — orden', () => {
     expect(d.getByLabelText('Importe a aplicar a 0003-00012655')).toHaveValue('13.600,00')
   })
 })
+
+describe('Editar un pago ligado cuando las compras pendientes no se pueden leer', () => {
+  const aplicadoEntero = () =>
+    pago({
+      importe: 1000,
+      idComprobanteCompra: 31,
+      aplicado: 1000,
+      disponible: 0,
+      aplicaciones: [{ idAplicacion: 5, idComprobanteCompra: 31, numeroCompra: '0003-00012902', importe: 1000, fecha: '2026-12-04' }],
+    })
+
+  it('mantiene el error con su reintento y no afirma cuánto queda sin aplicar', async () => {
+    responderCompras = () => Promise.reject(new ErrorApi(503, 'x', 'Sin respuesta.'))
+    filas = [aplicadoEntero()]
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Anticipo' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await waitFor(() => expect(lecturasDeCompras()).toBe(1))
+
+    await userEvent.clear(d.getByLabelText('Importe de la línea 1'))
+    await userEvent.type(d.getByLabelText('Importe de la línea 1'), '1500')
+
+    expect(d.getByText('Sin respuesta.')).toBeInTheDocument()
+    expect(resumen(d)).not.toHaveTextContent('Queda sin aplicar')
+
+    responderCompras = paginaDeCompras([{ ...compras[0], saldoPendiente: 200 }])
+    await userEvent.click(d.getByRole('button', { name: 'Reintentar' }))
+
+    await waitFor(() => expect(resumen(d)).toHaveTextContent(/Queda sin aplicar: \$\s300,00/))
+    expect(d.queryByText('Sin respuesta.')).not.toBeInTheDocument()
+  })
+
+  it('con parte libre tampoco muestra una cifra que depende del saldo que no se pudo leer', async () => {
+    responderCompras = () => Promise.reject(new ErrorApi(503, 'x', 'Sin respuesta.'))
+    filas = [{ ...aplicadoEntero(), aplicado: 600, disponible: 400 }]
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Anticipo' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    expect(await d.findByText('Sin respuesta.')).toBeInTheDocument()
+    // Sin cambiar el importe la cifra se conoce.
+    expect(resumen(d)).toHaveTextContent(/Queda sin aplicar: \$\s400,00/)
+
+    await userEvent.clear(d.getByLabelText('Importe de la línea 1'))
+    await userEvent.type(d.getByLabelText('Importe de la línea 1'), '1500')
+
+    expect(resumen(d)).not.toHaveTextContent('Queda sin aplicar')
+  })
+})

@@ -128,7 +128,14 @@ export function ModalDeEdicionDeAdministracion({
         )
   const reparto = repartirEntreCompras(disponible, compras, pendientes.seleccion)
   const hayMarcas = Object.keys(pendientes.seleccion).length > 0
-  const ofreceAplicar = idProveedor !== null && (disponible > 0 || hayMarcas)
+  // Con la lectura fallida el error y su reintento quedan a la vista aunque no parezca haber nada para aplicar.
+  const ofreceAplicar = idProveedor !== null && (disponible > 0 || hayMarcas || pendientes.error !== '')
+  // El aumento supuesto a la compra ligada, cuando su saldo no se pudo leer, no permite afirmar cuánto queda sin aplicar.
+  const sinAplicarDesconocido =
+    pendientes.error !== '' &&
+    !pendientes.completa &&
+    crecimiento > 0 &&
+    !pendientes.compras.some((c) => c.id === pago.idComprobanteCompra)
 
   function alEnviar(evento: FormEvent) {
     evento.preventDefault()
@@ -378,7 +385,10 @@ export function ModalDeEdicionDeAdministracion({
             <EditorDeLineasDePago compacto sinResumen lineas={lineas} medios={medios} onCambio={(cambio) => setLineas(cambio)} />
           </section>
 
-          <ResumenDelPago total={total} sinAplicar={idProveedor === null ? null : reparto.sinAplicar} />
+          <ResumenDelPago
+            total={total}
+            sinAplicar={idProveedor === null || sinAplicarDesconocido ? null : reparto.sinAplicar}
+          />
         </fieldset>
       </form>
     </Modal>

@@ -99,6 +99,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   - F3: por debajo de 576 px la referencia de cada medio pasa a una segunda fila (captura a 400 px en las dos ventanas).
   - F4: en la edición, una validación local nueva reemplaza al rechazo anterior del servidor.
   - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
+- Judgment-day, ronda 2: con la lectura de pendientes fallida la edición mantiene el error con "Reintentar" y omite "Queda sin aplicar" si depende del saldo no leído de la compra ligada. vitest completo 411 / 12276 (la primera corrida tuvo un fallo por carga en `GrillaDeItemsDeCompra`, que pasa solo).
 
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
