@@ -23,6 +23,8 @@ function movimientoFixture(sobrescribir: Partial<MovimientoDeCuentaDeProveedor> 
     idGasto: null,
     etiqueta: null,
     saldoPendienteDeLaCompra: null,
+    comprobante: `Compra #${sobrescribir.idComprobanteCompra ?? 5}`,
+    esNotaDeCredito: false,
     ...sobrescribir,
   }
 }
@@ -52,6 +54,10 @@ describe('etiquetaDeTipoDeMovimiento', () => {
     expect(etiquetaDeTipoDeMovimiento(movimientoFixture({ tipo: 'Pago', etiqueta: null }))).toBe('Pago')
   })
 
+  it('un asiento Compra de nota de crédito se rotula «Nota de crédito»', () => {
+    expect(etiquetaDeTipoDeMovimiento(movimientoFixture({ tipo: 'Compra', esNotaDeCredito: true }))).toBe('Nota de crédito')
+  })
+
   it('Redondeo se rotula «Redondeo»', () => {
     expect(etiquetaDeTipoDeMovimiento(movimientoFixture({ tipo: 'Redondeo', etiqueta: null }))).toBe('Redondeo')
   })
@@ -65,17 +71,14 @@ describe('etiquetaDeTipoDeMovimiento', () => {
 })
 
 describe('referenciaDeMovimiento', () => {
-  it('con idComprobanteCompra devuelve "Compra #N", incluso si además tuviera idGasto', () => {
-    expect(referenciaDeMovimiento({ idComprobanteCompra: 5, idGasto: null })).toBe('Compra #5')
-    expect(referenciaDeMovimiento({ idComprobanteCompra: 5, idGasto: 9 })).toBe('Compra #5')
+  it('muestra el comprobante que arma el servidor, no los ids del movimiento', () => {
+    const movimiento = movimientoFixture({ comprobante: 'FC-A 00003-00012902', idComprobanteCompra: 5, idGasto: 9 })
+
+    expect(referenciaDeMovimiento(movimiento)).toBe('FC-A 00003-00012902')
   })
 
-  it('sin idComprobanteCompra pero con idGasto devuelve "Pago #N"', () => {
-    expect(referenciaDeMovimiento({ idComprobanteCompra: null, idGasto: 9 })).toBe('Pago #9')
-  })
-
-  it('sin ninguno de los dos (apertura, ajuste manual) devuelve "—"', () => {
-    expect(referenciaDeMovimiento({ idComprobanteCompra: null, idGasto: null })).toBe('—')
+  it('sin comprobante (apertura, ajuste manual) devuelve "—"', () => {
+    expect(referenciaDeMovimiento({ comprobante: null })).toBe('—')
   })
 })
 

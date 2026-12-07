@@ -26,6 +26,12 @@ import {
   mensajeDeCantidadDeBultos,
   normalizarFilas,
   porcentajeDeDescuento,
+  cambiosAlCambiarCantidad,
+  esLineaDeCantidadNegativa,
+  impuestoInternoDeLinea,
+  importeConIvaDesdeNeto,
+  reconvertirImportesPorModo,
+  textoDeBultos,
   tipoDeLinea,
   valoresParaApi,
   type LineaDeCompraFormulario,
@@ -119,6 +125,7 @@ describe('lineaDeCompraVacia / lineaTieneDatos', () => {
       unidadDeMedida: 'Unidad',
       cantidad: '',
       importe: null,
+      precargaDeCosto: null,
       descuentoPorcentaje: null,
       idAlicuotaIva: '',
       controlaLote: false,
@@ -205,7 +212,8 @@ describe('camposInvalidosDeLinea / lineaCompletaParaEnvio', () => {
   it.each<[string, Partial<LineaDeCompraFormulario>, string]>([
     ['sin cantidad', { cantidad: '' }, 'cantidad'],
     ['con cantidad cero', { cantidad: '0' }, 'cantidad'],
-    ['con cantidad negativa', { cantidad: '-2' }, 'cantidad'],
+    ['con importe negativo (el servidor lo rechaza)', { importe: -3 }, 'importe'],
+    ['con texto en la cantidad', { cantidad: 'abc' }, 'cantidad'],
     ['sin importe', { importe: null }, 'importe'],
     ['sin IVA', { idAlicuotaIva: '' }, 'iva'],
     ['con descuento mayor a 100', { descuentoPorcentaje: 100.01 }, 'descuento'],
@@ -214,6 +222,12 @@ describe('camposInvalidosDeLinea / lineaCompletaParaEnvio', () => {
   ])('una línea %s no está completa', (_nombre, cambios, campo) => {
     expect(camposInvalidosDeLinea(lineaFixture(cambios))).toContain(campo)
     expect(lineaCompletaParaEnvio(lineaFixture(cambios))).toBe(false)
+  })
+
+  it('una cantidad negativa es válida (descuenta stock) y respeta la granularidad del artículo', () => {
+    expect(camposInvalidosDeLinea(lineaFixture({ cantidad: '-2', descuentoPorcentaje: null }))).toEqual([])
+    expect(camposInvalidosDeLinea(lineaFixture({ cantidad: '-2,5', unidadVenta: 'Unidad', descuentoPorcentaje: null }))).toEqual(['cantidad'])
+    expect(camposInvalidosDeLinea(lineaFixture({ cantidad: '-2,5', unidadVenta: 'Peso', descuentoPorcentaje: null }))).toEqual([])
   })
 
   it('un descuento de exactamente 100 % es válido; cero también', () => {
@@ -539,7 +553,7 @@ describe('precarga desde un artículo', () => {
     expect(alicuotaParaArticulo({ idAlicuotaIva: 99 }, [ALICUOTAS[1]])).toBe('')
   })
 
-  it('elegir un artículo por código precarga Detalle, UM Unidad, importe, descuento, IVA y marca la fila como resuelta por código', () => {
+  it('elegir un artículo por código precarga Detalle, UM Bulto si tiene bulto (con el costo del bulto), descuento, IVA y marca la fila como resuelta por código', () => {
     const base = lineaFixture({ idArticulo: '', descripcion: '', cantidad: '3', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '', unidadDeMedida: 'Bulto' })
     const cambios = cambiosAlElegirArticulo(
       base,
@@ -554,8 +568,8 @@ describe('precarga desde un artículo', () => {
       controlaLote: true,
       unidadVenta: 'Unidad',
       unidadesPorBulto: 12,
-      unidadDeMedida: 'Unidad',
-      importe: 200,
+      unidadDeMedida: 'Bulto',
+      importe: 2400,
       descuentoPorcentaje: 10,
       idAlicuotaIva: 4,
       guardada: null,
@@ -825,8 +839,8 @@ describe('costo de lista normalizado a por unidad y con IVA (costoListaPor, cost
       idAlicuotaIva: 3,
       descuentoProveedor: 5,
     })
-    expect(cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda', NETO)).toMatchObject({ importe: 100, descuentoPorcentaje: 5 })
-    expect(cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda')).toMatchObject({ importe: 121, descuentoPorcentaje: 5 })
+    expect(cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda', NETO)).toMatchObject({ unidadDeMedida: 'Bulto', importe: 1200, descuentoPorcentaje: 5 })
+    expect(cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda')).toMatchObject({ unidadDeMedida: 'Bulto', importe: 1452, descuentoPorcentaje: 5 })
   })
 })
 
@@ -1046,5 +1060,177 @@ describe('cambiosAlCambiarUnidadDeMedida', () => {
     const redondo = { ...conTercio, importe: 100 }
     expect(valoresParaApi(redondo).costoUnitario).toBe(33.3333)
     expect(diferenciaDePrecioPorBulto(redondo)).not.toBeNull()
+  })
+})
+
+describe('cantidades negativas', () => {
+  it('una cantidad negativa se reconoce por el signo del texto tipeado', () => {
+    expect(esLineaDeCantidadNegativa({ cantidad: '-3' })).toBe(true)
+    expect(esLineaDeCantidadNegativa({ cantidad: '3' })).toBe(false)
+    expect(esLineaDeCantidadNegativa({ cantidad: '' })).toBe(false)
+  })
+
+  it('pasar a negativa deja sin descuento ni impuestos internos propios; una positiva solo cambia la cantidad', () => {
+    expect(cambiosAlCambiarCantidad('-3')).toEqual({ cantidad: '-3', descuentoPorcentaje: null, impuestoInterno: null })
+    expect(cambiosAlCambiarCantidad('3')).toEqual({ cantidad: '3' })
+  })
+
+  it('la línea negativa viaja con cantidad negativa y sin descuento aunque conserve un porcentaje', () => {
+    const v = valoresParaApi(lineaFixture({ cantidad: '-12', importe: 350, descuentoPorcentaje: 10 }))
+    expect(v).toMatchObject({ unidades: -12, costoUnitario: 350, descuento: 0 })
+    expect(cantidadDeLinea(v.unidades, v.bultos, v.unidadesPorBulto)).toBe(-12)
+  })
+
+  it('una línea negativa por bulto manda bultos negativos', () => {
+    const v = valoresParaApi(lineaFixture({ cantidad: '-3', unidadDeMedida: 'Bulto', unidadesPorBulto: 12, importe: 120, descuentoPorcentaje: null }))
+    expect(v).toMatchObject({ unidades: 0, bultos: -3, unidadesPorBulto: 12, costoUnitario: 10 })
+  })
+
+  it('no admite impuestos internos: el importe es 0 aunque haya uno tipeado o sugerido', () => {
+    const modo = { discriminaIva: true, preciosIncluyenIva: false }
+    const positiva = lineaFixture({ cantidad: '5', impuestoInternoPorUnidad: 2 })
+    expect(impuestoInternoDeLinea(positiva, modo)).toBe(10)
+    expect(impuestoInternoDeLinea({ ...positiva, cantidad: '-5' }, modo)).toBe(0)
+    expect(impuestoInternoDeLinea({ ...positiva, cantidad: '-5', impuestoInterno: 7 }, modo)).toBe(0)
+  })
+})
+
+describe('textoDeBultos', () => {
+  const porBulto = (cambios: Partial<LineaDeCompraFormulario> = {}) =>
+    lineaFixture({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, cantidad: '3', ...cambios })
+
+  it('muestra bultos × unidades por bulto = unidades', () => {
+    expect(textoDeBultos(porBulto())).toBe('3×12 = 36')
+    expect(textoDeBultos(porBulto({ cantidad: '0,5', unidadesPorBulto: 4 }))).toBe('0.5×4 = 2')
+  })
+
+  it('con cantidad negativa conserva el signo', () => {
+    expect(textoDeBultos(porBulto({ cantidad: '-3' }))).toBe('-3×12 = -36')
+  })
+
+  it.each<[string, Partial<LineaDeCompraFormulario>]>([
+    ['en UM Unidad', { unidadDeMedida: 'Unidad' }],
+    ['sin unidades por bulto', { unidadesPorBulto: null }],
+    ['un concepto', { idArticulo: '' }],
+    ['sin cantidad', { cantidad: '' }],
+    ['con cantidad cero', { cantidad: '0' }],
+  ])('no hay texto %s', (_nombre, cambios) => {
+    expect(textoDeBultos(porBulto(cambios))).toBeNull()
+  })
+})
+
+describe('UM Bulto al elegir un artículo', () => {
+  it('un artículo con bulto se carga por bulto, con el costo del bulto', () => {
+    const cambios = cambiosAlElegirArticulo(lineaDeCompraVacia(1), articuloFixture({ costoLista: 10, unidadesPorBulto: 12, idAlicuotaIva: 3 }), ALICUOTAS, 'busqueda')
+    expect(cambios).toMatchObject({ unidadDeMedida: 'Bulto', importe: 120, unidadesPorBulto: 12 })
+  })
+
+  it('un artículo sin bulto se carga por unidad', () => {
+    const cambios = cambiosAlElegirArticulo(lineaDeCompraVacia(1), articuloFixture({ costoLista: 10, unidadesPorBulto: null }), ALICUOTAS, 'busqueda')
+    expect(cambios).toMatchObject({ unidadDeMedida: 'Unidad', importe: 10 })
+  })
+
+  it('un importe tipeado que no salió del artículo se deja por unidad: no se reinterpreta como precio del bulto', () => {
+    const tipeada = lineaFixture({ idArticulo: '', importe: 55, descuentoPorcentaje: null })
+    const cambios = cambiosAlElegirArticulo(tipeada, articuloFixture({ costoLista: null, unidadesPorBulto: 12 }), ALICUOTAS, 'busqueda')
+    expect(cambios).toMatchObject({ unidadDeMedida: 'Unidad', importe: 55 })
+  })
+
+  it('resolver por código con el importe tocado mientras la consulta estaba en vuelo no pasa a Bulto', () => {
+    const alLanzar = lineaFixture({ idArticulo: '', importe: null, descuentoPorcentaje: null })
+    const actual = { ...alLanzar, importe: 55 }
+    const cambios = cambiosAlResolverPorCodigo(alLanzar, actual, articuloFixture({ costoLista: 10, unidadesPorBulto: 12 }), ALICUOTAS)
+    expect(cambios).not.toHaveProperty('unidadDeMedida')
+    expect(cambios).not.toHaveProperty('importe')
+  })
+})
+
+describe('reconvertirImportesPorModo', () => {
+  const NETOS = { discriminaIva: true, preciosIncluyenIva: false }
+  const FINALES = { discriminaIva: true, preciosIncluyenIva: true }
+  const SIN_DISCRIMINAR = { discriminaIva: false, preciosIncluyenIva: false }
+  const PORCENTAJES = { 3: 21, 4: 10.5 }
+
+  const delArticulo = (modo: typeof NETOS, cambios: Partial<LineaDeCompraFormulario> = {}) => {
+    const base = lineaFixture({ idArticulo: '', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '' })
+    const articulo = articuloFixture({ costoLista: 121, costoListaIncluyeIva: true, costoListaPor: 'Unidad', unidadesPorBulto: null, idAlicuotaIva: 3 })
+    return { ...base, ...cambiosAlElegirArticulo(base, articulo, ALICUOTAS, 'busqueda', modo), ...cambios } as LineaDeCompraFormulario
+  }
+  const tipeada = (importe: number, cambios: Partial<LineaDeCompraFormulario> = {}) => lineaFixture({ importe, descuentoPorcentaje: null, ...cambios })
+
+  it('la línea con el costo del artículo se vuelve a precargar en el modo nuevo, en las dos direcciones', () => {
+    const neta = delArticulo(NETOS)
+    expect(neta.importe).toBe(100)
+    const [final] = reconvertirImportesPorModo([neta], NETOS, FINALES, PORCENTAJES)
+    expect(final.importe).toBe(121)
+    const [deNuevoNeta] = reconvertirImportesPorModo([final], FINALES, NETOS, PORCENTAJES)
+    expect(deNuevoNeta.importe).toBe(100)
+  })
+
+  it('la precarga usa la alícuota que tiene la fila ahora, no la del artículo', () => {
+    const neta = delArticulo(NETOS, { idAlicuotaIva: 4 })
+    const [final] = reconvertirImportesPorModo([neta], NETOS, FINALES, PORCENTAJES)
+    expect(final.importe).toBe(121)
+    const [otraVez] = reconvertirImportesPorModo([{ ...neta, idAlicuotaIva: 4 }], NETOS, FINALES, PORCENTAJES)
+    expect(otraVez.importe).toBe(121)
+  })
+
+  it('una fila precargada por bulto conserva el costo del bulto en el modo nuevo', () => {
+    const base = lineaFixture({ idArticulo: '', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '' })
+    const articulo = articuloFixture({ costoLista: 121, costoListaIncluyeIva: true, unidadesPorBulto: 12, idAlicuotaIva: 3 })
+    const porBulto = { ...base, ...cambiosAlElegirArticulo(base, articulo, ALICUOTAS, 'busqueda', NETOS) } as LineaDeCompraFormulario
+    expect(porBulto).toMatchObject({ unidadDeMedida: 'Bulto', importe: 1200 })
+    const [final] = reconvertirImportesPorModo([porBulto], NETOS, FINALES, PORCENTAJES)
+    expect(final.importe).toBe(1452)
+    expect(final.unidadDeMedida).toBe('Bulto')
+  })
+
+  it('un importe tipeado se convierte conservando el costo neto, en las dos direcciones', () => {
+    const [final] = reconvertirImportesPorModo([tipeada(100)], NETOS, FINALES, PORCENTAJES)
+    expect(final.importe).toBe(121)
+    const [neto] = reconvertirImportesPorModo([final], FINALES, NETOS, PORCENTAJES)
+    expect(neto.importe).toBe(100)
+  })
+
+  it('el redondeo de la conversión es el de la celda: 4 decimales, mitad lejos de cero', () => {
+    const [neto] = reconvertirImportesPorModo([tipeada(100)], FINALES, NETOS, PORCENTAJES)
+    expect(neto.importe).toBe(82.6446)
+    expect(importeConIvaDesdeNeto(82.6446, 21)).toBe(100.0000)
+    expect(importeConIvaDesdeNeto(0.01, 10.5)).toBe(0.0111)
+  })
+
+  it('usa la alícuota de cada fila', () => {
+    const [a, b] = reconvertirImportesPorModo([tipeada(100), tipeada(100, { clave: 2, idAlicuotaIva: 4 })], NETOS, FINALES, PORCENTAJES)
+    expect([a.importe, b.importe]).toEqual([121, 110.5])
+  })
+
+  it('discriminar IVA con precios netos reinterpreta el importe de un comprobante que no discriminaba', () => {
+    const [neto] = reconvertirImportesPorModo([tipeada(121)], SIN_DISCRIMINAR, NETOS, PORCENTAJES)
+    expect(neto.importe).toBe(100)
+    const [devuelta] = reconvertirImportesPorModo([neto], NETOS, SIN_DISCRIMINAR, PORCENTAJES)
+    expect(devuelta.importe).toBe(121)
+  })
+
+  it.each<[string, typeof NETOS, typeof NETOS]>([
+    ['pasar de no discriminar a discriminar con precios finales', SIN_DISCRIMINAR, FINALES],
+    ['no cambiar el modo', NETOS, NETOS],
+  ])('no toca los importes al %s: el importe ya traía el IVA o no cambió', (_nombre, antes, ahora) => {
+    const lineas = [tipeada(100)]
+    expect(reconvertirImportesPorModo(lineas, antes, ahora, PORCENTAJES)).toBe(lineas)
+  })
+
+  it('una fila sin importe o sin alícuota queda como está', () => {
+    const sinImporte = lineaFixture({ importe: null })
+    const sinAlicuota = lineaFixture({ importe: 100, idAlicuotaIva: '' })
+    const [a, b] = reconvertirImportesPorModo([sinImporte, sinAlicuota], NETOS, FINALES, PORCENTAJES)
+    expect(a).toBe(sinImporte)
+    expect(b).toBe(sinAlicuota)
+  })
+
+  it('una línea guardada deja de reenviar los valores guardados cuando cambia su importe', () => {
+    const guardada = { ...itemAFormulario(1, itemFixture({ costoUnitario: 100, descuento: 0 })) }
+    const [convertida] = reconvertirImportesPorModo([guardada], NETOS, FINALES, PORCENTAJES)
+    expect(convertida.importe).toBe(121)
+    expect(valoresParaApi(convertida).costoUnitario).toBe(121)
   })
 })

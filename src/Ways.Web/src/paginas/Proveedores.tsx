@@ -1,159 +1,86 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ErrorApi } from '../api/cliente'
 import { copiaDeFalloDeBaja } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
-import { claseDeBadgeDeEstadoPago, clienteDeCompras, etiquetaDeEstadoPago } from '../api/compras'
+import { ErrorApi } from '../api/cliente'
+import { textoDePagoRegistrado } from '../api/compras'
 import { ultimaPaginaDePadron } from '../api/padron'
 import {
   clienteDeProveedores,
   esColumnaOrdenableDeProveedores,
-  FILTROS_DE_PROVEEDORES_VACIOS,
+  FILTROS_DE_PROVEEDORES_INICIALES,
   type ColumnaOrdenableDeProveedores,
   type ConsultaDeProveedores,
   type FiltrosDeProveedores,
+  type PaginaDeProveedores,
+  type ProveedorDeGrilla,
 } from '../api/proveedores'
-import type { CondicionFiscalListado, PaginaDe, ProveedorListado, SaldoDeProveedor } from '../api/tipos'
+import type { CondicionFiscalListado, ResultadoDePagoDeCompra } from '../api/tipos'
+import { BotonIcono, EnlaceIcono, Icono } from '../componentes/BotonIcono'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { EncabezadoOrdenable } from '../componentes/grilla'
-import { FilaDeFiltrosDePadron, type CeldaDeFiltroDePadron } from '../componentes/padron/FilaDeFiltrosDePadron'
-import { PaginadorDePadron } from '../componentes/padron/PaginadorDePadron'
 import { usePadronEnServidor } from '../componentes/padron/usePadronEnServidor'
-import { ResumenSaldoDeProveedor } from '../componentes/ResumenSaldoDeProveedor'
 import { formatearImporte } from '../formato/importes'
-import { BotonIcono } from '../componentes/BotonIcono'
-import { ErrorDeFormulario } from '../componentes/ErrorDeFormulario'
-import { Modal } from '../componentes/Modal'
-import { aAlta, aFormulario, formularioVacio, type Formulario } from './proveedorFormulario'
-import { atributosDeCampoDecimal } from '../formato/numeros'
+import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../toasts/toasts'
-
-const ID_FORMULARIO_PROVEEDOR = 'formulario-proveedor'
-
-const CELDAS_DE_FILTRO: readonly CeldaDeFiltroDePadron<FiltrosDeProveedores>[] = [
-  { tipo: 'texto', clave: 'razonSocial', etiqueta: 'razón social' },
-  { tipo: 'texto', clave: 'cuitContiene', etiqueta: 'CUIT' },
-  { tipo: 'texto', clave: 'telefono', etiqueta: 'teléfono' },
-  { tipo: 'texto', clave: 'email', etiqueta: 'email' },
-  { tipo: 'rango', claveDesde: 'margenDesde', claveHasta: 'margenHasta', etiqueta: 'Margen' },
-  {
-    tipo: 'opciones',
-    clave: 'activo',
-    etiqueta: 'estado',
-    opciones: [
-      { valor: 'true', etiqueta: 'Activo' },
-      { valor: 'false', etiqueta: 'Inactivo' },
-    ],
-  },
-  { tipo: 'acciones' },
-]
+import { aAlta, aFormulario, formularioVacio, type Formulario } from './proveedorFormulario'
+import {
+  claseDeSaldo,
+  MOTIVO_EN_USO,
+  motivoDeNoPagar,
+  OPCIONES_DE_DIA_DE_PEDIDO,
+  OPCIONES_DE_ESTADO,
+  OPCIONES_DE_SALDO,
+  resumenDePedidos,
+  textoDeMargen,
+  textoDeSaldo,
+} from './proveedores/grillaDeProveedores'
+import { ModalDeProveedor } from './proveedores/ModalDeProveedor'
+import { PagoAProveedor } from './proveedores/PagoAProveedor'
 
 const AVISO_REFRESCO_FALLIDO = 'Se guardó, pero no se pudo actualizar la vista. Recargá la pantalla.'
 const AVISO_REFRESCO_FALLIDO_BAJA = 'Se eliminó, pero no se pudo actualizar la vista. Recargá la pantalla.'
+const AVISO_REFRESCO_FALLIDO_PAGO = 'El pago se registró, pero no se pudo actualizar la vista. Recargá la pantalla.'
+const AVISO_RELECTURA_FALLIDA = 'No se pudo actualizar la vista. Recargá la pantalla.'
+
+const COLUMNAS: readonly { clave: ColumnaOrdenableDeProveedores; titulo: string; numerica?: boolean }[] = [
+  { clave: 'razonSocial', titulo: 'Proveedor' },
+  { clave: 'cuit', titulo: 'CUIT' },
+  { clave: 'pedido', titulo: 'Pedido → entrega' },
+  { clave: 'margen', titulo: 'Margen', numerica: true },
+  { clave: 'saldo', titulo: 'Saldo', numerica: true },
+  { clave: 'estado', titulo: 'Estado' },
+]
 
 function formatearMoneda(valor: number): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
-// ---- Panel de saldo de proveedor (stage-8-compras-transferencias-inventario, Slice 6, design:
-// Web Composition; spec: proveedores / Proveedor Saldo Read Entry Point) ------------------------
-// Montado con `key={idProveedor}` desde el padre (react-async-state regla 8): cambiar de
-// proveedor remonta el panel entero, sin arrastrar el saldo del anterior mientras carga el nuevo.
+type PropsFiltroDeOpciones = {
+  clave: keyof FiltrosDeProveedores
+  etiqueta: string
+  opciones: readonly { valor: string; etiqueta: string }[]
+  valor: string
+  deshabilitado: boolean
+  onCambio: (cambios: Partial<FiltrosDeProveedores>, enElActo: boolean) => void
+}
 
-type PropsPanelSaldo = { proveedor: ProveedorListado; bloqueado: boolean; onCerrar: () => void }
-
-function PanelSaldoDeProveedor({ proveedor, bloqueado, onCerrar }: PropsPanelSaldo) {
-  const [saldo, setSaldo] = useState<SaldoDeProveedor | null>(null)
-  const [cargando, setCargando] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let vigente = true
-    setCargando(true)
-    setError('')
-
-    clienteDeCompras
-      .obtenerSaldoDeProveedor(proveedor.id)
-      .then((datos) => {
-        if (vigente) setSaldo(datos)
-      })
-      .catch((e) => {
-        if (!vigente) return
-        setError(e instanceof ErrorApi ? e.message : 'No se pudo cargar el saldo del proveedor.')
-      })
-      .finally(() => {
-        if (vigente) setCargando(false)
-      })
-
-    return () => {
-      vigente = false
-    }
-  }, [proveedor.id])
-
+function FiltroDeOpciones({ clave, etiqueta, opciones, valor, deshabilitado, onCambio }: PropsFiltroDeOpciones) {
   return (
-    <div className="border p-3 mb-4 bg-body">
-      <div className="d-flex justify-content-between align-items-start mb-2">
-        <strong>Saldo de {proveedor.razonSocial}</strong>
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-secondary"
-          onClick={onCerrar}
-          disabled={bloqueado}
-        >
-          Cerrar
-        </button>
-      </div>
-
-      {cargando && <Cargando />}
-      {error && <div className="alert alert-danger py-1 px-2 small">{error}</div>}
-
-      {saldo && (
-        <>
-          <div className="mb-3">
-            {/* stage-15-cc-proveedores-ledger (Slice 6, judgment-day hallazgo CRITICAL): este panel
-                ya tiene el `ProveedorListado` completo — se lo pasamos a `ResumenSaldoDeProveedor`
-                para que el link real cargue con `location.state.proveedor` (mismo patrón que
-                `Clientes.tsx`). */}
-            <ResumenSaldoDeProveedor saldo={saldo.saldo} idProveedor={proveedor.id} proveedor={proveedor} />
-          </div>
-
-          <div className="table-responsive">
-            <table className="table table-sm table-bordered align-middle mb-0">
-              <thead>
-                <tr>
-                  <th>Comprobante</th>
-                  <th className="text-end">Total</th>
-                  <th className="text-end">Pagado (ligado)</th>
-                  <th>Estado de pago</th>
-                </tr>
-              </thead>
-              <tbody>
-                {saldo.compras.map((c) => (
-                  <tr key={c.idComprobanteCompra}>
-                    <td>{c.numeroExterno ?? `#${c.idComprobanteCompra}`}</td>
-                    <td className="text-end">{formatearMoneda(c.total)}</td>
-                    <td className="text-end">{formatearMoneda(c.pagado)}</td>
-                    <td>
-                      <span className={`badge ${claseDeBadgeDeEstadoPago(c.estadoPago)}`}>
-                        {etiquetaDeEstadoPago(c.estadoPago)}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {saldo.compras.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="text-center text-muted py-3">
-                      Este proveedor no tiene compras confirmadas.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </div>
+    <select
+      className="form-select form-select-sm"
+      aria-label={`Filtrar por ${etiqueta}`}
+      value={valor}
+      disabled={deshabilitado}
+      onChange={(e) => onCambio({ [clave]: e.target.value }, true)}
+    >
+      {opciones.map((o) => (
+        <option key={o.valor} value={o.valor}>
+          {o.etiqueta}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -173,10 +100,8 @@ function PanelSaldoDeProveedor({ proveedor, bloqueado, onCerrar }: PropsPanelSal
  * carga del listado y de la baja siguen en la pantalla.
  */
 export function Proveedores() {
-  const [pagina, setPagina] = useState<PaginaDe<ProveedorListado> | null>(null)
+  const [pagina, setPagina] = useState<PaginaDeProveedores | null>(null)
   const [condiciones, setCondiciones] = useState<CondicionFiscalListado[]>([])
-  /** Texto de la caja de búsqueda general, que se aplica con Enter o con Buscar. */
-  const [textoDeBusqueda, setTextoDeBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
   /** Hasta la primera respuesta la pantalla es un "Cargando…"; después la tabla y sus filtros no se desmontan. */
   const [iniciando, setIniciando] = useState(true)
@@ -184,9 +109,15 @@ export function Proveedores() {
   const [errorFormulario, setErrorFormulario] = useState('')
   const [formulario, setFormulario] = useState<Formulario | null>(null)
   const [guardando, setGuardando] = useState(false)
-  const [proveedorSaldo, setProveedorSaldo] = useState<ProveedorListado | null>(null)
+  const [aPagar, setAPagar] = useState<ProveedorDeGrilla | null>(null)
+  const disparadorDePagoRef = useRef<HTMLElement | null>(null)
+  const huboPagoAbiertoRef = useRef(false)
+  /** El pago ya se registró y su relectura está en vuelo. */
+  const [refrescandoPago, setRefrescandoPago] = useState(false)
+  /** La misma espera, para `cargar`: es quien la termina, recién cuando hay una página que mostrar. */
+  const esperandoSaldoRef = useRef(false)
   /** Baja pendiente de confirmación: ver `Empresas.tsx`. */
-  const [baja, setBaja] = useState<ProveedorListado | null>(null)
+  const [baja, setBaja] = useState<ProveedorDeGrilla | null>(null)
   /** Id del proveedor cuya baja está en vuelo (distinto de `guardando`, que cubre alta/edición). */
   const [ocupadoBaja, setOcupadoBaja] = useState<number | null>(null)
   const [disparadorDeLaPuerta, setDisparadorDeLaPuerta] = useState<HTMLElement | null>(null)
@@ -198,34 +129,44 @@ export function Proveedores() {
   const generacion = useRef(0)
   /** Espejo síncrono de "hay una escritura en vuelo" — la ÚNICA guarda de re-entrancia válida. */
   const ocupadoRef = useRef(false)
-  /** Espejo de `bloqueado` (una escritura en vuelo o la puerta de baja abierta) para el temporizador de los filtros, que no lee el render: un filtro tipeado antes espera a que termine. */
+  /** Espejo de `bloqueado` (una escritura en vuelo, la puerta de baja o el pago abiertos) para el temporizador de los filtros, que no lee el render: un filtro tipeado antes espera a que termine. */
   const bloqueadoRef = useRef(false)
 
-  /** La consulta aplicada (filtros, orden, página y tamaño) vive en el hook: el refresco posterior a una escritura
+  /** La consulta aplicada (filtros, orden y página) vive en el hook: el refresco posterior a una escritura
    * recarga `consultaRef`, nunca el texto tipeado en un filtro y todavía no aplicado. */
   const padron = usePadronEnServidor<FiltrosDeProveedores, ColumnaOrdenableDeProveedores>(
-    FILTROS_DE_PROVEEDORES_VACIOS,
+    FILTROS_DE_PROVEEDORES_INICIALES,
     { esColumnaOrdenable: esColumnaOrdenableDeProveedores, ocupado: () => ocupadoRef.current || bloqueadoRef.current },
   )
   const { irAPagina } = padron
 
+  const idPuntoVenta = useIdDePuntoVentaDeSesion()
+  // Solo "Se pide hoy" depende del punto de venta: cambiarlo no vuelve a pedir el listado en los demás casos.
+  const idPuntoVentaDeHoy = padron.consulta.filtros.diaPedido === 'hoy' ? idPuntoVenta : null
+  const idPuntoVentaRef = useRef(idPuntoVenta)
+  useEffect(() => {
+    idPuntoVentaRef.current = idPuntoVenta
+  }, [idPuntoVenta])
+
   const cargar = useCallback(
-    async (token: number, consulta: ConsultaDeProveedores, propagar = false) => {
+    async (token: number, consulta: ConsultaDeProveedores, propagar = false, conservarError = false) => {
       setCargando(true)
+      let recortada = false
       try {
-        const resultado = await clienteDeProveedores.listarGrilla(consulta)
+        const resultado = await clienteDeProveedores.listarGrilla(consulta, idPuntoVentaRef.current)
         if (generacion.current !== token) return
 
         // Una baja puede vaciar la última página: se pide la última válida en vez de mostrar "Página 3 de 2".
         const ultima = ultimaPaginaDePadron(resultado.total, resultado.tamanio)
         if (resultado.pagina > ultima) {
+          recortada = true
           irAPagina(ultima)
 
           return
         }
 
         setPagina(resultado)
-        setError('')
+        if (!conservarError) setError('')
       } catch (e) {
         if (generacion.current !== token) return
         if (propagar) throw e
@@ -236,16 +177,24 @@ export function Proveedores() {
         if (generacion.current === token) {
           setCargando(false)
           setIniciando(false)
+          // Con la página recortada las filas en pantalla siguen siendo las viejas: la espera del pago la termina la
+          // lectura de la página válida.
+          if (!recortada && esperandoSaldoRef.current) {
+            esperandoSaldoRef.current = false
+            ocupadoRef.current = false
+            setRefrescandoPago(false)
+          }
         }
       }
     },
     [irAPagina],
   )
 
-  // Se vuelve a pedir el listado cada vez que cambia la consulta aplicada (filtros, orden, página o tamaño).
+  // Se vuelve a pedir el listado cada vez que cambia la consulta aplicada (filtros, orden o página), y con "Se pide
+  // hoy" también al cambiar de punto de venta.
   useEffect(() => {
     void cargar(++generacion.current, padron.consulta)
-  }, [cargar, padron.consulta])
+  }, [cargar, padron.consulta, idPuntoVentaDeHoy])
 
   useEffect(() => {
     clienteDeCatalogosFiscales.condicionesFiscales().then(setCondiciones).catch(() => setCondiciones([]))
@@ -323,7 +272,7 @@ export function Proveedores() {
 
   /** Ver `Empresas.tsx`: mismo patrón de puerta, mismo contrato de invalidación, misma
    * re-entrancia. Abrir NO acuña generación: no hay escritura todavía. */
-  function pedirBaja(p: ProveedorListado, disparador: HTMLElement | null) {
+  function pedirBaja(p: ProveedorDeGrilla, disparador: HTMLElement | null) {
     if (ocupadoRef.current) return
 
     setDisparadorDeLaPuerta(disparador)
@@ -352,56 +301,86 @@ export function Proveedores() {
         await clienteDeProveedores.eliminar(p.id)
       } catch (e) {
         setError(copiaDeFalloDeBaja(e, 'el proveedor'))
+        // La fila en pantalla quedó vieja: ahora está en uso. Se relee sin borrar el motivo.
+        if (e instanceof ErrorApi && e.codigo === 'proveedor_en_uso') {
+          setBaja({ ...p, enUso: true })
+          try {
+            await cargar(token, padron.consultaRef.current, true, true)
+          } catch {
+            toast.advertencia(AVISO_RELECTURA_FALLIDA)
+          }
+        }
 
         return
       }
 
       setBaja(null)
-      // La baja del proveedor que se está editando o cuyo saldo está a la vista se lleva también
-      // ese panel: dejarlo abierto ofrecía guardar/consultar sobre una entidad que ya no existe.
+      // La baja del proveedor que se está editando se lleva también su formulario: dejarlo abierto
+      // ofrecía guardar sobre una entidad que ya no existe.
       setFormulario((prev) => (prev?.id === p.id ? null : prev))
-      setProveedorSaldo((prev) => (prev?.id === p.id ? null : prev))
-      await refrescarTrasEscribir(token, `Proveedor "${p.razonSocial}" dado de baja.`, AVISO_REFRESCO_FALLIDO_BAJA)
+      await refrescarTrasEscribir(token, `Proveedor "${p.razonSocial}" eliminado.`, AVISO_REFRESCO_FALLIDO_BAJA)
     } finally {
       ocupadoRef.current = false
       setOcupadoBaja(null)
     }
   }
 
-  /** La puerta abierta o cualquier escritura en vuelo bloquean la pantalla entera: ver
+  /** El pago lo escribe su propio modal: acá se cierra, se avisa y se relee el saldo, con la pantalla inerte hasta
+   * que llega una página con el saldo releído (o la lectura falla). */
+  function alPagar(resultado: ResultadoDePagoDeCompra) {
+    ocupadoRef.current = true
+    esperandoSaldoRef.current = true
+    setRefrescandoPago(true)
+    setAPagar(null)
+    void refrescarTrasEscribir(
+      ++generacion.current,
+      textoDePagoRegistrado(resultado, formatearMoneda),
+      AVISO_REFRESCO_FALLIDO_PAGO,
+    )
+  }
+
+  // `Modal` restaura el foco antes de que el botón Pagar deje de estar `aria-disabled`, y lo descarta: se lo devuelve
+  // acá, ya cerrado el pago (un botón `aria-disabled` sigue siendo enfocable). Corre otra vez al terminar la relectura,
+  // que puede haber sacado la fila: entonces el foco va a la pantalla. Solo actúa si el foco quedó en `<body>`.
+  useEffect(() => {
+    if (aPagar) {
+      huboPagoAbiertoRef.current = true
+
+      return
+    }
+    if (!huboPagoAbiertoRef.current) return
+
+    if (!refrescandoPago) huboPagoAbiertoRef.current = false
+    if (document.activeElement !== document.body) return
+
+    const disparador = disparadorDePagoRef.current
+    const destino = disparador?.isConnected ? disparador : contenedorRef.current
+    destino?.focus()
+  }, [aPagar, refrescandoPago])
+
+  /** La puerta abierta, el pago abierto o cualquier escritura en vuelo bloquean la pantalla entera: ver
    * `Empresas.tsx`. */
-  const bloqueado = guardando || ocupadoBaja !== null || baja !== null
+  const bloqueado = guardando || refrescandoPago || ocupadoBaja !== null || baja !== null || aPagar !== null
   useEffect(() => {
     bloqueadoRef.current = bloqueado
   })
 
   const herramientas = (
-    <nav className="p-2 d-flex gap-2">
-      <input
-        type="search"
-        className="form-control form-control-sm"
-        placeholder="Buscar por razón social, nombre de fantasía o CUIT…"
-        value={textoDeBusqueda}
-        onChange={(e) => setTextoDeBusqueda(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && padron.cambiarFiltros({ busqueda: textoDeBusqueda }, true)}
-        disabled={bloqueado}
-      />
+    <nav className="p-2">
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary"
-        onClick={() => padron.cambiarFiltros({ busqueda: textoDeBusqueda }, true)}
-        disabled={bloqueado}
-      >
-        Buscar
-      </button>
-      <BotonIcono
-        icono="agregar"
-        className="text-nowrap"
+        className="btn btn-sm btn-primary d-inline-flex align-items-center gap-1 text-nowrap"
         onClick={() => abrirFormulario(formularioVacio())}
         disabled={bloqueado}
-      />
+      >
+        <Icono icono="agregar" />
+        Nuevo proveedor
+      </button>
     </nav>
   )
+
+  const filtros = padron.borrador
+  const ultima = pagina ? ultimaPaginaDePadron(pagina.total, pagina.tamanio) : 1
 
   return (
     <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
@@ -411,6 +390,14 @@ export function Proveedores() {
         {baja && (
           <ConfirmacionDeBaja
             titulo={`el proveedor "${baja.razonSocial}"`}
+            encabezado="Eliminar proveedor"
+            etiquetaConfirmar="Eliminar"
+            etiquetaEnCurso="Eliminando…"
+            cuerpo={
+              <p className="mb-0">
+                Vas a eliminar a <strong>{baja.razonSocial}</strong>.{!baja.enUso && ' No tiene compras ni pagos.'}
+              </p>
+            }
             ocupado={ocupadoBaja !== null}
             disparador={disparadorDeLaPuerta}
             error={error}
@@ -433,12 +420,12 @@ export function Proveedores() {
           />
         )}
 
-        {proveedorSaldo && (
-          <PanelSaldoDeProveedor
-            key={proveedorSaldo.id}
-            proveedor={proveedorSaldo}
-            bloqueado={bloqueado}
-            onCerrar={() => setProveedorSaldo(null)}
+        {aPagar && (
+          <PagoAProveedor
+            proveedor={aPagar}
+            focoDeReserva={disparadorDePagoRef}
+            onCerrar={() => setAPagar(null)}
+            onPagado={alPagar}
           />
         )}
 
@@ -446,435 +433,214 @@ export function Proveedores() {
           <Cargando />
         ) : (
           <>
-          <div className="table-responsive">
-            <table className="table table-striped table-hover table-bordered align-middle">
-              <thead>
-                <tr>
-                  <EncabezadoOrdenable columna="razonSocial" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    Razón social
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="cuit" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    CUIT
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="telefono" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    Teléfono
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="email" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    Email
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="margen" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    Margen
-                  </EncabezadoOrdenable>
-                  <EncabezadoOrdenable columna="estado" orden={padron.consulta.orden} onAlternar={padron.alternarOrden}>
-                    Estado
-                  </EncabezadoOrdenable>
-                  <th scope="col" className="text-end">
-                    Acciones
-                  </th>
-                </tr>
-                <FilaDeFiltrosDePadron
-                  celdas={CELDAS_DE_FILTRO}
-                  valores={padron.borrador}
-                  onCambio={padron.cambiarFiltros}
-                  onLimpiar={() => {
-                    setTextoDeBusqueda('')
-                    padron.limpiar()
-                  }}
-                  hayFiltros={padron.hayFiltros}
-                  deshabilitado={bloqueado}
-                />
-              </thead>
-              <tbody style={cargando ? { opacity: 0.6 } : undefined}>
-                {pagina?.items.map((p) => (
-                  <tr key={p.id}>
+            <div className="table-responsive">
+              <table className="table table-hover align-middle">
+                <thead>
+                  <tr>
+                    {COLUMNAS.map((c) => (
+                      <EncabezadoOrdenable
+                        key={c.clave}
+                        columna={c.clave}
+                        orden={padron.consulta.orden}
+                        onAlternar={(columna) => {
+                          // Reordenar pide otro listado, que dejaría sin efecto la relectura de la escritura.
+                          if (!bloqueado) padron.alternarOrden(columna)
+                        }}
+                        className={c.numerica ? 'text-end' : undefined}
+                      >
+                        {c.titulo}
+                      </EncabezadoOrdenable>
+                    ))}
+                    <th scope="col" className="text-end">
+                      Acciones
+                    </th>
+                  </tr>
+                  <tr>
                     <td>
-                      {p.razonSocial}
-                      {p.nombreFantasia && <div className="text-muted small">{p.nombreFantasia}</div>}
+                      <input
+                        type="search"
+                        className="form-control form-control-sm"
+                        aria-label="Filtrar por razón social o nombre de fantasía"
+                        placeholder="Razón social o fantasía"
+                        value={filtros.razonSocial}
+                        disabled={bloqueado}
+                        onChange={(e) => padron.cambiarFiltros({ razonSocial: e.target.value })}
+                      />
                     </td>
-                    <td>{p.cuit ?? '—'}</td>
-                    <td>{p.telefono ?? '—'}</td>
-                    <td>{p.email ?? '—'}</td>
-                    <td>{p.margen === null ? '—' : `${p.margen}%`}</td>
                     <td>
-                      <span className={`badge ${p.activo ? 'text-bg-success' : 'text-bg-secondary'}`}>
-                        {p.activo ? 'Activo' : 'Inactivo'}
-                      </span>
+                      <input
+                        type="search"
+                        className="form-control form-control-sm"
+                        aria-label="Filtrar por CUIT"
+                        placeholder="CUIT"
+                        value={filtros.cuitContiene}
+                        disabled={bloqueado}
+                        onChange={(e) => padron.cambiarFiltros({ cuitContiene: e.target.value })}
+                      />
                     </td>
-                    <td className="text-end text-nowrap">
+                    <td>
+                      <FiltroDeOpciones
+                        clave="diaPedido"
+                        etiqueta="día de pedido"
+                        opciones={OPCIONES_DE_DIA_DE_PEDIDO}
+                        valor={filtros.diaPedido}
+                        deshabilitado={bloqueado}
+                        onCambio={padron.cambiarFiltros}
+                      />
+                    </td>
+                    <td />
+                    <td>
+                      <FiltroDeOpciones
+                        clave="saldo"
+                        etiqueta="saldo"
+                        opciones={OPCIONES_DE_SALDO}
+                        valor={filtros.saldo}
+                        deshabilitado={bloqueado}
+                        onCambio={padron.cambiarFiltros}
+                      />
+                    </td>
+                    <td>
+                      <FiltroDeOpciones
+                        clave="activo"
+                        etiqueta="estado"
+                        opciones={OPCIONES_DE_ESTADO}
+                        valor={filtros.activo}
+                        deshabilitado={bloqueado}
+                        onCambio={padron.cambiarFiltros}
+                      />
+                    </td>
+                    <td className="text-end">
                       <button
                         type="button"
-                        className="btn btn-sm btn-outline-secondary me-1"
-                        onClick={() => setProveedorSaldo(p)}
+                        className="btn btn-sm btn-outline-secondary"
+                        onClick={padron.limpiar}
                         disabled={bloqueado}
                       >
-                        Ver saldo
+                        Limpiar
                       </button>
-                      <BotonIcono
-                        icono="editar"
-                        className="me-1"
-                        onClick={() => abrirFormulario(aFormulario(p))}
-                        disabled={bloqueado}
-                      />
-                      <BotonIcono
-                        icono="eliminar"
-                        onClick={(evento) => pedirBaja(p, evento.currentTarget)}
-                        disabled={bloqueado}
-                      />
                     </td>
                   </tr>
-                ))}
-                {pagina?.items.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="text-center text-muted py-4">
-                      No hay proveedores que coincidan con los filtros.
-                    </td>
-                  </tr>
+                </thead>
+                <tbody style={cargando ? { opacity: 0.6 } : undefined}>
+                  {pagina?.items.map((p) => {
+                    const motivoPago = motivoDeNoPagar(p.saldo)
+                    const motivoBaja = p.enUso ? MOTIVO_EN_USO : null
+
+                    return (
+                      <tr key={p.id}>
+                        <td>
+                          <div className="fw-semibold">{p.razonSocial}</div>
+                          {p.nombreFantasia && <div className="text-muted small">{p.nombreFantasia}</div>}
+                        </td>
+                        <td className="text-nowrap">{p.cuit ?? '—'}</td>
+                        <td className="text-muted text-nowrap">{resumenDePedidos(p.pedidos)}</td>
+                        <td className="text-end text-nowrap">{textoDeMargen(p.margen)}</td>
+                        <td className={`text-end text-nowrap fw-semibold ${claseDeSaldo(p.saldo)}`}>{textoDeSaldo(p.saldo)}</td>
+                        <td>
+                          <span className={`badge ${p.activo ? 'text-bg-success' : 'text-bg-secondary'}`}>
+                            {p.activo ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </td>
+                        <td className="text-end text-nowrap">
+                          <div className="d-inline-flex gap-1">
+                            <EnlaceIcono
+                              icono="cuentaCorriente"
+                              etiqueta={`Cuenta corriente de ${p.razonSocial}`}
+                              to={`/proveedores/${p.id}/cuenta-corriente`}
+                              target="_blank"
+                              rel="noopener"
+                              aria-disabled={bloqueado ? true : undefined}
+                              onClick={(evento) => {
+                                if (bloqueado) evento.preventDefault()
+                              }}
+                            />
+                            <BotonIcono
+                              icono="pagar"
+                              etiqueta={`Pagar a ${p.razonSocial}${motivoPago ? ` (${motivoPago})` : ''}`}
+                              title={motivoPago ?? 'Pagar'}
+                              aria-disabled={motivoPago !== null || bloqueado ? true : undefined}
+                              onClick={(evento) => {
+                                if (motivoPago !== null || bloqueado) return
+                                disparadorDePagoRef.current = evento.currentTarget
+                                setError('')
+                                setAPagar(p)
+                              }}
+                            />
+                            <BotonIcono
+                              icono="editar"
+                              etiqueta={`Editar ${p.razonSocial}`}
+                              onClick={() => abrirFormulario(aFormulario(p))}
+                              disabled={bloqueado}
+                            />
+                            <BotonIcono
+                              icono="eliminar"
+                              etiqueta={`Eliminar ${p.razonSocial}${motivoBaja ? ` (${motivoBaja})` : ''}`}
+                              title={motivoBaja ?? 'Eliminar'}
+                              aria-disabled={motivoBaja !== null || bloqueado ? true : undefined}
+                              onClick={(evento) => {
+                                if (motivoBaja !== null || bloqueado) return
+                                pedirBaja(p, evento.currentTarget)
+                              }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {pagina?.items.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="text-center text-muted py-4">
+                        No hay proveedores que coincidan con los filtros.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {pagina && (
+                  <tfoot>
+                    <tr className="fw-bold">
+                      <th scope="row" colSpan={4}>
+                        Totales
+                      </th>
+                      <td className="text-end text-nowrap">
+                        <div className="text-warning-emphasis">{formatearMoneda(pagina.totalDebo)}</div>
+                        <div className="small text-info-emphasis">−{formatearMoneda(pagina.totalAFavor)}</div>
+                      </td>
+                      <td colSpan={2} />
+                    </tr>
+                  </tfoot>
                 )}
-              </tbody>
-            </table>
-          </div>
-          {pagina && (
-            <PaginadorDePadron
-              pagina={pagina.pagina}
-              tamanio={pagina.tamanio}
-              total={pagina.total}
-              unidad="proveedor"
-              deshabilitado={cargando || bloqueado}
-              onCambiarPagina={padron.cambiarPagina}
-              onCambiarTamanio={padron.cambiarTamanio}
-            />
-          )}
+              </table>
+            </div>
+            {pagina && (
+              <div className="d-flex justify-content-end align-items-center gap-2">
+                <span className="small text-muted">
+                  Página {pagina.pagina} de {ultima}
+                </span>
+                {ultima > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={cargando || bloqueado || pagina.pagina <= 1}
+                      onClick={() => padron.cambiarPagina(-1)}
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={cargando || bloqueado || pagina.pagina >= ultima}
+                      onClick={() => padron.cambiarPagina(1)}
+                    >
+                      Siguiente
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </>
         )}
       </Box>
     </div>
-  )
-}
-
-function ModalDeProveedor({
-  valor,
-  condiciones,
-  guardando,
-  bloqueado,
-  error,
-  focoDeReserva,
-  onCambio,
-  onGuardar,
-  onCancelar,
-}: {
-  valor: Formulario
-  condiciones: CondicionFiscalListado[]
-  guardando: boolean
-  bloqueado: boolean
-  error: string
-  focoDeReserva: React.RefObject<HTMLElement | null>
-  onCambio: (f: Formulario) => void
-  onGuardar: () => void
-  onCancelar: () => void
-}) {
-  const esNuevo = valor.id === null
-
-  const pie = (
-    <>
-      <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={bloqueado}>
-        Cancelar
-      </button>
-      <button type="submit" form={ID_FORMULARIO_PROVEEDOR} className="btn btn-success" disabled={bloqueado}>
-        {guardando ? 'Guardando…' : 'Guardar'}
-      </button>
-    </>
-  )
-
-  return (
-    <Modal
-      titulo={esNuevo ? 'Nuevo proveedor' : 'Editar proveedor'}
-      tamano="xl"
-      desplazable
-      ocupado={bloqueado}
-      focoDeReserva={focoDeReserva}
-      pie={pie}
-      onCerrar={onCancelar}
-    >
-      <ErrorDeFormulario mensaje={error} />
-      <form
-        id={ID_FORMULARIO_PROVEEDOR}
-        className="row g-3"
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault()
-          onGuardar()
-        }}
-      >
-        <div className="col-12">
-          <strong>Datos fiscales</strong>
-        </div>
-
-        <div className="col-md-4">
-          <label className="form-label" htmlFor="p-razon-social">
-            Razón social
-          </label>
-          <input
-            id="p-razon-social"
-            autoFocus
-            className="form-control"
-            maxLength={150}
-            value={valor.razonSocial}
-            onChange={(e) => onCambio({ ...valor, razonSocial: e.target.value })}
-            disabled={bloqueado}
-            required
-          />
-        </div>
-
-        <div className="col-md-4">
-          <label className="form-label" htmlFor="p-nombre-fantasia">
-            Nombre de fantasía
-          </label>
-          <input
-            id="p-nombre-fantasia"
-            className="form-control"
-            maxLength={150}
-            value={valor.nombreFantasia}
-            onChange={(e) => onCambio({ ...valor, nombreFantasia: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-2">
-          <label className="form-label" htmlFor="p-cuit">
-            CUIT
-          </label>
-          <input
-            id="p-cuit"
-            className="form-control"
-            maxLength={13}
-            value={valor.cuit}
-            onChange={(e) => onCambio({ ...valor, cuit: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-2">
-          <label className="form-label" htmlFor="p-condicion-fiscal">
-            Condición fiscal
-          </label>
-          <select
-            id="p-condicion-fiscal"
-            className="form-select"
-            value={valor.idCondicionFiscal}
-            onChange={(e) => onCambio({ ...valor, idCondicionFiscal: Number(e.target.value) })}
-            disabled={bloqueado}
-            required
-          >
-            <option value="" disabled>
-              Elegir…
-            </option>
-            {condiciones.map((cf) => (
-              <option key={cf.id} value={cf.id}>
-                {cf.nombre}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="col-12">
-          <strong>Contacto</strong>
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-domicilio">
-            Domicilio
-          </label>
-          <input
-            id="p-domicilio"
-            className="form-control"
-            maxLength={255}
-            value={valor.domicilio}
-            onChange={(e) => onCambio({ ...valor, domicilio: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-telefono">
-            Teléfono
-          </label>
-          <input
-            id="p-telefono"
-            className="form-control"
-            maxLength={50}
-            value={valor.telefono}
-            onChange={(e) => onCambio({ ...valor, telefono: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-email">
-            Email
-          </label>
-          <input
-            id="p-email"
-            type="email"
-            className="form-control"
-            maxLength={255}
-            value={valor.email}
-            onChange={(e) => onCambio({ ...valor, email: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-margen">
-            Margen (%)
-          </label>
-          <input
-            id="p-margen"
-            {...atributosDeCampoDecimal({ decimales: 2 })}
-            className="form-control"
-            value={valor.margen}
-            onChange={(e) => onCambio({ ...valor, margen: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-vendedor">
-            Vendedor
-          </label>
-          <input
-            id="p-vendedor"
-            className="form-control"
-            maxLength={150}
-            value={valor.vendedor}
-            onChange={(e) => onCambio({ ...valor, vendedor: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-celular-vendedor">
-            Celular del vendedor
-          </label>
-          <input
-            id="p-celular-vendedor"
-            className="form-control"
-            maxLength={50}
-            value={valor.celularVendedor}
-            onChange={(e) => onCambio({ ...valor, celularVendedor: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-supervisor">
-            Supervisor
-          </label>
-          <input
-            id="p-supervisor"
-            className="form-control"
-            maxLength={150}
-            value={valor.supervisor}
-            onChange={(e) => onCambio({ ...valor, supervisor: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-md-3">
-          <label className="form-label" htmlFor="p-celular-supervisor">
-            Celular del supervisor
-          </label>
-          <input
-            id="p-celular-supervisor"
-            className="form-control"
-            maxLength={50}
-            value={valor.celularSupervisor}
-            onChange={(e) => onCambio({ ...valor, celularSupervisor: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-12">
-          <label className="form-label" htmlFor="p-observaciones">
-            Observaciones
-          </label>
-          <textarea
-            id="p-observaciones"
-            className="form-control"
-            rows={2}
-            value={valor.observaciones}
-            onChange={(e) => onCambio({ ...valor, observaciones: e.target.value })}
-            disabled={bloqueado}
-          />
-        </div>
-
-        <div className="col-12">
-          <strong>Impuestos de la compra</strong>
-        </div>
-
-        <div className="col-md-4">
-          <div className="form-check">
-            <input
-              id="p-precios-incluyen-iva"
-              type="checkbox"
-              className="form-check-input"
-              checked={valor.preciosIncluyenIva}
-              onChange={(e) => onCambio({ ...valor, preciosIncluyenIva: e.target.checked })}
-              disabled={bloqueado}
-            />
-            <label className="form-check-label" htmlFor="p-precios-incluyen-iva">
-              Sus precios incluyen IVA
-            </label>
-          </div>
-        </div>
-
-        <div className="col-md-4">
-          <div className="form-check">
-            <input
-              id="p-percibe-iibb"
-              type="checkbox"
-              className="form-check-input"
-              checked={valor.percibeIibb}
-              onChange={(e) => onCambio({ ...valor, percibeIibb: e.target.checked })}
-              disabled={bloqueado}
-            />
-            <label className="form-check-label" htmlFor="p-percibe-iibb">
-              Percibe IIBB
-            </label>
-          </div>
-        </div>
-
-        <div className="col-md-4">
-          <div className="form-check">
-            <input
-              id="p-percibe-iva"
-              type="checkbox"
-              className="form-check-input"
-              checked={valor.percibeIva}
-              onChange={(e) => onCambio({ ...valor, percibeIva: e.target.checked })}
-              disabled={bloqueado}
-            />
-            <label className="form-check-label" htmlFor="p-percibe-iva">
-              Percibe IVA
-            </label>
-          </div>
-        </div>
-
-        <div className="col-md-3 d-flex align-items-end">
-          <div className="form-check">
-            <input
-              id="p-activo"
-              type="checkbox"
-              className="form-check-input"
-              checked={valor.activo}
-              onChange={(e) => onCambio({ ...valor, activo: e.target.checked })}
-              disabled={bloqueado}
-            />
-            <label className="form-check-label" htmlFor="p-activo">
-              Activo
-            </label>
-          </div>
-        </div>
-      </form>
-    </Modal>
   )
 }

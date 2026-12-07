@@ -920,6 +920,10 @@ export type AltaArticulo = {
   /** El servidor crea una familia con ese nombre en la misma transacción del alta y el artículo es su referencia. No se
    * manda junto con `idFamilia` (400 `familia_existente_y_nueva`); 409 `familia_nombre_duplicado` si el nombre está en uso. */
   nombreFamiliaNueva?: string | null
+  /** Código de barras con el que nace el artículo (hasta 50 caracteres; en blanco = ninguno). Solo en el alta: 409 `codigo_barra_duplicado`, 400 `codigo_barra_muy_largo`. */
+  codigoBarra?: string | null
+  /** Precio de la lista General con el que nace el artículo, en la misma transacción. Solo `POST /api/articulos`: 400 `precio_invalido`, 400 `precio_general_con_familia` (junto con `idFamilia`), 409 `lista_precio_default_inexistente`, 400 `lista_no_es_fija`. */
+  precioGeneral?: number | null
 }
 
 /** Lo que el cliente elige cuando el artículo escrito pertenece a una familia (espejo de
@@ -932,7 +936,7 @@ export type AlcanceDeFamilia = 'Familia' | 'SoloEste'
  * decide qué se escribe cuando el artículo es miembro de una familia. */
 export type EdicionArticulo = Omit<
   AltaArticulo,
-  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva'
+  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva' | 'codigoBarra' | 'precioGeneral'
 > & {
   /** `null` conserva lo guardado: lo manda quien no ve los costos. */
   costoListaPor: CostoListaPor | null
@@ -2967,7 +2971,67 @@ export type SolicitudDePagoDeCompra = {
   lineas: LineaDePagoSolicitud[]
   concepto: string | null
   aplicaciones?: AplicacionDePagoSolicitada[]
+  /** Crédito de notas de crédito del proveedor que baja el saldo de la compra (de 0 a 20, cada nota una vez). */
+  notasDeCredito?: AplicacionDeNotaDeCreditoSolicitada[]
   cerrarEnCero?: boolean
+}
+
+/** Parte del crédito disponible de una nota de crédito de compra que se aplica a la factura (espejo de `AplicacionDeNotaDeCreditoExistente`). */
+export type AplicacionDeNotaDeCreditoSolicitada = { idNotaDeCredito: number; importe: number }
+
+export type OrigenDeAplicacionDeNotaDeCredito = 'Manual' | 'Automatica'
+
+/** Una aplicación viva de una nota de crédito a una factura, vista desde la factura (espejo de `AplicacionDeNotaDeCreditoALaCompra`). */
+export type AplicacionDeNotaDeCreditoALaCompra = {
+  idAplicacion: number
+  idNotaDeCredito: number
+  numeroExterno: string | null
+  importe: number
+  fecha: string
+  origen: OrigenDeAplicacionDeNotaDeCredito
+}
+
+/** Respuesta de `GET /api/compras/{id}/notas-de-credito-aplicadas` (espejo de `NotasDeCreditoAplicadas`). */
+export type NotasDeCreditoAplicadas = {
+  idComprobanteCompra: number
+  totalAplicado: number
+  aplicaciones: AplicacionDeNotaDeCreditoALaCompra[]
+}
+
+/** Una nota de crédito confirmada con crédito para aplicar (espejo de `NotaDeCreditoDisponible`). `fechaComprobante` es `yyyy-MM-dd`. */
+export type NotaDeCreditoDisponible = {
+  idNotaDeCredito: number
+  idProveedor: number
+  numeroExterno: string | null
+  fechaComprobante: string | null
+  total: number
+  disponible: number
+}
+
+/** Respuesta de `GET /api/compras/{id}/notas-de-credito-aplicables` y `GET /api/proveedores/{id}/notas-de-credito-disponibles`. */
+export type NotasDeCreditoDisponibles = { notas: NotaDeCreditoDisponible[] }
+
+/** Una aplicación viva de una nota de crédito, vista desde la nota (espejo de `AplicacionDeNotaDeCreditoListada`). */
+export type AplicacionDeNotaDeCreditoListada = {
+  id: number
+  idComprobanteCompra: number
+  importe: number
+  fecha: string
+  origen: OrigenDeAplicacionDeNotaDeCredito
+}
+
+/** Estado de una nota de crédito de compra: respuesta de `GET`, `POST` y `DELETE` de `/api/compras/{id}/aplicaciones-de-nota-de-credito`. */
+export type EstadoDeNotaDeCreditoDeCompra = {
+  idNotaDeCredito: number
+  total: number
+  aplicado: number
+  disponible: number
+  aplicaciones: AplicacionDeNotaDeCreditoListada[]
+}
+
+/** Cuerpo de `POST /api/compras/{id}/aplicaciones-de-nota-de-credito`: de 1 a 20 facturas del mismo proveedor, cada una una vez. */
+export type SolicitudDeAplicarNotaDeCredito = {
+  aplicaciones: { idComprobanteCompra: number; importe: number }[]
 }
 
 /** Una aplicación viva de un pago a la compra, tal como la devuelve el pago de una compra (espejo de `AplicacionALaCompraListada`). */
@@ -2985,6 +3049,8 @@ export type ResultadoDePagoDeCompra = {
   aplicaciones: AplicacionALaCompraListada[]
   disponibleDelPago: number | null
   redondeo?: number | null
+  /** Aplicaciones vivas de notas de crédito a la compra. */
+  notasDeCredito?: AplicacionDeNotaDeCreditoALaCompra[]
 }
 
 /** Respuesta de `POST /api/compras/{id}/ajuste-de-redondeo` (espejo de `ResultadoDeRedondeoDeCompra`): `redondeo` es lo
@@ -3108,6 +3174,12 @@ export type MovimientoDeCuentaDeProveedor = {
   saldoPendienteDeLaCompra: number | null
   /** Solo en las filas de tipo `Pago`: lo que queda del pago sin aplicar a ninguna compra. */
   disponibleDelPago?: number | null
+  /** Texto de la columna del comprobante o pago; `null` si el movimiento no referencia ninguno. */
+  comprobante: string | null
+  /** Asiento `Compra` de un comprobante de signo negativo. */
+  esNotaDeCredito: boolean
+  /** Acompaña a `saldoPendienteDeLaCompra`: queda un pendiente con algo ya cancelado. */
+  pagoParcialDeLaCompra?: boolean | null
 }
 
 /** `saldo` viene de `proveedores.saldo` — NUNCA re-derivado de los movimientos de esta misma
@@ -3712,6 +3784,8 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
   { valor: 'pago.reasignacion', etiqueta: 'Reasignación de pago de sueldo' },
   { valor: 'cobro.aplicacion', etiqueta: 'Aplicación de cobro a ventas' },
   { valor: 'cobro.desaplicacion', etiqueta: 'Desaplicación de cobro de una venta' },
+  { valor: 'compra.notaaplicacion', etiqueta: 'Aplicación de nota de crédito a facturas' },
+  { valor: 'compra.notadesaplicacion', etiqueta: 'Desaplicación de nota de crédito de una factura' },
   { valor: 'stock.ajuste', etiqueta: 'Ajuste de stock' },
   { valor: 'stock.decomiso', etiqueta: 'Decomiso de stock' },
   { valor: 'stock.conteo', etiqueta: 'Conteo de inventario' },
@@ -3732,66 +3806,90 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
 // --- Órdenes de compra (stage-16-ordenes-de-compra, Slice 6) --------------------------------
 // Espejo de `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`EstadoOrdenCompra`
 // (`Ways.Domain.Compras`) — la intención puesta en un proveedor antes de que exista un
-// `comprobantes_compra`. `estado` viaja como el string del enum nativo (`JsonStringEnumConverter`
+// `comprobantes_compra`. `estadoOc` viaja como el string del enum nativo (`JsonStringEnumConverter`
 // sin naming policy, mismo criterio que `EstadoCompra`).
 
-/** Espejo de `EstadoOrdenCompra` — el orden de los miembros ES el orden de ciclo de vida
- * (`design.md`: "member order = native type order"). */
-export type EstadoOrdenCompra = 'Borrador' | 'Enviada' | 'RecibidaParcial' | 'Cerrada' | 'Anulada'
+/** Ciclo de vida vigente de una orden (`estadoOc` de las respuestas): nace Pendiente, una recepción la deja Parcial o Recibida y solo
+ * una pendiente se edita o anula. */
+export type EstadoOc = 'Pendiente' | 'Parcial' | 'Recibida' | 'Anulada'
 
-/** Una línea del cuerpo de `POST`/`PUT /api/ordenes-compra` (espejo de `LineaDeOrdenSolicitada`).
- * `orden` NO viaja: es server-asignado 1..N dentro del replace-set. `costoUnitarioEstimado` es
- * intención de precio, jamás un hecho — `null` = no cotizado. */
+/** Una línea del cuerpo de `POST`/`PUT /api/ordenes-compra` (espejo de `LineaDeOrdenSolicitada`). `orden` NO viaja: es
+ * server-asignado 1..N dentro del replace-set. `idArticulo` nulo es una línea por concepto (exige `idAlicuotaIva`, sin bultos).
+ * `cantidadPedida` son las unidades sueltas (0 si los bultos aportan la cantidad). `costoUnitarioEstimado` es SIN IVA y antes del
+ * descuento; `null` = no cotizado. Los campos opcionales omitidos toman el valor del servidor (sin bultos, sin descuento, IVA
+ * del artículo): así sigue valiendo la precarga de Reposición. */
 export type LineaDeOrdenSolicitada = {
-  idArticulo: number
+  idArticulo: number | null
   descripcion: string
   cantidadPedida: number
   costoUnitarioEstimado: number | null
+  bultos?: number | null
+  unidadesPorBulto?: number | null
+  descuentoPorcentaje?: number | null
+  idAlicuotaIva?: number | null
+  /** Solo en el `PUT` de una orden de un lote: el `costoUnitarioEstimado` que el editor leyó de esa línea. Una línea nueva no lo manda. */
+  costoEstimadoCargado?: number | null
 }
 
-/** Cuerpo de `POST /api/ordenes-compra` (crea un borrador) y `PUT /api/ordenes-compra/{id}`
- * (replace-set completo del header + los items — espejo de `SolicitudDeOrdenDeCompra`). */
+/** A qué órdenes de su lote alcanza la edición de una de ellas (espejo de `AlcanceDeEdicionDeOrden`, viaja como texto). */
+export type AlcanceDeEdicionDeOrden = 'SoloEsta' | 'TodasLasPendientesDelLote'
+
+/** Cuerpo de `POST /api/ordenes-compra` (crea la orden pendiente y numerada) y `PUT /api/ordenes-compra/{id}` (replace-set
+ * completo del header + los items — espejo de `SolicitudDeOrdenDeCompra`). */
 export type SolicitudDeOrdenDeCompra = {
   idProveedor: number
   idPuntoVenta: number
   fechaEsperada: string | null
   observaciones: string | null
   items: LineaDeOrdenSolicitada[]
+  /** Solo en el `PUT` de una orden de un lote recurrente, donde es obligatorio; en cualquier otra orden el servidor lo rechaza. */
+  alcance?: AlcanceDeEdicionDeOrden
 }
 
-/** Un item ya persistido — `orden` es el valor server-asignado (espejo de `ItemDeOrden`). */
+/** Un item ya persistido — `orden` es el valor server-asignado (espejo de `ItemDeOrden`). `cantidadPedida` es el total en
+ * unidades; `unidades` las sueltas. `total` es el neto sin IVA después del descuento y `totalConIva` el mismo con IVA. Los importes
+ * y el descuento son `null` para quien no ve costos. */
 export type ItemDeOrden = {
   orden: number
-  idArticulo: number
+  idArticulo: number | null
   descripcion: string
   cantidadPedida: number
   costoUnitarioEstimado: number | null
+  unidades: number
+  bultos: number | null
+  unidadesPorBulto: number | null
+  descuentoPorcentaje: number | null
+  idAlicuotaIva: number
+  porcentajeIva: number
+  total: number | null
+  totalConIva: number | null
+  /** El costo de la línea se tocó a mano y ya no sigue al costo del artículo. */
+  costoEstimadoManual?: boolean
 }
 
-/** Respuesta de `POST /`, `PUT /{id}`, `POST /{id}/enviar`, `POST /{id}/cerrar` y
- * `POST /{id}/anular` (espejo de `OrdenDeCompraBorrador`) — header + items, SIN cobertura (esa
- * derivación solo la trae `GET /{id}`, `dto-contract-honesty`: un campo que este camino de
- * escritura no puede llenar honestamente no viaja acá). */
+/** Una orden del lote que una edición con alcance `TodasLasPendientesDelLote` no tocó porque ya no está pendiente. */
+export type OrdenOmitidaDeLote = { id: number; numero: number | null; estadoOc: EstadoOc }
+
+/** Lo que alcanzó una edición con alcance `TodasLasPendientesDelLote` (espejo de `PropagacionDeLote`). */
+export type PropagacionDeLote = { actualizadas: number[]; omitidas: OrdenOmitidaDeLote[] }
+
+/** Respuesta de `POST /`, `PUT /{id}` y `POST /{id}/anular` (espejo de `OrdenDeCompraEscrita`): header + items, sin cobertura. */
 export type OrdenDeCompraBorrador = {
   id: number
   idProveedor: number
   idPuntoVenta: number
   numero: number | null
   fechaEmision: string
-  fechaEnvio: string | null
   fechaEsperada: string | null
-  fechaCierre: string | null
-  idEmpleadoCierre: number | null
   observaciones: string | null
-  estado: EstadoOrdenCompra
+  estadoOc: EstadoOc
   items: ItemDeOrden[]
+  /** Solo viene en un `PUT` con alcance `TodasLasPendientesDelLote`. */
+  propagacion?: PropagacionDeLote | null
 }
 
-/** Cobertura POR ARTÍCULO (nunca por línea — espejo de `CoberturaDeArticulo`). `pedida` puede ser
- * `0` (recibido-no-pedido); `pendiente` nunca es negativa (`Math.Max(pedida - recibida, 0)`).
- * `costoEstimado`/`costoReal`/`desvio` son `null` cuando no hay dato comparable — JAMÁS `0`
- * (spec ordenes-de-compra: "no comparable, never zero"). `desvio` es un PORCENTAJE ya redondeado
- * (`(costoReal - costoEstimado) / costoEstimado * 100`), listo para renderizar con signo. */
+/** Cobertura POR ARTÍCULO (nunca por línea — espejo de `CoberturaDeArticulo`); la recepción de la grilla de compras la usa para precargar
+ * lo pendiente. `costoEstimado`/`costoReal`/`desvio` son `null` cuando no hay dato comparable, jamás `0`. */
 export type CoberturaDeArticulo = {
   idArticulo: number
   pedida: number
@@ -3802,29 +3900,56 @@ export type CoberturaDeArticulo = {
   desvio: number | null
 }
 
-/** Detalle de `GET /api/ordenes-compra/{id}` (espejo de `OrdenDeCompraDetalle`). `estado` es
- * SIEMPRE la columna proyectada server-side — esta pantalla nunca la re-deriva. `totalEstimado`/
- * `totalReal`/`desvioTotal` son `null` cuando ningún artículo aporta ese lado comparable.
- * `comprobantesLigados` son ids de TODOS los comprobantes ligados (cualquier estado). */
+/** La recepción de UNA línea (espejo de `LineaDeOrdenDetalle`), en el orden de `ItemDeOrden.orden`; una línea por concepto va con
+ * `recibida`, `faltante` y los costos en `null`. Los costos son unitarios, sin IVA y netos de descuento; `desvio` es el porcentaje
+ * del real sobre el estimado (`null` cuando no es comparable, nunca 0). */
+export type LineaDeOrdenDetalle = {
+  orden: number
+  idArticulo: number | null
+  descripcion: string
+  pedida: number
+  recibida: number | null
+  faltante: number | null
+  costoEstimado: number | null
+  costoReal: number | null
+  desvio: number | null
+}
+
+/** Totales del detalle, todos con IVA (espejo de `TotalesDeOrden`); cada importe es `null` cuando ninguna línea permite calcularlo. */
+export type TotalesDeOrden = {
+  neto: number | null
+  iva: number | null
+  totalEstimado: number | null
+  recibido: number | null
+  faltante: number | null
+  faltanteUnidades: number
+  desvio: number | null
+}
+
+/** Detalle de `GET /api/ordenes-compra/{id}` (espejo de `OrdenDeCompraDetalle`). `estadoOc` es siempre el estado proyectado en el
+ * servidor: la pantalla nunca lo deriva. `comprobantesLigados` son los ids de todas las compras ligadas (cualquier estado). */
 export type OrdenDeCompraDetalle = {
   id: number
   idProveedor: number
   idPuntoVenta: number
   numero: number | null
   fechaEmision: string
-  fechaEnvio: string | null
   fechaEsperada: string | null
-  fechaCierre: string | null
-  cierreManual: boolean
   observaciones: string | null
-  estado: EstadoOrdenCompra
+  estadoOc: EstadoOc
   items: ItemDeOrden[]
   cobertura: CoberturaDeArticulo[]
-  totalEstimado: number | null
-  totalReal: number | null
-  desvioTotal: number | null
   comprobantesLigados: number[]
+  lineas: LineaDeOrdenDetalle[]
+  totales: TotalesDeOrden
+  atrasada: boolean
+  /** `null` o ausente en una orden común; el id del lote en una orden recurrente. */
+  idLoteRecurrente?: number | null
 }
+
+/** Lo que la grilla muestra del lote de una orden recurrente (espejo de `ResumenDeLoteRecurrente`). `dias` son ISO, 1 = lunes … 7 = domingo;
+ * `nombreProveedor` es `null` para el rol que no ve proveedores. */
+export type ResumenDeLoteRecurrente = { id: number; desde: string; hasta: string; dias: number[]; nombreProveedor: string | null }
 
 /** Fila de `GET /api/ordenes-compra` — shape reducido, sin cobertura ni desvío (espejo de
  * `OrdenDeCompraListada`). */
@@ -3835,13 +3960,93 @@ export type OrdenDeCompraListada = {
   numero: number | null
   fechaEmision: string
   fechaEsperada: string | null
-  estado: EstadoOrdenCompra
+  estadoOc: EstadoOc
   /** Razón social que resuelve el servidor; `null` si el proveedor fue dado de baja. */
   nombreProveedor?: string | null
+  nombrePuntoVenta?: string | null
+  /** Total con IVA de lo pedido; `null` sin ninguna línea cotizada o para quien no ve costos. */
+  totalEstimado: number | null
+  /** Importe con IVA de lo pedido y todavía no recibido; `null` para quien no ve costos. */
+  sinRecibir: number | null
+  sinRecibirUnidades: number
+  /** Pendiente con fecha esperada anterior a hoy en la zona del punto de venta. */
+  atrasada: boolean
+  cantidadDeCompras: number
+  idLoteRecurrente?: number | null
+  lote?: ResumenDeLoteRecurrente | null
 }
 
+/** Pie de la grilla: la suma sobre todo el conjunto filtrado, no solo la página (`TotalesDeListadoDeOrdenes`). */
+export type TotalesDeListadoDeOrdenes = { totalEstimado: number | null; sinRecibir: number | null; sinRecibirUnidades: number }
+
 /** Página de `GET /api/ordenes-compra` (espejo de `PaginaDeOrdenesDeCompra`). */
-export type PaginaDeOrdenesDeCompra = { items: OrdenDeCompraListada[]; total: number; pagina: number; tamanio: number }
+export type PaginaDeOrdenesDeCompra = {
+  items: OrdenDeCompraListada[]
+  total: number
+  pagina: number
+  tamanio: number
+  totales?: TotalesDeListadoDeOrdenes | null
+}
+
+/** Cuerpo de `POST /api/ordenes-compra/recurrentes` (espejo de `SolicitudDeLoteRecurrente`): una orden por cada día elegido de
+ * `desde`..`hasta` (extremos incluidos). `dias` son números ISO, 1 = lunes … 7 = domingo. `claveDeIdempotencia` es un GUID que
+ * genera el cliente: el mismo para reintentar la misma solicitud, uno nuevo cuando la solicitud cambia. */
+export type SolicitudDeLoteRecurrente = {
+  claveDeIdempotencia: string
+  idProveedor: number
+  idPuntoVenta: number
+  desde: string
+  hasta: string
+  dias: number[]
+  observaciones: string | null
+  items: LineaDeOrdenSolicitada[]
+}
+
+/** Una orden que generó el lote (espejo de `OrdenDeLoteCreada`). */
+export type OrdenDeLoteCreada = { id: number; numero: number | null; fechaEsperada: string; totalEstimado: number | null }
+
+/** Respuesta de `POST /api/ordenes-compra/recurrentes` (espejo de `LoteRecurrenteCreado`), con las órdenes en orden cronológico. */
+export type LoteRecurrenteCreado = {
+  idLote: number
+  idProveedor: number
+  idPuntoVenta: number
+  desde: string
+  hasta: string
+  dias: number[]
+  observaciones: string | null
+  ordenes: OrdenDeLoteCreada[]
+  /** `true` cuando el servidor devolvió un lote ya creado con la misma clave de idempotencia (HTTP 200, no 201). */
+  repetido: boolean
+}
+
+/** Una compra ligada a la orden, de `GET /api/ordenes-compra/{id}/compras` (`CompraLigadaAOrden`); `total` es `null` para quien no ve costos. */
+export type CompraLigadaAOrden = {
+  id: number
+  numeroExterno: string | null
+  fechaComprobante: string | null
+  fechaRecepcion: string | null
+  estado: EstadoCompra
+  total: number | null
+}
+
+/** Una línea de `GET /api/ordenes-compra/{id}/faltantes`: cantidad ya en unidades y costo sin IVA. `idArticulo` nulo es una línea por concepto. */
+export type LineaDeOrdenFaltante = {
+  idArticulo: number | null
+  descripcion: string
+  cantidadPedida: number
+  costoUnitarioEstimado: number | null
+  descuentoPorcentaje: number | null
+  idAlicuotaIva: number
+}
+
+/** Precarga de una orden nueva desde una parcial (`PrecargaDeOrdenFaltante`): no crea nada. */
+export type PrecargaDeOrdenFaltante = {
+  idOrdenOrigen: number
+  numeroOrdenOrigen: number | null
+  idProveedor: number
+  idPuntoVenta: number
+  items: LineaDeOrdenFaltante[]
+}
 
 // --- Presupuestos (stage-17-presupuestos-y-remitos, Slice 7) — espejo de
 // `Ways.Application.Ventas.ContratosDePresupuesto` / `Ways.Domain.Ventas.EstadoPresupuesto` -------

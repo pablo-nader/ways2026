@@ -39,10 +39,9 @@ public static class EtiquetasDeEstadoDeDocumento
     public static readonly IReadOnlyDictionary<EstadoOrdenCompra, string> OrdenCompra =
         new Dictionary<EstadoOrdenCompra, string>
         {
-            [EstadoOrdenCompra.Borrador] = "Borrador",
-            [EstadoOrdenCompra.Enviada] = "Enviada",
-            [EstadoOrdenCompra.RecibidaParcial] = "Recibida parcial",
-            [EstadoOrdenCompra.Cerrada] = "Cerrada",
+            [EstadoOrdenCompra.Pendiente] = "Pendiente",
+            [EstadoOrdenCompra.Parcial] = "Parcial",
+            [EstadoOrdenCompra.Recibida] = "Recibida",
             [EstadoOrdenCompra.Anulada] = "Anulada",
         };
 }

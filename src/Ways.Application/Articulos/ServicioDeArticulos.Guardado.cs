@@ -145,7 +145,7 @@ public partial class ServicioDeArticulos
         var idTenant = ExigirTenantDeLaSesion();
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
 
-        var idsConControlDeLoteActivado = await estrategia.ExecuteAsync(async () =>
+        var resultadoDeLaEdicion = await estrategia.ExecuteAsync(async () =>
         {
             await using var transaccion = await db.Database.BeginTransactionAsync(ct);
             var yaRastreadas = RastreoDeEntidades.Instantanea(db);
@@ -218,7 +218,8 @@ public partial class ServicioDeArticulos
             }
         });
 
-        await ReconciliarLotesActivadosAsync(idsConControlDeLoteActivado, ct);
+        await ReconciliarYPropagarAsync(
+            resultadoDeLaEdicion.ActivadosControlDeLote, resultadoDeLaEdicion.Escritos, idTenant, resultadoDeLaEdicion.Momento, ct);
 
         return await ObtenerAsync(id, ct);
     }

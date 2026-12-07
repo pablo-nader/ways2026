@@ -1,24 +1,14 @@
 using Ways.Api.Seguridad;
 using Ways.Application.Compras;
+using Ways.Domain.Common;
 using Ways.Domain.Compras;
 
 namespace Ways.Api.Endpoints;
 
 /// <summary>
-/// Órdenes de compra (design: API Surface, decisión 16) — gate copiado VERBATIM de
-/// <c>ComprasEndpoints.cs:20-22, 76-109</c>: lecturas bajo <c>OperacionDePos</c>, toda escritura
-/// apila <c>GestionDeCatalogo</c> (Admin-only). Ningún <c>Politicas</c> nuevo (proposal decisión
-/// 7).
-///
-/// Slice 2: <c>POST /</c> (borrador), <c>PUT /{id}</c> (replace-set), <c>POST /{id}/enviar</c>
-/// (numeración propia). Slice 4: <c>POST /{id}/cerrar</c> (cierre manual), <c>POST /{id}/anular</c>
-/// (gobernada por el libro, design decisión 9) — mismo gate que las tres rutas de arriba (task
-/// 4.11, matriz de autorización: las CINCO rutas de escritura apilan <c>GestionDeCatalogo</c>).
-///
-/// Slice 5 (design: API Surface, decisiones 12-15): <c>GET /</c> (listado paginado) y
-/// <c>GET /{id}</c> (detalle con cobertura por artículo + desvío) — SIN apilar
-/// <c>GestionDeCatalogo</c>: son lecturas, mismo gate que <c>ComprasEndpoints.cs:24, 67</c>
-/// (Vendedor lee, no escribe).
+/// Órdenes de compra — lecturas bajo <c>OperacionDePos</c>, toda escritura apila <c>GestionDeCatalogo</c> (Admin-only), copiado
+/// de <c>ComprasEndpoints</c>. La orden se crea numerada y pendiente (<c>POST /</c>), se edita (<c>PUT /{id}</c>) y se anula
+/// (<c>POST /{id}/anular</c>) solo mientras está pendiente; la recepción la escribe la compra ligada, no una ruta de acá.
 /// </summary>
 public static class OrdenesDeCompraEndpoints
 {
@@ -32,58 +22,88 @@ public static class OrdenesDeCompraEndpoints
             ServicioDeOrdenesDeCompra servicio,
             int? idProveedor,
             int? idPuntoVenta,
-            EstadoOrdenCompra? estado,
+            string? estado,
             DateTimeOffset? desde,
             DateTimeOffset? hasta,
             int? pagina,
             int? tamanio,
             string? orden,
             string? direccion,
+            int? idLoteRecurrente,
             CancellationToken ct) =>
             servicio.ListarAsync(
-                idProveedor, idPuntoVenta, estado, desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
+                idProveedor, idPuntoVenta, InterpretarEstado(estado), desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion,
+                idLoteRecurrente, ct))
         .WithSummary(
-            "Lista órdenes de compra con filtros y paginado. orden (numero, proveedor, puntoVenta, estado, " +
-            "fechaEmision, fechaEsperada) y direccion (ascendente, descendente) ordenan todo el conjunto " +
-            "filtrado antes de paginar; 400 si no son válidos.");
+            "Lista órdenes de compra con filtros y paginado, con total estimado, sin recibir, atraso y compras ligadas por " +
+            "fila y un pie de totales sobre todo el conjunto filtrado. orden (numero, proveedor, puntoVenta, estado, " +
+            "fechaEmision, fechaEsperada, totalEstimado, sinRecibir) y direccion (ascendente, descendente) ordenan todo el " +
+            "conjunto filtrado antes de paginar; 400 si no son válidos, o si el rol no ve costos y pide un importe. idLoteRecurrente " +
+            "filtra las órdenes de un lote recurrente; cada fila trae idLoteRecurrente y el resumen del lote (lote).");
+
+        grupo.MapGet("/calendario", (
+            ServicioDeOrdenesDeCompra servicio, DateOnly? fecha, int? idPuntoVenta, CancellationToken ct) =>
+            servicio.ObtenerCalendarioAsync(fecha, idPuntoVenta, ct))
+        .WithSummary(
+            "Semana (lunes a domingo) de pedidos y entregas de fecha (yyyy-MM-dd, omitida: hoy). Por día: pedidos de los " +
+            "proveedores activos de días fijos (hechos si hay una orden no anulada del proveedor con esa fecha de entrega), " +
+            "órdenes pendientes o parciales esperadas y lo que hay que pagar por las pendientes; además los proveedores " +
+            "activos de cualquier día. idPuntoVenta limita las órdenes, fija la zona de hoy y la empresa de los proveedores " +
+            "(404 si no existe). Los importes son null para quien no ve costos; 400 fecha_invalida fuera de 2000..2100.");
+
+        grupo.MapGet("/calendario/por-hacer-hoy", (
+            ServicioDeOrdenesDeCompra servicio, int? idPuntoVenta, CancellationToken ct) =>
+            servicio.ContarPedidosPorHacerHoyAsync(idPuntoVenta, ct))
+        .WithSummary(
+            "Cantidad de pedidos de días fijos que tocan hoy y no tienen orden (los de cualquier día no cuentan), con el " +
+            "mismo alcance que /calendario.");
 
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))
         .WithSummary("Detalle de una orden de compra: header + items + cobertura por artículo + desvío de precio.");
 
+        grupo.MapGet("/{id:int}/compras", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            servicio.ObtenerComprasLigadasAsync(id, ct))
+        .WithSummary("Compras ligadas a la orden, de cualquier estado: id, número, fechas, estado y total.");
+
+        grupo.MapGet("/{id:int}/faltantes", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            servicio.ObtenerFaltantesAsync(id, ct))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Precarga de una orden nueva con lo que le faltó recibir a una orden parcial (no crea nada; 409 si no está parcial).");
+
         grupo.MapPost("/", async (
             ServicioDeOrdenesDeCompra servicio, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct) =>
         {
-            var creada = await servicio.CrearBorradorAsync(solicitud, ct);
+            var creada = await servicio.CrearAsync(solicitud, ct);
             return Results.Created($"/api/ordenes-compra/{creada.Id}", creada);
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
-        .WithSummary("Crea un borrador de orden de compra (header + items opcionales).");
+        .WithSummary("Crea una orden de compra ya numerada (serie 'OC') y pendiente, con al menos una línea.");
+
+        grupo.MapPost("/recurrentes", async (
+            ServicioDeOrdenesDeCompra servicio, SolicitudDeLoteRecurrente solicitud, CancellationToken ct) =>
+        {
+            var creado = await servicio.CrearLoteRecurrenteAsync(solicitud, ct);
+            return creado.Repetido
+                ? Results.Ok(creado)
+                : Results.Created($"/api/ordenes-compra?idLoteRecurrente={creado.IdLote}", creado);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Crea un lote de órdenes recurrentes: una orden de compra pendiente y numerada por cada día de la semana elegido " +
+            "(dias: 1 lunes a 7 domingo) entre desde y hasta, con la misma lista de líneas; todas o ninguna. Máximo 120 órdenes. " +
+            "Idempotente: claveDeIdempotencia (GUID del cliente, obligatoria) repetida con la misma solicitud devuelve el lote ya " +
+            "creado con 200 y repetido = true; con otra solicitud, 409 clave_de_idempotencia_reutilizada.");
 
         grupo.MapPut("/{id:int}", async (
             ServicioDeOrdenesDeCompra servicio, int id, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct) =>
         {
-            var actualizada = await servicio.ActualizarBorradorAsync(id, solicitud, ct);
+            var actualizada = await servicio.ActualizarAsync(id, solicitud, ct);
             return Results.Ok(actualizada);
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
-        .WithSummary("Reemplaza el header y el set completo de items de un borrador (borrador únicamente).");
-
-        grupo.MapPost("/{id:int}/enviar", async (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
-        {
-            var enviada = await servicio.EnviarAsync(id, ct);
-            return Results.Ok(enviada);
-        })
-        .RequireAuthorization(Politicas.GestionDeCatalogo)
-        .WithSummary("Asigna numero/fecha_envio propios (serie 'OC') y pasa la orden a enviada.");
-
-        grupo.MapPost("/{id:int}/cerrar", async (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
-        {
-            var cerrada = await servicio.CerrarAsync(id, ct);
-            return Results.Ok(cerrada);
-        })
-        .RequireAuthorization(Politicas.GestionDeCatalogo)
-        .WithSummary("Cierra manualmente una orden de compra (enviada/recibida_parcial → cerrada).");
+        .WithSummary("Reemplaza el header y el set completo de items de una orden pendiente (409 si ya no lo está).");
 
         grupo.MapPost("/{id:int}/anular", async (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
         {
@@ -91,8 +111,24 @@ public static class OrdenesDeCompraEndpoints
             return Results.Ok(anulada);
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
-        .WithSummary("Anula una orden de compra gobernada por el libro de recepción (design decisión 9).");
+        .WithSummary("Anula una orden de compra pendiente (409 si ya tiene recepción).");
 
         return app;
+    }
+
+    /// <summary>Solo los cuatro estados vigentes, por nombre y sin distinguir mayúsculas; cualquier otro texto (también un
+    /// número o un nombre retirado) es 400 <c>estado_invalido</c>.</summary>
+    private static EstadoOrdenCompra? InterpretarEstado(string? estado)
+    {
+        if (string.IsNullOrWhiteSpace(estado))
+        {
+            return null;
+        }
+
+        var limpio = estado.Trim();
+        var nombre = Enum.GetNames<EstadoOrdenCompra>().FirstOrDefault(n => n.Equals(limpio, StringComparison.OrdinalIgnoreCase));
+        return nombre is null
+            ? throw new ErrorDominio("estado_invalido", $"El estado '{estado}' no es válido.", 400)
+            : Enum.Parse<EstadoOrdenCompra>(nombre);
     }
 }

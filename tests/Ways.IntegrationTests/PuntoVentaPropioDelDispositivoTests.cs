@@ -40,7 +40,7 @@ namespace Ways.IntegrationTests;
 /// sitio, nunca uno solo por todos) — las primeras 9 en creación/edición/emisión-envío, las 4
 /// restantes agregadas en la revisión adversarial que encontró el mismo hueco en anular/cerrar
 /// (sitio 10: <c>ServicioDeRemitos.AnularAsync</c>; sitio 11:
-/// <c>ServicioDePresupuestos.AnularAsync</c>; sitio 12: <c>ServicioDeOrdenesDeCompra.CerrarAsync</c>;
+/// <c>ServicioDePresupuestos.AnularAsync</c>; sitio 12 (retirado: la orden de compra ya no se cierra a mano);
 /// sitio 13: <c>ServicioDeOrdenesDeCompra.AnularAsync</c>).
 ///
 /// Los sitios 10-13 tienen DOS chequeos, no uno: la pre-lectura de la que autoriza el atajo y la
@@ -621,12 +621,14 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
     }
 
     // ================================================================================================
-    // ---- Órdenes de compra: sitios 7 (CrearBorradorAsync), 8 (ActualizarBorradorAsync), 9 (EnviarAsync) ----
+    // ---- Órdenes de compra: sitios 7 (CrearAsync), 8 (ActualizarAsync), 9 (AnularAsync) ----
     // ================================================================================================
     //
     // Las rutas de escritura de OrdenesDeCompraEndpoints apilan GestionDeCatalogo (Admin-only)
     // sobre OperacionDePos — así que el cajero de dispositivo de esta sección se loguea con rol
-    // Admin (login-dispositivo lo permite: RolesPermitidosEnPos incluye Admin).
+    // Admin (login-dispositivo lo permite: RolesPermitidosEnPos incluye Admin). El punto de venta de una orden no cambia
+    // después de crearla, así que no hay carrera real que lo mueva entre la pre-lectura y el lock: el guard de la
+    // pre-lectura es la autoridad.
 
     private static SolicitudDeOrdenDeCompra OrdenVacia(Contexto ctx, int idPuntoVenta) =>
         new(ctx.IdProveedor, idPuntoVenta, null, null, []);
@@ -642,11 +644,12 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         using var cajero = await LoguearComoCajeroDeDispositivoAsync(
             ctx, ctx.IdPuntoVentaPropio, "oc-crear", RolConocido.Admin);
 
-        var respuesta = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenVacia(ctx, ctx.IdPuntoVentaAjeno));
+        var respuesta = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
 
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         var problema = await LeerCodigoAsync(respuesta);
         Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
+        Assert.Null(await LeerProximoNumeroAsync(ctx.IdTenant, ctx.IdPuntoVentaAjeno, "OC"));
     }
 
     /// <summary>Sitio 8 — kill (b).</summary>
@@ -657,44 +660,20 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         using var cajero = await LoguearComoCajeroDeDispositivoAsync(
             ctx, ctx.IdPuntoVentaPropio, "oc-editar", RolConocido.Admin);
 
-        var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenVacia(ctx, ctx.IdPuntoVentaPropio));
+        var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
         Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        var orden = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         var respuesta = await cajero.PutAsJsonAsync(
-            $"/api/ordenes-compra/{borrador.Id}", OrdenVacia(ctx, ctx.IdPuntoVentaAjeno));
+            $"/api/ordenes-compra/{orden.Id}", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
 
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         var problema = await LeerCodigoAsync(respuesta);
         Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
     }
 
-    /// <summary>Sitio 9 — kill (c): mismo esquive de confound — el borrador con PV ajeno lo siembra
-    /// el actor WEB (que en esta sección también es Admin, así que basta con el cliente
-    /// <c>ctx.Admin</c> de siempre).</summary>
-    [Fact]
-    public async Task OrdenDeCompraDispositivoNoPuedeEnviarUnBorradorConPuntoVentaAjeno()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraDispositivoNoPuedeEnviarUnBorradorConPuntoVentaAjeno));
-        using var cajero = await LoguearComoCajeroDeDispositivoAsync(
-            ctx, ctx.IdPuntoVentaPropio, "oc-enviar", RolConocido.Admin);
-
-        var creadaPorWeb = await ctx.Admin.PostAsJsonAsync(
-            "/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
-        Assert.Equal(HttpStatusCode.Created, creadaPorWeb.StatusCode);
-        var borrador = (await creadaPorWeb.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(ctx.IdPuntoVentaAjeno, borrador.IdPuntoVenta);
-
-        var respuesta = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-
-        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
-        var problema = await LeerCodigoAsync(respuesta);
-        Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
-
-        Assert.Null(await LeerProximoNumeroAsync(ctx.IdTenant, ctx.IdPuntoVentaAjeno, "OC"));
-    }
-
-    /// <summary>Regresión (d).</summary>
+    /// <summary>Regresión (d): un actor WEB (Admin) sigue pudiendo crear y anular una orden de compra de un punto de venta de
+    /// escritorio.</summary>
     [Fact]
     public async Task OrdenDeCompraActorWebPuedeOperarContraPuntoVentaEscritorio()
     {
@@ -703,17 +682,16 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         var creada = await ctx.Admin.PostAsJsonAsync(
             "/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
         Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        var orden = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
+        Assert.Equal(EstadoOrdenCompra.Pendiente, orden.Estado);
 
-        var enviada = await ctx.Admin.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-
-        Assert.Equal(HttpStatusCode.OK, enviada.StatusCode);
-        var detalle = (await enviada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.NotNull(detalle.Numero);
-        Assert.Equal(EstadoOrdenCompra.Enviada, detalle.Estado);
+        var anulada = await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/anular", content: null);
+        var cuerpo = await anulada.Content.ReadAsStringAsync();
+        Assert.True(anulada.StatusCode == HttpStatusCode.OK, cuerpo);
+        Assert.Equal(EstadoOrdenCompra.Anulada, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, orden.Id));
     }
 
-    /// <summary>Regresión (e).</summary>
+    /// <summary>Regresión (e): un dispositivo opera contra SU propio punto de venta (crear, editar, anular).</summary>
     [Fact]
     public async Task OrdenDeCompraDispositivoPuedeOperarContraSuPropioPuntoVenta()
     {
@@ -723,44 +701,19 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
 
         var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
         Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        var orden = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
+        Assert.Equal(EstadoOrdenCompra.Pendiente, orden.Estado);
 
-        var enviada = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
+        var editada = await cajero.PutAsJsonAsync(
+            $"/api/ordenes-compra/{orden.Id}", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
+        Assert.Equal(HttpStatusCode.OK, editada.StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, enviada.StatusCode);
-        var detalle = (await enviada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.NotNull(detalle.Numero);
-        Assert.Equal(EstadoOrdenCompra.Enviada, detalle.Estado);
+        var anulada = await cajero.PostAsync($"/api/ordenes-compra/{orden.Id}/anular", content: null);
+        Assert.Equal(HttpStatusCode.OK, anulada.StatusCode);
+        Assert.Equal(EstadoOrdenCompra.Anulada, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, orden.Id));
     }
 
-    /// <summary>Sitio 12 — kill: mismo esquive de confound — el borrador con PV ajeno lo siembra Y
-    /// lo envía el actor WEB (Admin en esta sección).</summary>
-    [Fact]
-    public async Task OrdenDeCompraDispositivoNoPuedeCerrarUnaAjena()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraDispositivoNoPuedeCerrarUnaAjena));
-        using var cajero = await LoguearComoCajeroDeDispositivoAsync(
-            ctx, ctx.IdPuntoVentaPropio, "oc-cerrar", RolConocido.Admin);
-
-        var creadaPorWeb = await ctx.Admin.PostAsJsonAsync(
-            "/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
-        Assert.Equal(HttpStatusCode.Created, creadaPorWeb.StatusCode);
-        var borrador = (await creadaPorWeb.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var enviadaPorWeb = await ctx.Admin.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-        Assert.Equal(HttpStatusCode.OK, enviadaPorWeb.StatusCode);
-
-        var respuesta = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/cerrar", content: null);
-
-        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
-        var problema = await LeerCodigoAsync(respuesta);
-        Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
-
-        Assert.Equal(EstadoOrdenCompra.Enviada, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, borrador.Id));
-    }
-
-    /// <summary>Sitio 13 — kill: el borrador con PV ajeno lo siembra el actor WEB (Admin), sin
-    /// necesidad de enviarlo — <c>AnularAsync</c> admite <c>borrador</c>.</summary>
+    /// <summary>Sitio 9 — kill (c): la orden con punto de venta ajeno la crea el actor WEB.</summary>
     [Fact]
     public async Task OrdenDeCompraDispositivoNoPuedeAnularUnaAjena()
     {
@@ -771,60 +724,14 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         var creadaPorWeb = await ctx.Admin.PostAsJsonAsync(
             "/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
         Assert.Equal(HttpStatusCode.Created, creadaPorWeb.StatusCode);
-        var borrador = (await creadaPorWeb.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
+        var orden = (await creadaPorWeb.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
-        var respuesta = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/anular", content: null);
+        var respuesta = await cajero.PostAsync($"/api/ordenes-compra/{orden.Id}/anular", content: null);
 
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         var problema = await LeerCodigoAsync(respuesta);
         Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
-
-        Assert.Equal(EstadoOrdenCompra.Borrador, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, borrador.Id));
-    }
-
-    /// <summary>Regresión (f): un actor WEB (Admin) sigue pudiendo cerrar una orden de compra
-    /// enviada contra un punto de venta Escritorio.</summary>
-    [Fact]
-    public async Task OrdenDeCompraActorWebPuedeCerrarContraPuntoVentaEscritorio()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraActorWebPuedeCerrarContraPuntoVentaEscritorio));
-
-        var creada = await ctx.Admin.PostAsJsonAsync(
-            "/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
-        Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var enviada = await ctx.Admin.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-        Assert.Equal(HttpStatusCode.OK, enviada.StatusCode);
-
-        var cerrada = await ctx.Admin.PostAsync($"/api/ordenes-compra/{borrador.Id}/cerrar", content: null);
-
-        Assert.Equal(HttpStatusCode.OK, cerrada.StatusCode);
-        var detalle = (await cerrada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(EstadoOrdenCompra.Cerrada, detalle.Estado);
-    }
-
-    /// <summary>Regresión (g): un dispositivo puede cerrar una orden de compra enviada de SU
-    /// PROPIO punto de venta.</summary>
-    [Fact]
-    public async Task OrdenDeCompraDispositivoPuedeCerrarSuPropioPuntoVenta()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraDispositivoPuedeCerrarSuPropioPuntoVenta));
-        using var cajero = await LoguearComoCajeroDeDispositivoAsync(
-            ctx, ctx.IdPuntoVentaPropio, "oc-cerrar-ok", RolConocido.Admin);
-
-        var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
-        Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var enviada = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-        Assert.Equal(HttpStatusCode.OK, enviada.StatusCode);
-
-        var cerrada = await cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/cerrar", content: null);
-
-        Assert.Equal(HttpStatusCode.OK, cerrada.StatusCode);
-        var detalle = (await cerrada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(EstadoOrdenCompra.Cerrada, detalle.Estado);
+        Assert.Equal(EstadoOrdenCompra.Pendiente, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, orden.Id));
     }
 
     // ==================================================================================================
@@ -979,103 +886,5 @@ public class PuntoVentaPropioDelDispositivoTests(WaysApiFixture fixture) : IClas
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
         var presupuestoFinal = await db.Presupuestos.AsNoTracking().FirstAsync(p => p.Id == borrador.Id);
         Assert.Equal(ctx.IdPuntoVentaAjeno, presupuestoFinal.IdPuntoVenta);
-    }
-
-    /// <summary>Sitio 12, carrera real: la OC nace <c>borrador</c> en el PV PROPIO. El dispositivo
-    /// llama <c>cerrar</c> de inmediato (todavía <c>borrador</c> — la pre-lectura de
-    /// <c>CerrarAsync</c> no filtra por estado, solo lee el PV): la pre-lectura lee el PV propio
-    /// (pasa el atajo) y se pausa ahí. Un actor WEB mueve la OC al PV AJENO (todavía <c>borrador</c>,
-    /// legal) Y la ENVÍA ahí — <c>enviada</c> congela el PV nuevo. Al reanudar,
-    /// <c>CerrarHeaderAsync</c> matchea por <c>estado</c> (ahora <c>enviada</c>) y devuelve el PV YA
-    /// movido — la autoridad in-transacción rechaza. Discriminante: la OC sigue <c>enviada</c> en el
-    /// PV ajeno, nunca <c>cerrada</c>.</summary>
-    [Fact]
-    public async Task OrdenDeCompraDispositivoNoPuedeCerrarViaCarreraRealQueMueveElPuntoVenta()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraDispositivoNoPuedeCerrarViaCarreraRealQueMueveElPuntoVenta));
-
-        var preLecturaLista = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var puedeContinuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interceptor = new InterceptorDePausaTrasElPreLecturaDeGuard("ordenes_compra", preLecturaLista, puedeContinuar);
-
-        await using var factory = fixture.WithWebHostBuilder(builder =>
-            builder.ConfigureServices(services =>
-                services.AddDbContext<WaysDbContext>((_, options) => options.AddInterceptors(interceptor))));
-
-        using var cajero = await LoguearComoCajeroDeDispositivoAsync(
-            ctx, ctx.IdPuntoVentaPropio, "oc-cerrar-race", RolConocido.Admin, factory.CreateClient);
-
-        var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
-        Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var tareaCerrar = cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/cerrar", content: null);
-
-        await preLecturaLista.Task;
-
-        var relink = await ctx.Admin.PutAsJsonAsync(
-            $"/api/ordenes-compra/{borrador.Id}", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
-        Assert.Equal(HttpStatusCode.OK, relink.StatusCode);
-
-        var enviadaEnAjeno = await ctx.Admin.PostAsync($"/api/ordenes-compra/{borrador.Id}/enviar", content: null);
-        var cuerpoEnviada = await enviadaEnAjeno.Content.ReadAsStringAsync();
-        Assert.True(enviadaEnAjeno.StatusCode == HttpStatusCode.OK, cuerpoEnviada);
-
-        puedeContinuar.TrySetResult();
-
-        var respuesta = await tareaCerrar;
-        var cuerpo = await respuesta.Content.ReadAsStringAsync();
-        Assert.True(respuesta.StatusCode == HttpStatusCode.Conflict, cuerpo);
-        var problema = JsonSerializer.Deserialize<JsonElement>(cuerpo, OpcionesJson);
-        Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
-
-        Assert.Equal(EstadoOrdenCompra.Enviada, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, borrador.Id));
-    }
-
-    /// <summary>Sitio 13, carrera real: la OC nace <c>borrador</c> en el PV PROPIO. El dispositivo
-    /// llama <c>anular</c> de inmediato — el ÚNICO lock del método
-    /// (<c>BloquearYLeerEstadoOrdenAsync</c>, statement 1) todavía no corrió cuando la pre-lectura
-    /// de <c>AnularAsync</c> se pausa (lee el PV propio, pasa el atajo). Un actor WEB mueve la OC al
-    /// PV AJENO (todavía <c>borrador</c>, legal — <c>anular</c> admite <c>borrador</c> directo). Al
-    /// reanudar, el statement 1 toma el lock y lee el PV YA movido — la autoridad in-transacción
-    /// rechaza ANTES de los statements 2-4. Discriminante: la OC sigue <c>borrador</c> en el PV
-    /// ajeno, nunca <c>anulada</c>.</summary>
-    [Fact]
-    public async Task OrdenDeCompraDispositivoNoPuedeAnularViaCarreraRealQueMueveElPuntoVenta()
-    {
-        var ctx = await PrepararAsync(nameof(OrdenDeCompraDispositivoNoPuedeAnularViaCarreraRealQueMueveElPuntoVenta));
-
-        var preLecturaLista = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var puedeContinuar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var interceptor = new InterceptorDePausaTrasElPreLecturaDeGuard("ordenes_compra", preLecturaLista, puedeContinuar);
-
-        await using var factory = fixture.WithWebHostBuilder(builder =>
-            builder.ConfigureServices(services =>
-                services.AddDbContext<WaysDbContext>((_, options) => options.AddInterceptors(interceptor))));
-
-        using var cajero = await LoguearComoCajeroDeDispositivoAsync(
-            ctx, ctx.IdPuntoVentaPropio, "oc-anular-race", RolConocido.Admin, factory.CreateClient);
-
-        var creada = await cajero.PostAsJsonAsync("/api/ordenes-compra", OrdenConLinea(ctx, ctx.IdPuntoVentaPropio));
-        Assert.Equal(HttpStatusCode.Created, creada.StatusCode);
-        var borrador = (await creada.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-
-        var tareaAnular = cajero.PostAsync($"/api/ordenes-compra/{borrador.Id}/anular", content: null);
-
-        await preLecturaLista.Task;
-
-        var relink = await ctx.Admin.PutAsJsonAsync(
-            $"/api/ordenes-compra/{borrador.Id}", OrdenConLinea(ctx, ctx.IdPuntoVentaAjeno));
-        Assert.Equal(HttpStatusCode.OK, relink.StatusCode);
-
-        puedeContinuar.TrySetResult();
-
-        var respuesta = await tareaAnular;
-        var cuerpo = await respuesta.Content.ReadAsStringAsync();
-        Assert.True(respuesta.StatusCode == HttpStatusCode.Conflict, cuerpo);
-        var problema = JsonSerializer.Deserialize<JsonElement>(cuerpo, OpcionesJson);
-        Assert.Equal(CodigoRechazo, problema.GetProperty("codigo").GetString());
-
-        Assert.Equal(EstadoOrdenCompra.Borrador, await LeerEstadoOrdenDeCompraAsync(ctx.IdTenant, borrador.Id));
     }
 }

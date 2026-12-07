@@ -30,6 +30,7 @@ import { MenuDeAcciones } from '../componentes/MenuDeAcciones'
 import type { ItemDeMenuDeAcciones } from '../componentes/MenuDeAcciones'
 import { ProveedorDeAccionesDePos, useAccionesDePos } from './AccionesDePosContext'
 import { AvisoDeActualizacion } from './AvisoDeActualizacion'
+import { IndicadorDeSincronizacion } from './IndicadorDeSincronizacion'
 import { telefonoDeContacto } from './envio'
 import { ProveedorDeBorradoresDeTicket } from './BorradorDeTicketContext'
 import { RanuraHeaderPosContext } from './RanuraHeaderPosContext'
@@ -98,6 +99,7 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
       clave: 'cerrar-turno',
       etiqueta: estado.verificandoCierre ? 'Verificando…' : 'Cerrar turno',
       deshabilitado: !habilitadas?.cerrarTurno,
+      titulo: estado.motivos?.cerrarTurno,
       alSeleccionar: () => solicitar('cerrarTurno'),
     })
   } else if (estado?.turnoAbierto === false) {
@@ -144,6 +146,7 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Nunca se renderiza nada directamente en este `div`. */}
       <div className="d-flex align-items-center gap-2 flex-wrap ms-auto" style={{ minWidth: 0 }} ref={refRanura} />
       <div className="d-flex align-items-center gap-2 flex-shrink-0">
+        <IndicadorDeSincronizacion />
         {enEscritorio() && (
           <button
             type="button"

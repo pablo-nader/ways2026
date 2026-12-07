@@ -348,6 +348,13 @@
   max-width: calc(100vw - 2rem);
 }
 
+@media (min-width: 992px) {
+  /* Lo fija MenuDesplegable al abrir para que el panel no se salga del viewport. */
+  .ways-navbar-admin .dropdown-menu.ways-menu {
+    transform: translateX(var(--ways-menu-desplazamiento, 0px));
+  }
+}
+
 .ways-navbar-admin .dropdown-menu.ways-menu.show {
   display: grid;
   grid-template-columns: repeat(var(--ways-menu-columnas, 1), minmax(200px, 1fr));
@@ -368,14 +375,6 @@
   border-radius: var(--ws-radius-md);
   padding: var(--ws-space-2) var(--ws-space-3);
   font-weight: 500;
-}
-
-@media (min-width: 992px) {
-  /* El último menú se ancla a su borde derecho: con tres columnas no cabe hacia la derecha. */
-  .ways-navbar-admin .navbar-nav > .dropdown:last-child > .dropdown-menu.ways-menu {
-    right: 0;
-    left: auto;
-  }
 }
 
 @media (max-width: 991.98px) {
@@ -809,4 +808,67 @@
 
 .ws-usuario-regla-incumplida {
   color: var(--ws-danger);
+}
+
+.ws-pos-sync {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-ink-muted);
+}
+
+.ws-pos-sync:hover:not([aria-disabled='true']) {
+  background-color: var(--ws-surface-sunken);
+}
+
+.ws-pos-sync:focus-visible {
+  outline: 2px solid var(--ws-brand);
+  outline-offset: 2px;
+}
+
+.ws-pos-sync[aria-disabled='true'] {
+  cursor: default;
+}
+
+.ws-pos-sync--atrasado,
+.ws-pos-sync--pendientes {
+  background-color: var(--ws-warn-soft);
+  color: var(--ws-warn);
+}
+
+.ws-pos-sync--offline {
+  background-color: var(--ws-danger-soft);
+  color: var(--ws-danger);
+}
+
+.ws-pos-sync--girando svg {
+  animation: girar-icono 1s linear infinite;
+}
+
+.ws-pos-sync__insignia {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--ws-warn);
+  color: var(--ws-warn-soft);
+  font: 700 11px/18px var(--ws-font-body);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-pos-sync--girando svg {
+    animation: none;
+  }
 }

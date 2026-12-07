@@ -3,26 +3,32 @@ import {
   cambiosAlEscribirCodigo,
   cambiosAlCambiarUnidadDeMedida,
   cambiosAlEscribirDetalle,
-  cantidadDeLinea,
+  cambiosAlCambiarCantidad,
   DECIMALES_DE_IMPUESTO_INTERNO,
   diferenciaDePrecioPorBulto,
+  esLineaDeCantidadNegativa,
   lineaTieneDatos,
   mensajeDeCantidadDeBultos,
+  textoDeBultos,
   tipoDeLinea,
   type LineaDeCompraFormulario,
   type UnidadDeMedidaDeLinea,
 } from '../../api/lineaDeCompra'
 import { atributosDeCampoDeCantidad, esFraccionDeArticuloPorUnidad, MENSAJE_DE_CANTIDAD_ENTERA, restriccionDeCantidad } from '../../api/cantidadPorUnidad'
+import { camposInvalidosDeLineaDeOrden } from '../../api/ordenesDeCompra'
 import type { AlicuotaIvaListado, ArticuloListado } from '../../api/tipos'
 import { CampoFecha } from '../../componentes/CampoFecha'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { formatearImporte } from '../../formato/importes'
 import { ComboboxDeArticulos } from './ComboboxDeArticulos'
-import { parsearNumeroDecimal } from '../../formato/numeros'
 
 const LARGO_MAXIMO_CODIGO_PROVEEDOR = 50
 
+/** Qué documento arma la grilla: una compra o una orden de compra (costo estimado sin IVA, sin lote ni impuestos internos). */
+export type VarianteDeGrilla = 'compra' | 'orden'
+
 type Props = {
+  variante?: VarianteDeGrilla
   /** Posición de la fila en la grilla (desde 1): da nombre accesible propio a cada celda. */
   numero: number
   linea: LineaDeCompraFormulario
@@ -46,9 +52,16 @@ type Props = {
   onCrear: (clave: number) => void
 }
 
-function pistaDelCodigo(linea: LineaDeCompraFormulario, idProveedor: number | null, consulta?: 'buscando' | 'error'): string {
+function pistaDelCodigo(
+  linea: LineaDeCompraFormulario,
+  idProveedor: number | null,
+  consulta: 'buscando' | 'error' | undefined,
+  esOrden: boolean,
+): string {
   if (consulta === 'buscando') return 'Buscando…'
   if (consulta === 'error') return 'No se pudo buscar el código.'
+  // El código de proveedor solo ayuda a encontrar el artículo: una orden no lo guarda ni lo asocia.
+  if (esOrden) return ''
   const codigo = linea.codigoProveedor.trim()
   if (codigo === '' || linea.resueltaPorCodigo) return ''
   if (idProveedor === null) return 'Elegí un proveedor para buscar el código.'
@@ -57,6 +70,7 @@ function pistaDelCodigo(linea: LineaDeCompraFormulario, idProveedor: number | nu
 }
 
 export function FilaDeGrilla({
+  variante = 'compra',
   numero,
   linea,
   alicuotas,
@@ -75,7 +89,8 @@ export function FilaDeGrilla({
   onCrear,
 }: Props) {
   const tieneDatos = lineaTieneDatos(linea)
-  const invalidos = camposInvalidosDeLinea(linea)
+  const esOrden = variante === 'orden'
+  const invalidos = esOrden ? camposInvalidosDeLineaDeOrden(linea) : camposInvalidosDeLinea(linea)
   const esConcepto = tipoDeLinea(linea) === 'concepto'
   const puedeBulto = !esConcepto && linea.unidadesPorBulto !== null
   const esBulto = !esConcepto && linea.unidadDeMedida === 'Bulto'
@@ -87,9 +102,11 @@ export function FilaDeGrilla({
   const marca = (campo: (typeof invalidos)[number]) => marcarFaltantes && invalidos.includes(campo)
   const clase = (campo: (typeof invalidos)[number], extra = '') =>
     `form-control form-control-sm${extra ? ` ${extra}` : ''}${marca(campo) ? ' is-invalid' : ''}`
-  const pista = pistaDelCodigo(linea, idProveedor, consulta)
-  const mostrarLote = !esConcepto && linea.controlaLote
+  const pista = pistaDelCodigo(linea, idProveedor, consulta, esOrden)
+  const mostrarLote = !esOrden && !esConcepto && linea.controlaLote
   const clave = linea.clave
+  const negativa = esLineaDeCantidadNegativa(linea)
+  const textoDeBulto = textoDeBultos(linea)
 
   return (
     <>
@@ -124,6 +141,11 @@ export function FilaDeGrilla({
             onElegir={(articulo) => onElegir(clave, articulo)}
             onCrear={() => onCrear(clave)}
           />
+          {esOrden && esConcepto && linea.descripcion.trim() !== '' && (
+            <span className="badge text-bg-secondary mt-1" data-chip="concepto">
+              Concepto
+            </span>
+          )}
         </td>
         <td style={{ width: 100 }}>
           <select
@@ -143,33 +165,33 @@ export function FilaDeGrilla({
         <td style={{ width: 110 }}>
           <input
             {...atributosDeCampoDeCantidad(restriccion)}
-            className={clase('cantidad', fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '')}
+            className={clase('cantidad', [fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '', negativa ? 'text-danger' : ''].filter(Boolean).join(' '))}
             aria-label={nombre('Cantidad')}
             aria-invalid={marca('cantidad') || fraccionEnUnidad || problemaDeBultos !== null || undefined}
             data-celda="cantidad"
             value={linea.cantidad}
             disabled={disabled}
-            onChange={(e) => onCambio(clave, { cantidad: e.target.value })}
+            onChange={(e) => onCambio(clave, cambiosAlCambiarCantidad(e.target.value))}
           />
           {fraccionEnUnidad && <div className="invalid-feedback d-block">{MENSAJE_DE_CANTIDAD_ENTERA}</div>}
           {problemaDeBultos !== null && <div className="invalid-feedback d-block">{problemaDeBultos}</div>}
-          {esBulto && linea.unidadesPorBulto !== null && !invalidos.includes('cantidad') && (
-            <div className="small text-muted">
-              = {cantidadDeLinea(0, parsearNumeroDecimal(linea.cantidad) ?? 0, linea.unidadesPorBulto)} un. ({linea.unidadesPorBulto} por bulto)
+          {textoDeBulto !== null && !invalidos.includes('cantidad') && (
+            <div className={`small ${negativa ? 'text-danger' : 'text-muted'}`} title="Unidades que ingresan al stock" data-aviso="bultos">
+              {textoDeBulto}
             </div>
           )}
         </td>
         <td style={{ width: 130 }}>
           <CampoImporte
             className={clase('importe')}
-            aria-label={nombre('Importe')}
+            aria-label={nombre(esOrden ? 'Costo estimado' : 'Importe')}
             aria-invalid={marca('importe') || undefined}
             data-celda="importe"
             placeholder={esBulto ? 'por bulto' : undefined}
             decimales={4}
             valor={linea.importe}
             disabled={disabled}
-            onChange={(v) => onCambio(clave, { importe: v })}
+            onChange={(v) => onCambio(clave, v === linea.importe ? { importe: v } : { importe: v, precargaDeCosto: null })}
           />
           {diferenciaPorBulto && (
             <div className="small text-warning-emphasis" data-aviso="precio-por-bulto">
@@ -178,7 +200,12 @@ export function FilaDeGrilla({
               {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}).
             </div>
           )}
-          {!esConcepto && !linea.actualizaCosto && <div className="small text-muted">No actualiza el costo del artículo</div>}
+          {esOrden && linea.costoEstimadoManual === true && (
+            <span className="badge text-bg-secondary" title="Ya no sigue el costo del artículo" data-aviso="costo-manual">
+              Manual
+            </span>
+          )}
+          {!esOrden && !esConcepto && !linea.actualizaCosto && <div className="small text-muted">No actualiza el costo del artículo</div>}
         </td>
         <td style={{ width: 100 }}>
           <CampoImporte
@@ -188,7 +215,7 @@ export function FilaDeGrilla({
             data-celda="descuento"
             placeholder="%"
             valor={linea.descuentoPorcentaje}
-            disabled={disabled}
+            disabled={disabled || negativa}
             onChange={(v) => onCambio(clave, { descuentoPorcentaje: v })}
           />
           {linea.descuentoPorcentaje !== null && linea.descuentoPorcentaje > 100 && (
@@ -213,21 +240,23 @@ export function FilaDeGrilla({
             ))}
           </select>
         </td>
-        <td style={{ width: 120 }}>
-          {admiteImpuestoInterno ? (
-            <CampoImporte
-              className="form-control form-control-sm"
-              aria-label={nombre('Imp. internos')}
-              data-celda="impuesto-interno"
-              decimales={DECIMALES_DE_IMPUESTO_INTERNO}
-              valor={tieneDatos ? impuestoInterno : null}
-              disabled={disabled}
-              onChange={(v) => onCambio(clave, { impuestoInterno: linea.impuestoInterno === null && v === impuestoInterno ? null : v })}
-            />
-          ) : null}
-        </td>
-        <td className="text-end" style={{ width: 120 }} data-celda="total">
-          {tieneDatos ? formatearImporte(total, { simbolo: true }) : ''}
+        {!esOrden && (
+          <td style={{ width: 120 }}>
+            {admiteImpuestoInterno ? (
+              <CampoImporte
+                className="form-control form-control-sm"
+                aria-label={nombre('Imp. internos')}
+                data-celda="impuesto-interno"
+                decimales={DECIMALES_DE_IMPUESTO_INTERNO}
+                valor={tieneDatos ? impuestoInterno : null}
+                disabled={disabled || negativa}
+                onChange={(v) => onCambio(clave, { impuestoInterno: linea.impuestoInterno === null && v === impuestoInterno ? null : v })}
+              />
+            ) : null}
+          </td>
+        )}
+        <td className={`text-end${total < 0 ? ' text-danger' : ''}`} style={{ width: 120 }} data-celda="total">
+          {tieneDatos && !(esOrden && linea.importe === null) ? formatearImporte(total, { simbolo: true }) : ''}
         </td>
         <td className="text-center" style={{ width: 44 }}>
           {tieneDatos && (

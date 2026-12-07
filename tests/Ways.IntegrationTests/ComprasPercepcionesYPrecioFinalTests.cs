@@ -368,14 +368,13 @@ public class ComprasPercepcionesYPrecioFinalTests(WaysApiFixture fixture) : ICla
     public async Task LaCoberturaDeLaOrdenCalculaElCostoRealConElModoDePreciosDelComprobante()
     {
         var ctx = await PrepararAsync(nameof(LaCoberturaDeLaOrdenCalculaElCostoRealConElModoDePreciosDelComprobante));
-        var orden = await LeerAsync<OrdenDeCompraBorrador>(
+        var orden = await LeerAsync<OrdenDeCompraEscrita>(
             await ctx.Admin.PostAsJsonAsync(
                 "/api/ordenes-compra",
                 new SolicitudDeOrdenDeCompra(
                     ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
                     [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Item de orden", 10m, 100m)])),
             HttpStatusCode.Created);
-        await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null);
 
         var solicitud = Solicitud(ctx, ctx.IdTipoCFA, [DeArticulo(ctx, unidades: 4m, costo: 121m)], preciosIncluyenIva: true) with
         {

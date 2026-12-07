@@ -14,6 +14,7 @@ import {
   type FiltroDeEstadoPagoDeCompras,
   type FiltrosDeCompras,
   type OrdenDeCompras,
+  textoDePagoRegistrado,
 } from '../api/compras'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { api, ErrorApi } from '../api/cliente'
@@ -25,6 +26,7 @@ import type {
   PaginaDe,
   PaginaDeCompras,
   ProveedorListado,
+  ResultadoDePagoDeCompra,
   SaldoDeProveedor,
   TipoComprobanteListado,
 } from '../api/tipos'
@@ -33,6 +35,7 @@ import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { Icono } from '../componentes/BotonIcono'
 import { EncabezadoOrdenable } from '../componentes/grilla'
+import { ModalDeAplicacionDeNotaDeCredito } from '../componentes/ModalDeAplicacionDeNotaDeCredito'
 import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
 import { ResumenSaldoDeProveedor } from '../componentes/ResumenSaldoDeProveedor'
 import { formatearImporte } from '../formato/importes'
@@ -96,8 +99,8 @@ function claseDeBadgeDeEstado(estado: EstadoCompra): string {
  * `Politicas.OperacionDePos` (decisión 11: la lectura queda abierta a Vendedor/Supervisor/Admin)
  * — a diferencia de `/proveedores`, que es Admin-only, esta pantalla es el punto de entrada real
  * al saldo para Vendedor/Supervisor (judgment-day stage-8 Slice 6: el saldo tiene que ser
- * alcanzable por todo rol que opera `Politicas.OperacionDePos`, no solo Admin). Reusa la misma
- * pieza presentacional (`ResumenSaldoDeProveedor`) que el panel completo de `Proveedores.tsx`.
+ * alcanzable por todo rol que opera `Politicas.OperacionDePos`, no solo Admin). Lo muestra con
+ * `ResumenSaldoDeProveedor`.
  * `puedeEscribir` oculta el botón "Nueva compra" como defensa en profundidad cosmética, la
  * política de escritura real es `GestionDeCatalogo` del lado del servidor.
  */
@@ -124,6 +127,8 @@ export function Compras() {
   const [numeroBorrador, setNumeroBorrador] = useState('')
   const demoraNumeroRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saldoProveedor, setSaldoProveedor] = useState<SaldoDeProveedor | null>(null)
+  // La nota de crédito cuyo crédito se está aplicando a facturas; el modal es dueño de sus escrituras y avisa cada cambio.
+  const [notaAAplicar, setNotaAAplicar] = useState<CompraListada | null>(null)
 
   // Token de la lectura de proveedores: "Nuevo proveedor" la repite y una respuesta vieja no puede pisar la nueva.
   const proveedoresTokenRef = useRef(0)
@@ -338,9 +343,9 @@ export function Compras() {
     }
   }
 
-  function alPagar() {
+  function alPagar(resultado: ResultadoDePagoDeCompra) {
     setPagando(null)
-    setAviso('Pago registrado.')
+    setAviso(textoDePagoRegistrado(resultado, formatearMoneda))
     setVersionDeSaldo((v) => v + 1)
     void cargar()
   }
@@ -610,6 +615,10 @@ export function Compras() {
                             setAviso('')
                             setPagando(c)
                           }}
+                          onAplicar={() => {
+                            setAviso('')
+                            setNotaAAplicar(c)
+                          }}
                           onVerPagos={() => {
                             setAviso('')
                             setVerPagos(c)
@@ -645,6 +654,16 @@ export function Compras() {
         </div>
 
         {cargando && !pagina && <Cargando />}
+
+        {notaAAplicar && (
+          <ModalDeAplicacionDeNotaDeCredito
+            idNota={notaAAplicar.id}
+            etiquetaDeLaNota={notaAAplicar.numeroExterno ?? `#${notaAAplicar.id}`}
+            idProveedor={notaAAplicar.idProveedor}
+            onCerrar={() => setNotaAAplicar(null)}
+            onCambio={cargar}
+          />
+        )}
 
         {pagina && (
           <>

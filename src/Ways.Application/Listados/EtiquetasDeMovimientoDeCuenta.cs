@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Plantel;
 
@@ -12,6 +11,7 @@ public static class EtiquetasDeMovimientoDeCuenta
 {
     public const string AjusteManual = "Ajuste manual";
     public const string ContramovimientoDeAnulacion = "Contramov. de anulación";
+    public const string NotaDeCredito = "Nota de crédito";
 
     /// <summary>Un ajuste del libro de proveedores se rotula según tenga o no comprobante (ver
     /// <see cref="ContramovimientoDeAnulacion"/>); su entrada acá es la de un ajuste manual.</summary>
@@ -33,23 +33,14 @@ public static class EtiquetasDeMovimientoDeCuenta
             [TipoMovimientoPersonal.Ajuste] = "Ajuste",
         };
 
-    /// <summary>Selector del texto de la columna Tipo del libro de proveedores: un ajuste con comprobante de compra
-    /// es el contramovimiento de una anulación, el resto sale de <see cref="Proveedor"/>.</summary>
-    public static Expression<Func<MovimientoCuentaCorrienteProveedor, string>> SelectorDeTipoDeProveedor()
-    {
-        var movimiento = Expression.Parameter(typeof(MovimientoCuentaCorrienteProveedor), "m");
-        var tipo = Expression.Property(movimiento, nameof(MovimientoCuentaCorrienteProveedor.Tipo));
-        var comprobante = Expression.Property(movimiento, nameof(MovimientoCuentaCorrienteProveedor.IdComprobanteCompra));
-
-        var esContramovimiento = Expression.AndAlso(
-            Expression.Equal(tipo, Expression.Constant(TipoMovimientoCcProveedor.Ajuste)),
-            Expression.NotEqual(comprobante, Expression.Constant(null, typeof(int?))));
-
-        var cuerpo = Expression.Condition(
-            esContramovimiento,
-            Expression.Constant(ContramovimientoDeAnulacion),
-            EtiquetaPorCaso.De(tipo, Proveedor, Expression.Constant(string.Empty)));
-
-        return Expression.Lambda<Func<MovimientoCuentaCorrienteProveedor, string>>(cuerpo, movimiento);
-    }
+    /// <summary>Texto de la columna Tipo del libro de proveedores: un asiento de compra de una nota de crédito y un ajuste
+    /// con comprobante de compra (el contramovimiento de una anulación) tienen rótulo propio, el resto sale de
+    /// <see cref="Proveedor"/>.</summary>
+    public static string TextoDeTipoDeProveedor(TipoMovimientoCcProveedor tipo, int? idComprobanteCompra, bool esNotaDeCredito) =>
+        tipo switch
+        {
+            TipoMovimientoCcProveedor.Compra when esNotaDeCredito => NotaDeCredito,
+            TipoMovimientoCcProveedor.Ajuste when idComprobanteCompra is not null => ContramovimientoDeAnulacion,
+            _ => Proveedor[tipo],
+        };
 }

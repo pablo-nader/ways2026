@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CierreDeCaja } from './CierreDeCaja'
 import { ErrorApi } from '../api/cliente'
+import { claveDeVentasEnEspera } from '../pos/almacenDeVentasEnEspera'
 import { crearAlmacenIndexedDb } from '../pos/almacenPos'
 import { agregarAOutbox, agregarARechazada } from '../pos/outboxOffline'
 import { guardarTurnoConfirmadoLocal } from '../pos/turnoConfirmadoLocal'
@@ -498,6 +499,38 @@ describe('CierreDeCaja — regla dura del outbox offline (stage-pos-venta-offlin
 
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.getByRole('button', { name: 'Finalizar cierre' })).toBeDisabled()
+  })
+})
+
+describe('CierreDeCaja — ventas en espera del turno', () => {
+  const ventaEnEspera = { id: 'e1', puestaEn: '2026-12-06T12:00:00.000Z', lineas: [{ idLinea: 'l1', idArticulo: 1, codigoInterno: 'A1', nombre: 'Coca', codigoBarra: null, acumulaEnVenta: true, cantidad: 1 }], cliente: null, conEnvio: null, total: 100 }
+
+  async function declararYConfirmar() {
+    await screen.findByText('Efectivo')
+    await userEvent.type(screen.getByLabelText('Declarado de Efectivo'), '640')
+    await userEvent.click(screen.getByRole('checkbox'))
+  }
+
+  it('con ventas en espera de este turno, "Finalizar cierre" queda deshabilitado y se ofrece volver a Vender', async () => {
+    await crearAlmacenIndexedDb().escribir(claveDeVentasEnEspera(1, 7), { version: 1, idTurno: 501, ventas: [ventaEnEspera] })
+
+    mockearRutasBase()
+    renderCierre()
+    await declararYConfirmar()
+
+    expect(await screen.findByText(/Hay ventas en espera/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a Vender' })).toHaveAttribute('href', '/pos')
+    expect(screen.getByRole('button', { name: 'Finalizar cierre' })).toBeDisabled()
+  })
+
+  it('las ventas en espera de otro turno no bloquean el cierre', async () => {
+    await crearAlmacenIndexedDb().escribir(claveDeVentasEnEspera(1, 7), { version: 1, idTurno: 999, ventas: [ventaEnEspera] })
+
+    mockearRutasBase()
+    renderCierre()
+    await declararYConfirmar()
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Finalizar cierre' })).toBeEnabled())
   })
 })
 

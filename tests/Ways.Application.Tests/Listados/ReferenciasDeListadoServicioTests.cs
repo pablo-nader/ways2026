@@ -113,7 +113,7 @@ public class ReferenciasDeListadoServicioTests : OrdenDeDocumentosBase
                 var orden = new OrdenCompra
                 {
                     IdTenant = IdTenant, IdPuntoVenta = pv.Id, IdProveedor = proveedores[i], IdEmpleado = 1,
-                    Estado = EstadoOrdenCompra.Borrador, FechaEmision = Dia(5, 1 + i), CreatedAt = Ahora, UpdatedAt = Ahora
+                    Numero = 1 + i, Estado = EstadoOrdenCompra.Pendiente, FechaEmision = Dia(5, 1 + i), CreatedAt = Ahora, UpdatedAt = Ahora
                 };
                 siembra.OrdenesCompra.Add(orden);
                 await siembra.SaveChangesAsync();
