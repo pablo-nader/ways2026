@@ -16,17 +16,44 @@ public static class ReglaDeCostoManualDeOrden
     public readonly record struct LineaGuardada(
         int? IdArticulo, string Descripcion, decimal? CostoUnitarioEstimado, bool CostoEstimadoManual);
 
-    /// <summary>Una línea del cuerpo del guardado.</summary>
-    public readonly record struct LineaNueva(int? IdArticulo, string Descripcion, decimal? CostoUnitarioEstimado);
+    /// <summary>Una línea del cuerpo del guardado. <paramref name="CostoCargado"/> es, si el cliente lo manda, el costo que cargó
+    /// para esa línea: la línea cambió cuando el cuerpo difiere de ese valor, no del guardado (que pudo moverse por una
+    /// actualización automática entre que el cliente leyó y guardó). Ausente: se compara con el guardado.</summary>
+    public readonly record struct LineaNueva(
+        int? IdArticulo, string Descripcion, decimal? CostoUnitarioEstimado, decimal? CostoCargado = null);
 
-    /// <summary>Por cada línea nueva, si su costo estimado difiere del de su pareja guardada de la orden de referencia.
-    /// <c>false</c> en una línea sin pareja. Comparar dos costos es comparar valores: <c>10</c> y <c>10.0000</c> son iguales,
-    /// y <c>null</c> solo es igual a <c>null</c>.</summary>
+    /// <summary>El costo estimado con la escala de la columna (4 decimales, mitad lejos de cero): lo que se compara y se guarda.</summary>
+    public static decimal? Redondear(decimal? costo) =>
+        costo is { } valor ? Math.Round(valor, 4, MidpointRounding.AwayFromZero) : null;
+
+    /// <summary>Por cada línea nueva, si su costo estimado cambió: difiere de <see cref="LineaNueva.CostoCargado"/> si el cliente lo
+    /// mandó, y si no del de su pareja guardada de la orden de referencia. <c>false</c> en una línea sin pareja. Comparar dos
+    /// costos es comparar valores: <c>10</c> y <c>10.0000</c> son iguales, y <c>null</c> solo es igual a <c>null</c>.</summary>
     public static IReadOnlyList<bool> CostoCambiado(
         IReadOnlyList<LineaGuardada> guardadasDeReferencia, IReadOnlyList<LineaNueva> nuevas)
     {
         var parejas = Emparejar(guardadasDeReferencia, nuevas);
-        return [.. nuevas.Select((n, i) => parejas[i] is { } p && guardadasDeReferencia[p].CostoUnitarioEstimado != n.CostoUnitarioEstimado)];
+        return [.. nuevas.Select((n, i) =>
+            parejas[i] is { } p
+            && (n.CostoCargado is { } cargado
+                ? Redondear(cargado) != Redondear(n.CostoUnitarioEstimado)
+                : guardadasDeReferencia[p].CostoUnitarioEstimado != n.CostoUnitarioEstimado))];
+    }
+
+    /// <summary>El costo estimado que se escribe en cada línea nueva de una orden: el del cuerpo si su costo cambió o si no tiene
+    /// pareja en <paramref name="guardadasDeLaOrden"/>; si no cambió, el que su pareja ya tenía en esa orden. Así una línea que la
+    /// persona no tocó no revierte una actualización automática (la suya, ni la de otra orden del lote que tiene su propio costo).</summary>
+    public static IReadOnlyList<decimal?> Costos(
+        IReadOnlyList<bool> costoCambiado, IReadOnlyList<LineaGuardada> guardadasDeLaOrden, IReadOnlyList<LineaNueva> nuevas)
+    {
+        if (costoCambiado.Count != nuevas.Count)
+        {
+            throw new ArgumentException("Hace falta un valor de costo cambiado por cada línea nueva.", nameof(costoCambiado));
+        }
+
+        var parejas = Emparejar(guardadasDeLaOrden, nuevas);
+        return [.. nuevas.Select((n, i) =>
+            !costoCambiado[i] && parejas[i] is { } p ? guardadasDeLaOrden[p].CostoUnitarioEstimado : n.CostoUnitarioEstimado)];
     }
 
     /// <summary>La marca de cada línea nueva al guardarla en una orden: <c>true</c> si su costo cambió (según

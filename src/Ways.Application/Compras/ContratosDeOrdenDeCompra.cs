@@ -13,7 +13,11 @@ namespace Ways.Application.Compras;
 /// una compra: la cantidad total pedida es <c>CantidadPedida + Bultos × UnidadesPorBulto</c> y es lo que devuelven las
 /// respuestas en <see cref="ItemDeOrden.CantidadPedida"/>. Puede ser <c>0</c> si los bultos aportan la cantidad.
 /// <see cref="DescuentoPorcentaje"/> (0 a 100, por defecto 0) rebaja el bruto de la línea. <see cref="IdAlicuotaIva"/>
-/// omitido toma la alícuota del artículo.</summary>
+/// omitido toma la alícuota del artículo. <see cref="CostoEstimadoCargado"/> solo se usa en el <c>PUT</c> de una orden de un lote
+/// recurrente: es el <c>costoUnitarioEstimado</c> que el cliente leyó de esa línea (el valor que devuelven las respuestas, para
+/// reenviarlo tal cual). La línea cambió de costo si <see cref="CostoUnitarioEstimado"/> difiere de él; si no cambió conserva el
+/// costo guardado, así que una actualización automática ocurrida entre la lectura y el guardado no se revierte. Ausente, la línea
+/// se compara con el costo guardado.</summary>
 public sealed record LineaDeOrdenSolicitada(
     int? IdArticulo,
     string Descripcion,
@@ -22,20 +26,54 @@ public sealed record LineaDeOrdenSolicitada(
     decimal? Bultos = null,
     decimal? UnidadesPorBulto = null,
     decimal? DescuentoPorcentaje = null,
-    int? IdAlicuotaIva = null);
+    int? IdAlicuotaIva = null,
+    decimal? CostoEstimadoCargado = null);
 
 /// <summary>Cuerpo de <c>POST /api/ordenes-compra</c> (crea la orden ya numerada y pendiente) y de <c>PUT
 /// /api/ordenes-compra/{id}</c> (replace-set completo del header + los items, solo mientras está pendiente — un PUT
 /// reemplaza <see cref="Items"/> entero, nunca un CRUD incremental por item). <see cref="Alcance"/> solo existe en el <c>PUT</c> de
 /// una orden que pertenece a un lote recurrente, donde es obligatorio; en cualquier otro caso se rechaza (400
-/// <c>alcance_no_aplica</c>) en vez de ignorarse.</summary>
+/// <c>alcance_no_aplica</c>) en vez de ignorarse. Viaja como texto (el nombre de <see cref="AlcanceDeEdicionDeOrden"/>, sin
+/// distinguir mayúsculas) y el servicio lo interpreta: un valor que no es ninguno de los dos, o vacío, es 400
+/// <c>alcance_invalido</c>; un enumerado en el binding lo habría rechazado antes, con el genérico <c>cuerpo_invalido</c>.</summary>
 public sealed record SolicitudDeOrdenDeCompra(
     int IdProveedor,
     int IdPuntoVenta,
     DateOnly? FechaEsperada,
     string? Observaciones,
     IReadOnlyList<LineaDeOrdenSolicitada> Items,
-    AlcanceDeEdicionDeOrden? Alcance = null);
+    [property: JsonConverter(typeof(AlcanceComoTextoConverter))]
+    string? Alcance = null);
+
+/// <summary>Lee el alcance como texto aunque el cliente mande un número (o un booleano): el servicio lo rechaza con
+/// <c>alcance_invalido</c> en vez de que el binding falle con el error genérico.</summary>
+public sealed class AlcanceComoTextoConverter : JsonConverter<string?>
+{
+    public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            System.Text.Json.JsonTokenType.Null => null,
+            System.Text.Json.JsonTokenType.String => reader.GetString(),
+            System.Text.Json.JsonTokenType.Number => System.Text.Encoding.UTF8.GetString(reader.ValueSpan),
+            System.Text.Json.JsonTokenType.True => "true",
+            System.Text.Json.JsonTokenType.False => "false",
+            _ => throw new System.Text.Json.JsonException("El alcance tiene que ser un texto.")
+        };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, string? value, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(value);
+        }
+    }
+
+    public override bool HandleNull => true;
+}
 
 /// <summary>A qué órdenes de su lote recurrente alcanza la edición de una de ellas. <see cref="SoloEsta"/> edita solo esa orden y
 /// marca como manuales las líneas cuyo costo estimado cambió, para que dejen de seguir al costo del artículo.
@@ -62,7 +100,8 @@ public sealed record PropagacionDeLote(IReadOnlyList<int> Actualizadas, IReadOnl
 /// <summary>Un item ya persistido — <see cref="Orden"/> es el valor server-asignado. <see cref="CantidadPedida"/> es el total
 /// en unidades; <see cref="Unidades"/> las sueltas (la <c>cantidadPedida</c> de la solicitud). <see cref="Total"/> es el neto
 /// sin IVA después del descuento y <see cref="TotalConIva"/> el mismo con el IVA de la alícuota; ambos son <c>null</c> en una
-/// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos.</summary>
+/// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos. <see cref="CostoUnitarioEstimado"/> es el
+/// valor que el cliente reenvía como <see cref="LineaDeOrdenSolicitada.CostoEstimadoCargado"/> al editar una orden de un lote.</summary>
 public sealed record ItemDeOrden(
     int Orden,
     int? IdArticulo,

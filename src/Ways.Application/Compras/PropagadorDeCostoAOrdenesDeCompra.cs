@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Domain.Articulos;
 using Ways.Domain.Compras;
@@ -25,9 +26,10 @@ namespace Ways.Application.Compras;
 /// artículo (que ya tiene el artículo y ahora pide el lock de la orden) se esperarían en ciclo. Sin sostener el lock del artículo no hay ciclo posible.
 /// El costo es que la propagación NO es atómica con el cambio de costo: es idempotente (calcula el valor nuevo desde el costo
 /// vigente del artículo, no desde un delta), así que correrla dos veces, o correrla tarde, converge al mismo resultado, y un
-/// fallo transitorio se reintenta por la estrategia de ejecución. Si falla del todo, el cambio de costo ya está comiteado y la
-/// excepción llega a quien llamó, como las reconciliaciones de lotes de stock que corren después de comitear una edición: las
-/// líneas se actualizan en la próxima propagación de ese artículo.
+/// fallo transitorio se reintenta por la estrategia de ejecución. Si falla del todo, el cambio de costo ya está comiteado: los
+/// disparadores llaman a <see cref="PropagarSinFallarAsync"/>, que registra el error y no se lo devuelve a quien llamó (un
+/// error acá haría reintentar una operación ya hecha). Las líneas quedan viejas hasta la próxima edición o guardado de ese
+/// artículo, que propaga SIEMPRE, haya cambiado el costo o no: la propagación no depende de que el cambio se vuelva a detectar.
 ///
 /// Carrera contra una edición de orden: la propagación toma el lock de TODAS las órdenes pendientes de lote con esos artículos
 /// con UN <c>SELECT … ORDER BY id FOR UPDATE</c> (mismo orden ascendente que <c>ServicioDeOrdenesDeCompra</c>) y recién después
@@ -40,9 +42,34 @@ namespace Ways.Application.Compras;
 /// </summary>
 public static class PropagadorDeCostoAOrdenesDeCompra
 {
+    /// <summary>La propagación de DESPUÉS del commit de quien cambió el costo: un fallo (que no sea una cancelación) se registra y no se
+    /// propaga, porque el cambio que la disparó ya está comiteado y devolverle un error a quien llamó lo haría reintentar una
+    /// operación hecha (un reintento de la edición de un artículo ya no ve un cambio de costo, el de una confirmación de
+    /// compra recibe 409). Las líneas que quedan sin actualizar las repara la próxima edición o guardado de ese artículo, que
+    /// propaga siempre. El registro lleva los ids de artículo y el tenant, nada más.</summary>
+    public static async Task PropagarSinFallarAsync(
+        IWaysDbContext db, int idTenant, IReadOnlyCollection<int> idsArticulo, DateTimeOffset momento, ILogger? log,
+        CancellationToken ct)
+    {
+        try
+        {
+            await PropagarAsync(db, idTenant, idsArticulo, momento, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log?.LogError(
+                ex, "No se pudo actualizar el costo estimado de las órdenes de lote para los artículos {IdsArticulo} del tenant {IdTenant}; "
+                    + "el cambio de costo ya está comiteado y la próxima edición del artículo lo repara.",
+                string.Join(',', idsArticulo.Distinct().Order()), idTenant);
+        }
+    }
+
     /// <summary>Recalcula el costo estimado de las líneas automáticas de las órdenes pendientes de lote con alguno de
     /// <paramref name="idsArticulo"/> y devuelve cuántas líneas cambió. Nada que hacer sin artículos. No debe llamarse con una
-    /// transacción abierta en <paramref name="db"/>: abre la suya.</summary>
+    /// transacción abierta en <paramref name="db"/>: abre la suya. Antes de abrirla mira, con UNA consulta por el índice
+    /// <c>ix_items_orden_compra_articulo</c> y sin locks, si hay alguna línea automática de una orden pendiente de lote con esos
+    /// artículos: lo más común es que no (la propagación corre en toda edición de un artículo) y entonces no abre transacción ni
+    /// toma ningún lock.</summary>
     public static async Task<int> PropagarAsync(
         IWaysDbContext db, int idTenant, IReadOnlyCollection<int> idsArticulo, DateTimeOffset momento, CancellationToken ct)
     {
@@ -52,6 +79,11 @@ public static class PropagadorDeCostoAOrdenesDeCompra
         }
 
         var ids = idsArticulo.Distinct().Order().ToArray();
+        if (!await HayLineasAutomaticasAsync(db, idTenant, ids, ct))
+        {
+            return 0;
+        }
+
         var estrategia = db.Database.CreateExecutionStrategy();
 
         return await estrategia.ExecuteAsync(async () =>
@@ -99,6 +131,32 @@ public static class PropagadorDeCostoAOrdenesDeCompra
             await transaccion.CommitAsync(ct);
             return cambios.Count;
         });
+    }
+
+    /// <summary>La consulta barata de entrada: ¿hay alguna línea automática de una orden pendiente de lote con esos artículos? Es solo
+    /// un atajo para no tomar locks de balde; si dice que sí, la propagación vuelve a mirar todo bajo sus locks.</summary>
+    private static async Task<bool> HayLineasAutomaticasAsync(
+        IWaysDbContext db, int idTenant, int[] idsArticulo, CancellationToken ct)
+    {
+        var conexion = db.Database.GetDbConnection();
+        if (conexion.State != ConnectionState.Open)
+        {
+            await db.Database.OpenConnectionAsync(ct);
+        }
+
+        await using var comando = conexion.CreateCommand();
+        comando.CommandText =
+            "SELECT 1 FROM items_orden_compra i " +
+            "JOIN ordenes_compra o ON o.id_orden_compra = i.id_orden_compra AND o.id_tenant = i.id_tenant " +
+            "WHERE i.id_tenant = $1 AND i.id_articulo = ANY($2) AND i.deleted_at IS NULL AND NOT i.costo_estimado_manual " +
+            "  AND o.id_orden_compra_recurrente IS NOT NULL AND o.deleted_at IS NULL " +
+            "  AND o.estado = 'pendiente'::estado_orden_compra " +
+            "LIMIT 1";
+
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, idsArticulo);
+
+        return await comando.ExecuteScalarAsync(ct) is not null;
     }
 
     /// <summary>Statement 1: el lock, por id ascendente. El predicado de las líneas (artículo) va en un <c>EXISTS</c> sin el filtro de

@@ -698,7 +698,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         }
 
         var idLote = cabecera.IdOrdenCompraRecurrente;
-        ExigirAlcanceCoherente(idLote, solicitud.Alcance);
+        var alcance = ExigirAlcanceCoherente(idLote, solicitud.Alcance);
 
         await ResolverProveedorAsync(solicitud.IdProveedor, ct);
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
@@ -708,15 +708,14 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
-            await EjecutarActualizacionAsync(id, idTenant, idLote, solicitud, lineas, momento, ct));
+            await EjecutarActualizacionAsync(id, idTenant, idLote, alcance, solicitud, lineas, momento, ct));
     }
 
-    private static void ExigirAlcanceCoherente(int? idLote, AlcanceDeEdicionDeOrden? alcance)
+    /// <summary>Interpreta el alcance pedido (el nombre de <see cref="AlcanceDeEdicionDeOrden"/>, sin distinguir mayúsculas; un
+    /// número no es un nombre) y lo cruza con la pertenencia de la orden a un lote.</summary>
+    private static AlcanceDeEdicionDeOrden? ExigirAlcanceCoherente(int? idLote, string? pedido)
     {
-        if (alcance is { } pedido && !Enum.IsDefined(pedido))
-        {
-            throw new ErrorDominio("alcance_invalido", "El alcance de la edición no es válido.", 400);
-        }
+        var alcance = InterpretarAlcance(pedido);
 
         if (idLote is null && alcance is not null)
         {
@@ -731,18 +730,40 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
                 "Una orden de un lote recurrente se edita indicando el alcance: solo esta orden o todas las pendientes del lote.",
                 400);
         }
+
+        return alcance;
+    }
+
+    private static AlcanceDeEdicionDeOrden? InterpretarAlcance(string? pedido)
+    {
+        if (pedido is null)
+        {
+            return null;
+        }
+
+        var texto = pedido.Trim();
+        foreach (var valor in Enum.GetValues<AlcanceDeEdicionDeOrden>())
+        {
+            if (string.Equals(texto, valor.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return valor;
+            }
+        }
+
+        throw new ErrorDominio(
+            "alcance_invalido", "El alcance de la edición no es válido: SoloEsta o TodasLasPendientesDelLote.", 400);
     }
 
     private async Task<OrdenDeCompraEscrita> EjecutarActualizacionAsync(
-        int id, int idTenant, int? idLote, SolicitudDeOrdenDeCompra solicitud, LineasResueltas lineas, DateTimeOffset momento,
-        CancellationToken ct)
+        int id, int idTenant, int? idLote, AlcanceDeEdicionDeOrden? alcance, SolicitudDeOrdenDeCompra solicitud,
+        LineasResueltas lineas, DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        var propaga = idLote is not null && solicitud.Alcance == AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote;
+        var propaga = idLote is not null && alcance == AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote;
 
         // Con alcance de lote se toman, en UN statement y por id ascendente, los locks de TODAS las órdenes del lote: es el orden
         // con el que también las toma la actualización automática de costos, así que dos escritores de un mismo lote nunca se
@@ -804,8 +825,11 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         var ordenes = await db.OrdenesCompra.Where(o => idsAEscribir.Contains(o.Id)).ToListAsync(ct);
         var itemsExistentes = await db.ItemsOrdenCompra.Where(i => idsAEscribir.Contains(i.IdOrdenCompra)).ToListAsync(ct);
 
+        // Las líneas resueltas y las de la solicitud van en el mismo orden: el costo que el cliente cargó es el de la misma posición.
         var nuevas = lineas.Lineas
-            .Select(l => new ReglaDeCostoManualDeOrden.LineaNueva(l.IdArticulo, l.Descripcion, l.CostoUnitarioEstimado))
+            .Select((l, i) => new ReglaDeCostoManualDeOrden.LineaNueva(
+                l.IdArticulo, l.Descripcion, l.CostoUnitarioEstimado,
+                ReglaDeCostoManualDeOrden.Redondear(solicitud.Items[i].CostoEstimadoCargado)))
             .ToList();
         var guardadas = idsAEscribir.ToDictionary(
             idOrden => idOrden,
@@ -837,8 +861,11 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             orden.UpdatedAt = momento;
 
             // La marca solo significa algo en una orden de un lote: una orden común no la lleva.
+            // El costo de cada línea y su marca salen de lo que ESA orden ya tenía: una línea cuyo costo no cambió en la editada
+            // conserva el suyo (y su marca) en cada orden, no se pisa con el valor guardado en la editada.
             var marcas = idLote is null ? null : ReglaDeCostoManualDeOrden.Marcas(costoCambiado, guardadas[orden.Id], nuevas);
-            var itemsNuevos = MaterializarItems(orden.Id, idTenant, lineas, momento, marcas);
+            var costos = idLote is null ? null : ReglaDeCostoManualDeOrden.Costos(costoCambiado, guardadas[orden.Id], nuevas);
+            var itemsNuevos = MaterializarItems(orden.Id, idTenant, lineas, momento, marcas, costos);
             db.ItemsOrdenCompra.AddRange(itemsNuevos);
 
             if (esLaEditada)
@@ -1127,7 +1154,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         var lineas = items
             .Select((i, indice) => new LineaDeOrden(
                 indice + 1, i.IdArticulo, i.Descripcion, i.CantidadPedida, i.Bultos, i.UnidadesPorBulto,
-                i.CostoUnitarioEstimado, i.DescuentoPorcentaje ?? 0m, idsAlicuota[indice],
+                ReglaDeCostoManualDeOrden.Redondear(i.CostoUnitarioEstimado), i.DescuentoPorcentaje ?? 0m, idsAlicuota[indice],
                 porcentajePorAlicuota[idsAlicuota[indice]]))
             .ToList();
 
@@ -1166,7 +1193,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
 
     private static List<ItemOrdenCompra> MaterializarItems(
         int idOrdenCompra, int idTenant, LineasResueltas resueltas, DateTimeOffset momento,
-        IReadOnlyList<bool>? marcasManuales = null)
+        IReadOnlyList<bool>? marcasManuales = null, IReadOnlyList<decimal?>? costos = null)
     {
         var resultado = new List<ItemOrdenCompra>(resueltas.Lineas.Count);
 
@@ -1183,7 +1210,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
                 CantidadPedida = resueltas.Calculada.Lineas[i].Cantidad,
                 Bultos = linea.Bultos,
                 UnidadesPorBulto = linea.UnidadesPorBulto,
-                CostoUnitarioEstimado = linea.CostoUnitarioEstimado,
+                CostoUnitarioEstimado = costos is null ? linea.CostoUnitarioEstimado : costos[i],
                 CostoEstimadoManual = marcasManuales?[i] ?? false,
                 DescuentoPorcentaje = linea.DescuentoPorcentaje,
                 IdAlicuotaIva = linea.IdAlicuotaIva,

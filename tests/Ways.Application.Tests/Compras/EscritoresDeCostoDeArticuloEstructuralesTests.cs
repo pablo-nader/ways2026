@@ -27,11 +27,14 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
 {
     private static readonly TimeSpan LimiteDeTiempo = TimeSpan.FromSeconds(10);
 
+    // UnidadesPorBulto e IdAlicuotaIva no son "costo" en sí, pero ValoresCompartidosDeFamilia.CambiaElCosto y
+    // CalculadorDeCostoEstimadoDeOrden dependen de los dos: cambiar cualquiera mueve el costo estimado de las líneas.
     private const string CamposDeCosto =
-        "CostoNominal|CostoLista|CostoListaPor|CostoListaIncluyeIva|DescuentoProveedor|ImpuestoInterno";
+        "CostoNominal|CostoLista|CostoListaPor|CostoListaIncluyeIva|DescuentoProveedor|ImpuestoInterno|UnidadesPorBulto|IdAlicuotaIva";
 
     private const string ColumnasDeCosto =
-        "costo_nominal|costo_lista|costo_lista_por|costo_lista_incluye_iva|descuento_proveedor|impuesto_interno";
+        "costo_nominal|costo_lista|costo_lista_por|costo_lista_incluye_iva|descuento_proveedor|impuesto_interno|" +
+        "unidades_por_bulto|id_alicuota_iva";
 
     internal static readonly Regex EscritorDeCosto = new(
         string.Join(
@@ -46,7 +49,7 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
     /// <summary>La llamada que cumple la regla: el propagador mismo o el método del servicio de artículos que lo envuelve (y que a
     /// su vez lo llama, lo que esta misma prueba verifica porque ese envoltorio contiene el nombre del propagador).</summary>
     internal static readonly Regex LlamaALaPropagacion = new(
-        @"PropagadorDeCostoAOrdenesDeCompra\s*\.\s*PropagarAsync\(|\bPropagarCostoAOrdenesDeCompraAsync\(",
+        @"PropagadorDeCostoAOrdenesDeCompra\s*\.\s*Propagar(?:SinFallar)?Async\(|\bPropagarCostoAOrdenesDeCompraAsync\(|\bReconciliarYPropagarAsync\(",
         RegexOptions.None, LimiteDeTiempo);
 
     /// <summary>Un escritor que no llama a la propagación por sí mismo, con la razón y los miembros que SÍ la llaman después de
@@ -74,21 +77,42 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
                 "Ways.Application/Compras/ServicioDeCompras.cs::ConfirmarAsync",
                 "Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"
             ]),
+        ["Ways.Application/Compras/ServicioDeCompras.cs::EjecutarConfirmarAsync"] = new(
+            "Delega en ActualizarCostosNominalesAsync dentro de la transacción de la confirmación; la propagación corre después del " +
+            "commit, en ConfirmarAsync, que es quien abre esa transacción.",
+            ["Ways.Application/Compras/ServicioDeCompras.cs::ConfirmarAsync"]),
+        ["Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarCostosDeLaEdicionAsync"] = new(
+            "Delega en ActualizarCostosNominalesAsync (solo para lo que la edición cambia) dentro de la transacción de la edición; la " +
+            "propagación corre después del commit, en ActualizarConfirmadaAsync.",
+            ["Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"]),
+        ["Ways.Application/Compras/ServicioDeCompras.Edicion.cs::EjecutarEdicionConfirmadaAsync"] = new(
+            "Es la transacción de la edición de una compra confirmada y llama a ActualizarCostosDeLaEdicionAsync; la propagación corre " +
+            "después de su commit, en ActualizarConfirmadaAsync.",
+            ["Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"]),
         ["Ways.Domain/Articulos/ValoresCompartidosDeFamilia.cs::AplicarA"] = new(
             "Es la primitiva de Domain que copia los campos compartidos sobre un artículo: no persiste nada, y todo llamador en src/ " +
             "figura como escritor por su propio `.AplicarA(`.",
             [])
     };
 
-    internal sealed record Escritor(string Ruta, string Miembro, bool LlamaALaPropagacion)
+    /// <param name="EsDelegante">El miembro no escribe el costo por sí mismo: llama a un escritor que no propaga (una primitiva SQL
+    /// u otro delegante). Tiene el mismo deber que un escritor: propagar o figurar en <see cref="Excepciones"/> con quien lo cubre.</param>
+    internal sealed record Escritor(string Ruta, string Miembro, bool LlamaALaPropagacion, bool EsDelegante = false)
     {
         public string Clave => $"{Ruta}::{Miembro}";
     }
 
     private static readonly string[] CarpetasIgnoradas = ["Migraciones", "obj", "bin"];
 
-    private static string SinComentarios(string fuente) =>
-        Regex.Replace(fuente, @"//[^\r\n]*|/\*.*?\*/", string.Empty, RegexOptions.Singleline, LimiteDeTiempo);
+    /// <summary>Un recorrido que consume cada literal de texto o de carácter entero antes de mirar si hay un comentario: un
+    /// <c>//</c> dentro de un literal (una URL, un comentario SQL) no es un comentario y no puede esconder el código que sigue.
+    /// Los literales se conservan: la red lee el SQL de adentro.</summary>
+    private static readonly Regex LiteralesYComentarios = new(
+        @"(?<literal>(?:\$@|@\$|@)""(?:[^""]|"""")*""|\$?""(?:[^""\\\r\n]|\\.)*""|'(?:[^'\\\r\n]|\\.)')|(?<comentario>//[^\r\n]*|/\*.*?\*/)",
+        RegexOptions.Singleline, LimiteDeTiempo);
+
+    internal static string SinComentarios(string fuente) =>
+        LiteralesYComentarios.Replace(fuente, m => m.Groups["comentario"].Success ? string.Empty : m.Value);
 
     /// <summary>Parte la fuente en miembros: cada línea con exactamente cuatro espacios de sangría y una letra después abre uno, que
     /// llega hasta el siguiente. El nombre es el primer identificador seguido de <c>(</c> en su cabecera.</summary>
@@ -117,18 +141,45 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
     /// campo de costo, y si cada uno llama a la propagación.</summary>
     internal static List<Escritor> Analizar(IEnumerable<(string Ruta, string Fuente)> archivos)
     {
-        var resultado = new List<Escritor>();
+        var miembros = archivos
+            .SelectMany(a => Miembros(SinComentarios(a.Fuente))
+                .Select(m => (a.Ruta, m.Nombre, m.Cuerpo, Propaga: LlamaALaPropagacion.IsMatch(m.Cuerpo))))
+            .ToList();
 
-        foreach (var (ruta, fuente) in archivos)
+        var resultado = miembros
+            .Where(m => EscritorDeCosto.IsMatch(m.Cuerpo))
+            .Select(m => new Escritor(m.Ruta, m.Nombre, m.Propaga))
+            .ToList();
+
+        // Los delegantes: quien llama a un escritor que no propaga tampoco escribe el costo por sí mismo, pero tiene el mismo deber.
+        // Se sigue la cadena hasta que no aparece ninguno nuevo. Una primitiva con excepción SIN cubridores (el alta, la copia de
+        // AplicarA) no obliga a sus llamadores: ya se ven por su propia forma, o no tienen nada que propagar.
+        var conocidos = resultado.Select(e => e.Clave).ToHashSet(StringComparer.Ordinal);
+        var obligados = resultado
+            .Where(e => !e.LlamaALaPropagacion && !(Excepciones.TryGetValue(e.Clave, out var x) && x.CubiertoPor.Length == 0))
+            .Select(e => e.Miembro)
+            .ToHashSet(StringComparer.Ordinal);
+
+        bool seAgrego;
+        do
         {
-            foreach (var (nombre, cuerpo) in Miembros(SinComentarios(fuente)))
+            seAgrego = false;
+            foreach (var m in miembros)
             {
-                if (EscritorDeCosto.IsMatch(cuerpo))
+                var clave = $"{m.Ruta}::{m.Nombre}";
+                if (m.Propaga || conocidos.Contains(clave)
+                    || !obligados.Any(n => n != m.Nombre && Regex.IsMatch(m.Cuerpo, $@"\b{n}\s*\(", RegexOptions.None, LimiteDeTiempo)))
                 {
-                    resultado.Add(new Escritor(ruta, nombre, LlamaALaPropagacion.IsMatch(cuerpo)));
+                    continue;
                 }
+
+                resultado.Add(new Escritor(m.Ruta, m.Nombre, false, EsDelegante: true));
+                conocidos.Add(clave);
+                obligados.Add(m.Nombre);
+                seAgrego = true;
             }
         }
+        while (seAgrego);
 
         return [.. resultado.OrderBy(e => e.Clave, StringComparer.Ordinal)];
     }
@@ -154,9 +205,12 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
         {
             if (!Excepciones.TryGetValue(escritor.Clave, out var excepcion))
             {
+                var queHace = escritor.EsDelegante
+                    ? "llama a un escritor del costo de un artículo que no propaga"
+                    : "escribe el costo de un artículo";
                 problemas.Add(
-                    $"{escritor.Clave} escribe el costo de un artículo y no llama a PropagadorDeCostoAOrdenesDeCompra.PropagarAsync: " +
-                    "llamala después del commit, o agregalo a Excepciones con su razón.");
+                    $"{escritor.Clave} {queHace} y no llama a PropagadorDeCostoAOrdenesDeCompra.PropagarAsync: " +
+                    "llamala después del commit, o agregalo a Excepciones con su razón y quien lo cubre.");
                 continue;
             }
 
@@ -261,7 +315,7 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
         var real = ArchivosDeSrc();
         var sinLlamada = real
             .Select(a => a.Ruta == "Ways.Application/Articulos/ServicioDeArticulos.cs"
-                ? (a.Ruta, a.Fuente.Replace("PropagarCostoAOrdenesDeCompraAsync(idsConCostoCambiado", "OtraCosaAsync(idsConCostoCambiado"))
+                ? (a.Ruta, a.Fuente.Replace("ReconciliarYPropagarAsync(idsConControlDeLoteActivado", "OtraCosaAsync(idsConControlDeLoteActivado"))
                 : a)
             .ToList();
 
@@ -293,5 +347,103 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
     public void ElPatronNoVeLecturasNiOtrasColumnas(string fuente)
     {
         Assert.DoesNotMatch(EscritorDeCosto, fuente);
+    }
+
+    // =================================================================================================
+    // Los campos que mueven el costo estimado, quien delega en una primitiva y los literales con //
+    // =================================================================================================
+
+    [Theory]
+    [InlineData("articulo.IdAlicuotaIva = idNueva;")]
+    [InlineData("destino.UnidadesPorBulto = 12m;")]
+    [InlineData("comando.CommandText = \"UPDATE articulos SET id_alicuota_iva = $1 WHERE id_articulo = $2\";")]
+    [InlineData("comando.CommandText = \"UPDATE articulos SET unidades_por_bulto = $1\";")]
+    public void ElPatronVeLosCamposDeLosQueDependeElCostoEstimado(string fuente)
+    {
+        Assert.Matches(EscritorDeCosto, fuente);
+    }
+
+    [Fact]
+    public void UnEscritorPlantadoDelIvaDeUnArticuloHaceFallarLaRed()
+    {
+        var fuente = EscritorPlantadoSinLlamada.Replace("articulo.CostoNominal = costo;", "articulo.IdAlicuotaIva = idAlicuota;");
+        List<(string Ruta, string Fuente)> archivos = [("Ways.Application/Compras/ImportadorDeCostos.cs", fuente)];
+
+        var problema = Assert.Single(Incumplimientos(Analizar(archivos), archivos, conExcepciones: false));
+
+        Assert.StartsWith("Ways.Application/Compras/ImportadorDeCostos.cs::ImportarAsync", problema);
+    }
+
+    private const string PrimitivaSqlConDelegante =
+        "namespace Ways.Application.Compras;\n\npublic class ServicioDeImportes\n{\n" +
+        "    private static async Task GrabarCostosAsync(DbCommand comando)\n    {\n" +
+        "        comando.CommandText = \"UPDATE articulos SET costo_nominal = $1\";\n    }\n\n" +
+        "    public async Task ImportarAsync(DbCommand comando)\n    {\n" +
+        "        await GrabarCostosAsync(comando);\n    }\n}\n";
+
+    [Fact]
+    public void QuienLlamaAUnaPrimitivaSqlQueNoPropagaTambienHaceFallarLaRed()
+    {
+        List<(string Ruta, string Fuente)> archivos = [("Ways.Application/Compras/ServicioDeImportes.cs", PrimitivaSqlConDelegante)];
+
+        var problemas = Incumplimientos(Analizar(archivos), archivos, conExcepciones: false);
+
+        Assert.Equal(2, problemas.Count);
+        Assert.Contains(problemas, p => p.StartsWith("Ways.Application/Compras/ServicioDeImportes.cs::GrabarCostosAsync"));
+        Assert.Contains(problemas, p => p.StartsWith("Ways.Application/Compras/ServicioDeImportes.cs::ImportarAsync")
+            && p.Contains("llama a un escritor"));
+    }
+
+    [Fact]
+    public void QuienLlamaAUnaPrimitivaSqlYPropagaDespuesDelCommitCumpleSuDeber()
+    {
+        var conLlamada = PrimitivaSqlConDelegante.Replace(
+            "await GrabarCostosAsync(comando);",
+            "await GrabarCostosAsync(comando);\n        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, 1, ids, ahora, log, ct);");
+        List<(string Ruta, string Fuente)> archivos = [("Ways.Application/Compras/ServicioDeImportes.cs", conLlamada)];
+
+        var problema = Assert.Single(Incumplimientos(Analizar(archivos), archivos, conExcepciones: false));
+
+        Assert.StartsWith("Ways.Application/Compras/ServicioDeImportes.cs::GrabarCostosAsync", problema);
+    }
+
+    [Fact]
+    public void LaCadenaDeDelegantesSeSigueHastaQuienPropaga()
+    {
+        // A llama a B, B llama a la primitiva: A también tiene el deber, aunque no nombre la primitiva.
+        var fuente = PrimitivaSqlConDelegante.Replace(
+            "\n}\n",
+            "\n\n    public async Task EjecutarAsync(DbCommand comando)\n    {\n        await ImportarAsync(comando);\n    }\n}\n");
+        List<(string Ruta, string Fuente)> archivos = [("Ways.Application/Compras/ServicioDeImportes.cs", fuente)];
+
+        var claves = Analizar(archivos).Where(e => e.EsDelegante).Select(e => e.Miembro).Order().ToList();
+
+        Assert.Equal(["EjecutarAsync", "ImportarAsync"], claves);
+    }
+
+    [Fact]
+    public void UnLiteralConBarrasDoblesNoEscondeElCodigoQueLeSigueEnLaMismaLinea()
+    {
+        const string fuente =
+            "namespace Ways.Application.Compras;\n\npublic class ImportadorDeCostos\n{\n" +
+            "    public void Importar(Articulo articulo)\n    {\n" +
+            "        var url = \"http://proveedor\"; articulo.CostoNominal = 1m;\n    }\n}\n";
+        List<(string Ruta, string Fuente)> archivos = [("Ways.Application/Compras/ImportadorDeCostos.cs", fuente)];
+
+        Assert.Single(Analizar(archivos));
+        Assert.Contains("articulo.CostoNominal = 1m;", SinComentarios(fuente));
+    }
+
+    [Fact]
+    public void UnComentarioRealSigueSiendoUnComentarioYUnLiteralConComillasEscapadasNoLoCorta()
+    {
+        const string fuente =
+            "var a = \"dijo \\\"//\\\" y siguió\"; // articulo.CostoNominal = 2m;\n/* articulo.CostoLista = 3m; */ var b = @\"//\";\n";
+
+        var limpia = SinComentarios(fuente);
+
+        Assert.DoesNotMatch(EscritorDeCosto, limpia);
+        Assert.Contains("\"dijo \\\"//\\\" y siguió\"", limpia);
+        Assert.Contains("@\"//\"", limpia);
     }
 }

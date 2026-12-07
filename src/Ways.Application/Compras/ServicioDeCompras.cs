@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
 using Ways.Application.CuentaCorriente;
@@ -51,7 +52,7 @@ namespace Ways.Application.Compras;
 /// </summary>
 public partial class ServicioDeCompras(
     IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDePrecios servicioDePrecios,
-    ServicioDeParametros servicioDeParametros)
+    ServicioDeParametros servicioDeParametros, ILogger<ServicioDeCompras>? log = null)
 {
     // ---- lectura --------------------------------------------------------------------------------
 
@@ -820,7 +821,7 @@ public partial class ServicioDeCompras(
             await EjecutarConfirmarAsync(id, idTenant, idEmpleado, momento, idsConCostoCambiado, ct));
 
         // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
-        await PropagadorDeCostoAOrdenesDeCompra.PropagarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, ct);
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
         return detalle;
     }
 

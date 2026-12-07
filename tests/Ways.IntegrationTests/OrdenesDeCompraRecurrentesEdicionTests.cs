@@ -7,6 +7,7 @@ using Npgsql;
 using Ways.Application.Abstracciones;
 using Ways.Application.Articulos;
 using Ways.Application.Compras;
+using Ways.Application.Familias;
 using Ways.Application.Organizacion;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
@@ -153,12 +154,12 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
 
     /// <summary>El <c>PUT</c> con la misma fecha esperada y las mismas cabeceras de la orden, salvo lo que se pida cambiar.</summary>
     private static async Task<HttpResponseMessage> EditarAsync(
-        Contexto ctx, int id, AlcanceDeEdicionDeOrden? alcance, IReadOnlyList<LineaDeOrdenSolicitada> items,
+        Contexto ctx, int id, object? alcance, IReadOnlyList<LineaDeOrdenSolicitada> items,
         string? observaciones = "Obs editada", int? idProveedor = null, HttpClient? cliente = null)
     {
         var actual = await DetalleAsync(ctx.Admin, id);
         var solicitud = new SolicitudDeOrdenDeCompra(
-            idProveedor ?? actual.IdProveedor, actual.IdPuntoVenta, actual.FechaEsperada, observaciones, items, alcance);
+            idProveedor ?? actual.IdProveedor, actual.IdPuntoVenta, actual.FechaEsperada, observaciones, items, alcance?.ToString());
         return await (cliente ?? ctx.Admin).PutAsync($"/api/ordenes-compra/{id}", JsonContent.Create(solicitud, options: OpcionesJson));
     }
 
@@ -366,7 +367,8 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         Assert.Equal(soloLaPrimera, Marcas(await LineasAsync(ids[1])));
         var tercera = await LineasAsync(ids[2]);
         Assert.Equal([true, false, true, false], Marcas(tercera));
-        Assert.Equal([150m, 100m, 50m, 500m], Costos(tercera));
+        // El 60 manual de la tercera no cambió en la editada (Y viaja con su costo base): se queda, no se pisa con el 50 de la primera.
+        Assert.Equal([150m, 100m, 60m, 500m], Costos(tercera));
     }
 
     [Fact]
@@ -416,15 +418,22 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
 
         await RechazadaConAsync(
             await EditarAsync(ctx, deLote, alcance: null, LineasBase(ctx)), HttpStatusCode.BadRequest, "alcance_requerido");
-        await RechazadaConAsync(
-            await EditarAsync(ctx, deLote, (AlcanceDeEdicionDeOrden)9, LineasBase(ctx)), HttpStatusCode.BadRequest, "alcance_invalido");
-
-        var cuerpoCrudo = JsonContent.Create(new
+        // Todo valor que no sea el nombre de un alcance llega al servicio y es alcance_invalido (no el cuerpo_invalido genérico del
+        // binding): el texto desconocido, el vacío, y un número, que NO es un nombre aunque sea el ordinal de uno.
+        foreach (var invalido in new object[] { "Fruta", "", "  ", 9, 1 })
         {
-            idProveedor = ctx.IdProveedor, idPuntoVenta = ctx.IdPuntoVenta, fechaEsperada = (DateOnly?)null, observaciones = "x",
-            items = LineasBase(ctx), alcance = "Fruta"
-        });
-        await RechazadaConAsync(await ctx.Admin.PutAsync($"/api/ordenes-compra/{deLote}", cuerpoCrudo), HttpStatusCode.BadRequest);
+            var cuerpoCrudo = JsonContent.Create(new
+            {
+                idProveedor = ctx.IdProveedor, idPuntoVenta = ctx.IdPuntoVenta, fechaEsperada = (DateOnly?)null, observaciones = "x",
+                items = LineasBase(ctx), alcance = invalido
+            });
+            await RechazadaConAsync(
+                await ctx.Admin.PutAsync($"/api/ordenes-compra/{deLote}", cuerpoCrudo), HttpStatusCode.BadRequest, "alcance_invalido");
+        }
+
+        // Los nombres no distinguen mayúsculas.
+        await EditadaOkAsync(await EditarAsync(ctx, deLote, "soloesta", LineasBase(ctx)));
+        await EditadaOkAsync(await EditarAsync(ctx, deLote, "TODASLASPENDIENTESDELLOTE", LineasBase(ctx)));
 
         // Una orden común no tiene alcance: indicarlo es un error, nunca un valor ignorado.
         var comun = await ctx.Admin.PostAsJsonAsync(
@@ -439,7 +448,7 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
             "/api/ordenes-compra",
             JsonContent.Create(
                 new SolicitudDeOrdenDeCompra(
-                    ctx.IdProveedor, ctx.IdPuntoVenta, null, null, LineasBase(ctx), AlcanceDeEdicionDeOrden.SoloEsta),
+                    ctx.IdProveedor, ctx.IdPuntoVenta, null, null, LineasBase(ctx), nameof(AlcanceDeEdicionDeOrden.SoloEsta)),
                 options: OpcionesJson));
         await RechazadaConAsync(conAlcance, HttpStatusCode.BadRequest, "alcance_no_aplica");
 
@@ -481,7 +490,7 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         var loteDelOtro = await CrearLoteAsync(otro);
 
         var invalida = new SolicitudDeOrdenDeCompra(
-            ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [], (AlcanceDeEdicionDeOrden)9);
+            ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [], "9");
 
         await RechazadaConAsync(
             await ctx.Admin.PutAsync("/api/ordenes-compra/999999999", JsonContent.Create(invalida, options: OpcionesJson)),
@@ -618,12 +627,14 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         // La primera edición del costo de lista (de nada a 121) lleva X a 100 y 109,5023: las líneas ya valían 100.
         Assert.Equal([100m, 109.5023m, 50m, 500m], Costos(await LineasAsync(ids[0])));
 
-        // Un valor tipeado a mano en una línea automática sobrevive a una edición que no toca el costo...
+        // Un valor tipeado a mano (la línea queda marcada manual) sobrevive a una edición que no toca el costo...
         await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
         {
             await db.ItemsOrdenCompra
                 .Where(i => i.IdOrdenCompra == ids[0] && i.Orden == 1)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.CostoUnitarioEstimado, 123m));
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.CostoUnitarioEstimado, 123m)
+                    .SetProperty(i => i.CostoEstimadoManual, true));
         }
 
         await RechazadaConAsync(
@@ -632,12 +643,13 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
             HttpStatusCode.OK);
         Assert.Equal(123m, (await LineasAsync(ids[0]))[0].CostoUnitarioEstimado);
 
-        // ... y se reescribe cuando el costo sí cambia.
+        // ... y cuando el costo sí cambia, la línea manual sigue en lo tipeado y las automáticas se reescriben.
         await RechazadaConAsync(
             await ctx.Admin.PutAsync(
                 $"/api/articulos/{ctx.IdArticuloX}", JsonContent.Create(Edicion("Articulo x renombrado", 242m), options: OpcionesJson)),
             HttpStatusCode.OK);
-        foreach (var id in ids)
+        Assert.Equal([123m, 219.0045m], (await LineasAsync(ids[0])).Take(2).Select(l => l.CostoUnitarioEstimado).ToArray());
+        foreach (var id in ids.Skip(1))
         {
             Assert.Equal([200m, 219.0045m], (await LineasAsync(id)).Take(2).Select(l => l.CostoUnitarioEstimado).ToArray());
         }
@@ -724,6 +736,391 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
 
         // La otra orden del lote, que nadie editó, sí sigue al costo nuevo.
         Assert.Equal(200m, (await LineasAsync(lote.Ordenes[1].Id))[0].CostoUnitarioEstimado);
+    }
+
+    // ====================================================================================================
+    // 5.b. Juicio de S17: costo cargado, costo propio de cada orden del lote, redondeo y propagación que no rompe lo comiteado
+    // ====================================================================================================
+
+    private static List<LineaDeOrdenSolicitada> ConCostoCargado(IEnumerable<LineaDeOrdenSolicitada> lineas) =>
+        [.. lineas.Select(l => l with { CostoEstimadoCargado = l.CostoUnitarioEstimado })];
+
+    private static List<LineaDeOrdenSolicitada> ConCantidad(IEnumerable<LineaDeOrdenSolicitada> lineas, int indice, decimal cantidad) =>
+        [.. lineas.Select((l, i) => i == indice ? l with { CantidadPedida = cantidad } : l)];
+
+    private async Task PonerCostoDeLaLineaAsync(int idOrden, int orden, decimal costo, bool manual)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        await db.ItemsOrdenCompra
+            .Where(i => i.IdOrdenCompra == idOrden && i.Orden == orden)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CostoUnitarioEstimado, costo)
+                .SetProperty(i => i.CostoEstimadoManual, manual));
+    }
+
+    /// <summary>F2: el costo guardado se movió (automático) entre que el cliente leyó el formulario y lo guardó. Una línea que la
+    /// persona no tocó se manda con el costo que leyó y su <c>costoEstimadoCargado</c>: conserva el guardado, nuevo, y no queda manual.</summary>
+    [Fact]
+    public async Task UnaLineaSinTocarDeUnFormularioViejoConservaElCostoAutomaticoNuevoYNoQuedaManual()
+    {
+        var ctx = await PrepararAsync(nameof(UnaLineaSinTocarDeUnFormularioViejoConservaElCostoAutomaticoNuevoYNoQuedaManual));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+        var leidas = ConCostoCargado(LineasBase(ctx));
+
+        await PonerCostoDelArticuloAsync(ctx.IdArticuloX, 242m);
+        await PropagarAsync(ctx, ctx.IdArticuloX);
+        Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(await LineasAsync(id)));
+
+        var escrita = await EditadaOkAsync(await EditarAsync(ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, leidas, "Obs de otro cambio"));
+
+        var lineas = await LineasAsync(id);
+        Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(lineas));
+        Assert.Equal([false, false, false, false], Marcas(lineas));
+        Assert.Equal(Costos(lineas), escrita.Items.Select(i => i.CostoUnitarioEstimado).ToArray());
+    }
+
+    [Fact]
+    public async Task UnaLineaDeUnFormularioViejoQueLaPersonaSiCambioQuedaManualConSuCostoYLasDemasSiguenAutomaticas()
+    {
+        var ctx = await PrepararAsync(nameof(UnaLineaDeUnFormularioViejoQueLaPersonaSiCambioQuedaManualConSuCostoYLasDemasSiguenAutomaticas));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+        var leidas = ConCostoCargado(LineasBase(ctx));
+
+        await PonerCostoDelArticuloAsync(ctx.IdArticuloX, 242m);
+        await PropagarAsync(ctx, ctx.IdArticuloX);
+
+        // Y se cambió de 50 a 60 sobre el formulario viejo; X no se tocó.
+        var cuerpo = leidas.Select((l, i) => i == 2 ? l with { CostoUnitarioEstimado = 60m } : l).ToList();
+        await EditadaOkAsync(await EditarAsync(ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, cuerpo));
+
+        var lineas = await LineasAsync(id);
+        Assert.Equal([200m, 219.0045m, 60m, 500m], Costos(lineas));
+        Assert.Equal([false, false, true, false], Marcas(lineas));
+    }
+
+    /// <summary>Sin <c>costoEstimadoCargado</c> el comportamiento es el de siempre: el cuerpo se compara con el guardado.</summary>
+    [Fact]
+    public async Task SinCostoCargadoElCuerpoSeCompararConElGuardadoComoSiempre()
+    {
+        var ctx = await PrepararAsync(nameof(SinCostoCargadoElCuerpoSeCompararConElGuardadoComoSiempre));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+
+        await PonerCostoDelArticuloAsync(ctx.IdArticuloX, 242m);
+        await PropagarAsync(ctx, ctx.IdArticuloX);
+
+        await EditadaOkAsync(await EditarAsync(ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, LineasBase(ctx)));
+
+        var lineas = await LineasAsync(id);
+        Assert.Equal([100m, 100m, 50m, 500m], Costos(lineas));
+        Assert.Equal([true, true, false, false], Marcas(lineas));
+    }
+
+    /// <summary>F3: una hermana con un costo manual propio que la editada no cambió lo conserva, y también su marca.</summary>
+    [Fact]
+    public async Task TodasNoPisaElCostoManualDeUnaHermanaQueLaEditadaNoCambio()
+    {
+        var ctx = await PrepararAsync(nameof(TodasNoPisaElCostoManualDeUnaHermanaQueLaEditadaNoCambio));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        await EditadaOkAsync(await EditarAsync(ctx, ids[1], AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 120m)));
+
+        await EditadaOkAsync(await EditarAsync(
+            ctx, ids[0], AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote, ConCantidad(LineasBase(ctx), 2, 8m)));
+
+        var hermana = await LineasAsync(ids[1]);
+        Assert.Equal([120m, 100m, 50m, 500m], Costos(hermana));
+        Assert.Equal([true, false, false, false], Marcas(hermana));
+        Assert.Equal(8m, hermana[2].CantidadPedida);
+
+        foreach (var otra in new[] { ids[0], ids[2] })
+        {
+            var lineas = await LineasAsync(otra);
+            Assert.Equal([100m, 100m, 50m, 500m], Costos(lineas));
+            Assert.Equal(8m, lineas[2].CantidadPedida);
+        }
+    }
+
+    [Fact]
+    public async Task TodasNoCopiaElCostoGuardadoEnLaEditadaSobreElCostoAutomaticoPropioDeUnaHermana()
+    {
+        var ctx = await PrepararAsync(nameof(TodasNoCopiaElCostoGuardadoEnLaEditadaSobreElCostoAutomaticoPropioDeUnaHermana));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        await PonerCostoDeLaLineaAsync(ids[1], orden: 1, costo: 210m, manual: false);
+
+        await EditadaOkAsync(await EditarAsync(
+            ctx, ids[0], AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote, ConCantidad(LineasBase(ctx), 2, 8m)));
+
+        var hermana = await LineasAsync(ids[1]);
+        Assert.Equal([210m, 100m, 50m, 500m], Costos(hermana));
+        Assert.Equal([false, false, false, false], Marcas(hermana));
+        Assert.Equal(8m, hermana[2].CantidadPedida);
+        Assert.Equal([100m, 100m, 50m, 500m], Costos(await LineasAsync(ids[0])));
+    }
+
+    [Fact]
+    public async Task TodasSiPropagaElCostoNuevoYLaMarcaManualALaHermanaCuandoLaEditadaLoCambio()
+    {
+        var ctx = await PrepararAsync(nameof(TodasSiPropagaElCostoNuevoYLaMarcaManualALaHermanaCuandoLaEditadaLoCambio));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        await EditadaOkAsync(await EditarAsync(ctx, ids[1], AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 120m)));
+
+        await EditadaOkAsync(await EditarAsync(
+            ctx, ids[0], AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote, ConCosto(LineasBase(ctx), 0, 150m)));
+
+        foreach (var id in ids)
+        {
+            var lineas = await LineasAsync(id);
+            Assert.Equal([150m, 100m, 50m, 500m], Costos(lineas));
+            Assert.Equal([true, false, false, false], Marcas(lineas));
+        }
+    }
+
+    /// <summary>F6: el costo del cuerpo se redondea a los 4 decimales de la columna ANTES de compararlo y guardarlo.</summary>
+    [Fact]
+    public async Task ElCostoDelCuerpoSeRedondeaACuatroDecimalesAntesDeCompararloYGuardarlo()
+    {
+        var ctx = await PrepararAsync(nameof(ElCostoDelCuerpoSeRedondeaACuatroDecimalesAntesDeCompararloYGuardarlo));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+
+        // 100,00004 redondea a 100: es el costo guardado, así que no cambió ni queda manual, y la respuesta dice lo guardado.
+        var igual = await EditadaOkAsync(await EditarAsync(
+            ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 100.00004m)));
+        Assert.Equal(100m, igual.Items[0].CostoUnitarioEstimado);
+        Assert.False(igual.Items[0].CostoEstimadoManual);
+        Assert.Equal(100m, (await LineasAsync(id))[0].CostoUnitarioEstimado);
+
+        // 100,00005 redondea (mitad lejos de cero) a 100,0001: cambió, queda manual, y la respuesta coincide con lo guardado.
+        var distinto = await EditadaOkAsync(await EditarAsync(
+            ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 100.00005m)));
+        Assert.Equal(100.0001m, distinto.Items[0].CostoUnitarioEstimado);
+        Assert.True(distinto.Items[0].CostoEstimadoManual);
+        Assert.Equal(100.0001m, (await LineasAsync(id))[0].CostoUnitarioEstimado);
+    }
+
+    // ---- F1: una propagación que falla después del commit ------------------------------------------------
+
+    private async Task EjecutarComoDuenoAsync(string sql)
+    {
+        await using var conexion = new NpgsqlConnection(fixture.OwnerConnectionString);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        await comando.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Hace fallar toda escritura de líneas de orden mientras corre <paramref name="accion"/> (la propagación escribe ahí; las
+    /// escrituras de los disparadores que se prueban no).</summary>
+    private async Task ConEscrituraDeLineasDeOrdenRotaAsync(Func<Task> accion)
+    {
+        await EjecutarComoDuenoAsync(
+            "CREATE OR REPLACE FUNCTION zz_falla_items_oc() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'falla simulada'; END $$ LANGUAGE plpgsql");
+        await EjecutarComoDuenoAsync(
+            "CREATE TRIGGER zz_falla_items_oc BEFORE UPDATE ON items_orden_compra FOR EACH ROW EXECUTE FUNCTION zz_falla_items_oc()");
+        try
+        {
+            await accion();
+        }
+        finally
+        {
+            await EjecutarComoDuenoAsync("DROP TRIGGER IF EXISTS zz_falla_items_oc ON items_orden_compra");
+            await EjecutarComoDuenoAsync("DROP FUNCTION IF EXISTS zz_falla_items_oc()");
+        }
+    }
+
+    private static EdicionArticulo EdicionDeArticulo(Contexto ctx, string nombre, decimal? costoLista) => new(
+        nombre, null, ctx.IdArea, null, null, null, null, ctx.IdAlicuota21, UnidadVenta.Unidad, null, true, costoLista, 0m,
+        true, null, true, false, CostoListaPor: CostoListaPor.Unidad, CostoListaIncluyeIva: true);
+
+    private static Task<HttpResponseMessage> EditarArticuloAsync(Contexto ctx, int idArticulo, string nombre, decimal? costoLista) =>
+        ctx.Admin.PutAsync($"/api/articulos/{idArticulo}", JsonContent.Create(EdicionDeArticulo(ctx, nombre, costoLista), options: OpcionesJson));
+
+    [Fact]
+    public async Task UnaPropagacionQueFallaNoConvierteEnErrorUnaEdicionDeArticuloYaComiteadaYLaSiguienteEdicionLaRepara()
+    {
+        var ctx = await PrepararAsync(
+            nameof(UnaPropagacionQueFallaNoConvierteEnErrorUnaEdicionDeArticuloYaComiteadaYLaSiguienteEdicionLaRepara));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        await ConEscrituraDeLineasDeOrdenRotaAsync(async () =>
+            await RechazadaConAsync(await EditarArticuloAsync(ctx, ctx.IdArticuloX, "Articulo x", 121m), HttpStatusCode.OK));
+
+        // El costo del artículo quedó comiteado; las líneas, viejas.
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            Assert.Equal(121m, await db.Articulos.Where(a => a.Id == ctx.IdArticuloX).Select(a => a.CostoLista).SingleAsync());
+        }
+
+        foreach (var id in ids)
+        {
+            Assert.Equal([100m, 100m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
+
+        // Un reintento de la edición ya no ve un cambio de costo (los valores están guardados), pero propaga igual: repara.
+        await RechazadaConAsync(await EditarArticuloAsync(ctx, ctx.IdArticuloX, "Articulo x", 121m), HttpStatusCode.OK);
+        foreach (var id in ids)
+        {
+            Assert.Equal([100m, 109.5023m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
+    }
+
+    // ---- F7: los demás disparadores de la propagación -----------------------------------------------------
+
+    private async Task<int> TipoCFAAsync()
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        return await db.TiposComprobante.Where(t => t.Codigo == "C-FA").Select(t => t.Id).SingleAsync();
+    }
+
+    private static SolicitudDeCompra Compra(Contexto ctx, int idTipo, int idArticulo, decimal costoUnitario, string numero) =>
+        new(
+            ctx.IdProveedor, idTipo, ctx.IdPuntoVenta, numero, DateOnly.FromDateTime(DateTime.UtcNow), null,
+            [new LineaDeCompraSolicitada(idArticulo, "Item de prueba", 1m, null, null, costoUnitario, 0m, ctx.IdAlicuota21, true)]);
+
+    private static async Task<int> CrearCompraAsync(Contexto ctx, SolicitudDeCompra solicitud)
+    {
+        var alta = await ctx.Admin.PostAsJsonAsync("/api/compras", solicitud);
+        var cuerpo = await alta.Content.ReadAsStringAsync();
+        Assert.True(alta.StatusCode == HttpStatusCode.Created, cuerpo);
+        return JsonSerializer.Deserialize<CompraDetalle>(cuerpo, OpcionesJson)!.Id;
+    }
+
+    private static async Task ConfirmarCompraAsync(Contexto ctx, int idCompra)
+    {
+        var confirmar = await ctx.Admin.PostAsync($"/api/compras/{idCompra}/confirmar", null);
+        Assert.True(confirmar.StatusCode == HttpStatusCode.OK, await confirmar.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Un artículo SIN costo de lista (solo nominal): el costo estimado sale del nominal, que es lo que una compra
+    /// con "actualiza costo" mueve. Con lista utilizable la web precarga la lista primero: ver la prueba siguiente.</summary>
+    [Fact]
+    public async Task ConfirmarUnaCompraQueCambiaElCostoNominalActualizaLasLineasAutomaticasDeLasOrdenesDelLote()
+    {
+        var ctx = await PrepararAsync(nameof(ConfirmarUnaCompraQueCambiaElCostoNominalActualizaLasLineasAutomaticasDeLasOrdenesDelLote));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+        var tipo = await TipoCFAAsync();
+
+        // La primera orden tiene manual el costo de X21: la propagación no lo toca.
+        await EditadaOkAsync(await EditarAsync(ctx, ids[0], AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 77m)));
+
+        // 200 + IVA 21% = 242 de costo nominal.
+        var idCompra = await CrearCompraAsync(ctx, Compra(ctx, tipo, ctx.IdArticuloX, 200m, DatosDePrueba.NumeroExternoUnico()));
+        await ConfirmarCompraAsync(ctx, idCompra);
+
+        Assert.Equal([77m, 219.0045m, 50m, 500m], Costos(await LineasAsync(ids[0])));
+        bool[] soloLaPrimera = [true, false, false, false];
+        Assert.Equal(soloLaPrimera, Marcas(await LineasAsync(ids[0])));
+        foreach (var id in ids.Skip(1))
+        {
+            Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
+    }
+
+    /// <summary>Comportamiento vigente (la regla de la lista primero de <c>CalculadorDeCostoEstimadoDeOrden</c>): si el artículo tiene un
+    /// costo de lista utilizable, una compra que solo mueve el costo nominal no cambia el costo estimado de las líneas.</summary>
+    [Fact]
+    public async Task ConfirmarUnaCompraNoMueveElCostoEstimadoDeUnArticuloConCostoDeListaUtilizable()
+    {
+        var ctx = await PrepararAsync(nameof(ConfirmarUnaCompraNoMueveElCostoEstimadoDeUnArticuloConCostoDeListaUtilizable));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+        var tipo = await TipoCFAAsync();
+
+        await PonerCostoDelArticuloAsync(ctx.IdArticuloX, 121m, nominal: 121m);
+        await PropagarAsync(ctx, ctx.IdArticuloX);
+        Assert.Equal([100m, 109.5023m, 50m, 500m], Costos(await LineasAsync(id)));
+
+        var idCompra = await CrearCompraAsync(ctx, Compra(ctx, tipo, ctx.IdArticuloX, 200m, DatosDePrueba.NumeroExternoUnico()));
+        await ConfirmarCompraAsync(ctx, idCompra);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            Assert.Equal(242m, await db.Articulos.Where(a => a.Id == ctx.IdArticuloX).Select(a => a.CostoNominal).SingleAsync());
+        }
+
+        Assert.Equal([100m, 109.5023m, 50m, 500m], Costos(await LineasAsync(id)));
+    }
+
+    [Fact]
+    public async Task ConfirmarUnaCompraConUnaPropagacionQueFallaResponde200YElCostoQuedaComiteado()
+    {
+        var ctx = await PrepararAsync(nameof(ConfirmarUnaCompraConUnaPropagacionQueFallaResponde200YElCostoQuedaComiteado));
+        var lote = await CrearLoteAsync(ctx);
+        var id = lote.Ordenes[0].Id;
+        var tipo = await TipoCFAAsync();
+        var idCompra = await CrearCompraAsync(ctx, Compra(ctx, tipo, ctx.IdArticuloX, 200m, DatosDePrueba.NumeroExternoUnico()));
+
+        await ConEscrituraDeLineasDeOrdenRotaAsync(async () => await ConfirmarCompraAsync(ctx, idCompra));
+
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        Assert.Equal(242m, await db.Articulos.Where(a => a.Id == ctx.IdArticuloX).Select(a => a.CostoNominal).SingleAsync());
+        Assert.Equal([100m, 100m, 50m, 500m], Costos(await LineasAsync(id)));
+    }
+
+    [Fact]
+    public async Task EditarUnaCompraConfirmadaQueCambiaElCostoActualizaLasLineasAutomaticasDeLasOrdenesDelLote()
+    {
+        var ctx = await PrepararAsync(nameof(EditarUnaCompraConfirmadaQueCambiaElCostoActualizaLasLineasAutomaticasDeLasOrdenesDelLote));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+        var tipo = await TipoCFAAsync();
+        var numero = DatosDePrueba.NumeroExternoUnico();
+
+        var idCompra = await CrearCompraAsync(ctx, Compra(ctx, tipo, ctx.IdArticuloX, 100m, numero));
+        await ConfirmarCompraAsync(ctx, idCompra);
+        Assert.Equal([100m, 109.5023m, 50m, 500m], Costos(await LineasAsync(ids[0])));
+
+        var edicion = await ctx.Admin.PutAsJsonAsync($"/api/compras/{idCompra}", Compra(ctx, tipo, ctx.IdArticuloX, 200m, numero));
+        Assert.True(edicion.StatusCode == HttpStatusCode.OK, await edicion.Content.ReadAsStringAsync());
+
+        foreach (var id in ids)
+        {
+            Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
+    }
+
+    /// <summary>Alinear una familia copia al destino los campos compartidos de la referencia, costo incluido: el artículo destino NO se
+    /// edita directamente y sus líneas de lote siguen igual al costo nuevo.</summary>
+    [Fact]
+    public async Task AlinearUnaFamiliaQueCambiaElCostoDeUnArticuloHermanoActualizaSusLineasDeLote()
+    {
+        var ctx = await PrepararAsync(nameof(AlinearUnaFamiliaQueCambiaElCostoDeUnArticuloHermanoActualizaSusLineasDeLote));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        int idReferencia;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            var referencia = new Articulo
+            {
+                IdTenant = ctx.IdTenant, CodigoInterno = $"ref-{Guid.NewGuid():N}", Nombre = "Referencia",
+                IdArea = ctx.IdArea, IdAlicuotaIva = ctx.IdAlicuota21, UnidadVenta = UnidadVenta.Unidad, EsProducto = true,
+                CostoLista = 242m, CostoListaPor = CostoListaPor.Unidad, CostoListaIncluyeIva = true, CostoNominal = 242m,
+                CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.Articulos.Add(referencia);
+            await db.SaveChangesAsync();
+            idReferencia = referencia.Id;
+        }
+
+        var alta = await ctx.Admin.PostAsJsonAsync(
+            "/api/familias", new AltaDeFamilia("Fam", idReferencia, [ctx.IdArticuloX]), OpcionesJson);
+        Assert.True(alta.StatusCode == HttpStatusCode.Created, await alta.Content.ReadAsStringAsync());
+
+        foreach (var id in ids)
+        {
+            Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
     }
 
     // ====================================================================================================

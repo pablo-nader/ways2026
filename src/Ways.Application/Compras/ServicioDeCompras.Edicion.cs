@@ -138,7 +138,7 @@ public partial class ServicioDeCompras
                 puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, idsConCostoCambiado, ct));
 
         // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
-        await PropagadorDeCostoAOrdenesDeCompra.PropagarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, ct);
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
         return detalle;
     }
 

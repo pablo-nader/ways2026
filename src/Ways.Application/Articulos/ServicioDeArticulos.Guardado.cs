@@ -218,9 +218,8 @@ public partial class ServicioDeArticulos
             }
         });
 
-        await ReconciliarLotesActivadosAsync(resultadoDeLaEdicion.ActivadosControlDeLote, ct);
-        await PropagarCostoAOrdenesDeCompraAsync(
-            resultadoDeLaEdicion.ConCostoCambiado, idTenant, resultadoDeLaEdicion.Momento, ct);
+        await ReconciliarYPropagarAsync(
+            resultadoDeLaEdicion.ActivadosControlDeLote, resultadoDeLaEdicion.Escritos, idTenant, resultadoDeLaEdicion.Momento, ct);
 
         return await ObtenerAsync(id, ct);
     }

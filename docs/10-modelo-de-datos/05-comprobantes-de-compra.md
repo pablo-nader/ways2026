@@ -878,7 +878,7 @@ backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo. M
 backfill (las órdenes existentes quedan con lote NULL), RLS de tenant.
 
 **Edición con alcance y costos automáticos (S17).** `PUT /api/ordenes-compra/{id}` de una orden de un lote exige `alcance` en el
-cuerpo (`SoloEsta` | `TodasLasPendientesDelLote`; 400 `alcance_requerido` si falta, `alcance_invalido` si no es uno de los dos); en una
+cuerpo, como texto (`SoloEsta` | `TodasLasPendientesDelLote`, sin distinguir mayúsculas; 400 `alcance_requerido` si falta, `alcance_invalido` si es cualquier otro valor: vacío, desconocido o un número); en una
 orden que no es de un lote, o en el `POST`, indicarlo es 400 `alcance_no_aplica` (nada se descarta en silencio). El proveedor de una
 orden de un lote no se puede cambiar (400 `orden_lote_proveedor_inmutable`): es el del lote, y por eso la baja de un proveedor o de un
 punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario de dependientes, FK compuesta al proveedor y al PV).
@@ -886,7 +886,10 @@ punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario d
 - **`TodasLasPendientesDelLote`**: las líneas y las observaciones se aplican a TODA orden pendiente del lote, en UNA transacción. Los
   locks de las órdenes del lote se toman con un solo `SELECT … ORDER BY id_orden_compra FOR UPDATE` (id ascendente, el mismo orden
   de la actualización automática y de la confirmación de compras), el estado se lee bajo ese lock y las entidades se leen una sola
-  vez después. Proveedor, punto de venta y fecha esperada son de cada orden y no se propagan. Las órdenes parciales, recibidas o
+  vez después. Proveedor, punto de venta y fecha esperada son de cada orden y no se propagan. Las líneas y las observaciones sí; el
+  costo estimado y su marca de cada línea, no se pisan: si el costo de una línea NO cambió en la orden editada, cada orden conserva el
+  suyo y su marca (una hermana con un costo manual propio, o con uno automático más nuevo, no recibe el valor guardado en la editada);
+  si cambió, el costo nuevo y la marca manual llegan a todas. Las órdenes parciales, recibidas o
   anuladas no se tocan; la respuesta trae `propagacion { actualizadas, omitidas[{ id, numero, estadoOc }] }`. La editada tiene que
   estar pendiente (409 `orden_compra_no_editable`).
 - **`SoloEsta`**: solo esa orden.
@@ -894,7 +897,12 @@ punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario d
   líneas y el cuerpo no trae el id de cada una, una línea nueva se empareja con la guardada de la misma clave (el artículo, o la
   descripción en un concepto) por orden de aparición. Si su costo estimado difiere del guardado en la orden editada, la línea queda
   `true` —en la editada y en las que reciben la propagación—; si no, conserva la marca que tenía su pareja en cada orden, y una línea sin
-  pareja nace `false`. Solo se calcula en órdenes de un lote. Los ítems de las respuestas exponen `costoEstimadoManual`.
+  pareja nace `false`. Solo se calcula en órdenes de un lote. Los ítems de las respuestas exponen `costoEstimadoManual`. El costo del
+  cuerpo se redondea a los 4 decimales de la columna antes de compararlo y guardarlo (`10,00004` es `10`: ni cambia ni marca).
+  **`costoEstimadoCargado`** (opcional, por línea del `PUT`): el `costoUnitarioEstimado` que el cliente leyó de esa línea y reenvía tal
+  cual. Si viene, la línea cambió cuando el cuerpo difiere de ese valor (no del guardado) y, si no cambió, conserva el costo GUARDADO: una
+  actualización automática ocurrida entre que el cliente leyó y guardó no se revierte ni deja la línea manual. Si falta, se compara con
+  el guardado y se escribe el costo del cuerpo, como antes.
 - **Actualización automática del costo.** Cuando cambia el costo de un artículo (edición de artículo y de familia, alineación de una
   familia, confirmación de una compra con "actualiza costo" y edición de una compra confirmada), se recalcula `costo_unitario_estimado` de
   las líneas de ese artículo, de órdenes PENDIENTES de un lote, con `costo_estimado_manual = false`. El valor es el que la web precarga en una
@@ -904,8 +912,13 @@ punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario d
   edición de un artículo toma sobre su fila choca con el `FOR KEY SHARE` de la FK de `items_orden_compra.id_articulo`, y una edición de
   orden (lock de la orden, insertando líneas) y la de artículo (lock del artículo, pidiendo el de la orden) se esperarían en ciclo. Es
   idempotente (calcula desde el costo vigente, no desde un delta), toma los locks de las órdenes por id ascendente y lee las líneas
-  una vez, bajo esos locks; un fallo transitorio se reintenta y uno definitivo deja el cambio de costo comiteado, con las líneas al
-  día en la próxima propagación del artículo. Una prueba estructural exige que todo escritor del costo de un artículo la llame.
+  una vez, bajo esos locks; un fallo transitorio se reintenta. Un fallo definitivo NO convierte en error la operación ya comiteada: se
+  registra (nivel error, con los ids de artículo) y quien llamó recibe su respuesta normal; las líneas quedan viejas hasta la próxima
+  edición o guardado de ese artículo, que propaga SIEMPRE (haya cambiado el costo o no: el propagador es idempotente y sin líneas
+  automáticas pendientes de lote de ese artículo termina en una consulta por `ix_items_orden_compra_articulo`, sin transacción ni
+  locks). Si la reconciliación de lotes de stock de la misma edición falla, la propagación corre igual. Las compras (confirmación y
+  edición) y la alineación de una familia propagan solo los artículos cuyo costo cambió. Una prueba estructural exige que todo
+  escritor del costo de un artículo —y quien delega en uno que no propaga— la llame o figure con quien lo cubre.
 
 **Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
 recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,

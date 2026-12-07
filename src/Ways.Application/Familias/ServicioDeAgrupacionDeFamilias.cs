@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
 using Ways.Application.Bajas;
@@ -38,7 +39,7 @@ namespace Ways.Application.Familias;
 /// </summary>
 public class ServicioDeAgrupacionDeFamilias(
     IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDePrecios servicioDePrecios,
-    ServicioDeLotes servicioDeLotes, GuardaDeReferencias guarda)
+    ServicioDeLotes servicioDeLotes, GuardaDeReferencias guarda, ILogger<ServicioDeAgrupacionDeFamilias>? log = null)
 {
     /// <summary>
     /// Qué cambiaría si se agruparan los artículos pedidos con la referencia (<see cref="SolicitudDePrevisualizacion"/>):
@@ -489,7 +490,7 @@ public class ServicioDeAgrupacionDeFamilias(
             await servicioDeLotes.ReconciliarAsync(idConControlDeLote, idPuntoVenta: null, ct);
         }
 
-        await PropagadorDeCostoAOrdenesDeCompra.PropagarAsync(db, idTenant, idsConCostoCambiado, ahoraDeLaAgrupacion, ct);
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, ahoraDeLaAgrupacion, log, ct);
 
         return resultado!;
     }
