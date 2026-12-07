@@ -296,6 +296,8 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     ).toBeInTheDocument()
     expect(cargas).toBe(2)
     expect(within(screen.getByRole('alertdialog')).getByRole('alert')).toHaveTextContent('porque tiene compras')
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Vas a eliminar a Proveedor Uno SA.')
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('No tiene compras ni pagos.')
   })
 
   it('otro rechazo de la baja no vuelve a pedir el listado', async () => {

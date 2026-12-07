@@ -330,6 +330,22 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
     expect(screen.getByRole('button', { name: PAGAR })).toHaveFocus()
   })
 
+  it('si la relectura tras pagar falla, lo avisa y libera la pantalla', async () => {
+    const usuario = userEvent.setup()
+    responder([compra()])
+    await renderGrilla()
+    await abrirPago(usuario)
+    await screen.findByRole('dialog', { name: 'pago de compra' })
+    apiGetMock.mockImplementation(() => Promise.reject(new Error('caído')))
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    expect(
+      await screen.findByText('El pago se registró, pero no se pudo actualizar la vista. Recargá la pantalla.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled()
+  })
+
   it('si el pago saca la fila de la grilla, el foco queda en la pantalla y no en <body>', async () => {
     const usuario = userEvent.setup()
     responder([compra()])
@@ -342,6 +358,50 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
 
     await waitFor(() => expect(screen.queryByText('Distribuidora Norte SRL')).toBeNull())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled())
+    expect(document.activeElement).not.toBe(document.body)
+  })
+})
+
+describe('Proveedores — pago que vacía la última página', () => {
+  it('sigue inerte hasta que llega la página anterior, y recién ahí acomoda el foco', async () => {
+    const usuario = userEvent.setup()
+    const otro = proveedor({ id: 9, razonSocial: 'Proveedor De La Página Uno' })
+    let pagado = false
+    let liberar!: (p: PaginaDeProveedores) => void
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: [compra()], total: 1, pagina: 1, tamanio: 200 })
+      if (!ruta.startsWith('/proveedores')) return Promise.resolve([])
+      const numero = Number(new URLSearchParams(ruta.split('?')[1]).get('pagina') ?? 1)
+      if (pagado && numero === 1) return new Promise<PaginaDeProveedores>((resolver) => (liberar = resolver))
+      const items = pagado ? [] : [numero === 2 ? proveedor() : otro]
+
+      return Promise.resolve({ ...pagina(items), total: pagado ? 25 : 26, pagina: numero })
+    })
+    render(
+      <MemoryRouter>
+        <Proveedores />
+        <Toaster />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Proveedor De La Página Uno')
+    await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
+    await screen.findByText('Distribuidora Norte SRL')
+    await usuario.click(screen.getByRole('button', { name: 'Pagar a Distribuidora Norte SRL' }))
+    await screen.findByRole('dialog', { name: 'pago de compra' })
+    pagado = true
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    await waitFor(() => expect(liberar).toBeDefined())
+    await act(async () => {})
+
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Pagar a Distribuidora Norte SRL' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Editar Distribuidora Norte SRL' })).toBeDisabled()
+
+    await act(async () => liberar({ ...pagina([otro]), total: 25 }))
+
+    expect(screen.queryByText('Distribuidora Norte SRL')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled()
     expect(document.activeElement).not.toBe(document.body)
   })
 })

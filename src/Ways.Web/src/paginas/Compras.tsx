@@ -99,8 +99,8 @@ function claseDeBadgeDeEstado(estado: EstadoCompra): string {
  * `Politicas.OperacionDePos` (decisión 11: la lectura queda abierta a Vendedor/Supervisor/Admin)
  * — a diferencia de `/proveedores`, que es Admin-only, esta pantalla es el punto de entrada real
  * al saldo para Vendedor/Supervisor (judgment-day stage-8 Slice 6: el saldo tiene que ser
- * alcanzable por todo rol que opera `Politicas.OperacionDePos`, no solo Admin). Reusa la misma
- * pieza presentacional (`ResumenSaldoDeProveedor`) que el panel completo de `Proveedores.tsx`.
+ * alcanzable por todo rol que opera `Politicas.OperacionDePos`, no solo Admin). Lo muestra con
+ * `ResumenSaldoDeProveedor`.
  * `puedeEscribir` oculta el botón "Nueva compra" como defensa en profundidad cosmética, la
  * política de escritura real es `GestionDeCatalogo` del lado del servidor.
  */

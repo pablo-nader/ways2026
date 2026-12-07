@@ -114,6 +114,8 @@ export function Proveedores() {
   const huboPagoAbiertoRef = useRef(false)
   /** El pago ya se registró y su relectura está en vuelo. */
   const [refrescandoPago, setRefrescandoPago] = useState(false)
+  /** La misma espera, para `cargar`: es quien la termina, recién cuando hay una página que mostrar. */
+  const esperandoSaldoRef = useRef(false)
   /** Baja pendiente de confirmación: ver `Empresas.tsx`. */
   const [baja, setBaja] = useState<ProveedorDeGrilla | null>(null)
   /** Id del proveedor cuya baja está en vuelo (distinto de `guardando`, que cubre alta/edición). */
@@ -149,6 +151,7 @@ export function Proveedores() {
   const cargar = useCallback(
     async (token: number, consulta: ConsultaDeProveedores, propagar = false, conservarError = false) => {
       setCargando(true)
+      let recortada = false
       try {
         const resultado = await clienteDeProveedores.listarGrilla(consulta, idPuntoVentaRef.current)
         if (generacion.current !== token) return
@@ -156,6 +159,7 @@ export function Proveedores() {
         // Una baja puede vaciar la última página: se pide la última válida en vez de mostrar "Página 3 de 2".
         const ultima = ultimaPaginaDePadron(resultado.total, resultado.tamanio)
         if (resultado.pagina > ultima) {
+          recortada = true
           irAPagina(ultima)
 
           return
@@ -173,6 +177,13 @@ export function Proveedores() {
         if (generacion.current === token) {
           setCargando(false)
           setIniciando(false)
+          // Con la página recortada las filas en pantalla siguen siendo las viejas: la espera del pago la termina la
+          // lectura de la página válida.
+          if (!recortada && esperandoSaldoRef.current) {
+            esperandoSaldoRef.current = false
+            ocupadoRef.current = false
+            setRefrescandoPago(false)
+          }
         }
       }
     },
@@ -292,6 +303,7 @@ export function Proveedores() {
         setError(copiaDeFalloDeBaja(e, 'el proveedor'))
         // La fila en pantalla quedó vieja: ahora está en uso. Se relee sin borrar el motivo.
         if (e instanceof ErrorApi && e.codigo === 'proveedor_en_uso') {
+          setBaja({ ...p, enUso: true })
           try {
             await cargar(token, padron.consultaRef.current, true, true)
           } catch {
@@ -314,21 +326,17 @@ export function Proveedores() {
   }
 
   /** El pago lo escribe su propio modal: acá se cierra, se avisa y se relee el saldo, con la pantalla inerte hasta
-   * que la relectura termina. */
-  async function alPagar(resultado: ResultadoDePagoDeCompra) {
+   * que llega una página con el saldo releído (o la lectura falla). */
+  function alPagar(resultado: ResultadoDePagoDeCompra) {
     ocupadoRef.current = true
+    esperandoSaldoRef.current = true
     setRefrescandoPago(true)
     setAPagar(null)
-    try {
-      await refrescarTrasEscribir(
-        ++generacion.current,
-        textoDePagoRegistrado(resultado, formatearMoneda),
-        AVISO_REFRESCO_FALLIDO_PAGO,
-      )
-    } finally {
-      ocupadoRef.current = false
-      setRefrescandoPago(false)
-    }
+    void refrescarTrasEscribir(
+      ++generacion.current,
+      textoDePagoRegistrado(resultado, formatearMoneda),
+      AVISO_REFRESCO_FALLIDO_PAGO,
+    )
   }
 
   // `Modal` restaura el foco antes de que el botón Pagar deje de estar `aria-disabled`, y lo descarta: se lo devuelve
@@ -387,7 +395,7 @@ export function Proveedores() {
             etiquetaEnCurso="Eliminando…"
             cuerpo={
               <p className="mb-0">
-                Vas a eliminar a <strong>{baja.razonSocial}</strong>. No tiene compras ni pagos.
+                Vas a eliminar a <strong>{baja.razonSocial}</strong>.{!baja.enUso && ' No tiene compras ni pagos.'}
               </p>
             }
             ocupado={ocupadoBaja !== null}
@@ -417,7 +425,7 @@ export function Proveedores() {
             proveedor={aPagar}
             focoDeReserva={disparadorDePagoRef}
             onCerrar={() => setAPagar(null)}
-            onPagado={(resultado) => void alPagar(resultado)}
+            onPagado={alPagar}
           />
         )}
 
