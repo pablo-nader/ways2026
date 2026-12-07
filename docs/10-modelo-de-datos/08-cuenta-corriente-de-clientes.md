@@ -292,7 +292,10 @@ movimientos_personal (                    -- [operativa — libro append-only]
     saldo_resultante  numeric(14,2) NOT NULL,   -- foto de personal.saldo al insertar
     detalle           text          NULL,       -- obligatorio en el ajuste (regla de servicio)
     id_movimiento_anulado integer   NULL,       -- solo el 'ajuste' que anula un pago: FK compuesta al asiento anulado
-    created_at        timestamptz   NOT NULL    -- IRelojDelSistema, sin DEFAULT now()
+    created_at        timestamptz   NOT NULL,   -- IRelojDelSistema, sin DEFAULT now()
+    clave_de_idempotencia uuid      NULL,       -- GUID que genera el cliente por pago de personal (no por envío)
+    huella_de_solicitud varchar(64) NULL        -- SHA-256 de la solicitud de ese pago; va con la clave
+    -- UNIQUE (id_tenant, clave_de_idempotencia): ux_movimientos_personal_clave
 );
 ```
 
@@ -318,6 +321,25 @@ movimientos_personal (                    -- [operativa — libro append-only]
 > `(id_personal, id_tenant, fecha)` y `ix_movimientos_personal_empleado`. RLS estándar. Un personal
 > con movimientos no se puede dar de baja (409 `personal_en_uso`). El asiento tiene la clave alterna
 > `ak_movimientos_personal_id_movimiento_id_tenant`, destino de las FKs compuestas que siguen.
+>
+> **Idempotencia del pago.** `POST /api/personal/{id}/pagos` y `POST /api/pos/personal/{id}/pagos` aceptan
+> `claveDeIdempotencia` (opcional: un GUID que el cliente genera por pago, no por envío, y repite mientras no conozca el
+> resultado, aunque cambie el contenido; 400 `clave_de_idempotencia_invalida` si viene y no es un GUID, también en blanco o el
+> GUID vacío). Sin clave, cada pedido paga y las dos columnas quedan en NULL. La clave vive en el asiento `pago` porque es lo
+> único que todo pago escribe exactamente una vez: el pago de sueldos no existe en un pago de solo descuento. La huella cubre la
+> ruta, el empleado y todos los campos del cuerpo salvo la clave (las líneas en orden, los importes sin ceros de relleno, las
+> referencias y el detalle recortados). Precedencia: 404 del personal → 403 de la ruta → forma del cuerpo → búsqueda de la
+> clave → chequeos de estado y escritura. Por eso un reintento responde aunque el estado actual ya rechazaría el pedido (turno
+> cerrado, medio dado de baja, período conciliado) y no escribe nada: 200 con `repetido: true` (201 y `repetido: false` en el
+> alta). El back office recibe el asiento con sus líneas actuales; el POS, solo id, fecha e importe. 409
+> `clave_de_idempotencia_reutilizada` si la huella es otra (otra solicitud u otro empleado), si el pago se anuló (no se vuelve
+> a pagar) o si se reasignó a otro empleado. Las dos rutas comparten el espacio de claves de `ux_movimientos_personal_clave` y,
+> como la ruta entra en la huella, la clave de una usada en la otra es 409 y nunca devuelve el pago. El espacio es
+> independiente del de `pagos`. Dos pedidos simultáneos: el índice deja entrar uno; el otro, tanto si choca con él como si un
+> chequeo lo rechaza antes, previo a su transacción (turno no abierto, medio dado de baja) o dentro de ella (conciliación, turno
+> cerrado, deuda ya descontada), vuelve a buscar la clave y responde como un reintento; sin asiento con esa clave sale el error
+> original (respaldo 23505 → 409 `clave_de_idempotencia_reutilizada`). Migración `PersonalPagosIdempotencia`: aditiva y sin
+> backfill.
 >
 > **Anulación de un pago** (`POST /api/personal/{id}/pagos/{idMovimiento}/anular`, Admin). El libro sigue siendo
 > append-only: la anulación es un asiento `ajuste` por `+total` (el opuesto del importe del pago), con la fecha del

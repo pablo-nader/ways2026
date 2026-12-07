@@ -389,7 +389,8 @@ compra anulada, proveedor o medio dados de baja) y no escribe nada: 200 con el m
 no se vuelve a crear). Dos pedidos simultáneos: el índice único `ux_pagos_clave` deja entrar uno; el otro, tanto si choca con ese
 índice como si un chequeo de su transacción lo rechaza antes (conciliación, compra anulada), vuelve a buscar la clave y responde como
 un reintento; sin pago con esa clave sale el error original (respaldo 23505 → 409 `clave_de_idempotencia_reutilizada`). Los demás caminos que crean pagos (`POST /api/pagos`,
-`/api/pagos/de-compra/{idCompra}`, `/api/compras/{id}/pagos` y los pagos de personal) no tienen clave. Migración `PagosIdempotencia`:
+`/api/pagos/de-compra/{idCompra}` y `/api/compras/{id}/pagos`) no tienen clave; los pagos de personal tienen la suya, en su
+asiento (§8c). Migración `PagosIdempotencia`:
 aditiva y sin backfill.
 
 ### Líneas por medio de pago: `items_pago` (E2-S1)

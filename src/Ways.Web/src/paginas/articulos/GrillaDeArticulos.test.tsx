@@ -1231,12 +1231,9 @@ describe('GrillaDeArticulos — página fuera de rango tras una Baja (GW1)', () 
 
   /**
    * Cláusula bajo prueba: el `if (!seProgramoClamp) setCargando(false)` del `.finally` de `cargar`
-   * (GW15). Mutation-proof-tests: sacar ese guard apaga `cargando` apenas llega la respuesta que
-   * dispara el clamp — este test observa el instante EXACTO en que esa respuesta ya se resolvió
-   * (microtasks del `.then`/`.finally` agotados) pero el refetch correctivo todavía no salió
-   * (requiere una vuelta de macrotask, vía el efecto pasivo que reacciona al cambio de `filtros`):
-   * ahí es donde el guard importa, antes de que el propio refetch correctivo vuelva a prender
-   * `cargando`. Sin el guard, "Anterior" aparece habilitado y sin dimming en ese instante.
+   * (GW15). El DOM se lee dentro del pedido correctivo mismo: lo emite el efecto que sigue al render
+   * de la respuesta que clampea, antes de que su propio `setCargando(true)` llegue a pantalla. Sin el
+   * guard, ese render deja "Anterior" habilitado y la tabla sin atenuar.
    */
   it('en el instante entre la respuesta que clampea y el refetch correctivo, la grilla sigue en estado de carga', async () => {
     mockearRutas(paginaFixture([filaFixture({ nombre: 'Articulo Uno' })], { total: 2, tamanio: 1, pagina: 1 }))
@@ -1251,34 +1248,24 @@ describe('GrillaDeArticulos — página fuera de rango tras una Baja (GW1)', () 
     const primera = new Promise<PaginaDeGrillaDeArticulos>((resolve) => {
       resolverPrimera = resolve
     })
+    const alPedirLaCorreccion: { anteriorDeshabilitado: boolean; opacidad: string | undefined }[] = []
     apiGetMock.mockImplementation((ruta: string) => {
       if (!ruta.startsWith('/articulos/grilla')) return Promise.reject(new Error(`ruta no mockeada: ${ruta}`))
       if (ruta.includes('pagina=2')) return primera
-      // El refetch correctivo (pagina=1) queda pendiente a propósito: lo que importa es el
-      // instante ANTERIOR a que siquiera se dispare.
+      alPedirLaCorreccion.push({
+        anteriorDeshabilitado: screen.getByRole<HTMLButtonElement>('button', { name: 'Anterior' }).disabled,
+        opacidad: container.querySelector('tbody')?.style.opacity,
+      })
+      // Queda pendiente: su respuesta no forma parte de lo que se prueba.
       return new Promise(() => {})
     })
     rerenderCon({ pedidoDeRefresco: 1 })
 
     resolverPrimera(paginaFixture([], { total: 0, tamanio: 1, pagina: 2 }))
-    // Agota las microtasks del `.then`/`.catch`/`.finally` de `cargar` (la respuesta que clampea).
-    // React todavía no confirmó el render de este ciclo — commitear una actualización de estado
-    // pedida desde afuera de un handler de evento requiere cruzar una vuelta de macrotask.
-    for (let i = 0; i < 10; i++) {
-      // eslint-disable-next-line no-await-in-loop
-      await Promise.resolve()
-    }
 
-    // Cruza UNA vuelta de macrotask: acá React confirma el render de la respuesta que clampea. El
-    // efecto pasivo que dispara el refetch correctivo (y volvería a prender `cargando`) todavía no
-    // corrió en este punto — es el único instante donde el guard hace una diferencia observable.
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    // Todavía no se pidió la página correctiva: la última consulta emitida sigue siendo la 2.
-    expect(ultimaQuery()).toContain('pagina=2')
-    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled()
-    const tbody = container.querySelector('tbody')
-    expect(tbody).toHaveStyle({ opacity: '0.6' })
+    await waitFor(() => expect(alPedirLaCorreccion).toHaveLength(1))
+    expect(ultimaQuery()).toContain('pagina=1')
+    expect(alPedirLaCorreccion[0]).toEqual({ anteriorDeshabilitado: true, opacidad: '0.6' })
   })
 })
 

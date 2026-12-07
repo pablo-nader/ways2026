@@ -5679,6 +5679,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<Guid?>("ClaveDeIdempotencia")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clave_de_idempotencia");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -5694,6 +5698,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<decimal?>("Horas")
                         .HasColumnType("numeric(6,2)")
                         .HasColumnName("horas");
+
+                    b.Property<string>("HuellaDeSolicitud")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("huella_de_solicitud");
 
                     b.Property<int>("IdEmpleado")
                         .HasColumnType("integer")
@@ -5743,6 +5752,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .IsUnique()
                         .HasDatabaseName("ux_movimientos_personal_movimiento_anulado")
                         .HasFilter("id_movimiento_anulado IS NOT NULL");
+
+                    b.HasIndex("IdTenant", "ClaveDeIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("ux_movimientos_personal_clave");
 
                     b.HasIndex("IdPersonal", "IdTenant", "Fecha")
                         .HasDatabaseName("ix_movimientos_personal_personal_fecha");

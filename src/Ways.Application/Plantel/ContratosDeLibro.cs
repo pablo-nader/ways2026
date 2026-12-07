@@ -33,9 +33,20 @@ public record MovimientoDePersonal(
     int? IdMovimientoAnulado = null,
     int? AnuladoPor = null);
 
+/// <summary>Respuesta de <c>POST /api/personal/{id}/pagos</c>: el asiento del pago. <see cref="Repetido"/> es <c>true</c> cuando
+/// el pedido repite una clave de idempotencia ya usada y no se escribió nada.</summary>
+public record PagoDePersonalRegistrado : MovimientoDePersonal
+{
+    public PagoDePersonalRegistrado(MovimientoDePersonal movimiento) : base(movimiento)
+    {
+    }
+
+    public bool Repetido { get; init; }
+}
+
 /// <summary>Respuesta de <c>POST /api/pos/personal/{id}/pagos</c>: el cajero solo ve que el pago quedó registrado, nunca el
 /// saldo del empleado.</summary>
-public record ReciboDePagoDePersonalDelPos(int IdMovimiento, DateOnly Fecha, decimal Importe);
+public record ReciboDePagoDePersonalDelPos(int IdMovimiento, DateOnly Fecha, decimal Importe, bool Repetido = false);
 
 /// <summary>Cuerpo de <c>POST /api/personal/{id}/pagos</c>. <see cref="Fecha"/> es obligatoria: es el día del
 /// asiento en el libro del personal y, con origen tesorería, la fecha de negocio de los pagos (puede ser
@@ -44,7 +55,8 @@ public record ReciboDePagoDePersonalDelPos(int IdMovimiento, DateOnly Fecha, dec
 /// personal y no mueve dinero. <see cref="Lineas"/> son las entregas de dinero, cada una un ítem del único pago de sueldos;
 /// <see cref="OrigenFondos"/> es obligatorio con líneas y se rechaza sin ellas. <see cref="IdEmpresa"/> solo se
 /// indica con origen tesorería; <see cref="IdPuntoVenta"/> es obligatorio con el cajón o con descuento.
-/// <see cref="Detalle"/> queda en el asiento del personal.</summary>
+/// <see cref="Detalle"/> queda en el asiento del personal. <see cref="ClaveDeIdempotencia"/> es opcional: un GUID que el
+/// cliente genera por pago, no por envío.</summary>
 public record SolicitudDePagoDePersonal(
     DateOnly? Fecha,
     int? IdEmpresa,
@@ -52,7 +64,8 @@ public record SolicitudDePagoDePersonal(
     OrigenFondosPago? OrigenFondos,
     decimal? DescuentoDeCuentaCorriente,
     IReadOnlyList<LineaDeSolicitudDePago>? Lineas,
-    string? Detalle);
+    string? Detalle,
+    string? ClaveDeIdempotencia = null);
 
 /// <summary><see cref="Referencia"/> (cupón u operación) queda en el ítem de la línea.</summary>
 public record LineaDeSolicitudDePago(int IdMedioPago, decimal Importe, string? Referencia);
