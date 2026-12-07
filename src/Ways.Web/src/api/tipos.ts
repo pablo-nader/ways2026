@@ -944,6 +944,24 @@ export type EdicionArticulo = Omit<
   alcance?: AlcanceDeFamilia
 }
 
+/** Un precio de lista fija dentro del guardado completo. `vigenteDesde` ausente = rige desde ahora; `confirmarReemplazo` es de la edición. */
+export type PrecioDelGuardado = { idListaPrecio: number; precio: number; vigenteDesde?: string; confirmarReemplazo?: boolean }
+
+export type CodigoProveedorDelGuardado = { idProveedor: number; codigo: string }
+
+/** Cuerpo de `POST /api/articulos/guardado`: el alta completa en una sola transacción. `datos` es el mismo pedido de
+ * `POST /api/articulos`, sin `codigoProveedor` (400 `codigo_proveedor_en_datos`: esos códigos van en `codigosProveedor`).
+ * Con `datos.idFamilia` los precios los hereda de la familia y `precios` no puede viajar (400 `precios_de_la_familia`). */
+export type GuardadoDeAltaDeArticulo = {
+  datos: AltaArticulo
+  disponibleVenta?: boolean
+  /** Un artículo por importe nunca es online: `true` es 400 `articulo_por_importe_no_publicable`. */
+  disponibleOnline?: boolean
+  codigosBarra?: string[]
+  codigosProveedor?: CodigoProveedorDelGuardado[]
+  precios?: PrecioDelGuardado[]
+}
+
 export type CodigoBarraListado = { id: number; idArticulo: number; codigo: string; activo: boolean }
 export type AltaCodigoBarra = { codigo: string }
 export type AltaCodigoProveedor = { idProveedor: number; codigo: string }
