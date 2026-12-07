@@ -151,16 +151,15 @@ public class ServicioDeFaltantes(
     {
         ReglaDeFaltantes.ExigirArticuloOTexto(solicitud.IdArticulo, solicitud.Texto);
 
-        var grupo = solicitud.IdArticulo is { } idArticulo
+        var (pendientes, existeElGrupo) = solicitud.IdArticulo is { } idArticulo
             ? await LeerGrupoDeArticuloAsync(solicitud.IdEmpresa, idArticulo, ct)
             : await LeerGrupoDeTextoAsync(solicitud.IdEmpresa, solicitud.Texto!, ct);
 
-        if (grupo.Count == 0)
+        if (pendientes.Count == 0 && !await existeElGrupo())
         {
             throw ErrorDominio.NoEncontrado("No hay faltantes de ese artículo o texto en la empresa.");
         }
 
-        var pendientes = grupo.Where(f => f.FechaRepuesto is null).Select(f => f.Id).ToList();
         var momento = reloj.Ahora;
         var idUsuario = contexto.UsuarioId;
 
@@ -175,27 +174,48 @@ public class ServicioDeFaltantes(
         return new ResultadoDeRepuesto(marcados);
     }
 
-    private sealed record FilaDeGrupo(int Id, string Descripcion, DateTimeOffset? FechaRepuesto);
+    /// <summary>Los ids pendientes de un grupo y, para cuando no hay ninguno, si el grupo tiene alguna fila.</summary>
+    private async Task<(List<int> Pendientes, Func<Task<bool>> Existe)> LeerGrupoDeArticuloAsync(
+        int idEmpresa, int idArticulo, CancellationToken ct)
+    {
+        var grupo = db.Faltantes.Where(f => f.IdEmpresa == idEmpresa
+            && f.IdArticulo == idArticulo
+            && db.Articulos.Any(a => a.Id == idArticulo));
 
-    private async Task<List<FilaDeGrupo>> LeerGrupoDeArticuloAsync(int idEmpresa, int idArticulo, CancellationToken ct) =>
-        await db.Faltantes
-            .Where(f => f.IdEmpresa == idEmpresa
-                && f.IdArticulo == idArticulo
-                && db.Articulos.Any(a => a.Id == idArticulo))
-            .Select(f => new FilaDeGrupo(f.Id, f.Descripcion, f.FechaRepuesto))
-            .ToListAsync(ct);
+        var pendientes = await ConEstado(grupo, EstadoDeFaltante.Pendientes).Select(f => f.Id).ToListAsync(ct);
 
-    private async Task<List<FilaDeGrupo>> LeerGrupoDeTextoAsync(int idEmpresa, string texto, CancellationToken ct)
+        return (pendientes, () => grupo.AnyAsync(ct));
+    }
+
+    private async Task<(List<int> Pendientes, Func<Task<bool>> Existe)> LeerGrupoDeTextoAsync(
+        int idEmpresa, string texto, CancellationToken ct)
     {
         var buscado = ReglaDeFaltantes.NormalizarTexto(texto);
+        var libres = db.Faltantes.Where(f => f.IdEmpresa == idEmpresa
+            && (f.IdArticulo == null || !db.Articulos.Any(a => a.Id == f.IdArticulo)));
 
-        var libres = await db.Faltantes
-            .Where(f => f.IdEmpresa == idEmpresa
-                && (f.IdArticulo == null || !db.Articulos.Any(a => a.Id == f.IdArticulo)))
-            .Select(f => new FilaDeGrupo(f.Id, f.Descripcion, f.FechaRepuesto))
+        var candidatos = await ConEstado(libres, EstadoDeFaltante.Pendientes)
+            .Select(f => new { f.Id, f.Descripcion })
             .ToListAsync(ct);
+        var pendientes = candidatos
+            .Where(f => ReglaDeFaltantes.NormalizarTexto(f.Descripcion) == buscado)
+            .Select(f => f.Id)
+            .ToList();
 
-        return libres.Where(f => ReglaDeFaltantes.NormalizarTexto(f.Descripcion) == buscado).ToList();
+        return (pendientes, async () =>
+        {
+            // La normalización no se traduce a SQL: se recorren las descripciones distintas hasta la primera coincidencia.
+            await foreach (var descripcion in libres.Select(f => f.Descripcion).Distinct().AsAsyncEnumerable()
+                .WithCancellation(ct))
+            {
+                if (ReglaDeFaltantes.NormalizarTexto(descripcion) == buscado)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        });
     }
 
     private async Task<List<Faltante>> LeerDelRangoAsync(
@@ -205,6 +225,12 @@ public class ServicioDeFaltantes(
         var primero = desde ?? hasta!.Value;
         var ultimo = hasta ?? desde!.Value;
         RangoDeReporte.Crear(primero, ultimo, Granularidad.Dia, TimeZoneInfo.Utc);
+
+        // Los extremos del calendario no tienen medianoche siguiente ni, según la zona, instante UTC.
+        if (primero == DateOnly.MinValue || ultimo == DateOnly.MaxValue)
+        {
+            throw new ErrorDominio("rango_invalido", "Las fechas del rango están fuera del calendario admitido.", 400);
+        }
 
         var empresas = await consulta.Select(f => f.IdEmpresa).Distinct().ToListAsync(ct);
         var faltantes = new List<Faltante>();

@@ -638,6 +638,12 @@ public class FaltantesEndpointsTests(WaysApiFixture fixture) : IClassFixture<Way
         Assert.Equal(["hoy"], await DescripcionesAsync($"?desde=2025-03-10&hasta=2025-03-10&idPuntoVenta={e.IdPuntoVenta}"));
         await RechazadaAsync(
             await e.Admin.GetAsync("/api/faltantes?desde=2025-03-10&hasta=2025-03-09"), HttpStatusCode.BadRequest, "rango_invalido");
+
+        foreach (var extremo in new[] { "hasta=9999-12-31", "desde=9999-12-31", "desde=0001-01-01", "hasta=0001-01-01" })
+        {
+            await RechazadaAsync(
+                await e.Admin.GetAsync($"/api/faltantes?{extremo}"), HttpStatusCode.BadRequest, "rango_invalido");
+        }
     }
 
     [Fact]
@@ -683,6 +689,8 @@ public class FaltantesEndpointsTests(WaysApiFixture fixture) : IClassFixture<Way
         var deArticulo = await LeerAsync<ResultadoDeRepuesto>(await ReponerAsync(e.Admin, new(e.IdEmpresa, yerba.Id, null)));
         Assert.Equal(1, deArticulo.Marcados);
         Assert.Equal(3, (await FilasAsync(e.IdTenant)).Count(f => f.FechaRepuesto is not null));
+        var articuloOtraVez = await LeerAsync<ResultadoDeRepuesto>(await ReponerAsync(e.Admin, new(e.IdEmpresa, yerba.Id, null)));
+        Assert.Equal(0, articuloOtraVez.Marcados);
 
         var pendientes = await ListarAsync(supervisor, "?estado=pendientes");
         Assert.Equal(3, pendientes.Count);
@@ -735,6 +743,45 @@ public class FaltantesEndpointsTests(WaysApiFixture fixture) : IClassFixture<Way
         Assert.Equal(2, interceptor.Marcas);
         Assert.Equal((1, 0), (primera!.Marcados, (await LeerAsync<ResultadoDeRepuesto>(respuesta)).Marcados));
         Assert.Equal(fechaDeLaPrimera, Assert.Single(await FilasAsync(e.IdTenant)).FechaRepuesto);
+    }
+
+    private sealed class InterceptorDeLecturasDeFaltantes : DbCommandInterceptor
+    {
+        public List<string> Lecturas { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM faltantes", StringComparison.Ordinal))
+            {
+                Lecturas.Add(command.CommandText);
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <summary>Cláusula: con pendientes en el grupo, la única lectura de faltantes los filtra en SQL.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MarcarRepuestoLeeSoloLosPendientes(bool porArticulo)
+    {
+        var e = await PrepararAsync($"FaltLectura{porArticulo}");
+        var articulo = await SembrarArticuloAsync(e.IdTenant, "Fideos", "FID-1");
+        await CrearAsync(e.Caja, porArticulo ? DeArticulo(articulo.Id) : Texto("Fideos"));
+        var interceptor = new InterceptorDeLecturasDeFaltantes();
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await ReponerAsync(
+                e.Admin, porArticulo ? new(e.IdEmpresa, articulo.Id, null) : new(e.IdEmpresa, null, "Fideos"));
+        }
+
+        Assert.Equal(1, (await LeerAsync<ResultadoDeRepuesto>(respuesta)).Marcados);
+        Assert.Contains("fecha_repuesto IS NULL", Assert.Single(interceptor.Lecturas), StringComparison.Ordinal);
     }
 
     [Fact]

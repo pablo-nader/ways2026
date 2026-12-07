@@ -11,10 +11,22 @@ public class ReglaDeFaltantesTests
     [InlineData("Yerba Suave", "yerba suave")]
     [InlineData("  AZÚCAR   impalpable ", "azucar impalpable")]
     [InlineData("Azúcar", "azucar")]
-    [InlineData("pañales\txg\n", "panales xg")]
+    [InlineData("pañales\txg\n", "pañales xg")]
+    [InlineData("CAÑA", "caña")]
+    [InlineData("can\u0303a", "caña")]
+    [InlineData("Cana", "cana")]
+    [InlineData("São", "sao")]
     [InlineData("   ", "")]
     public void NormalizarTextoQuitaMayusculasAcentosYEspaciosRepetidos(string texto, string esperado) =>
         Assert.Equal(esperado, ReglaDeFaltantes.NormalizarTexto(texto));
+
+    // En código y no en InlineData: los argumentos de un atributo se guardan en UTF-8 y no conservan un sustituto suelto.
+    [Fact]
+    public void NormalizarTextoNoLanzaAnteLoQueStringNormalizeRechaza()
+    {
+        Assert.Equal("cafe\uFFFD", ReglaDeFaltantes.NormalizarTexto("Café\uFFFE"));
+        Assert.Equal("cafe\uFFFD", ReglaDeFaltantes.NormalizarTexto("Café\uD800"));
+    }
 
     [Fact]
     public void UnTextoLibreLlegaRecortadoYSinArticulo()

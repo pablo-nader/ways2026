@@ -67,7 +67,7 @@ faltantes (                    -- [operativa] (id_tenant + id_empresa): lo pedid
 > **Faltantes.** No mueven stock. Pendiente o repuesto se deriva de `fecha_repuesto`, sin enum. El POS los anota
 > (`POST /api/pos/faltantes`, idempotente por `id_local`, para que reenviar no duplique) y ve los de todas las
 > cajas de su empresa; el back office (Supervisor y Admin) los agrupa por artículo, o por texto sin mayúsculas, acentos
-> ni espacios repetidos, y los marca como repuestos por grupo. Un artículo dado de baja se acepta al anotar y desde
+> (la ñ se conserva) ni espacios repetidos, y los marca como repuestos por grupo. Un artículo dado de baja se acepta al anotar y desde
 > entonces el faltante se lee como texto libre, con la `descripcion` guardada.
 
 > **Estado (Etapa 5, Slice 3):** `stock` y `movimientos_stock` implementadas — `motivo` solo

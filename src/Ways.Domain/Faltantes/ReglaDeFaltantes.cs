@@ -68,16 +68,18 @@ public static class ReglaDeFaltantes
         _ => throw new ErrorDominio("estado_invalido", "El estado tiene que ser pendientes, repuestos o todos.", 400)
     };
 
-    /// <summary>La forma con la que dos textos libres se consideran el mismo pedido: sin mayúsculas, sin acentos y con un
-    /// solo espacio entre palabras.</summary>
+    /// <summary>La forma con la que dos textos libres se consideran el mismo pedido: sin mayúsculas, sin acentos (la ñ se
+    /// conserva) y con un solo espacio entre palabras.</summary>
     public static string NormalizarTexto(string texto)
     {
         var normalizado = new StringBuilder(texto.Length);
         var separar = false;
 
-        foreach (var caracter in texto.Normalize(NormalizationForm.FormD))
+        foreach (var caracter in Sanear(texto).Normalize(NormalizationForm.FormD))
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(caracter) == UnicodeCategory.NonSpacingMark)
+            var esVirgulillaDeEnie = caracter == '̃' && !separar && normalizado is [.., 'n'];
+
+            if (!esVirgulillaDeEnie && CharUnicodeInfo.GetUnicodeCategory(caracter) == UnicodeCategory.NonSpacingMark)
             {
                 continue;
             }
@@ -98,6 +100,20 @@ public static class ReglaDeFaltantes
         }
 
         return normalizado.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    /// <summary><see cref="string.Normalize(NormalizationForm)"/> lanza ante U+FFFE y ante un sustituto suelto: ambos pasan
+    /// a U+FFFD, que <see cref="string.EnumerateRunes"/> ya usa para el segundo.</summary>
+    private static string Sanear(string texto)
+    {
+        var saneado = new StringBuilder(texto.Length);
+
+        foreach (var runa in texto.EnumerateRunes())
+        {
+            saneado.Append((runa.Value == 0xFFFE ? Rune.ReplacementChar : runa).ToString());
+        }
+
+        return saneado.ToString();
     }
 
     private static string? Recortar(string? valor) =>
