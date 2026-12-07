@@ -164,6 +164,11 @@ export function formatearDesvio(valorPorcentaje: number | null): string {
   return `${signo}${valorPorcentaje.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%`
 }
 
+/** Porcentaje sin signo con coma decimal (es-AR): `10,5%`. */
+export function formatearPorcentaje(valor: number): string {
+  return `${valor.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%`
+}
+
 export function formatearMonedaNullable(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
 }

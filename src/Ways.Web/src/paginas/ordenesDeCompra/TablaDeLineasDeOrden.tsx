@@ -1,5 +1,6 @@
+import { Fragment } from 'react'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
-import { formatearCantidadNullable, formatearDesvio, formatearMonedaNullable } from '../../api/ordenesDeCompra'
+import { formatearCantidadNullable, formatearDesvio, formatearMonedaNullable, formatearPorcentaje } from '../../api/ordenesDeCompra'
 import { claseDeDesvio, type FilaDeOrden } from './vistaDeOrden'
 
 type Props = {
@@ -31,23 +32,25 @@ export function TablaDeLineasDeOrden({ filas, conRecepcion, veCostos }: Props) {
       {texto}
     </EncabezadoOrdenable>
   )
-  const columnas = 3 + (conRecepcion ? 2 : 0) + (veCostos ? 4 + (conRecepcion ? 2 : 0) : 0)
+  const columnas: { clave: keyof typeof COLUMNAS; texto: string; numerica: boolean }[] = [
+    { clave: 'detalle', texto: 'Detalle', numerica: false },
+    { clave: 'pedida', texto: 'Pedida', numerica: true },
+    ...(conRecepcion ? [{ clave: 'recibida', texto: 'Recibida', numerica: true }, { clave: 'faltante', texto: 'Faltante', numerica: true }] : []),
+    ...(veCostos ? [{ clave: 'costoEstimado', texto: 'Costo estimado', numerica: true }] : []),
+    ...(veCostos && conRecepcion
+      ? [{ clave: 'costoReal', texto: 'Costo real', numerica: true }, { clave: 'desvio', texto: 'Desvío %', numerica: true }]
+      : []),
+    ...(veCostos ? [{ clave: 'descuento', texto: 'Desc. %', numerica: true }] : []),
+    { clave: 'iva', texto: 'IVA %', numerica: true },
+    ...(veCostos ? [{ clave: 'total', texto: 'Total', numerica: true }] : []),
+  ]
 
   return (
     <div className="table-responsive">
       <table className="table table-sm table-striped table-bordered align-middle" aria-label="Items de la orden de compra, solo lectura">
         <thead>
           <tr>
-            {encabezado('detalle', 'Detalle', false)}
-            {encabezado('pedida', 'Pedida')}
-            {conRecepcion && encabezado('recibida', 'Recibida')}
-            {conRecepcion && encabezado('faltante', 'Faltante')}
-            {veCostos && encabezado('costoEstimado', 'Costo estimado')}
-            {veCostos && conRecepcion && encabezado('costoReal', 'Costo real')}
-            {veCostos && conRecepcion && encabezado('desvio', 'Desvío %')}
-            {veCostos && encabezado('descuento', 'Desc. %')}
-            {encabezado('iva', 'IVA %')}
-            {veCostos && encabezado('total', 'Total')}
+            {columnas.map((c) => <Fragment key={c.clave}>{encabezado(c.clave, c.texto, c.numerica)}</Fragment>)}
           </tr>
         </thead>
         <tbody>
@@ -70,14 +73,14 @@ export function TablaDeLineasDeOrden({ filas, conRecepcion, veCostos }: Props) {
                   {formatearDesvio(fila.desvio)}
                 </td>
               )}
-              {veCostos && <td className="text-end">{fila.descuentoPorcentaje === null ? '—' : `${fila.descuentoPorcentaje}%`}</td>}
-              <td className="text-end">{fila.porcentajeIva}%</td>
+              {veCostos && <td className="text-end">{fila.descuentoPorcentaje === null ? '—' : formatearPorcentaje(fila.descuentoPorcentaje)}</td>}
+              <td className="text-end">{formatearPorcentaje(fila.porcentajeIva)}</td>
               {veCostos && <td className="text-end">{formatearMonedaNullable(fila.total)}</td>}
             </tr>
           ))}
           {filas.length === 0 && (
             <tr>
-              <td colSpan={columnas} className="text-center text-muted py-3">
+              <td colSpan={columnas.length} className="text-center text-muted py-3">
                 La orden no tiene líneas.
               </td>
             </tr>

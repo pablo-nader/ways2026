@@ -19,6 +19,7 @@ describe('precargaDeOrdenDesdeEstado', () => {
       fechaEsperada: '2026-12-20',
       origen: null,
       items: [],
+      lineasDescartadas: 0,
     })
   })
 
@@ -59,12 +60,20 @@ describe('precargaDeOrdenDesdeEstado', () => {
       idOrdenOrigen: 0,
       items: [linea, { ...linea, cantidadPedida: 0 }, { ...linea, cantidadPedida: 'x' }, { ...linea, descripcion: 3 }, { ...linea, idArticulo: 1.5 }, null, 'x'],
     })
-    expect(precarga).toEqual({ idProveedor: null, idPuntoVenta: 9, fechaEsperada: '', origen: null, items: [linea] })
+    expect(precarga).toEqual({ idProveedor: null, idPuntoVenta: 9, fechaEsperada: '', origen: null, items: [linea], lineasDescartadas: 6 })
+  })
+})
+
+describe('lineasDescartadas', () => {
+  it('un estado con solo líneas inválidas no es una precarga vacía: informa cuántas se descartaron', () => {
+    const precarga = precargaDeOrdenDesdeEstado({ items: [{ idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 0, costoUnitarioEstimado: null }] })
+    expect(precarga?.items).toEqual([])
+    expect(precarga?.lineasDescartadas).toBe(1)
   })
 })
 
 describe('fechaEsperadaDePrecarga', () => {
-  const precarga = (fechaEsperada: string) => ({ idProveedor: 4, idPuntoVenta: null, fechaEsperada, origen: null, items: [] })
+  const precarga = (fechaEsperada: string) => ({ idProveedor: 4, idPuntoVenta: null, fechaEsperada, origen: null, items: [], lineasDescartadas: 0 })
 
   it('una fecha de hoy o futura se conserva', () => {
     expect(fechaEsperadaDePrecarga(precarga('2026-12-06'), '2026-12-06')).toBe('2026-12-06')

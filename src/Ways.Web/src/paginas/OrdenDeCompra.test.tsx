@@ -406,6 +406,50 @@ describe('OrdenDeCompra — precarga desde el calendario de Proveedores', () => 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
     expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idProveedor: 4, idPuntoVenta: 9, fechaEsperada: '2099-01-15' })
   })
+  it('el proveedor del calendario que la empresa del punto de venta no ofrece se quita y se avisa', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 99 })
+    await esperarReferencia()
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue(''))
+    expect(screen.getByText('El proveedor no pertenece a la empresa del punto de venta')).toBeInTheDocument()
+  })
+
+  it('el proveedor del calendario que la empresa ofrece se conserva sin aviso', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4 })
+    await esperarReferencia()
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.queryByText('El proveedor no pertenece a la empresa del punto de venta')).not.toBeInTheDocument()
+  })
+
+  it('avisa cuántas líneas inválidas del estado no se cargaron', async () => {
+    mockearReferencia()
+    const valida = { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 6, costoUnitarioEstimado: 100, descuentoPorcentaje: null, idAlicuotaIva: 3 }
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, items: [valida, { ...valida, cantidadPedida: 0 }, { ...valida, descripcion: 7 }] })
+    await esperarReferencia()
+
+    expect(screen.getByRole('alert')).toHaveTextContent('No se cargaron 2 líneas inválidas')
+    expect(celda(0, 'Detalle')).toHaveValue('Yerba 1kg')
+  })
+
+  it('una sola línea inválida se avisa en singular y sin descartes no hay aviso', async () => {
+    mockearReferencia()
+    const valida = { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 6, costoUnitarioEstimado: 100, descuentoPorcentaje: null, idAlicuotaIva: 3 }
+
+    const primera = renderPantalla('/ordenes-compra/nueva', { items: [valida, { ...valida, cantidadPedida: -1 }] })
+    await esperarReferencia()
+    expect(screen.getByRole('alert')).toHaveTextContent('No se cargó 1 línea inválida')
+    primera.unmount()
+
+    renderPantalla('/ordenes-compra/nueva', { items: [valida] })
+    await esperarReferencia()
+    expect(screen.queryByText(/inválida/)).not.toBeInTheDocument()
+  })
 })
 
 describe('OrdenDeCompra — precarga de "Volver a pedir faltantes"', () => {
@@ -782,15 +826,31 @@ describe('OrdenDeCompra — edición de una orden pendiente', () => {
   })
 
   it('una lectura vieja no pisa lo que se está editando', async () => {
-    const lectura = deferida<OrdenDeCompraDetalle>()
-    rutasPropias = (ruta) => (ruta === '/ordenes-compra/30' ? lectura.promesa : undefined)
+    const relectura = deferida<OrdenDeCompraDetalle>()
+    let lecturas = 0
+    rutasPropias = (ruta) => {
+      if (ruta !== '/ordenes-compra/30') return undefined
+      lecturas += 1
+      return lecturas === 1 ? Promise.resolve(detalleFixture()) : relectura.promesa
+    }
     mockearReferencia()
+    // La primera escritura falla porque la orden cambió de estado y dispara la segunda lectura, que queda en vuelo.
+    apiPutMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_compra_no_editable', 'Solo una orden de compra pendiente puede editarse.'))
+    apiPutMock.mockReturnValueOnce(new Promise(() => undefined))
+    const usuario = userEvent.setup()
 
     renderPantalla('/ordenes-compra/30')
-    expect(await screen.findByText('Cargando…')).toBeInTheDocument()
-    await act(async () => lectura.resolver(detalleFixture()))
-
     await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana'))
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(lecturas).toBe(2))
+
+    await usuario.clear(screen.getByLabelText('Observaciones'))
+    await usuario.type(screen.getByLabelText('Observaciones'), 'Editado a mano')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(2))
+    await act(async () => relectura.resolver(detalleFixture({ observaciones: 'Lectura vieja' })))
+
+    expect(screen.getByLabelText('Observaciones')).toHaveValue('Editado a mano')
   })
 
   it('una orden que no existe muestra el error y el camino de vuelta', async () => {

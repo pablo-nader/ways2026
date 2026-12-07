@@ -180,6 +180,9 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     return empresas.size === 1 ? [...empresas][0] : null
   }, [puntosVenta, encabezado.idPuntoVenta])
 
+  const encabezadoRef = useRef(encabezado)
+  encabezadoRef.current = encabezado
+  const [proveedorPrecargadoQuitado, setProveedorPrecargadoQuitado] = useState(false)
   const empresaDeProveedoresRef = useRef<number | null>(null)
   useEffect(() => {
     if (idEmpresaDeProveedores === null) return
@@ -195,9 +198,10 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         setErrorProveedores('')
         // Nunca se envía un proveedor que el selector no muestra: en una orden nueva, el que la lista de la empresa no ofrece se quita.
         if (esNuevo) {
-          setEncabezado((prev) =>
-            prev.idProveedor !== '' && !respuesta.items.some((p) => p.id === prev.idProveedor) ? { ...prev, idProveedor: '' } : prev,
-          )
+          const actual = encabezadoRef.current.idProveedor
+          const sinOferta = actual !== '' && !respuesta.items.some((p) => p.id === actual)
+          setProveedorPrecargadoQuitado(sinOferta)
+          if (sinOferta) setEncabezado((prev) => (prev.idProveedor === actual ? { ...prev, idProveedor: '' } : prev))
         }
       })
       .catch(() => {
@@ -410,6 +414,11 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
           </div>
         )}
         {errorDetalle && detalle && <div className="alert alert-warning py-1 px-2 small">{errorDetalle}</div>}
+        {esNuevo && precarga !== null && precarga.lineasDescartadas > 0 && (
+          <div className="alert alert-warning py-1 px-2 small" role="alert">
+            {precarga.lineasDescartadas === 1 ? 'No se cargó 1 línea inválida' : `No se cargaron ${precarga.lineasDescartadas} líneas inválidas`}
+          </div>
+        )}
         {esNuevo && precarga?.origen && <div className="small text-muted mb-2">Faltantes de la orden {precarga.origen.numero ?? `#${precarga.origen.idOrden}`}</div>}
 
         {esNuevo && !puedeEscribir && <p className="text-muted">Solo un administrador puede crear órdenes de compra.</p>}
@@ -441,6 +450,9 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                       <option value={encabezado.idProveedor}>{`Proveedor #${encabezado.idProveedor}`}</option>
                     )}
                 </select>
+                {proveedorPrecargadoQuitado && encabezado.idProveedor === '' && (
+                  <div className="form-text text-warning">El proveedor no pertenece a la empresa del punto de venta</div>
+                )}
               </div>
               <div className="col-md-3">
                 <label className="form-label" htmlFor="oc-punto-venta">

@@ -12,6 +12,8 @@ export type PrecargaDeOrden = {
   fechaEsperada: string
   origen: { idOrden: number; numero: number | null } | null
   items: LineaDePrecargaDeOrden[]
+  /** Líneas del estado que no tenían la forma esperada y no se cargaron. */
+  lineasDescartadas: number
 }
 
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -45,7 +47,8 @@ export function precargaDeOrdenDesdeEstado(estado: unknown): PrecargaDeOrden | n
   if (typeof estado !== 'object' || estado === null) return null
   const e = estado as Record<string, unknown>
 
-  const items = Array.isArray(e.items) ? e.items.map(lineaDePrecarga).filter((l): l is LineaDePrecargaDeOrden => l !== null) : []
+  const recibidas = Array.isArray(e.items) ? e.items : []
+  const items = recibidas.map(lineaDePrecarga).filter((l): l is LineaDePrecargaDeOrden => l !== null)
   const idOrden = entero(e.idOrdenOrigen)
   const precarga: PrecargaDeOrden = {
     idProveedor: entero(e.idProveedor),
@@ -53,6 +56,7 @@ export function precargaDeOrdenDesdeEstado(estado: unknown): PrecargaDeOrden | n
     fechaEsperada: typeof e.fechaEsperada === 'string' && FECHA_ISO.test(e.fechaEsperada) ? e.fechaEsperada : '',
     origen: idOrden === null ? null : { idOrden, numero: numeroONulo(e.numeroOrdenOrigen) },
     items,
+    lineasDescartadas: recibidas.length - items.length,
   }
 
   const vacia =
@@ -60,6 +64,7 @@ export function precargaDeOrdenDesdeEstado(estado: unknown): PrecargaDeOrden | n
     precarga.idPuntoVenta === null &&
     precarga.fechaEsperada === '' &&
     precarga.origen === null &&
+    precarga.lineasDescartadas === 0 &&
     items.length === 0
   return vacia ? null : precarga
 }
