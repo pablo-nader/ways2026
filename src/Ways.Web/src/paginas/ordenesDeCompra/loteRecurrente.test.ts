@@ -191,13 +191,18 @@ describe('mensajeDeLoQueImpideCrearLote', () => {
     expect(mensajeDeLoQueImpideCrearLote(base)).toBeNull()
   })
 
+  it('el desde de ayer no se bloquea en el cliente (la zona del punto de venta la decide el servidor), el de anteayer sí', () => {
+    expect(mensajeDeLoQueImpideCrearLote({ ...base, desde: '2026-12-06' })).toBeNull()
+    expect(mensajeDeLoQueImpideCrearLote({ ...base, desde: '2026-12-05' })).toBe('La fecha desde no puede ser anterior a hoy.')
+  })
+
   it.each([
     [{ idProveedor: '' as const }, 'Elegí un proveedor.'],
     [{ idPuntoVenta: '' as const }, 'Elegí un punto de venta.'],
     [{ desde: '' }, 'Elegí desde cuándo.'],
     [{ hasta: '' }, 'Elegí hasta cuándo.'],
-    [{ desde: '2026-12-06' }, 'La fecha desde no puede ser anterior a hoy.'],
-    [{ hasta: '2026-12-06' }, 'La fecha hasta no puede ser anterior a la fecha desde.'],
+    [{ desde: '2026-12-05' }, 'La fecha desde no puede ser anterior a hoy.'],
+    [{ hasta: '2026-12-06' },'La fecha hasta no puede ser anterior a la fecha desde.'],
     [{ dias: [] }, 'Elegí al menos un día.'],
     [{ dias: [2], hasta: '2026-12-07' }, 'Ninguna fecha del rango cae en los días elegidos.'],
     [{ lineas: [] }, 'La orden necesita al menos una línea.'],

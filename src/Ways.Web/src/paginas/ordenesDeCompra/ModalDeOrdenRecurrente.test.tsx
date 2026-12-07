@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ModalDeOrdenRecurrente } from './ModalDeOrdenRecurrente'
-import type { AlicuotaIvaListado, LoteRecurrenteCreado, PuntoVentaListado } from '../../api/tipos'
+import type { AlicuotaIvaListado, ArticuloListado, LoteRecurrenteCreado, PuntoVentaListado } from '../../api/tipos'
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -92,8 +92,53 @@ function deferida<T>() {
   return { promesa, resolver, rechazar }
 }
 
+let resultadosDeBusqueda: Record<string, ArticuloListado[]> = {}
+
+function articuloFixture(sobrescribir: Partial<ArticuloListado> = {}): ArticuloListado {
+  return {
+    disponibleOnline: true,
+    disponibleVenta: true,
+    tieneImagen: false,
+    id: 10,
+    codigoInterno: 'ART-10',
+    nombre: 'Yerba 1kg',
+    descripcion: null,
+    idArea: 1,
+    idCategoria: null,
+    idMarca: null,
+    idGrupo: null,
+    idProveedorHabitual: null,
+    idAlicuotaIva: 3,
+    unidadVenta: 'Unidad',
+    unidadesPorBulto: null,
+    esProducto: true,
+    costoLista: null,
+    costoListaPor: null,
+    costoListaIncluyeIva: null,
+    descuentoProveedor: null,
+    costoNominal: null,
+    disponibleParaTodas: true,
+    idsEmpresas: [],
+    activo: true,
+    controlaLote: false,
+    acumulaEnVenta: true,
+    idFamilia: null,
+    ...sobrescribir,
+  }
+}
+
 function mockearReferencia() {
   apiGetMock.mockImplementation((ruta: string) => {
+    const busqueda = /^\/articulos\?busqueda=([^&]+)/.exec(ruta)
+    if (busqueda) {
+      const items = resultadosDeBusqueda[decodeURIComponent(busqueda[1])] ?? []
+      return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 25 })
+    }
+    const articulo = /^\/articulos\/(\d+)$/.exec(ruta)
+    if (articulo) {
+      const buscado = Object.values(resultadosDeBusqueda).flat().find((a) => a.id === Number(articulo[1]))
+      return Promise.resolve(buscado ?? articuloFixture({ id: Number(articulo[1]) }))
+    }
     if (ruta.startsWith('/proveedores/opciones-de-compra')) {
       return Promise.resolve({
         items: [opcionDeProveedor(4, 'Proveedor Cuatro'), opcionDeProveedor(5, 'Proveedor Cinco')],
@@ -154,6 +199,7 @@ async function abrirModal(usuario: Usuario) {
 beforeEach(() => {
   apiGetMock.mockReset()
   apiPostMock.mockReset()
+  resultadosDeBusqueda = {}
   onCerrar = vi.fn<() => void>()
   onCreado = vi.fn<(lote: LoteRecurrenteCreado) => void>()
 })
@@ -249,13 +295,40 @@ describe('ModalDeOrdenRecurrente — días y cuenta de órdenes', () => {
     expect(screen.getByText(/Total estimado por orden:/)).toHaveTextContent('1.210')
   })
 
-  it('las fechas de antes de hoy no se aceptan', async () => {
+  it('el cliente bloquea solo lo que es pasado en cualquier zona horaria: anteayer no, ayer sí pasa', async () => {
     const usuario = await abrirModal(userEvent.setup())
 
-    await usuario.type(screen.getByLabelText('Desde'), '06/12/2026')
-
+    await usuario.type(screen.getByLabelText('Desde'), '05/12/2026')
     expect(screen.getByLabelText('Desde')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByText('Se crean 0 órdenes')).toBeInTheDocument()
+
+    await usuario.clear(screen.getByLabelText('Desde'))
+    await usuario.type(screen.getByLabelText('Desde'), '06/12/2026')
+    expect(screen.getByLabelText('Desde')).not.toHaveAttribute('aria-invalid', 'true')
+    await usuario.type(screen.getByLabelText('Hasta'), '20/12/2026')
+    expect(screen.getByText('Se crean 15 órdenes')).toBeInTheDocument()
+  })
+
+  it('sin fechas el pie no dice "Del … al …" y solo el conteo es región en vivo', async () => {
+    const usuario = await abrirModal(userEvent.setup())
+
+    expect(screen.queryByText(/^Del /)).not.toBeInTheDocument()
+    expect(screen.getByText('Se crean 0 órdenes')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByText(/Total estimado por orden:/).closest('[aria-live]')).toBeNull()
+
+    await elegirRango(usuario, '07/12/2026', '09/12/2026')
+    expect(screen.getByText('Del 07/12 al 09/12')).toBeInTheDocument()
+  })
+
+  it('sin ninguna línea cotizada el total estimado es "—", nunca $ 0', async () => {
+    const usuario = await abrirModal(userEvent.setup())
+    expect(screen.getByText(/Total estimado por orden:/)).toHaveTextContent('Total estimado por orden: —')
+
+    await usuario.type(celda(0, 'Detalle'), 'Flete')
+    await usuario.type(celda(0, 'Cantidad'), '2')
+    await usuario.selectOptions(celda(0, 'IVA'), '3')
+
+    expect(screen.getByText(/Total estimado por orden:/)).toHaveTextContent('Total estimado por orden: —')
   })
 
   it('los días del proveedor se precargan solo si quien abre el modal los entrega', async () => {
@@ -359,6 +432,62 @@ describe('ModalDeOrdenRecurrente — creación', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('La fecha desde no puede ser anterior a hoy.')
     expect(onCreado).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Crear 4 órdenes' })).toBeEnabled()
+  })
+
+  it('un desde de ayer pasa el cliente y, si el servidor lo rechaza por la zona del punto de venta, lo explica en línea', async () => {
+    const { ErrorApi } = await import('../../api/cliente')
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'lote_desde_en_el_pasado', 'mensaje crudo'))
+    const usuario = await abrirModal(userEvent.setup())
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await elegirRango(usuario, '06/12/2026', '20/12/2026')
+    await dejarSoloLosDias(usuario, ['Lunes', 'Miércoles'])
+    await cargarConcepto(usuario, 0)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear 4 órdenes' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ desde: '2026-12-06' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('La fecha desde no puede ser anterior a hoy.')
+    expect(screen.getByRole('button', { name: 'Crear 4 órdenes' })).toBeEnabled()
+  })
+
+  it('una línea de artículo por bultos manda el costo por unidad (importe / unidades por bulto) y los bultos', async () => {
+    resultadosDeBusqueda['yerba'] = [articuloFixture({ unidadesPorBulto: 12 })]
+    apiPostMock.mockResolvedValue(loteFixture())
+    const usuario = await abrirModal(userEvent.setup())
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await elegirRango(usuario, '07/12/2026', '09/12/2026')
+    await dejarSoloLosDias(usuario, ['Lunes'])
+    await usuario.type(celda(0, 'Detalle'), 'yerba')
+    await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    await usuario.clear(celda(0, 'Costo estimado'))
+    await usuario.type(celda(0, 'Costo estimado'), '1200')
+    await usuario.type(celda(0, 'Cantidad'), '3')
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear 1 orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toEqual({
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      desde: '2026-12-07',
+      hasta: '2026-12-09',
+      dias: [1],
+      observaciones: null,
+      items: [
+        {
+          idArticulo: 10,
+          descripcion: 'Yerba 1kg',
+          cantidadPedida: 0,
+          costoUnitarioEstimado: 100,
+          bultos: 3,
+          unidadesPorBulto: 12,
+          descuentoPorcentaje: null,
+          idAlicuotaIva: 3,
+        },
+      ],
+    })
   })
 
   it('un código desconocido muestra el mensaje del servidor', async () => {

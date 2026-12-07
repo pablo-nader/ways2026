@@ -3,6 +3,7 @@ import type { LineaDeCompraFormulario } from '../../api/lineaDeCompra'
 import { aLineaDeOrdenSolicitada, lineaDeOrdenCompleta, lineasDeOrdenIncompletas } from '../../api/ordenesDeCompra'
 import type { SolicitudDeLoteRecurrente } from '../../api/tipos'
 import { fechaDeCalendarioATexto } from '../compras/reglasDePagosDeCompra'
+import { sumarDias } from '../semanaDeCargaDeHoras'
 import { textoDeLineasIncompletas } from './validacionDeOrden'
 
 /** Tope de órdenes de un lote: el mismo que `PlanificadorDeOrdenRecurrente.TopeDeOrdenes` en el servidor. */
@@ -114,6 +115,12 @@ export function aSolicitudDeLoteRecurrente(entrada: EntradaDeLote, lineas: Linea
 
 export const MENSAJE_DE_TOPE = `Un lote no puede crear más de ${TOPE_DE_ORDENES_POR_LOTE} órdenes.`
 
+/** Primera fecha que el cliente acepta como `desde`: el día anterior al de hoy del navegador. El servidor valida contra el día del
+ * punto de venta, una zona que el cliente no conoce; por eso solo se bloquea lo que es pasado en cualquier zona horaria. */
+export function pisoDeFechaDeLote(hoy: string): string {
+  return sumarDias(hoy, -1)
+}
+
 /** Lo primero que impide crear el lote, o `null` si se puede. */
 export function mensajeDeLoQueImpideCrearLote(
   entrada: Omit<EntradaDeLote, 'observaciones'> & { lineas: LineaDeCompraFormulario[]; hoy: string },
@@ -122,7 +129,7 @@ export function mensajeDeLoQueImpideCrearLote(
   if (entrada.idPuntoVenta === '') return 'Elegí un punto de venta.'
   if (entrada.desde === '') return 'Elegí desde cuándo.'
   if (entrada.hasta === '') return 'Elegí hasta cuándo.'
-  if (entrada.desde < entrada.hoy) return 'La fecha desde no puede ser anterior a hoy.'
+  if (entrada.desde < pisoDeFechaDeLote(entrada.hoy)) return 'La fecha desde no puede ser anterior a hoy.'
   if (entrada.hasta < entrada.desde) return 'La fecha hasta no puede ser anterior a la fecha desde.'
   if (entrada.dias.length === 0) return 'Elegí al menos un día.'
   const plan = planDeLote(entrada.desde, entrada.hasta, entrada.dias)

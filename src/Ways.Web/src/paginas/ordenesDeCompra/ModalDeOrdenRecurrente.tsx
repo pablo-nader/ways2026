@@ -2,13 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { clienteDeCatalogosFiscales } from '../../api/catalogos'
 import { fechaDeHoyParaPago } from '../../api/compras'
 import { completarConArticulo, normalizarFilas, type LineaDeCompraFormulario } from '../../api/lineaDeCompra'
-import { clienteDeOrdenesDeCompra, lineasDeOrdenIncompletas, totalesDeOrdenEnPantalla } from '../../api/ordenesDeCompra'
+import {
+  clienteDeOrdenesDeCompra,
+  formatearMonedaNullable,
+  lineaDeOrdenCompleta,
+  lineasDeOrdenIncompletas,
+  totalesDeOrdenEnPantalla,
+} from '../../api/ordenesDeCompra'
 import { clienteDeOrganizacion } from '../../api/organizacion'
 import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../../api/proveedores'
 import type { AlicuotaIvaListado, LoteRecurrenteCreado, PuntoVentaListado } from '../../api/tipos'
 import { CampoFecha } from '../../componentes/CampoFecha'
 import { Modal } from '../../componentes/Modal'
-import { formatearImporte } from '../../formato/importes'
 import { pluralizar } from '../../formato/pluralizar'
 import { useIdDePuntoVentaDeSesion } from '../../puntoVenta/useIdDePuntoVentaDeSesion'
 import { GrillaDeItemsDeCompra } from '../compras/GrillaDeItemsDeCompra'
@@ -21,6 +26,7 @@ import {
   DIAS_DE_LA_SEMANA,
   mensajeDeLoQueImpideCrearLote,
   MENSAJE_DE_TOPE,
+  pisoDeFechaDeLote,
   planDeLote,
   TOPE_DE_ORDENES_POR_LOTE,
   textoDeErrorDeLote,
@@ -45,6 +51,7 @@ function diaYMes(iso: string | null): string {
 export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }: Props) {
   const montado = useMontado()
   const hoy = fechaDeHoyParaPago()
+  const piso = pisoDeFechaDeLote(hoy)
 
   // ---- referencia: alícuotas y puntos de venta; los proveedores dependen de la empresa del punto de venta -----------------------
   const [alicuotas, setAlicuotas] = useState<AlicuotaIvaListado[] | null>(null)
@@ -180,6 +187,7 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
 
   const plan = useMemo(() => planDeLote(desde, hasta, dias), [desde, hasta, dias])
   const totales = useMemo(() => totalesDeOrdenEnPantalla(lineas, porcentajePorAlicuota), [lineas, porcentajePorAlicuota])
+  const hayLineaCotizada = lineas.some((l) => lineaDeOrdenCompleta(l) && l.importe !== null)
   const incompletas = lineasDeOrdenIncompletas(lineas).length
   const puedeCrear = referenciaOk && !guardando && !consultando && !creandoArticulo && plan.cantidad > 0 && !plan.excedeElTope && incompletas === 0
 
@@ -222,16 +230,20 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
       onCerrar={onCerrar}
       pie={
         <>
-          <div className="me-auto small" aria-live="polite">
-            <div className="fw-semibold">Se crean {cantidadEnTexto}</div>
+          <div className="me-auto small">
+            <div className="fw-semibold" aria-live="polite">
+              Se crean {cantidadEnTexto}
+            </div>
             {plan.excedeElTope ? (
               <div className="text-danger">{MENSAJE_DE_TOPE}</div>
             ) : (
-              <div className="text-muted">
-                Del {diaYMes(plan.primera)} al {diaYMes(plan.ultima)}
-              </div>
+              plan.primera !== null && (
+                <div className="text-muted">
+                  Del {diaYMes(plan.primera)} al {diaYMes(plan.ultima)}
+                </div>
+              )
             )}
-            <div className="text-muted">Total estimado por orden: {formatearImporte(totales.total, { simbolo: true })}</div>
+            <div className="text-muted">Total estimado por orden: {formatearMonedaNullable(hayLineaCotizada ? totales.total : null)}</div>
           </div>
           <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={onCerrar}>
             Cancelar
@@ -296,7 +308,7 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
           <label className="form-label" htmlFor="oc-recurrente-desde">
             Desde
           </label>
-          <CampoFecha id="oc-recurrente-desde" className="form-control" value={desde} min={hoy} disabled={guardando} onChange={setDesde} />
+          <CampoFecha id="oc-recurrente-desde" className="form-control" value={desde} min={piso}disabled={guardando} onChange={setDesde} />
         </div>
         <div className="col-md-2">
           <label className="form-label" htmlFor="oc-recurrente-hasta">
@@ -306,7 +318,7 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
             id="oc-recurrente-hasta"
             className="form-control"
             value={hasta}
-            min={desde !== '' && desde > hoy ? desde : hoy}
+            min={desde !== '' && desde > piso ? desde : piso}
             disabled={guardando}
             onChange={setHasta}
           />

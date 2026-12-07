@@ -62,7 +62,8 @@ function cambiaElArticulo(linea: LineaDeCompraFormulario, cambios: Partial<Linea
 }
 
 function textoDePropagacion({ actualizadas, omitidas }: PropagacionDeLote): string {
-  const omitidasTexto = omitidas.map((o) => `${etiquetaDeOrden({ id: o.id, numero: o.numero })} (${o.estadoOc})`).join(', ')
+  // El estado va con el mismo texto que el badge de la grilla; el número solo, sin "N°", no se distingue de un id.
+  const omitidasTexto = omitidas.map((o) => `${o.numero === null ? `#${o.id}` : `N° ${o.numero}`} (${o.estadoOc})`).join(', ')
   return `Cambios aplicados a ${pluralizar(actualizadas.length, 'orden', 'órdenes')}. No se tocaron: ${omitidasTexto}.`
 }
 
@@ -339,6 +340,9 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         if (alcanzadas && alcanzadas.omitidas.length > 0) {
           if (montado.current) {
             setPropagacion(alcanzadas)
+            // El costo cargado de cada línea sale de lo que se acaba de escribir: no depende de que la relectura funcione.
+            const filas = escrita.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item))
+            setLineas(normalizarFilas(filas, proximaClaveRef.current++))
             cargarDetalle()
           }
           return

@@ -205,7 +205,7 @@ export function FilaDeGrilla({
               Manual
             </span>
           )}
-          {!esOrden && !esConcepto && !linea.actualizaCosto &&<div className="small text-muted">No actualiza el costo del artículo</div>}
+          {!esOrden && !esConcepto && !linea.actualizaCosto && <div className="small text-muted">No actualiza el costo del artículo</div>}
         </td>
         <td style={{ width: 100 }}>
           <CampoImporte
