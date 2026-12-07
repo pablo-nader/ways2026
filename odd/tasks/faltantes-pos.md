@@ -65,7 +65,7 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 
 ## Tasks
 
-- [ ] T1 Backend: table, migration, endpoints, docs/10, unit and integration tests.
+- [x] T1 Backend: table, migration, endpoints, docs/10, unit and integration tests.
 - [ ] T2 POS web: button, modal, Faltantes list and nav, offline queue and drain.
 - [ ] T3 Back office page `/reportes/stock/faltantes`, every column sortable.
 - [ ] T4 Screenshots compared with the prototype (before the PRs of T2 and T3).
@@ -73,6 +73,12 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 
 ## Evidence
 
+- T1 (route: delegated writer): `29752201`, `ecefcdf7`, `69a6a79a`. Domain 3009 and
+  Application 1961 tests passed; integration 262 passed after the rebase on `b9f6d85a` and
+  230 passed (`Faltantes|ManejadorDeErrores`) after the fix round. Mutations killed the empresa
+  predicate, the RLS call, the 23505 replay and the pending filter. Judgment-day: APPROVED
+  (one fix round).
+
 ## Next step
 
-T1 and T2 in parallel (T2 in its own worktree).
+PRs for T2 and T3 after the screenshots.
