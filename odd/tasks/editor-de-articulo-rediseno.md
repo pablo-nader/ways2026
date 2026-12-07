@@ -109,3 +109,18 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   (48), `ArticulosFamilias.test.tsx` rewritten (26), `Articulos.test.tsx` migrated (111).
 - Judgment-day round 1 (edit editor): F1 cancel of a programmed price counts as a family-affecting `Precios` change (409 fallback never empty); F2 post-save reload failure keeps the editor mounted with an alert; F3 a list with a new price drops from `cancelarProgramados` and sends `confirmarReemplazo`; F4 no change: `/articulos/*` is Admin-only (`App.tsx` `RutaProtegida rolesPermitidos={[ROL.Admin]}`) and `LecturaDeCostos` allows Supervisor and Admin (`Politicas.cs:210-215`), so Admin always sees costs. Mutations killed: F1 rule, F2 guard.
 - Judgment-day round 2 (edit editor): the F2 recovery branch now treats vigentes/programados/history as unknown (`setVigentes({})` + `recarga` bump) so a typed old price is sent and no stale programado is offered. Mutation (removing `setVigentes({})`) killed by the new recovery test.
+
+### S4-T1 (route: single writer, web) — Familia tab: unir y crear familia
+- [x] Owner decision "Mantené unir y crear familia": the Familia tab of `EditorDeArticuloEdicion` restores both entry points for an article
+  without familia (this reverses the S3 removal noted above). A member keeps "Sacar de la familia" and the members table only.
+- Join: search (>= 2 letters, only matches, never the whole list; `busquedaDeFamilias.ts`, shared with the alta's `PasoDeFamilia`) -> card with name and
+  N artículos -> `ModalDeUnionAFamilia` reads the familia (`GET /familias/{id}`), previews with its reference (`POST /familias/previsualizacion`, reusing the
+  sortable `VistaDePrevisualizacion`), and "Unir" (enabled only with a current, problem-free preview) posts `POST /familias/{id}/articulos`. Pure state in
+  `useUnionAFamilia.ts` (generation-gated reads).
+- Create: name + "Crear" (`validarNombreDeFamilia`, server 409 `familia_nombre_duplicado` inline, list re-read) -> `POST /familias {nombre,
+  idArticuloReferencia, idsArticulos: []}`.
+- Both are immediate membership actions (not part of Guardar), share `ocupadoRef`/token with the other writes, disable the whole window while writing, and on
+  success reload the editor like "Sacar" (toast, header chip, Familia/Precios tabs). With unsaved changes the same confirmation says they are discarded.
+- Tests: `ArticulosFamilias.test.tsx` (+18) and `busquedaDeFamilias.test.ts`. Mutations killed, reverted: `puedeUnir` reduced to `!escribiendo` (3 tests),
+  `ocupadoRef` of `unirse` (1 test), both `ocupadoRef` guards of the create path (1 test).
+- Judgment-day round 1 on the Familia tab: a join/create whose reread fails now shows an alert with "Reintentar" instead of the join/create forms (mutation of the `sinRelectura` branch killed 2 tests, reverted); `coincidenciasDeFamilias` no longer caps at 10 and the list scrolls.
