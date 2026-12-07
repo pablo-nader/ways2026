@@ -3,13 +3,11 @@ import { useSearchParams } from 'react-router'
 import {
   advertenciasDePagoDeAdministracion,
   aSolicitudDePagoDeAdministracion,
-  clienteDePagos,
   clienteDePagosDeAdministracion,
   esColumnaOrdenableDePagos,
   filtrosDePagosDeAdministracionVacios,
   formularioDePagoDeAdministracionCompleto,
   formularioDePagoDeAdministracionVacio,
-  categoriaAlElegirProveedorAdministracion,
   copiaDeFalloDeEdicion,
   esPagoOriginadoEnPersonal,
   MOTIVO_PAGO_ORIGINADO_EN_PERSONAL,
@@ -18,7 +16,6 @@ import {
   type OrdenDePagos,
 } from '../api/registroDePagos'
 import { clienteDeCatalogo } from '../api/catalogos'
-import { clienteDeCompras, filtrosDeComprasVacios } from '../api/compras'
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDeProveedores } from '../api/proveedores'
 import { clienteDePersonal, FILTROS_DE_PERSONAL_VACIOS, TAMANIO_MAXIMO_DE_PAGINA } from '../api/personal'
@@ -36,13 +33,12 @@ import { toast } from '../toasts/toasts'
 import type {
   AreaListado,
   AreaAlta,
-  CompraListada,
+  AplicacionSolicitada,
   EmpresaListado,
   PagoDeAdministracionListado,
   MedioPagoAlta,
   MedioPagoListado,
   OpcionDeProveedor,
-  PaginaDePagosDeAdministracion,
   PersonalListado,
   PuntoVentaListado,
   SolicitudDeEdicionDePagoConLineas,
@@ -52,10 +48,10 @@ import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { Cargando } from '../componentes/Cargando'
 import { PaginadorDeServidor } from '../componentes/grilla/PaginadorDeServidor'
 import { useGrillaDeServidor } from '../componentes/grilla/useGrillaDeServidor'
-import { ordenarProveedoresPorEtiqueta } from './articulos/helpers'
+import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
 import { formatearImporte } from '../formato/importes'
-import { ModalDeEdicionDePago } from './ModalDeEdicionDePago'
-import { ModalDeAltaDePago } from './pagos/ModalDeAltaDePago'
+import { ModalDeAltaDePago, type AplicacionesDelAlta } from './pagos/ModalDeAltaDePago'
+import { ModalDeEdicionDeAdministracion } from './pagos/ModalDeEdicionDeAdministracion'
 import { ModalDeReasignacionDePago } from './pagos/ModalDeReasignacionDePago'
 import { areaPorDefecto, origenEditableDelPago } from './utilidadesPagosDelTurno'
 import { errorDeLineasDePago } from '../api/lineasDePago'
@@ -88,10 +84,6 @@ function idDePagoDeLaUrl(valor: string | null): number | null {
   if (valor === null || !/^\d+$/.test(valor)) return null
   const id = Number(valor)
   return Number.isSafeInteger(id) && id > 0 ? id : null
-}
-
-function formatearFecha(iso: string): string {
-  return new Date(iso).toLocaleDateString('es-AR')
 }
 
 function fechaDeHoy(): string {
@@ -187,73 +179,10 @@ export function Pagos() {
   const [reasignacion, setReasignacion] = useState<PagoDeAdministracionListado | null>(null)
   const [reasignando, setReasignando] = useState(false)
   const [errorReasignacion, setErrorReasignacion] = useState('')
-
-  // ---- stage-gasto-a-compra (PR4): picker "Vincular a compra" para un pago sin compra ligada --
-  const [pickerPagoId, setPickerPagoId] = useState<number | null>(null)
-  const [pickerCompras, setPickerCompras] = useState<CompraListada[] | null>(null)
-  const [pickerError, setPickerError] = useState('')
-  const [vinculando, setVinculando] = useState(false)
-  const vinculandoRef = useRef(false)
-  const generacionPickerRef = useRef(0)
-  // regla 10 (react-async-state): guard AISLADO de la escritura de vínculo — a diferencia del
-  // `generacionRef` compartido con el listado (que `vincularACompra` usaba antes), este token es
-  // propio, mismo criterio que `vinculandoPagoRef` de CompraEditor.tsx: un refresco del listado
-  // en vuelo nunca puede pisar/invalidar la finalización de este vínculo puntual.
-  const generacionVinculoRef = useRef(0)
-
-  function abrirPicker(pago: PaginaDePagosDeAdministracion['items'][number]) {
-    setPickerPagoId(pago.id)
-    setPickerCompras(null)
-    setPickerError('')
-
-    const miGeneracion = (generacionPickerRef.current += 1)
-    clienteDeCompras
-      .listar({ ...filtrosDeComprasVacios(), idProveedor: pago.idProveedor, idEmpresa: pago.idEmpresa, estado: 'Confirmada', tamanio: 50 })
-      .then((datos) => {
-        if (generacionPickerRef.current !== miGeneracion) return
-        setPickerCompras(datos.items)
-      })
-      .catch((e) => {
-        if (generacionPickerRef.current !== miGeneracion) return
-        setPickerCompras([])
-        setPickerError(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras confirmadas.')
-      })
-  }
-
-  function cerrarPicker() {
-    // regla 3 (react-async-state): bumpea la generación al cerrar — una respuesta del fetch en
-    // vuelo (u otro vínculo en curso) nunca reabre/repuebla el picker después de cerrado.
-    generacionPickerRef.current += 1
-    setPickerPagoId(null)
-    setPickerCompras(null)
-    setPickerError('')
-  }
-
-  async function vincularACompra(idComprobanteCompra: number) {
-    if (vinculandoRef.current || pickerPagoId === null) return
-    vinculandoRef.current = true
-    setVinculando(true)
-    setPickerError('')
-
-    const idGasto = pickerPagoId
-    const miGeneracion = (generacionVinculoRef.current += 1)
-
-    try {
-      await clienteDePagos.vincularCompra(idGasto, idComprobanteCompra)
-      if (generacionVinculoRef.current !== miGeneracion) return
-      cerrarPicker()
-      toast.exito('Pago vinculado a la compra.')
-    } catch (e) {
-      if (generacionVinculoRef.current !== miGeneracion) return
-      setPickerError(e instanceof ErrorApi ? e.message : 'No se pudo vincular el pago a la compra.')
-      return
-    } finally {
-      vinculandoRef.current = false
-      setVinculando(false)
-    }
-
-    void grilla.recargar()
-  }
+  /** La edición abierta nació de «Aplicar a compras». */
+  const [entradaParaAplicar, setEntradaParaAplicar] = useState(false)
+  /** Cambia cuando el servidor rechaza un alta o una aplicación: el modal vuelve a leer las compras pendientes. */
+  const [revisionDePendientes, setRevisionDePendientes] = useState(0)
 
   // Carga inicial: catálogos de tenant, independientes del filtro/formulario.
   useEffect(() => {
@@ -317,17 +246,6 @@ export function Pagos() {
     }
   }, [])
 
-  function alCambiarProveedorDelFormulario(valorCrudo: string) {
-    const nuevoIdProveedor = valorCrudo === '' ? null : Number(valorCrudo)
-    setFormulario((prev) => ({
-      ...prev,
-      idProveedor: nuevoIdProveedor ?? '',
-      // regla 1 (react-async-state): construye desde `prev`, nunca desde un `categoria` de
-      // closure — dos cambios de proveedor en el mismo tick no pueden pisarse entre sí.
-      categoria: categoriaAlElegirProveedorAdministracion(nuevoIdProveedor, prev.categoria),
-    }))
-  }
-
   function limpiarFormulario() {
     setFormulario((prev) => ({
       ...formularioDePagoDeAdministracionVacio(fechaDeHoy(), prev.idEmpresa),
@@ -335,20 +253,42 @@ export function Pagos() {
     }))
   }
 
-  async function registrarPago() {
+  /** Primer motivo local para no enviar el alta, o `null`. */
+  function motivoDeAltaIncompleta(f: FormularioDePagoDeAdministracion): string | null {
+    // El servidor exige punto de venta a todo pago de categoría proveedor; el proveedor lo exige esta pantalla.
+    if (f.categoria === 'Proveedor') {
+      if (f.idProveedor === '') return 'Elegí el proveedor.'
+      if (f.idEmpresa !== '' && f.idPuntoVenta === '') return 'Elegí el punto de venta.'
+    }
+    if (formularioDePagoDeAdministracionCompleto(f)) return null
+    const aPersonal = esPagoAPersonal(f)
+    if (f.fecha.trim() !== '' && f.idEmpresa !== '' && (aPersonal || f.concepto.trim() !== '')) {
+      return errorDeLineasDePago(f.lineas) ?? 'Revisá los medios de pago.'
+    }
+    return aPersonal
+      ? 'Completá fecha, empresa y, en cada medio de pago, el medio y un importe mayor a 0.'
+      : 'Completá fecha, empresa, concepto y, en cada medio de pago, el medio y un importe mayor a 0.'
+  }
+
+  async function registrarPago(aplicar: AplicacionesDelAlta) {
     // regla 11: guard de reentrancia de primera línea.
     if (guardandoRef.current) return
 
-    const aPersonal = esPagoAPersonal(formulario)
+    // Un pago a proveedor sin concepto toma el que el campo muestra como sugerencia.
+    const proveedor =
+      formularioEfectivo.categoria === 'Proveedor' && formularioEfectivo.idProveedor !== ''
+        ? proveedorPorId[formularioEfectivo.idProveedor]
+        : undefined
+    const alta =
+      formularioEfectivo.concepto.trim() === '' && proveedor
+        ? { ...formularioEfectivo, concepto: `Pago a ${etiquetaDeProveedor(proveedor)}` }
+        : formularioEfectivo
+    const aPersonal = esPagoAPersonal(alta)
+    const aplicaciones = alta.categoria === 'Proveedor' && 'aplicaciones' in aplicar ? aplicar.aplicaciones : []
 
-    if (!formularioDePagoDeAdministracionCompleto(formulario)) {
-      setErrorGuardar(
-        formulario.fecha.trim() !== '' && formulario.idEmpresa !== '' && (aPersonal || formulario.concepto.trim() !== '')
-          ? (errorDeLineasDePago(formulario.lineas) ?? 'Revisá los medios de pago.')
-          : aPersonal
-            ? 'Completá fecha, empresa y, en cada medio de pago, el medio y un importe mayor a 0.'
-            : 'Completá fecha, empresa, concepto y, en cada medio de pago, el medio y un importe mayor a 0.',
-      )
+    const motivo = motivoDeAltaIncompleta(alta) ?? (alta.categoria === 'Proveedor' && 'error' in aplicar ? aplicar.error : null)
+    if (motivo !== null) {
+      setErrorGuardar(motivo)
       setDisparoDeError((n) => n + 1)
       return
     }
@@ -363,11 +303,11 @@ export function Pagos() {
     try {
       if (aPersonal) {
         await clienteDeCuentaDePersonal.pagar(
-          Number(formulario.idPersonal),
-          aSolicitudDePagoDePersonalDesdeAdministracion(formulario),
+          Number(alta.idPersonal),
+          aSolicitudDePagoDePersonalDesdeAdministracion(alta),
         )
       } else {
-        await clienteDePagosDeAdministracion.registrar(aSolicitudDePagoDeAdministracion(formulario))
+        await clienteDePagosDeAdministracion.registrar(aSolicitudDePagoDeAdministracion(alta, aplicaciones))
       }
       limpiarFormulario()
       toast.exito('Pago registrado.')
@@ -387,6 +327,7 @@ export function Pagos() {
               : 'No se pudo registrar el pago.',
         )
         setDisparoDeError((n) => n + 1)
+        setRevisionDePendientes((n) => n + 1)
         return
       }
     } finally {
@@ -437,7 +378,7 @@ export function Pagos() {
         if (esPagoOriginadoEnPersonal(pago)) {
           setErrorDelEnlace(MOTIVO_PAGO_ORIGINADO_EN_PERSONAL)
           quitarIdDeLaUrl()
-        } else if (bloqueadoRef.current || escribiendoRef.current || guardandoRef.current || vinculandoRef.current) {
+        } else if (bloqueadoRef.current || escribiendoRef.current || guardandoRef.current) {
           setErrorDelEnlace('Hay una operación en curso: volvé a abrir el pago cuando termine.')
           quitarIdDeLaUrl()
         } else if (motivoDeBloqueoDelPago(pago) !== null) {
@@ -447,6 +388,7 @@ export function Pagos() {
           setDetalle(pago)
         } else {
           setErrorEdicion('')
+          setEntradaParaAplicar(false)
           disparadorDeFilaRef.current = null
           setEdicion(pago)
         }
@@ -463,12 +405,13 @@ export function Pagos() {
   }, [idDeLaUrl, catalogosListos, quitarIdDeLaUrl])
 
   function ocupadoEscribiendo() {
-    return escribiendoRef.current || guardandoRef.current || vinculandoRef.current
+    return escribiendoRef.current || guardandoRef.current
   }
 
-  function abrirEdicion(pago: PagoDeAdministracionListado) {
+  function abrirEdicion(pago: PagoDeAdministracionListado, paraAplicar = false) {
     if (ocupadoEscribiendo()) return
     setErrorEdicion('')
+    setEntradaParaAplicar(paraAplicar)
     setEdicion(pago)
   }
 
@@ -479,7 +422,10 @@ export function Pagos() {
     quitarIdDeLaUrl()
   }
 
-  async function guardarEdicion(solicitud: SolicitudDeEdicionDePagoConLineas) {
+  async function guardarEdicion(
+    solicitud: SolicitudDeEdicionDePagoConLineas | null,
+    aplicaciones: AplicacionSolicitada[],
+  ) {
     if (!edicion || ocupadoEscribiendo()) return
 
     const idGasto = edicion.id
@@ -488,17 +434,37 @@ export function Pagos() {
     setErrorEdicion('')
 
     try {
-      try {
-        await clienteDePagosDeAdministracion.actualizar(idGasto, solicitud)
-      } catch (e) {
-        setErrorEdicion(copiaDeFalloDeEdicion(e))
-        return
+      if (solicitud !== null) {
+        try {
+          await clienteDePagosDeAdministracion.actualizar(idGasto, solicitud)
+        } catch (e) {
+          setErrorEdicion(copiaDeFalloDeEdicion(e))
+          return
+        }
+      }
+
+      let aplicado = true
+      if (aplicaciones.length > 0) {
+        try {
+          await clienteDePagosDeAdministracion.aplicar(idGasto, aplicaciones)
+        } catch (e) {
+          aplicado = false
+          const motivo = e instanceof ErrorApi && e.message.trim() ? e.message : 'No se pudo aplicar el pago a las compras.'
+          // Un resultado incierto no se reintenta a ciegas: aplicar de nuevo agrandaría la aplicación.
+          if (esResultadoIncierto(e)) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+          else if (solicitud !== null) setAvisoIncierto(`El pago se guardó, pero no se aplicó a las compras: ${motivo}`)
+          else {
+            setErrorEdicion(motivo)
+            setRevisionDePendientes((n) => n + 1)
+            return
+          }
+        }
       }
 
       setEdicion(null)
       focoPendienteRef.current = true
       quitarIdDeLaUrl()
-      toast.exito('Pago actualizado.')
+      if (aplicado) toast.exito('Pago actualizado.')
       // regla 6: el refresco está aislado de la escritura; si falla, `error` lo dice aparte y el
       // toast de éxito se mantiene.
       await grilla.recargar()
@@ -599,6 +565,14 @@ export function Pagos() {
     () => (puntosVenta ?? []).filter((pv) => formulario.idEmpresa === '' || pv.idEmpresa === formulario.idEmpresa),
     [puntosVenta, formulario.idEmpresa],
   )
+  // Un pago a proveedor exige punto de venta: si la empresa tiene uno solo, es ese.
+  const formularioEfectivo =
+    formulario.categoria === 'Proveedor' &&
+    formulario.idEmpresa !== '' &&
+    formulario.idPuntoVenta === '' &&
+    puntosVentaDeLaEmpresaDelFormulario.length === 1
+      ? { ...formulario, idPuntoVenta: puntosVentaDeLaEmpresaDelFormulario[0].id }
+      : formulario
   const mediosParaPago = mediosValidosParaPagoDeAdministracion(medios ?? [])
   const proveedoresOrdenados = ordenarProveedoresPorEtiqueta(proveedores ?? [])
   const proveedorPorId = useMemo(() => {
@@ -619,8 +593,6 @@ export function Pagos() {
    * la pantalla entera: ver el comentario del componente. */
   const bloqueado =
     guardando ||
-    vinculando ||
-    pickerPagoId !== null ||
     guardandoEdicion ||
     reasignando ||
     reasignacion !== null ||
@@ -670,7 +642,7 @@ export function Pagos() {
         setDetalle(pago)
         break
       case 'aplicar':
-        abrirPicker(pago)
+        abrirEdicion(pago, true)
         break
       case 'compras':
         setComprasDelPago(pago)
@@ -754,9 +726,8 @@ export function Pagos() {
 
         {mostrarFormulario && (
           <ModalDeAltaDePago
-            valor={formulario}
+            valor={formularioEfectivo}
             onCambio={setFormulario}
-            onProveedorCambio={alCambiarProveedorDelFormulario}
             empresas={empresas ?? []}
             puntosVenta={puntosVentaDeLaEmpresaDelFormulario}
             medios={mediosParaPago}
@@ -767,9 +738,10 @@ export function Pagos() {
             fechaMaxima={fechaDeHoy()}
             error={errorGuardar}
             disparoDeError={disparoDeError}
+            revisionDePendientes={revisionDePendientes}
             guardando={guardando}
             focoDeReserva={contenedorRef}
-            onRegistrar={() => void registrarPago()}
+            onRegistrar={(aplicar) => void registrarPago(aplicar)}
             onCancelar={cancelarAlta}
           />
         )}
@@ -822,60 +794,6 @@ export function Pagos() {
           </>
         )}
 
-        {pickerPagoId !== null && (
-          <div
-            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-            style={{ background: 'rgba(0,0,0,0.5)', zIndex: 1050 }}
-          >
-            <div className="bg-body p-3 border" style={{ minWidth: 420, maxWidth: 600 }}>
-              <div className="d-flex justify-content-between align-items-center mb-2">
-                <h5 className="m-0">Vincular a compra</h5>
-                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={cerrarPicker} disabled={vinculando}>
-                  Cerrar
-                </button>
-              </div>
-
-              {pickerError && <div className="alert alert-danger py-1 px-2 small">{pickerError}</div>}
-
-              {pickerCompras === null && <Cargando />}
-
-              {pickerCompras !== null && pickerCompras.length === 0 && (
-                <p className="text-muted mb-0">No hay compras confirmadas para este proveedor.</p>
-              )}
-
-              {pickerCompras !== null && pickerCompras.length > 0 && (
-                <fieldset disabled={vinculando} className="table-responsive">
-                  <table className="table table-sm table-striped">
-                    <thead>
-                      <tr>
-                        <th>N° externo</th>
-                        <th>Fecha</th>
-                        <th className="text-end">Total</th>
-                        <th className="text-end">Saldo pendiente</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pickerCompras.map((c) => (
-                        <tr key={c.id}>
-                          <td>{c.numeroExterno ?? `#${c.id}`}</td>
-                          <td>{c.fechaRecepcion ? formatearFecha(c.fechaRecepcion) : '—'}</td>
-                          <td className="text-end">{formatearMoneda(c.total)}</td>
-                          <td className="text-end">{formatearMoneda(c.saldoPendiente)}</td>
-                          <td>
-                            <button type="button" className="btn btn-sm btn-primary" onClick={() => void vincularACompra(c.id)}>
-                              {vinculando ? 'Vinculando…' : 'Elegir'}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </fieldset>
-              )}
-            </div>
-          </div>
-        )}
       </Box>
 
       {detalle && (
@@ -922,20 +840,21 @@ export function Pagos() {
       )}
 
       {edicion && (
-        <ModalDeEdicionDePago
+        <ModalDeEdicionDeAdministracion
           key={edicion.id}
           pago={edicion}
           medios={mediosParaPago}
           proveedores={proveedores ?? []}
           areas={areas ?? []}
-          ligadoACompra={edicion.idComprobanteCompra !== null}
           personal={personal ?? []}
           errorDePersonal={errorDePersonal}
           advertencias={advertenciasDePagoDeAdministracion(edicion)}
           origenEditable={origenEditableDelPago(edicion)}
+          entradaParaAplicar={entradaParaAplicar}
+          revisionDePendientes={revisionDePendientes}
           guardando={guardandoEdicion}
           error={errorEdicion}
-          onGuardarConLineas={(solicitud) => void guardarEdicion(solicitud)}
+          onGuardar={(solicitud, aplicaciones) => void guardarEdicion(solicitud, aplicaciones)}
           onCancelar={cancelarEdicion}
         />
       )}

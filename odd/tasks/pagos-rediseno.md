@@ -17,7 +17,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - [x] S1 backend: listado de administración con orden por toda columna, totales (importe, sin aplicar) de todas las páginas, filtros por columna (destinatario proveedor/empleado, medio, concepto, categoría, origen, PV), resumen de aplicaciones por fila.
 - [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
 - [x] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
-- [ ] S4 web: modal de alta/edición con compras pendientes.
+- [x] S4 web: modal de alta/edición con compras pendientes.
 - [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
 
 ## Evidencia
@@ -78,7 +78,25 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   (`Tenants.test.tsx` "aprovisionar de nuevo…", timeout de 5 s) pasa solo (50 correctas): lo dispara la carga de la corrida completa, no este cambio. Pagos.test.tsx 113 tests,
   GrillaDePagos.test.tsx 38, utilidadesGrillaDePagos.test.ts y pagosDeAdministracion.test.ts con los casos nuevos (cada columna x orden, totales, filtros, acciones y motivos, eliminar).
 
+### S4 (web: modal de alta y edición con compras pendientes)
+- Ruta: delegada (un escritor). Sin migración ni cambios de backend.
+- Alta (`paginas/pagos/ModalDeAltaDePago.tsx`) con la disposición del prototipo: Fecha / Categoría / Proveedor, Empleado o Área; Concepto / N.º de factura;
+  compras pendientes (`SeccionDeComprasPendientes`, `useComprasPendientes`: `GET /api/compras` confirmadas con saldo del proveedor en la empresa); "Medios de pago"
+  (`EditorDeLineasDePago` con `compacto`); resumen "Total del pago" / "Queda sin aplicar"; "Registrar pago". Un solo `POST /api/pagos/administracion` con `aplicaciones`.
+  Un rechazo del servidor vuelve a leer las compras. Estilos en `estilos/pagos.css`.
+- Edición desde Pagos (`ModalDeEdicionDeAdministracion`, estado compartido en `useFormularioDeEdicionDePago`): misma disposición. `ModalDeEdicionDePago` queda para el
+  POS y el detalle de turno, sin cambios de diseño. "Aplicar a compras" abre "Editar pago"; el picker de vínculo se quitó.
+- Se quitó la leyenda "Se registra como pago de personal…" de los dos modales.
+- Diferencias con el prototipo (manda el backend): el alta suma una fila con Empresa, Punto de venta (obligatorio en pagos a proveedor; se preelige si hay uno solo),
+  Área y Detalle; la fecha no se edita; la edición no es atómica con la aplicación (`PUT` y después `POST /{id}/aplicaciones`, estricto, sin tolerancia): si el pago se
+  guardó y la aplicación falla, se avisa así; sin cambios en el pago solo se aplica. Con un empleado elegido no hay concepto ni factura.
+- Decisiones de interfaz: el alta abre en Proveedor y exige elegirlo; concepto vacío de un pago a proveedor se completa con "Pago a <proveedor>"; la tabla de
+  compras pendientes no ordena (filas editables en el lugar, como en "Pagar compra"); las compras se listan de la más nueva a la más vieja.
+- Evidencia: RED observado antes de implementar (18 de 19 fallando). tsc -b limpio, lint sin avisos en los archivos tocados. vitest completo 410 archivos / 12262 correctas.
+  Revisión visual con el stack real en local (oscuro, claro y angosto) contra el prototipo renderizado; alta con aplicación y "Aplicar a compras" probados contra la API.
+
 ## Límites conocidos
+- S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
 - Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
 - `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.

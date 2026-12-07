@@ -80,7 +80,7 @@ export type FiltrosDeCompras = {
   desde: string
   hasta: string
   /** stage-tesoreria-por-empresa (PR5): filtro opcional por la empresa del punto de venta de la
-   * compra — usado por el picker "Vincular a compra" de Pagos para no ofrecer compras de otra
+   * compra — usado por las compras pendientes de los modales de Pagos para no ofrecer compras de otra
    * empresa que la del pago. */
   idEmpresa: number | null
   /** Contiene, sin distinguir mayúsculas, sobre el número externo; vacío = sin filtro. */
