@@ -370,8 +370,7 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
     const d = await abrirEdicion()
 
     expect(within(d).getByText('Activo', { selector: '.ws-ed-pildora' })).toBeInTheDocument()
-    expect(within(d).getByText('Código A0031')).toBeInTheDocument()
-    expect(await within(d).findByText('Stock 48')).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Código A0031 · Stock 48 ·'))
   })
 
   it('un artículo inactivo lo dice en la cabecera', async () => {
@@ -390,10 +389,12 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
     expect(within(d).getByRole('tab', { name: /Familia/ })).toHaveTextContent('2')
   })
 
-  it('un miembro muestra el chip de su familia en la cabecera', async () => {
+  it('la píldora de estado y el chip de la familia van en la fila del título', async () => {
     const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
 
-    expect(await within(d).findByText('Gaseosas')).toBeInTheDocument()
+    const fila = within(d).getByRole('heading', { name: 'Coca-Cola 2,25 L' }).parentElement!
+    expect(within(fila).getByText('Activo')).toHaveClass('ws-ed-pildora')
+    expect(await within(fila).findByText('Gaseosas')).toHaveClass('ws-ed-chip-familia')
   })
 
   it('el código interno no se edita y los campos compartidos de un miembro sí', async () => {
@@ -423,33 +424,35 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
 // ---- un solo Guardar ---------------------------------------------------------------------------------------
 
 describe('EditorDeArticuloEdicion — resumen de la cabecera', () => {
-  it('muestra el stock de cada sucursal y la última compra con su fecha, su costo y su proveedor', async () => {
+  it('en una sola línea: código, stock total y por sucursal, y la última compra sin año ni proveedor', async () => {
     const d = await abrirEdicion()
 
-    const stock = await within(d).findByRole('list', { name: 'Stock por sucursal' })
-    expect(within(stock).getAllByRole('listitem').map((fila) => fila.textContent)).toEqual(['Casa Central 30', 'Depósito Norte 18,5'])
-    expect(within(d).getByText('Última compra: 11/10/2026 · $ 1.890,50 · Distribuidora Norte')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe(
+        'Código A0031 · Stock 48 · Casa Central 30 · Depósito Norte 18,5 · Última compra 11/10 a $ 1.890,50',
+      ),
+    )
   })
 
   it('con los costos ocultos muestra el stock y ninguna compra', async () => {
     const d = await abrirEdicion({ resumen: { ...RESUMEN, ultimaCompra: null, costosOcultos: true } }, ROL.Vendedor)
 
-    expect(await within(d).findByRole('list', { name: 'Stock por sucursal' })).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Casa Central 30'))
     expect(d).not.toHaveTextContent('Última compra')
   })
 
-  it('sin compras ni stock la cabecera no agrega nada', async () => {
+  it('sin compras ni stock por sucursal la línea queda con el código y el stock total', async () => {
     const d = await abrirEdicion({ resumen: { stock: [], ultimaCompra: null, costosOcultos: false } })
 
     await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
-    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe('Código A0031 · Stock 48'))
   })
 
   it('si la lectura falla el editor sigue usable y no muestra nada del resumen', async () => {
     const d = await abrirEdicion({ resumen: 'fallo' })
 
     await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
-    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe('Código A0031 · Stock 48'))
     await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
     expect(botonGuardar()).toBeEnabled()
   })
@@ -474,12 +477,12 @@ describe('EditorDeArticuloEdicion — resumen de la cabecera', () => {
 
     await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
     await userEvent.click(botonGuardar())
-    expect(await within(d).findByText('Sucursal Nueva')).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Sucursal Nueva 4'))
 
     await act(async () => soltarLaPrimera(RESUMEN))
 
-    expect(within(d).getByText('Sucursal Nueva')).toBeInTheDocument()
-    expect(within(d).queryByText('Casa Central')).not.toBeInTheDocument()
+    expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Sucursal Nueva 4')
+    expect(d).not.toHaveTextContent('Casa Central')
   })
 })
 

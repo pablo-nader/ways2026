@@ -52,14 +52,6 @@
   background: var(--bs-modal-bg, var(--ws-surface-raised));
 }
 
-.ws-ed-fila-familia {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 24px;
-  margin-bottom: 4px;
-}
-
 .ws-ed-chip-familia {
   display: inline-flex;
   align-items: center;
@@ -353,42 +345,9 @@
 }
 
 .ws-ed-datos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-bottom: 4px;
   font-size: 13px;
   color: var(--ws-ink-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.ws-ed-resumen {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
-  margin-bottom: 4px;
-  font-size: 13px;
-  color: var(--ws-ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.ws-ed-resumen-stock {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ws-ed-resumen-stock strong {
-  color: var(--ws-ink);
-  font-weight: 600;
-}
-
-.ws-ed-resumen-compra {
-  margin: 0;
 }
 
 .ws-ed-pildora {

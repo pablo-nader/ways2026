@@ -26,7 +26,6 @@ import { rechazoDeTeclaTomada } from '../teclaAtajo'
 import {
   cambiosQueAfectanALaFamilia,
   construirGuardadoDeEdicion,
-  datosDeLaCabecera,
   estadoDeEdicion,
   filasDeMiembros,
   mensajeDeEdicionRechazada,
@@ -539,7 +538,6 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     familia: familia === null ? undefined : familia.articulos.length,
   }
   const pestanas = pestanasOfrecidas(puedeOfertas).map((p) => ({ ...p, conCambios: sucias.has(p.clave), cuenta: cuentas[p.clave] }))
-  const datosDeCabecera = detalle === null ? [] : datosDeLaCabecera(detalle.codigoInterno, stockDelArticulo(grilla, detalle.id))
 
   const pie = cargado ? (
     <>
@@ -554,7 +552,33 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
   return (
     <>
-      <Modal titulo={detalle?.nombre ?? 'Artículo'} tamano="xl" desplazable ocupado={ocupado} focoDeReserva={focoDeReserva} onCerrar={onCerrar} pie={pie}>
+      <Modal
+        titulo={detalle?.nombre ?? 'Artículo'}
+        tamano="xl"
+        desplazable
+        ocupado={ocupado}
+        focoDeReserva={focoDeReserva}
+        onCerrar={onCerrar}
+        pie={pie}
+        juntoAlTitulo={
+          cargado && detalle !== null ? (
+            <>
+              <span className={`ws-ed-pildora ${detalle.activo ? 'ws-ed-pildora-ok' : 'ws-ed-pildora-neutra'}`}>{detalle.activo ? 'Activo' : 'Inactivo'}</span>
+              {detalle.idFamilia !== null && (
+                <span className="ws-ed-chip-familia">
+                  <IconoDeEnlace />
+                  {nombreDeLaFamilia ?? 'Familia'}
+                </span>
+              )}
+            </>
+          ) : undefined
+        }
+        bajoElTitulo={
+          cargado && detalle !== null ? (
+            <ResumenDeLaCabecera codigoInterno={detalle.codigoInterno} stockTotal={stockDelArticulo(grilla, detalle.id)} resumen={resumen} />
+          ) : undefined
+        }
+      >
         {errorDeDetalle ? (
           <>
             <div className="alert alert-danger" role="alert">
@@ -569,21 +593,6 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         ) : (
           <>
             <div className="ws-ed-cabecera">
-              <div className="ws-ed-fila-familia">
-                <span className={`ws-ed-pildora ${detalle.activo ? 'ws-ed-pildora-ok' : 'ws-ed-pildora-neutra'}`}>{detalle.activo ? 'Activo' : 'Inactivo'}</span>
-                {detalle.idFamilia !== null && (
-                  <span className="ws-ed-chip-familia">
-                    <IconoDeEnlace />
-                    {nombreDeLaFamilia ?? 'Familia'}
-                  </span>
-                )}
-              </div>
-              <div className="ws-ed-datos">
-                {datosDeCabecera.map((dato) => (
-                  <span key={dato}>{dato}</span>
-                ))}
-              </div>
-              <ResumenDeLaCabecera resumen={resumen} />
               <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDeEdicion)} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 

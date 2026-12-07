@@ -72,6 +72,10 @@ type PropsModalBase = {
   titulo: string
   children: React.ReactNode
   pie?: React.ReactNode
+  /** Contenido en la misma fila que el título (píldoras, un enlace). Queda fuera del nombre accesible del diálogo. */
+  juntoAlTitulo?: React.ReactNode
+  /** Línea bajo el título, dentro del header. */
+  bajoElTitulo?: React.ReactNode
   tamano?: TamanoDeModal
   /** Opt-in a `modal-dialog-scrollable` de Bootstrap: header (y footer, si hay) quedan fijos y
    * solo el `modal-body` scrollea — pensado para contenidos largos (p. ej. el formulario completo
@@ -131,6 +135,8 @@ export function Modal({
   titulo,
   children,
   pie,
+  juntoAlTitulo,
+  bajoElTitulo,
   tamano,
   desplazable = false,
   centrado = false,
@@ -275,6 +281,12 @@ export function Modal({
     .filter(Boolean)
     .join(' ')
 
+  const encabezado = (
+    <h5 className="modal-title" id={idTitulo}>
+      {titulo}
+    </h5>
+  )
+
   return createPortal(
     <>
       <div
@@ -291,9 +303,17 @@ export function Modal({
         <div className={claseDialogo} role="document">
           <div className="modal-content" ref={contenidoRef}>
             <div className="modal-header">
-              <h5 className="modal-title" id={idTitulo}>
-                {titulo}
-              </h5>
+              {juntoAlTitulo || bajoElTitulo ? (
+                <div className="modal-header-bloque">
+                  <div className="modal-header-fila">
+                    {encabezado}
+                    {juntoAlTitulo}
+                  </div>
+                  {bajoElTitulo}
+                </div>
+              ) : (
+                encabezado
+              )}
               {!noDescartable && (
                 <BotonCerrarModal etiqueta={etiquetaCerrar} disabled={ocupado} onClick={onCerrar} />
               )}

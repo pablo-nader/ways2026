@@ -360,6 +360,21 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
         ocupado={ocupado}
         focoDeReserva={focoDeReserva}
         onCerrar={onCerrar}
+        juntoAlTitulo={
+          paso === 'formulario' ? (
+            <>
+              {nombreDeLaFamilia !== '' && (
+                <span className="ws-ed-chip-familia">
+                  <IconoDeEnlace />
+                  {nombreDeLaFamilia}
+                </span>
+              )}
+              <button type="button" className="btn btn-link btn-sm p-0" disabled={guardando} onClick={() => setPaso('familia')}>
+                Cambiar familia
+              </button>
+            </>
+          ) : undefined
+        }
         pie={
           paso === 'formulario' ? (
             <>
@@ -392,17 +407,6 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
         ) : (
           <>
             <div className="ws-ed-cabecera">
-              <div className="ws-ed-fila-familia">
-                {nombreDeLaFamilia !== '' && (
-                  <span className="ws-ed-chip-familia">
-                    <IconoDeEnlace />
-                    {nombreDeLaFamilia}
-                  </span>
-                )}
-                <button type="button" className="btn btn-link btn-sm p-0" disabled={guardando} onClick={() => setPaso('familia')}>
-                  Cambiar familia
-                </button>
-              </div>
               <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDelEditor)} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 

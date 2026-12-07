@@ -334,7 +334,9 @@ describe('Editor de alta — paso de la familia', () => {
     await userEvent.type(nombre, 'Gaseosas')
     await userEvent.click(crear)
 
-    expect(await within(dialogo()).findByText('Gaseosas (nueva)')).toBeInTheDocument()
+    const filaDelTitulo = within(dialogo()).getByRole('heading', { name: 'Nuevo artículo' }).parentElement!
+    expect(await within(filaDelTitulo).findByText('Gaseosas (nueva)')).toBeInTheDocument()
+    expect(within(filaDelTitulo).getByRole('button', { name: 'Cambiar familia' })).toBeInTheDocument()
     await esperarDefaults()
     await escribirNombre()
     await userEvent.click(guardar())
