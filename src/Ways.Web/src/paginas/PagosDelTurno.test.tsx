@@ -1613,9 +1613,8 @@ describe('PagosDelTurno — clave de idempotencia del pago de personal', () => {
   const AVISO_CLAVE_USADA =
     'Este pago no se registró: un intento anterior se había guardado, quizá con otros datos. Revisá los pagos del turno antes de registrar otro; si no está, avisá a administración.'
   const AVISO_SIN_CAJON =
-    'No se registró un pago nuevo y no se abrió el cajón: ya existía uno del 10/10/2026 por $ 500,00. Revisá los pagos del turno; si es otro pago, registralo de nuevo.'
-  const AVISO_SIN_CONFIRMAR =
-    'No se pudo confirmar el pago: revisá los pagos del turno. Si reintentás con los mismos datos no se duplica.'
+    'Ya existía un pago del 10/10/2026 por $ 500,00, quizá de un turno anterior: no se registró nada nuevo ni se abrió el cajón. Registralo de nuevo solo si es otro pago.'
+  const AVISO_SIN_CONFIRMAR = 'No se pudo confirmar el pago. Reintentá ahora con los mismos datos.'
   const ENTRADA = 'ways.pagos.claveDeAlta:1:9:pos-personal:13'
   const empleados: OpcionDePersonal[] = [{ id: 13, nombre: 'Beto' }]
   const recibo = { idMovimiento: 1, fecha: '2026-10-10', importe: -500, repetido: false }

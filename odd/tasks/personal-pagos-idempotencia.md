@@ -92,8 +92,10 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   ruta tiene su clave, así que un resultado desconocido en el POS no protege un reintento desde el back office; la clave es
   por usuario, así que si en la misma caja cambia el cajero, su reintento usa otra clave y no queda protegido; dentro del
   mismo turno un `repetido` sigue abriendo el cajón; el turno actual es el que cargó la pantalla, así que si se cierra y se
-  abre otro desde otro puesto sin salir de ella, se compara contra el anterior. Sin verificación visual en navegador ni
-  release del escritorio.
+  abre otro desde otro puesto sin salir de ella, se compara contra el anterior; el turno guardado con la clave es el de su
+  creación, así que si un envío anterior nunca se guardó y el de un turno posterior sí, la repetición deja el cajón cerrado
+  para un pago registrado en el turno actual (no se vuelve a sellar el turno: podría reabrir el caso crítico). Sin
+  verificación visual en navegador ni release del escritorio.
 - Evidencia: RED observado antes de implementar (28 casos fallando de 286 en los cinco archivos de prueba). `tsc -b` limpio y
   `oxlint` de los archivos tocados sin avisos. vitest completo: 419 archivos, 12617 correctas y 1 fallo por carga
   (`ModalDeNuevaFamilia`, más de 100 artículos), que pasa solo (56 correctas).
@@ -124,3 +126,9 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   cajón o el de clave usada del POS que no se borran; texto de clave usada del back office en el POS; "no se pudo confirmar"
   en pagos que no son de personal o ante un rechazo cierto; soltar comparando el valor guardado entero.
 - La re-judgment queda pendiente.
+
+### Corrección, ronda 2
+- El resultado desconocido del POS ya no promete que no se duplica: "No se pudo confirmar el pago. Reintentá ahora con los
+  mismos datos."
+- El aviso sin cajón de F1 ya no manda a los pagos del turno actual: "Ya existía un pago del {fecha} por {importe}, quizá de
+  un turno anterior: no se registró nada nuevo ni se abrió el cajón. Registralo de nuevo solo si es otro pago."
