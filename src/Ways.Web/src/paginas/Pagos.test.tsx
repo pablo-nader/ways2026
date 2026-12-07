@@ -1708,6 +1708,7 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/13/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: fechaLocal(new Date()),
         idEmpresa: 1,
         origenFondos: 'Tesoreria',

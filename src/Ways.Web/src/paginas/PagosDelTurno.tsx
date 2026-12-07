@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { clienteDeCaja } from '../api/caja'
 import { clienteDePersonalDelPos } from '../api/cuentaDePersonal'
 import { clienteDeCatalogo } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { toast } from '../toasts/toasts'
+import { AuthContext } from '../auth/AuthContext'
 import { errorDeLineasDePago, lineaDePagoVacia, type LineaDePagoEditable } from '../api/lineasDePago'
 import { clienteDePagos, copiaDeFalloDeEdicion, esPagoOriginadoEnPersonal } from '../api/registroDePagos'
 import { clienteDeProveedores } from '../api/proveedores'
@@ -26,9 +27,11 @@ import type {
   OpcionDePersonal,
   OpcionDeProveedor,
   OrigenFondosPago,
+  ReciboDePagoDePersonalDelPos,
   SolicitudDeEdicionDePagoConLineas,
   TurnoResumen,
 } from '../api/tipos'
+import { isoATexto } from '../formato/fechas'
 import { pulsoDeCajon } from '../impresion/plantillas'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
 import { Box } from '../componentes/Box'
@@ -37,7 +40,17 @@ import { Cargando } from '../componentes/Cargando'
 import { EditorDeLineasDePago } from '../componentes/EditorDeLineasDePago'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
+import { esRechazoCierto } from './cuentaDePersonalErrores'
 import { ModalDeEdicionDePago } from './ModalDeEdicionDePago'
+import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import {
+  AVISO_CLAVE_REUTILIZADA_DEL_POS,
+  AVISO_PAGO_DEL_POS_SIN_CONFIRMAR,
+  avisoDelEnvio,
+  avisoDePagoExistenteSinCajon,
+  avisoTrasElAlta,
+} from './pagos/avisosDelAlta'
+import { enviarConClave, type ResultadoDelEnvio } from './pagos/claveDeAlta'
 import type { CajaDeEscritorio } from './Pos'
 import {
   aSolicitudDePago,
@@ -109,14 +122,23 @@ function useEnLinea(): boolean {
  * turno, sin concepto, área ni descuento de cuenta corriente, y solo existe con conexión (no hay cola offline). "Sin empleado"
  * conserva el pago común.
  *
+ * El pago de personal viaja con clave de idempotencia (`enviarConClave`): ante un error el formulario queda como estaba y
+ * volver a registrar repite la clave. Si el servidor responde sin crear un pago (`repetido` o clave ya usada) el formulario
+ * se vacía y queda un aviso hasta "Ya lo revisé" o hasta un alta posterior que sí crea. Un fallo que no es un rechazo
+ * cierto (`esRechazoCierto`) no afirma que el pago no se registró.
+ *
  * Efectivo de caja: un pago con alguna línea en medio Efectivo pagado desde la caja del turno
  * muestra el efectivo disponible del resumen del turno y, si la suma de ESAS líneas lo supera,
  * avisa cuánto falta sin impedir el registro. Con el seam de escritorio (`cajaDeEscritorio`), un
- * alta confirmada de ese tipo encola el pulso del cajón.
+ * alta confirmada de ese tipo encola el pulso del cajón, también la que responde `repetido` con una clave creada en el
+ * turno que muestra la pantalla; no lo encola la rechazada por clave ya usada ni el `repetido` de una clave creada en
+ * otro turno o guardada sin turno, que avisa la fecha y el importe del pago existente.
  */
 export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeEscritorio } = {}) {
   const { puntoVenta } = usePuntoVenta()
   const enLinea = useEnLinea()
+  // Sin proveedor de sesión (montajes sueltos) el contexto es `null` y las claves quedan en un alcance anónimo.
+  const sesion = useContext(AuthContext)?.usuario
 
   const [turno, setTurno] = useState<TurnoResumen | null>(null)
   const [buscandoTurno, setBuscandoTurno] = useState(true)
@@ -156,6 +178,7 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
   const [guardando, setGuardando] = useState(false)
   const guardandoRef = useRef(false)
   const [errorGuardar, setErrorGuardar] = useState('')
+  const [avisoDelAlta, setAvisoDelAlta] = useState('')
 
   // Carga inicial: medios de pago y proveedores — catálogos de tenant, independientes del turno
   // (nunca cambian si el turno se cierra/abre de nuevo). Cada uno con su propio try/catch: que
@@ -336,14 +359,27 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
     const miGeneracion = (generacionRef.current += 1)
 
     try {
+      let resultado: ResultadoDelEnvio = 'creado'
+      let recibo: ReciboDePagoDePersonalDelPos | undefined
+      let claveDeEsteTurno = false
       if (aPersonal) {
-        await clienteDePersonalDelPos.pagar(
-          Number(idPersonal),
-          aSolicitudDePagoDePersonalDesdeElPos({
-            idPuntoVenta: puntoVenta.id,
-            lineas,
-            observaciones,
-          }),
+        const destino = {
+          idTenant: sesion?.idTenant ?? null,
+          idUsuario: sesion?.id ?? null,
+          rutaDePersonal: 'pos-personal',
+          idPersonal: Number(idPersonal),
+        } as const
+        resultado = await enviarConClave(
+          destino,
+          async (claveDeIdempotencia, idTurnoDeOrigen) => {
+            claveDeEsteTurno = idTurnoDeOrigen === turno.id
+            recibo = await clienteDePersonalDelPos.pagar(destino.idPersonal, {
+              ...aSolicitudDePagoDePersonalDesdeElPos({ idPuntoVenta: puntoVenta.id, lineas, observaciones }),
+              claveDeIdempotencia,
+            })
+            return recibo
+          },
+          turno.id,
         )
       } else {
         await clienteDePagos.registrar(
@@ -358,8 +394,9 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
           }),
         )
       }
+      const existenteSinCajon = resultado === 'repetido' && !claveDeEsteTurno ? recibo : undefined
       // El alta ya está confirmada: el cajón se abre aunque la respuesta llegue desactualizada.
-      if (abreElCajon) {
+      if (abreElCajon && resultado !== 'claveUsada' && !existenteSinCajon) {
         try {
           cajaDeEscritorio?.encolarImpresion('la apertura de cajón', pulsoDeCajon())
         } catch {
@@ -368,10 +405,18 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
       }
       if (generacionRef.current !== miGeneracion) return
       limpiarFormulario()
-      toast.exito('Pago registrado.')
+      // El recibo trae el importe con el signo del libro del personal (el pago resta).
+      const aviso = existenteSinCajon
+        ? avisoDePagoExistenteSinCajon(isoATexto(existenteSinCajon.fecha), formatearMoneda(Math.abs(existenteSinCajon.importe)))
+        : resultado === 'claveUsada'
+          ? AVISO_CLAVE_REUTILIZADA_DEL_POS
+          : avisoDelEnvio(resultado, true)
+      setAvisoDelAlta((vigente) => avisoTrasElAlta(vigente, aviso))
+      if (aviso === '') toast.exito('Pago registrado.')
     } catch (e) {
       if (generacionRef.current !== miGeneracion) return
-      setErrorGuardar(e instanceof ErrorApi ? e.message : 'No se pudo registrar el pago.')
+      if (aPersonal && !esRechazoCierto(e)) setErrorGuardar(AVISO_PAGO_DEL_POS_SIN_CONFIRMAR)
+      else setErrorGuardar(e instanceof ErrorApi ? e.message : 'No se pudo registrar el pago.')
     } finally {
       guardandoRef.current = false
       if (generacionRef.current === miGeneracion) setGuardando(false)
@@ -482,6 +527,7 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
             {errorMedios && <div className="alert alert-warning py-1 px-2 small">{errorMedios}</div>}
             {errorProveedores && <div className="alert alert-warning py-1 px-2 small">{errorProveedores}</div>}
             {errorAreas && <div className="alert alert-warning py-1 px-2 small">{errorAreas}</div>}
+            {avisoDelAlta && <AvisoDePagoIncierto mensaje={avisoDelAlta} onRevisado={() => setAvisoDelAlta('')} />}
             {errorGuardar && <div className="alert alert-danger">{errorGuardar}</div>}
 
             <fieldset disabled={bloqueado} className="row g-2 align-items-end border-0 p-0 m-0 mb-3">

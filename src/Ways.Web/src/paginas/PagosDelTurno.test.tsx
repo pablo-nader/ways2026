@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorApi } from '../api/cliente'
 import { pulsoDeCajon } from '../impresion/plantillas'
 import { PagosDelTurno } from './PagosDelTurno'
+import { reiniciarClaveDeAlta } from './pagos/claveDeAlta'
+import { AuthContext } from '../auth/AuthContext'
 import { Toaster } from '../toasts/Toaster'
 import type { CajaDeEscritorio } from './Pos'
 import type {
@@ -227,6 +229,7 @@ function mockearRutas(opciones: {
 }
 
 beforeEach(() => {
+  reiniciarClaveDeAlta()
   apiGetMock.mockReset()
   apiPostMock.mockReset()
   apiPutMock.mockReset()
@@ -1602,5 +1605,222 @@ describe('PagosDelTurno — asignar un empleado al editar un sueldo común', () 
 
     expect(d.getByLabelText('Proveedor (opcional)')).toBeInTheDocument()
     expect(d.queryByLabelText('Empleado (opcional)')).not.toBeInTheDocument()
+  })
+})
+
+describe('PagosDelTurno — clave de idempotencia del pago de personal', () => {
+  const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
+  const AVISO_CLAVE_USADA =
+    'Este pago no se registró: un intento anterior se había guardado, quizá con otros datos. Revisá los pagos del turno antes de registrar otro; si no está, avisá a administración.'
+  const AVISO_SIN_CAJON =
+    'Ya existía un pago del 10/10/2026 por $ 500,00, quizá de un turno anterior: no se registró nada nuevo ni se abrió el cajón. Registralo de nuevo solo si es otro pago.'
+  const AVISO_SIN_CONFIRMAR = 'No se pudo confirmar el pago. Reintentá ahora con los mismos datos.'
+  const ENTRADA = 'ways.pagos.claveDeAlta:1:9:pos-personal:13'
+  const empleados: OpcionDePersonal[] = [{ id: 13, nombre: 'Beto' }]
+  const recibo = { idMovimiento: 1, fecha: '2026-10-10', importe: -500, repetido: false }
+  const usada = () => new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.')
+
+  function montar(cajaDeEscritorio?: CajaDeEscritorio, idTurno = 55) {
+    mockearRutas({ personal: empleados, turno: turnoFixture({ id: idTurno }) })
+    const valor = {
+      usuario: { id: 9, usuario: 'caja', mail: 'caja@ways.test', rolId: 3, rol: 'Vendedor', ultimaConexion: null, idTenant: 1 },
+      cargando: false,
+      iniciarSesion: vi.fn(),
+      cerrarSesion: vi.fn(),
+    }
+    return render(
+      <AuthContext.Provider value={valor}>
+        <PagosDelTurno cajaDeEscritorio={cajaDeEscritorio} />
+      </AuthContext.Provider>,
+    )
+  }
+
+  const boton = () => screen.getByRole('button', { name: 'Registrar' })
+
+  async function completar(importe: string) {
+    await screen.findByLabelText('Importe de la línea 1')
+    await waitFor(() => expect(boton()).toBeEnabled())
+    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Sueldos')
+    const selector = await screen.findByLabelText('Empleado (opcional)')
+    await within(selector).findByRole('option', { name: 'Beto' })
+    await userEvent.selectOptions(selector, 'Beto')
+    await userEvent.clear(screen.getByLabelText('Importe de la línea 1'))
+    await userEvent.type(screen.getByLabelText('Importe de la línea 1'), importe)
+    await userEvent.selectOptions(await screen.findByLabelText('Medio de la línea 1'), 'Efectivo')
+  }
+
+  async function registrar(importe = '500') {
+    await completar(importe)
+    await userEvent.click(boton())
+  }
+
+  const envios = (n: number) => waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(n))
+  function clave(n: number): string {
+    const valor = (apiPostMock.mock.calls[n][1] as { claveDeIdempotencia?: string }).claveDeIdempotencia
+    expect(valor).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+    return valor!
+  }
+
+  it.each([
+    ['una respuesta perdida', () => new Error('red')],
+    ['un 503 resultado_incierto', () => new ErrorApi(503, 'resultado_incierto', 'x')],
+    ['un rechazo', () => new ErrorApi(409, 'turno_no_abierto', 'No hay turno.')],
+  ])('tras %s repite la clave aunque cambie el importe, y tras el éxito usa otra', async (_caso, fallo) => {
+    apiPostMock.mockRejectedValueOnce(fallo()).mockResolvedValue(recibo)
+    montar()
+
+    await registrar('500')
+    await envios(1)
+    expect(apiPostMock.mock.calls[0][0]).toBe('/pos/personal/13/pagos')
+    expect(sessionStorage.getItem(ENTRADA)).toBe(`${clave(0)}|55`)
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    await registrar('600')
+    await envios(2)
+    await screen.findByText('Pago registrado.')
+    await registrar('600')
+    await envios(3)
+
+    expect(clave(1)).toBe(clave(0))
+    expect(clave(2)).not.toBe(clave(0))
+  })
+
+  it.each([
+    ['un 200 repetido', () => Promise.resolve({ ...recibo, repetido: true }), AVISO_REPETIDO],
+    ['un 409 de clave reutilizada', () => Promise.reject(usada()), AVISO_CLAVE_USADA],
+  ])('%s vacía el formulario y deja un aviso persistente sin toast, que un pago posterior borra', async (_caso, respuesta, aviso) => {
+    apiPostMock.mockImplementationOnce(respuesta).mockResolvedValue(recibo)
+    montar()
+
+    await registrar()
+
+    expect(await screen.findByText(aviso)).toBeInTheDocument()
+    expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Esa clave ya se usó.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Categoría')).toHaveValue('Otros')
+
+    await registrar()
+    await envios(2)
+    await screen.findByText('Pago registrado.')
+
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument()
+    expect(clave(1)).not.toBe(clave(0))
+  })
+
+  it('"Ya lo revisé" quita el aviso', async () => {
+    apiPostMock.mockResolvedValue({ ...recibo, repetido: true })
+    montar()
+    await registrar()
+    await screen.findByText(AVISO_REPETIDO)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ya lo revisé' }))
+
+    expect(screen.queryByText(AVISO_REPETIDO)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['un 200 repetido de una clave creada en este turno abre el cajón', () => Promise.resolve({ ...recibo, repetido: true }), 1],
+    ['un 409 de clave reutilizada no abre el cajón', () => Promise.reject(usada()), 0],
+  ])('%s', async (_caso, respuesta, veces) => {
+    apiPostMock.mockImplementationOnce(respuesta)
+    const cajaDeEscritorio: CajaDeEscritorio = { encolarImpresion: vi.fn() } as unknown as CajaDeEscritorio
+    montar(cajaDeEscritorio)
+
+    await registrar()
+    await screen.findByRole('button', { name: 'Ya lo revisé' })
+
+    expect(cajaDeEscritorio.encolarImpresion).toHaveBeenCalledTimes(veces)
+  })
+
+  const repetido = { ...recibo, repetido: true }
+  const cajaNueva = () => ({ encolarImpresion: vi.fn() }) as unknown as CajaDeEscritorio
+
+  /** Un envío sin respuesta en el turno dado; después se sale de la pantalla, como para cerrar la caja. */
+  async function perderLaRespuesta(idTurno: number, caja: CajaDeEscritorio) {
+    const pantalla = montar(caja, idTurno)
+    const antes = apiPostMock.mock.calls.length
+    await registrar()
+    await envios(antes + 1)
+    await screen.findByText(AVISO_SIN_CONFIRMAR)
+    pantalla.unmount()
+  }
+
+  it('respuesta perdida y repetido en el mismo turno: abre el cajón con el aviso de siempre', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue(repetido)
+    const caja = cajaNueva()
+    await perderLaRespuesta(55, caja)
+
+    montar(caja, 55)
+    await registrar()
+
+    expect(await screen.findByText(AVISO_REPETIDO)).toBeInTheDocument()
+    expect(clave(1)).toBe(clave(0))
+    expect(caja.encolarImpresion).toHaveBeenCalledTimes(1)
+  })
+
+  it('repetido de una clave creada en otro turno: no abre el cajón y avisa la fecha y el importe del pago existente', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValueOnce(repetido).mockResolvedValue(recibo)
+    const caja = cajaNueva()
+    await perderLaRespuesta(55, caja)
+
+    montar(caja, 56)
+    await registrar()
+
+    expect(await screen.findByText(AVISO_SIN_CAJON)).toBeInTheDocument()
+    expect(clave(1)).toBe(clave(0))
+    expect(caja.encolarImpresion).not.toHaveBeenCalled()
+    expect(screen.queryByText(AVISO_REPETIDO)).not.toBeInTheDocument()
+    expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Categoría')).toHaveValue('Otros')
+
+    // Registrarlo de nuevo usa otra clave, abre el cajón y quita el aviso.
+    await registrar()
+    await screen.findByText('Pago registrado.')
+    expect(screen.queryByText(AVISO_SIN_CAJON)).not.toBeInTheDocument()
+    expect(sessionStorage.getItem(ENTRADA)).toBeNull()
+    expect(clave(2)).not.toBe(clave(0))
+    expect(caja.encolarImpresion).toHaveBeenCalledTimes(1)
+  })
+
+  it('repetido de una clave guardada sin turno: no abre el cajón y avisa', async () => {
+    const guardada = '11111111-2222-4333-8444-555555555555'
+    sessionStorage.setItem(ENTRADA, guardada)
+    apiPostMock.mockResolvedValue(repetido)
+    const caja = cajaNueva()
+    montar(caja)
+
+    await registrar()
+
+    expect(await screen.findByText(AVISO_SIN_CAJON)).toBeInTheDocument()
+    expect(clave(0)).toBe(guardada)
+    expect(caja.encolarImpresion).not.toHaveBeenCalled()
+  })
+
+  it('los reintentos en un turno posterior conservan el turno en que se creó la clave', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockRejectedValueOnce(new Error('red')).mockResolvedValue(repetido)
+    const caja = cajaNueva()
+    await perderLaRespuesta(55, caja)
+    await perderLaRespuesta(56, caja)
+
+    montar(caja, 56)
+    await registrar()
+
+    expect(await screen.findByText(AVISO_SIN_CAJON)).toBeInTheDocument()
+    expect(clave(1)).toBe(clave(0))
+    expect(clave(2)).toBe(clave(0))
+    expect(caja.encolarImpresion).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['una respuesta perdida', () => new Error('red'), AVISO_SIN_CONFIRMAR],
+    ['un 503 resultado_incierto', () => new ErrorApi(503, 'resultado_incierto', 'No sabemos.'), AVISO_SIN_CONFIRMAR],
+    ['un 4xx sin cuerpo de la API', () => new ErrorApi(404, 'error', 'Not Found'), AVISO_SIN_CONFIRMAR],
+    ['un rechazo cierto', () => new ErrorApi(409, 'turno_no_abierto', 'No hay turno.'), 'No hay turno.'],
+  ])('%s del pago de personal queda en el banner con su texto', async (_caso, fallo, texto) => {
+    apiPostMock.mockRejectedValueOnce(fallo())
+    montar()
+
+    await registrar()
+
+    await bannerPersistente(texto)
   })
 })

@@ -19,8 +19,8 @@ const ESTADOS_4XX_INCIERTOS: readonly number[] = [408, 429]
 
 /** `true` solo para un rechazo que emitió NUESTRA API: un 4xx (salvo 408 y 429) con el código de error del
  * cuerpo. Todo lo demás es incierto: un 5xx, un fallo sin respuesta (red cortada, tiempo agotado), una
- * respuesta 2xx ilegible y un 4xx sin cuerpo de la API (proxy, balanceador). Como las tres escrituras no
- * llevan clave de idempotencia, reintentar a ciegas una incierta puede registrarla dos veces. */
+ * respuesta 2xx ilegible y un 4xx sin cuerpo de la API (proxy, balanceador). Reintentar a ciegas una escritura
+ * incierta sin clave de idempotencia puede registrarla dos veces. */
 export function esRechazoCierto(e: unknown): e is ErrorApi {
   return (
     e instanceof ErrorApi &&

@@ -16,8 +16,8 @@ import { toast } from '../../toasts/toasts'
 import { etiquetaDeProveedor } from '../articulos/helpers'
 import { errorDeEscritura, esRechazoCierto } from '../cuentaDePersonalErrores'
 import { areaPorDefecto } from '../utilidadesPagosDelTurno'
-import { AVISO_CLAVE_REUTILIZADA, AVISO_PAGO_REPETIDO } from './avisosDelAlta'
-import { claveDelProximoEnvio, retirarClave, type DestinoDelAlta } from './claveDeAlta'
+import { avisoDelEnvio } from './avisosDelAlta'
+import { enviarConClave, type DestinoDelAlta } from './claveDeAlta'
 import type { AplicacionesDelAlta } from './ModalDeAltaDePago'
 import type { CatalogosCargados } from './useCatalogosDePago'
 
@@ -139,41 +139,31 @@ export function useAltaDePago({ puntosVenta, areas, proveedores, idProveedorInic
     // La respuesta de la escritura no se gatea por la generación del listado: el modal queda inerte
     // mientras dura y nada puede reabrirlo ni reemplazarlo, así que siempre se aplica y siempre libera
     // `guardando`. Gatearla dejaba el modal trabado si otra lectura acuñaba una generación en el medio.
-    // El endpoint de personal no admite clave.
     const solicitud = aPersonal ? null : aSolicitudDePagoDeAdministracion(alta, aplicaciones)
-    const destino: DestinoDelAlta = {
-      idTenant: sesion?.idTenant ?? null,
-      idUsuario: sesion?.id ?? null,
-      idProveedor: solicitud?.idProveedor ?? null,
-    }
-    const clave = solicitud === null ? null : claveDelProximoEnvio(destino)
+    const quien = { idTenant: sesion?.idTenant ?? null, idUsuario: sesion?.id ?? null }
+    const destino: DestinoDelAlta =
+      solicitud === null
+        ? { ...quien, rutaDePersonal: 'personal', idPersonal: Number(alta.idPersonal) }
+        : { ...quien, idProveedor: solicitud.idProveedor ?? null }
     try {
-      let yaEstaba = false
-      if (solicitud === null || clave === null) {
-        await clienteDeCuentaDePersonal.pagar(
-          Number(alta.idPersonal),
-          aSolicitudDePagoDePersonalDesdeAdministracion(alta),
-        )
-      } else {
-        const respuesta = await clienteDePagosDeAdministracion.registrar({ ...solicitud, claveDeIdempotencia: clave })
-        retirarClave(destino, clave)
-        yaEstaba = respuesta.repetido === true
-      }
+      const resultado = await enviarConClave(destino, (claveDeIdempotencia) =>
+        solicitud === null
+          ? clienteDeCuentaDePersonal.pagar(Number(alta.idPersonal), {
+              ...aSolicitudDePagoDePersonalDesdeAdministracion(alta),
+              claveDeIdempotencia,
+            })
+          : clienteDePagosDeAdministracion.registrar({ ...solicitud, claveDeIdempotencia }),
+      )
+      // Con la clave ya usada también se cierra y se relee, como ante un resultado incierto.
       limpiarFormulario()
-      if (yaEstaba) return { aviso: AVISO_PAGO_REPETIDO }
-      toast.exito('Pago registrado.')
-      return { aviso: '' }
+      const aviso = avisoDelEnvio(resultado, aPersonal)
+      if (aviso === '') toast.exito('Pago registrado.')
+      return { aviso }
     } catch (e) {
       if (!esRechazoCierto(e)) {
-        // No se deja reintentar a ciegas: personal no lleva clave, y con clave igual se revisa el listado primero.
+        // No se deja reintentar a ciegas: aunque la clave se repita, primero se revisa el listado.
         limpiarFormulario()
         return { aviso: COPIA_RESULTADO_INCIERTO }
-      }
-      if (clave !== null && e.codigo === 'clave_de_idempotencia_reutilizada') {
-        // Un envío anterior sí se guardó: se cierra y se relee, como ante un resultado incierto.
-        retirarClave(destino, clave)
-        limpiarFormulario()
-        return { aviso: AVISO_CLAVE_REUTILIZADA }
       }
       setError(aPersonal ? errorDeEscritura(e, 'pago', 'Tesoreria').mensaje : e.message)
       setDisparoDeError((n) => n + 1)
