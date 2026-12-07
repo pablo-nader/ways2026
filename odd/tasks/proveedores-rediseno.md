@@ -24,7 +24,7 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 - [x] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
 - [x] S4a web: grilla con filtros por columna, totales y Pagar/Eliminar (#705).
 - [x] S4b web: modal + validador de CUIT + pedidos y entregas.
-- [ ] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
+- [x] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
 
 ## Calendario de pedidos y entregas (alcance posterior, encolado tras S5)
 Prototipo: artifact CFo79tvWoZxqvW46EeYdeD, `project/Calendario.dc.html`. Consume los datos de S2.
@@ -77,3 +77,8 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Judgment-day: un arreglo (días pisados desde una fila vieja, foco, anuncio de errores), re-juicio limpio: APPROVED.
 - Verificación: web 12094 tests verdes, `tsc -b` y oxlint limpios.
 - Comparación visual con el prototipo (oscuro y claro): `estilos/gestion.css` acotado a `.ws-gestion`; dos arreglos juzgados, re-juicio final limpio.
+
+### S5 (web, cuenta corriente)
+- Se conservan capacidades que el prototipo no muestra: pago por renglón (Admin), caja "Notas de crédito sin aplicar", "Ver histórico completo", "Volver a proveedores".
+- Diferencias: badge "Ajuste manual" (el servidor ordena por esa etiqueta), punto de venta del comprobante con 5 dígitos, el link al pago solo para Admin.
+- Judgment-day: arreglo de seis hallazgos más ajuste visual, re-juicios hasta quedar limpio: APPROVED.
