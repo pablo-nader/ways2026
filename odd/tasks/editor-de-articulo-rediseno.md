@@ -162,11 +162,15 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
 ### S7-T2 (route: delegated writer, web + integration test) — Second pass from the app screenshots
 - [x] Initial focus: Seguir editando, Toda la familia, Buscar familia (`Modal` `focoInicial`, opt-in; the X won under StrictMode, which replays effects).
 - [x] Scope question on one row; editor modal 1180px with full fixed height; read-only fields sunken; plus icon on Oferta/Combo buttons; wider grid
-  columns (min width 1280). Layout and colors are CSS only: pending a new screenshot.
+  columns. Layout and colors are CSS only: the modal, the scope question and the read-only fields are pending a new screenshot.
 - [x] Edit of a family member shows the family link on shared fields without locking them (`marcaDeFamilia` apart from `deFamilia`).
-- [x] Alta defaults: Unidades por bulto 1. Kept: Área (first active one, a tested rule also used by Pagos and the purchase quick create) and
-  Disponible online (documented default, doc 10 "Tienda online").
+- [x] Alta defaults unchanged: Área (first active one, a tested rule also used by Pagos and the purchase quick create), Disponible online
+  (documented default, doc 10 "Tienda online") and Unidades por bulto empty (empty means "no bulto"; the review reverted the default of 1).
 - [x] Última compra cost: no change. A confirmed purchase writes `costo_nominal` with VAT and impuestos internos
   (`CalculadorDeCompra.CalcularCostoEfectivoDesdeItem`), the same figure the header shows; pinned by
   `ArticulosResumenTests` (net 1890 -> 2286.90 in both). The screenshot data had `actualizaCosto: false`.
 - Mutations killed, reverted: `focoInicial` handling, `marcaDeFamilia` in the editor.
+- [x] Review fixes: grid fits 1280px (min width 1180, tighter cell padding in `grilla-articulos.css`), measured in headless Chromium for
+  Artículos and Etiquetas de góndola at 1280, 1263 and 1440 (no horizontal scroll, 13-digit codes and filter selects whole). The edit of a
+  family member recalculates "Final" and the suggestion (`costoNominalDelFormulario`, test seen failing first); the save never sends a nominal
+  cost, the server derives it.

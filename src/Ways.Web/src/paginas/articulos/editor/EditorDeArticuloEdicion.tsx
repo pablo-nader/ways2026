@@ -39,7 +39,8 @@ import {
   type PreciosVigentes,
 } from './edicionDelEditor'
 import type { CatalogosDeArticulo, SituacionDelEditor } from './EditorDeArticuloNuevo'
-import { costoNominalDelEditor, type EstadoDelEditor } from './estadoDelEditor'
+import { costoNominalDelFormulario } from '../costoNominal'
+import type { EstadoDelEditor } from './estadoDelEditor'
 import { ModalDeUnionAFamilia } from './ModalDeUnionAFamilia'
 import { ResumenDeLaCabecera } from './ResumenDeLaCabecera'
 import { PestanaCodigos } from './PestanaCodigos'
@@ -272,7 +273,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const formulario = estado?.formulario ?? null
   const margenDelGrupo = catalogos.grupos.find((g) => g.id === formulario?.idGrupo)?.margen ?? null
   const margenDelProveedor = catalogos.proveedores.find((p) => p.id === formulario?.idProveedorHabitual)?.margen ?? null
-  const costoNominal = formulario === null ? null : costoNominalDelEditor(formulario, catalogos.alicuotasIva, null)
+  // Al editar, la familia no bloquea la composición: el costo sale de lo que hay cargado, como lo recalcula el servidor.
+  const costoNominal = formulario === null ? null : costoNominalDelFormulario(formulario, catalogos.alicuotasIva, false)
   const multiplo = useMultiploDeRedondeo(catalogos.empresas[0]?.id ?? null)
   const sugerencia = multiplo === null ? null : calcularSugerenciaDePrecio({ costoNominal, margenDelGrupo, margenDelProveedor, multiplo })
 

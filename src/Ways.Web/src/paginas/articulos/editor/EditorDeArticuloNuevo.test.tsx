@@ -898,6 +898,20 @@ describe('Editor de alta — costo', () => {
     expect(within(dialogo()).getByLabelText('Final')).toHaveValue('$ 90,00')
   })
 
+  it('en un alta en blanco las unidades por bulto están vacías y "Por: Bulto" bloquea Guardar', async () => {
+    await abrirAlta()
+    await sinFamilia()
+    await esperarDefaults()
+    await escribirNombre()
+    expect(within(dialogo()).getByLabelText('Unidades por bulto')).toHaveValue('')
+    expect(guardar()).toBeEnabled()
+
+    await irA('Precios')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Por'), 'Bulto')
+
+    expect(guardar()).toBeDisabled()
+  })
+
   it('un costo por bulto sin unidades por bulto bloquea Guardar con un aviso junto al costo', async () => {
     await abrirEnPrecios()
     await userEvent.type(within(dialogo()).getByLabelText('Con IVA'), '300')
@@ -906,9 +920,6 @@ describe('Editor de alta — costo', () => {
     await irA('Precios')
     expect(guardar()).toBeEnabled()
 
-    await irA('General')
-    await userEvent.clear(within(dialogo()).getByLabelText('Unidades por bulto'))
-    await irA('Precios')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Por'), 'Bulto')
 
     expect(within(dialogo()).getByRole('alert')).toHaveTextContent('Un costo por bulto necesita las unidades por bulto')
@@ -1230,7 +1241,8 @@ describe('Editor de alta — filtro de familia de la grilla', () => {
 })
 
 describe('Editor de alta — foco y tamaño', () => {
-  // StrictMode, como en la aplicación: repite los efectos y la limpieza del modal se lleva el foco afuera.
+  // Cubre el comportamiento de desarrollo: StrictMode repite los efectos (en producción no) y la limpieza del modal se
+  // lleva el foco afuera.
   it('el paso de la familia abre con el foco en "Buscar familia", en el modal de tamaño fijo del editor', async () => {
     mockearApi()
     renderAlta({ estricto: true })

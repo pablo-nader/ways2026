@@ -1181,7 +1181,7 @@ describe('EditorDeArticuloEdicion — ofertas y combos', () => {
 })
 
 describe('EditorDeArticuloEdicion — foco inicial de las preguntas', () => {
-  // StrictMode, como en la aplicación: repite los efectos y un `autoFocus` solo se pierde.
+  // Cubre el comportamiento de desarrollo: StrictMode repite los efectos (en producción no) y ahí un `autoFocus` solo se pierde.
   async function abrirEstricto(entorno: Entorno = {}) {
     mockearApi(entorno)
     renderEdicion(ROL.Admin, { estricto: true })
@@ -1221,5 +1221,39 @@ describe('EditorDeArticuloEdicion — foco inicial de las preguntas', () => {
     for (const nombre of ['Oferta para este artículo', 'Oferta para la familia', 'Combo con este artículo', 'Combo con la familia']) {
       expect((await within(d).findByRole('button', { name: nombre })).querySelector('svg')).not.toBeNull()
     }
+  })
+})
+
+describe('EditorDeArticuloEdicion — eslabón de la familia', () => {
+  it('un artículo sin familia no lleva ningún eslabón en General ni en Precios', async () => {
+    const d = await abrirEdicion()
+
+    expect(within(d).queryByTitle('De la familia')).not.toBeInTheDocument()
+    await irA('Precios')
+    expect(within(d).queryByTitle('De la familia')).not.toBeInTheDocument()
+  })
+})
+
+describe('EditorDeArticuloEdicion — costo de un miembro de familia', () => {
+  it('"Final" y el precio sugerido siguen a la composición que se edita, y el guardado no manda ningún costo nominal', async () => {
+    const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
+    await irA('Precios')
+    expect(within(d).getByLabelText('Final')).toHaveValue('$ 1.890,00')
+
+    const descuento = within(d).getByLabelText('Descuento (%)')
+    await userEvent.clear(descuento)
+    await userEvent.type(descuento, '50')
+
+    expect(within(d).getByLabelText('Final')).toHaveValue('$ 1.050,00')
+    // 1050 + 32 % del proveedor = 1386, que sube al múltiplo de 10.
+    await waitFor(() => expect(d.querySelector('.ws-ed-sugerencia')).toHaveTextContent('1.390,00'))
+
+    await userEvent.click(botonGuardar())
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Cambio en la familia' })).getByRole('button', { name: 'Toda la familia' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalled())
+    const enviado = apiPutMock.mock.calls[0][1] as { datos: Record<string, unknown> }
+    expect(enviado.datos).toMatchObject({ costoLista: 2100, descuentoProveedor: 50, alcance: 'Familia' })
+    expect(enviado.datos).not.toHaveProperty('costoNominal')
   })
 })

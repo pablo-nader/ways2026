@@ -23,6 +23,7 @@ import { formatearImporte } from '../../formato/importes'
 import { etiquetaDeProveedor } from './helpers'
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { pluralizar } from '../../formato/pluralizar'
+import '../../estilos/grilla-articulos.css'
 
 const DEMORA_DEBOUNCE_MS = 300
 const TAMANIOS_DE_PAGINA = [25, 50, 100]
@@ -31,14 +32,14 @@ const TAMANIOS_DE_PAGINA = [25, 50, 100]
 type ColumnaDeGrilla = { clave: string; titulo: string; ancho?: string; numerica?: boolean }
 
 const COLUMNAS: readonly ColumnaDeGrilla[] = [
-  { clave: 'codigo', titulo: 'Código', ancho: '150px' },
+  { clave: 'codigo', titulo: 'Código', ancho: '146px' },
   { clave: 'nombre', titulo: 'Nombre' },
-  { clave: 'familia', titulo: 'Familia', ancho: '190px' },
-  { clave: 'proveedor', titulo: 'Proveedor', ancho: '160px' },
+  { clave: 'familia', titulo: 'Familia', ancho: '13%' },
+  { clave: 'proveedor', titulo: 'Proveedor', ancho: '12%' },
   { clave: 'costo', titulo: 'Costo', ancho: '115px', numerica: true },
-  { clave: 'precio', titulo: 'Precio', ancho: '115px', numerica: true },
-  { clave: 'stock', titulo: 'Stock', ancho: '130px', numerica: true },
-  { clave: 'estado', titulo: 'Estado', ancho: '130px' },
+  { clave: 'precio', titulo: 'Precio', ancho: '120px', numerica: true },
+  { clave: 'stock', titulo: 'Stock', ancho: '120px', numerica: true },
+  { clave: 'estado', titulo: 'Estado', ancho: '115px' },
 ]
 
 const ESTILO_NUMERICO = { fontVariantNumeric: 'tabular-nums' } as const
@@ -287,13 +288,13 @@ export function GrillaDeArticulos({
       ) : (
         <>
           <div className="table-responsive">
-            <table className="table table-hover align-middle" style={{ tableLayout: 'fixed', minWidth: 1280 }}>
+            <table className="table table-hover align-middle ws-grilla-articulos" style={{ tableLayout: 'fixed', minWidth: 1180 }}>
               <colgroup>
                 {seleccion && <col style={{ width: '48px' }} />}
                 {COLUMNAS.map((c) => (
                   <col key={c.clave} style={c.ancho ? { width: c.ancho } : undefined} />
                 ))}
-                {!seleccion && <col style={{ width: '140px' }} />}
+                {!seleccion && <col style={{ width: '130px' }} />}
               </colgroup>
               <thead>
                 <tr>

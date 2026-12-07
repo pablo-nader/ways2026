@@ -410,6 +410,10 @@ describe('Articulos — edición: la pertenencia a una familia', () => {
 
     expect(within(dialogo).getAllByTitle('De la familia')).toHaveLength(3)
     expect(within(dialogo).getByLabelText('Con IVA')).toBeEnabled()
+    expect(within(dialogo).getByLabelText(/^IVA/)).toBeEnabled()
+    const precios = within(dialogo).getAllByRole('textbox', { name: /^Precio / })
+    expect(precios.length).toBeGreaterThan(0)
+    for (const precio of precios) expect(precio).toBeEnabled()
     expect(within(dialogo.querySelector('label[for="ed-alicuota-iva"]') as HTMLElement).getByTitle('De la familia')).toBeInTheDocument()
   })
 
