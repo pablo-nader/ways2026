@@ -213,9 +213,16 @@ async function escribirCodigoYSalir(usuario: ReturnType<typeof userEvent.setup>,
   await usuario.tab()
 }
 
+/** El "+" abre el alta rápida; desde ella se pasa al formulario completo del ABM, que es el que ejercitan estas pruebas. */
+async function pasarAlFormularioCompleto(usuario: ReturnType<typeof userEvent.setup>) {
+  const rapida = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
+  return screen.findByRole('dialog', { name: 'Nuevo artículo' })
+}
+
 async function abrirAlta(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+  const dialogo = await pasarAlFormularioCompleto(usuario)
   // Los catálogos del formulario llegan después de que el diálogo se pinta: la opción es la única prueba de que aterrizaron.
   await within(dialogo).findByRole('option', { name: 'Almacén' })
   await within(dialogo).findByRole('option', { name: '21% (21%)' })
@@ -1242,6 +1249,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
       const [ruta, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
       expect(ruta).toBe('/articulos')
+      expect(cuerpo).not.toHaveProperty('codigoBarra')
+      expect(cuerpo).not.toHaveProperty('precioGeneral')
       expect(cuerpo).toMatchObject({
         nombre: 'Yerba nueva',
         idArea: 4,
@@ -1267,6 +1276,26 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
 
       await usuario.type(campo(0, 'Cantidad'), '2')
       expect(enviadas()[0]).toMatchObject({ idArticulo: 77, codigoProveedor: 'AB-1234', costoUnitario: 12.3456, unidades: 2 })
+    })
+
+    it('con el formulario completo la fila conserva el importe de 4 decimales y la UM aunque el artículo creado traiga costo y bulto', async () => {
+      apiPostMock.mockResolvedValue(
+        articuloFixture({ id: 77, nombre: 'Yerba nueva', idProveedorHabitual: 1, costoLista: 0.33, unidadesPorBulto: 12 }),
+      )
+      const usuario = userEvent.setup()
+      const { enviadas } = montar()
+
+      await usuario.type(campo(0, 'Detalle'), 'Yerba nueva')
+      await usuario.type(campo(0, 'Cantidad'), '3000')
+      await usuario.type(campo(0, 'Importe'), '0,3333')
+      const dialogo = await abrirAlta(usuario)
+      await guardarAlta(usuario, dialogo)
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(campo(0, 'Importe')).toHaveValue('0,3333')
+      expect(campo(0, 'UM')).toHaveValue('Unidad')
+      expect(campo(0, 'Cantidad')).toHaveValue('3000')
+      expect(enviadas()[0]).toMatchObject({ idArticulo: 77, costoUnitario: 0.3333, unidades: 3000 })
     })
 
     it('la fila toma la alícuota con la que se creó el artículo y conserva el importe y el descuento tipeados', async () => {
@@ -1471,8 +1500,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.keyboard('{Control>}{Enter}{/Control}')
 
-      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-      expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Cosa nueva')
+      const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+      expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Cosa nueva')
     })
 
     it('cancelar el alta deja la fila como estaba y devuelve el foco al "+"', async () => {
@@ -1573,7 +1602,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
 
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+      const dialogo = await pasarAlFormularioCompleto(usuario)
       await within(dialogo).findByRole('option', { name: 'Almacén' })
 
       expect(within(dialogo).getByLabelText('Proveedor habitual')).toHaveValue('')
@@ -1592,7 +1621,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         montar()
         await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
         await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-        return screen.findByRole('dialog', { name: 'Nuevo artículo' })
+        return pasarAlFormularioCompleto(usuario)
       }
 
       it('un catálogo requerido dice que se cierre y reabra el alta, y no que se recargue la página', async () => {
