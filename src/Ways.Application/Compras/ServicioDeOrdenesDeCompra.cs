@@ -29,7 +29,7 @@ namespace Ways.Application.Compras;
 /// helper compartido: mismo criterio que <c>ServicioDePagos</c> ya aplica frente a
 /// <c>ServicioDeCompras</c> para el mismo par de resoluciones.
 /// </summary>
-public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto)
+public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto)
 {
     // ---- lectura: listado paginado (design decisión 15, task 5.2) ---------------------------------
 
@@ -53,6 +53,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         int tamanio = 25,
         string? orden = null,
         string? direccion = null,
+        int? idLoteRecurrente = null,
         CancellationToken ct = default)
     {
         var puedeVerCostos = PuedeVerCostos;
@@ -62,12 +63,12 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         pagina = Math.Max(pagina, 1);
         tamanio = Math.Clamp(tamanio, 1, 200);
 
-        var query = ConstruirQuery(idProveedor, idPuntoVenta, estado, desde, hasta);
+        var query = ConstruirQuery(idProveedor, idPuntoVenta, estado, desde, hasta, idLoteRecurrente);
         var idsDelFiltro = query.Select(o => o.Id);
 
         var cabeceras = await query
             .Select(o => new CabeceraDeListado(
-                o.Id, o.IdProveedor, o.IdPuntoVenta, o.Numero, o.FechaEmision, o.FechaEsperada, o.Estado))
+                o.Id, o.IdProveedor, o.IdPuntoVenta, o.Numero, o.FechaEmision, o.FechaEsperada, o.Estado, o.IdOrdenCompraRecurrente))
             .ToListAsync(ct);
 
         var items = await db.ItemsOrdenCompra.AsNoTracking()
@@ -85,8 +86,11 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             .Select(g => new { IdOrden = g.Key, Cantidad = g.Count() })
             .ToDictionaryAsync(g => g.IdOrden, g => g.Cantidad, ct);
 
+        var lotes = await LeerResumenesDeLotesAsync(
+            cabeceras.Where(c => c.IdLote is not null).Select(c => c.IdLote!.Value).Distinct().ToList(), ct);
         var proveedores = await ReferenciasDeListado.ProveedoresVisiblesAsync(
-            db, contexto, cabeceras.Select(c => c.IdProveedor).Distinct().ToList(), ct);
+            db, contexto,
+            cabeceras.Select(c => c.IdProveedor).Concat(lotes.Values.Select(l => l.IdProveedor)).Distinct().ToList(), ct);
         var idsPuntoVenta = cabeceras.Select(c => c.IdPuntoVenta).Distinct().ToList();
         var puntosVenta = await db.PuntosVenta.AsNoTracking()
             .Where(pv => idsPuntoVenta.Contains(pv.Id))
@@ -111,7 +115,13 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                         puedeVerCostos ? metricas.Totales.Faltante : null,
                         metricas.Totales.FaltanteUnidades,
                         CalculadorDeOrdenDeCompra.EstaAtrasada(c.Estado, c.FechaEsperada, hoy),
-                        comprasPorOrden.GetValueOrDefault(c.Id)));
+                        comprasPorOrden.GetValueOrDefault(c.Id),
+                        c.IdLote,
+                        c.IdLote is { } idLote && lotes.TryGetValue(idLote, out var lote)
+                            ? new ResumenDeLoteRecurrente(
+                                lote.Id, lote.Desde, lote.Hasta, PlanificadorDeOrdenRecurrente.DecodificarDias(lote.Mascara),
+                                proveedores.GetValueOrDefault(lote.IdProveedor))
+                            : null));
             })
             .ToList();
 
@@ -140,7 +150,21 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
     private sealed record CabeceraDeListado(
         int Id, int IdProveedor, int IdPuntoVenta, long? Numero, DateTimeOffset FechaEmision, DateOnly? FechaEsperada,
-        EstadoOrdenCompra Estado);
+        EstadoOrdenCompra Estado, int? IdLote);
+
+    private sealed record LoteDeListado(int Id, int IdProveedor, DateOnly Desde, DateOnly Hasta, short Mascara);
+
+    /// <summary>Los lotes de las órdenes de la consulta, en una sola lectura. Un lote dado de baja lógica igual se muestra:
+    /// la orden sigue siendo de él.</summary>
+    private async Task<IReadOnlyDictionary<int, LoteDeListado>> LeerResumenesDeLotesAsync(
+        IReadOnlyList<int> idsLote, CancellationToken ct) =>
+        idsLote.Count == 0
+            ? new Dictionary<int, LoteDeListado>()
+            : await db.OrdenesCompraRecurrentes.AsNoTracking()
+                .IgnoreQueryFilters(["BajaLogica"])
+                .Where(l => idsLote.Contains(l.Id))
+                .Select(l => new LoteDeListado(l.Id, l.IdProveedor, l.Desde, l.Hasta, l.DiasDeLaSemana))
+                .ToDictionaryAsync(l => l.Id, ct);
 
     private sealed record FilaDeListado(int Id, DateTimeOffset FechaEmision, OrdenDeCompraListada Fila);
 
@@ -209,7 +233,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     ///                                                                          devuelve de más, en silencio
     /// </summary>
     private IQueryable<OrdenCompra> ConstruirQuery(
-        int? idProveedor, int? idPuntoVenta, EstadoOrdenCompra? estado, DateTimeOffset? desde, DateTimeOffset? hasta)
+        int? idProveedor, int? idPuntoVenta, EstadoOrdenCompra? estado, DateTimeOffset? desde, DateTimeOffset? hasta,
+        int? idLoteRecurrente = null)
     {
         var query = db.OrdenesCompra.AsQueryable();
 
@@ -238,6 +263,11 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             query = query.Where(o => o.FechaEmision <= h);
         }
 
+        if (idLoteRecurrente is { } lote)
+        {
+            query = query.Where(o => o.IdOrdenCompraRecurrente == lote);
+        }
+
         return query;
     }
 
@@ -251,10 +281,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     ///
     /// Tres vistas de lo mismo. <see cref="OrdenDeCompraDetalle.Lineas"/> y <see cref="OrdenDeCompraDetalle.Totales"/> son la
     /// vista por línea (pedida, recibida, faltante, costo estimado y real sin IVA, desvío) con los totales con IVA.
-    /// <see cref="OrdenDeCompraDetalle.Cobertura"/> y los tres totales planos (<c>TotalEstimado</c>, <c>TotalReal</c>,
-    /// <c>DesvioTotal</c>) son la cobertura POR ARTÍCULO de siempre, con su derivación LINQ propia —deliberadamente separada de la
+    /// <see cref="OrdenDeCompraDetalle.Cobertura"/> es la cobertura POR ARTÍCULO, con su derivación LINQ propia —deliberadamente separada de la
     /// derivación raw-ADO de <see cref="EscriturasDeOrdenDeCompra.ProyectarEstadoAsync"/>, cuya consistencia prueba la fixture
-    /// de "projection fidelity" (task 5.9)—; COMPATIBILIDAD_WEB_OC: la web anterior los lee, se retiran en S13-S15.</summary>
+    /// de "projection fidelity" (task 5.9)—; la recepción de compras la usa para precargar lo pendiente.</summary>
     public async Task<OrdenDeCompraDetalle> ObtenerDetalleAsync(int id, CancellationToken ct = default)
     {
         var orden = await db.OrdenesCompra.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id, ct)
@@ -268,39 +297,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         var items = itemsLeidos.Select(i => ProyectarItem(i, metricas.Calculada, puedeVerCostos)).ToList();
 
         var cobertura = await ObtenerCoberturaAsync(id, ct);
-
-        // TotalEstimado (COMPATIBILIDAD_WEB_OC): el total estimado de la PORCIÓN COTIZADA, calculado a NIVEL LÍNEA — sum
-        // (CostoUnitarioEstimado * CantidadPedida) SOLO sobre los items que tienen costo seteado;
-        // null cuando ninguno lo tiene. Judgment-day (juez A, ronda 2): NO puede agregarse desde
-        // Cobertura (CostoEstimado por-artículo × Pedida TOTAL del artículo) — CostoEstimado ya es
-        // un promedio ponderado que promedia SOLO las líneas cotizadas, mientras que Pedida suma
-        // TODAS las líneas del artículo, cotizadas o no; multiplicarlos extrapola en silencio el
-        // costo de una línea nunca cotizada (p.ej. 3 unidades a 100 + 4 sin costo del mismo
-        // artículo daría 100×7=700 en vez de los 300 reales). La suma línea a línea es inmune: cada
-        // línea aporta su propio costo×cantidad, o nada si no está cotizada — cero extrapolación,
-        // nulls honestos de verdad. Es el importe de lista, sin descuento ni IVA: el total con ambos es
-        // Totales.TotalEstimado.
-        var itemsConCostoEstimado = itemsLeidos.Where(i => i.CostoUnitarioEstimado is not null).ToList();
-        decimal? totalEstimado = itemsConCostoEstimado.Count > 0
-            ? itemsConCostoEstimado.Sum(i => i.CostoUnitarioEstimado!.Value * i.CantidadPedida)
-            : null;
-
-        // TotalReal: SÍ puede agregar desde Cobertura, a diferencia de TotalEstimado — verificado
-        // en la misma ronda. CostoReal y Recibida por artículo (ObtenerCoberturaAsync,
-        // recibidoPorArticulo) derivan SIEMPRE de la MISMA población de itemsRecibido para ese
-        // artículo (mismo GroupBy, mismo Cantidad agregado) — no hay línea "recibida sin costo" que
-        // desacople a las dos poblaciones como pasa del lado estimado, así que no hay extrapolación
-        // posible acá. Sumando SOLO los artículos con ese lado comparable (dto-contract-honesty: un
-        // total que mezclara ceros fabricados con datos reales sería deshonesto). null cuando
-        // NINGÚN artículo aporta ese lado.
-        var conCostoReal = cobertura.Where(c => c.CostoReal is not null).ToList();
-        decimal? totalReal = conCostoReal.Count > 0
-            ? conCostoReal.Sum(c => c.CostoReal!.Value * c.Recibida)
-            : null;
-
-        decimal? desvioTotal = totalEstimado is { } te && te != 0m && totalReal is { } tr
-            ? Math.Round((tr - te) / te * 100m, 2, MidpointRounding.AwayFromZero)
-            : null;
 
         var comprobantesLigados = await db.ComprobantesCompra.AsNoTracking()
             .Where(c => c.IdOrdenCompra == id)
@@ -330,9 +326,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         if (!puedeVerCostos)
         {
             cobertura = cobertura.Select(c => c with { CostoEstimado = null, CostoReal = null, Desvio = null }).ToList();
-            totalEstimado = null;
-            totalReal = null;
-            desvioTotal = null;
             totales = new TotalesDeOrden(null, null, null, null, null, totales.FaltanteUnidades, null);
         }
 
@@ -341,9 +334,10 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
         return new OrdenDeCompraDetalle(
             orden.Id, orden.IdProveedor, orden.IdPuntoVenta, orden.Numero, orden.FechaEmision,
-            orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura, totalEstimado, totalReal, desvioTotal,
+            orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura,
             comprobantesLigados, lineas, totales,
-            CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy));
+            CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy),
+            orden.IdOrdenCompraRecurrente);
     }
 
     /// <summary>Todo el dinero de la orden es del back-office: el vendedor la lee para saber qué se
@@ -424,7 +418,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             puedeVerCostos ? i.DescuentoPorcentaje : null,
             i.IdAlicuotaIva, i.PorcentajeIva,
             puedeVerCostos ? linea.Total : null,
-            puedeVerCostos ? linea.TotalConIva : null);
+            puedeVerCostos ? linea.TotalConIva : null,
+            i.CostoEstimadoManual);
     }
 
     /// <summary>"Hoy" de cada punto de venta en su zona horaria (parámetro <c>zona_horaria</c> de la empresa y la sucursal):
@@ -622,6 +617,14 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
         await PoliticaDeModoDePuntoVenta.ExigirPuntoVentaPropioDelDispositivoAsync(db, contexto, solicitud.IdPuntoVenta, ct);
         ExigirItemsPresentes(solicitud.Items);
+
+        // El alcance es de la edición de una orden de un lote: una orden nueva no lo tiene y la solicitud no lo descarta en silencio.
+        if (solicitud.Alcance is not null)
+        {
+            throw new ErrorDominio(
+                "alcance_no_aplica", "El alcance solo se indica al editar una orden de un lote recurrente.", 400);
+        }
+
         var lineas = await ResolverLineasAsync(solicitud.Items, ct);
 
         var estrategiaNumeracion = db.Database.CreateExecutionStrategy();
@@ -669,18 +672,33 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     /// <summary>Replace-set completo bajo <c>SELECT … FOR UPDATE</c> (mismo criterio que
     /// <see cref="ServicioDeCompras.ActualizarBorradorAsync"/>). El estado se lee bajo ese lock y lo decide
     /// <see cref="ProyectorDeEstadoDeOrden.AdmiteEdicion"/>: editar una orden con recepción o anulada es imposible. Una
-    /// orden inexistente, borrada o de otro tenant responde 404 ANTES de validar el cuerpo (update-404-first).</summary>
+    /// orden inexistente, borrada o de otro tenant responde 404 ANTES de validar el cuerpo (update-404-first).
+    ///
+    /// Una orden de un lote recurrente exige <see cref="SolicitudDeOrdenDeCompra.Alcance"/> (400 <c>alcance_requerido</c>); una
+    /// que no lo es lo rechaza (400 <c>alcance_no_aplica</c>). Con <see cref="AlcanceDeEdicionDeOrden.SoloEsta"/> se edita solo
+    /// esa orden; con <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/> las líneas y las observaciones se aplican a
+    /// toda orden pendiente del lote en UNA transacción, y la respuesta lista las actualizadas y las omitidas. En ambos casos las
+    /// líneas cuyo costo estimado cambió quedan marcadas como manuales (<see cref="ReglaDeCostoManualDeOrden"/>) y dejan de seguir
+    /// al costo del artículo.</summary>
     public async Task<OrdenDeCompraEscrita> ActualizarAsync(
         int id, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct = default)
     {
         var idTenant = ExigirTenantDeLaSesion();
         var momento = reloj.Ahora;
 
-        var existe = await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct);
-        if (!existe)
+        // La pertenencia a un lote no cambia nunca después de crear la orden (nada reasigna id_orden_compra_recurrente), así que
+        // leerla antes del lock decide solo el ruteo; todo lo que se muta se lee bajo el lock.
+        var cabecera = await db.OrdenesCompra.AsNoTracking()
+            .Where(o => o.Id == id)
+            .Select(o => new { o.IdOrdenCompraRecurrente })
+            .FirstOrDefaultAsync(ct);
+        if (cabecera is null)
         {
             throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
         }
+
+        var idLote = cabecera.IdOrdenCompraRecurrente;
+        var alcance = ExigirAlcanceCoherente(idLote, solicitud.Alcance);
 
         await ResolverProveedorAsync(solicitud.IdProveedor, ct);
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
@@ -690,19 +708,71 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
-            await EjecutarActualizacionAsync(id, idTenant, solicitud, lineas, momento, ct));
+            await EjecutarActualizacionAsync(id, idTenant, idLote, alcance, solicitud, lineas, momento, ct));
+    }
+
+    /// <summary>Interpreta el alcance pedido (el nombre de <see cref="AlcanceDeEdicionDeOrden"/>, sin distinguir mayúsculas; un
+    /// número no es un nombre) y lo cruza con la pertenencia de la orden a un lote.</summary>
+    private static AlcanceDeEdicionDeOrden? ExigirAlcanceCoherente(int? idLote, string? pedido)
+    {
+        var alcance = InterpretarAlcance(pedido);
+
+        if (idLote is null && alcance is not null)
+        {
+            throw new ErrorDominio(
+                "alcance_no_aplica", "El alcance solo se indica al editar una orden de un lote recurrente.", 400);
+        }
+
+        if (idLote is not null && alcance is null)
+        {
+            throw new ErrorDominio(
+                "alcance_requerido",
+                "Una orden de un lote recurrente se edita indicando el alcance: solo esta orden o todas las pendientes del lote.",
+                400);
+        }
+
+        return alcance;
+    }
+
+    private static AlcanceDeEdicionDeOrden? InterpretarAlcance(string? pedido)
+    {
+        if (pedido is null)
+        {
+            return null;
+        }
+
+        var texto = pedido.Trim();
+        foreach (var valor in Enum.GetValues<AlcanceDeEdicionDeOrden>())
+        {
+            if (string.Equals(texto, valor.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return valor;
+            }
+        }
+
+        throw new ErrorDominio(
+            "alcance_invalido", "El alcance de la edición no es válido: SoloEsta o TodasLasPendientesDelLote.", 400);
     }
 
     private async Task<OrdenDeCompraEscrita> EjecutarActualizacionAsync(
-        int id, int idTenant, SolicitudDeOrdenDeCompra solicitud, LineasResueltas lineas, DateTimeOffset momento,
-        CancellationToken ct)
+        int id, int idTenant, int? idLote, AlcanceDeEdicionDeOrden? alcance, SolicitudDeOrdenDeCompra solicitud,
+        LineasResueltas lineas, DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        var bloqueada = await BloquearYLeerEstadoOrdenAsync(conexion, transaccionCruda, id, idTenant, ct)
+        var propaga = idLote is not null && alcance == AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote;
+
+        // Con alcance de lote se toman, en UN statement y por id ascendente, los locks de TODAS las órdenes del lote: es el orden
+        // con el que también las toma la actualización automática de costos, así que dos escritores de un mismo lote nunca se
+        // esperan en ciclo. Sin alcance de lote es el lock de siempre sobre la única orden.
+        var bloqueadas = propaga
+            ? await BloquearOrdenesDelLoteAsync(conexion, transaccionCruda, idLote!.Value, idTenant, ct)
+            : await BloquearSoloLaOrdenAsync(conexion, transaccionCruda, id, idTenant, ct);
+
+        var bloqueada = bloqueadas.FirstOrDefault(o => o.Id == id)
             ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
 
         if (!ProyectorDeEstadoDeOrden.AdmiteEdicion(EscriturasDeOrdenDeCompra.ParsearEstado(bloqueada.Estado)))
@@ -722,6 +792,14 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 400);
         }
 
+        // El proveedor es del lote: la orden que lo cambiara dejaría al lote diciendo un proveedor que ya no es el suyo.
+        if (idLote is not null && solicitud.IdProveedor != bloqueada.IdProveedor)
+        {
+            throw new ErrorDominio(
+                "orden_lote_proveedor_inmutable",
+                "El proveedor de una orden de un lote recurrente no se puede cambiar: es el del lote.", 400);
+        }
+
         // Una compra ligada (borrador o confirmada) exige el mismo proveedor que la orden: cambiarlo rompería esa
         // invariante, que ExigirOrdenLigableAsync solo verifica al ligar o editar la compra. Se lee bajo el lock de la orden:
         // una compra que liga después espera ese lock y ve el proveedor ya cambiado. Sin ligadas, el cambio es libre.
@@ -733,25 +811,83 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 "El proveedor de una orden de compra con compras ligadas no se puede cambiar.", 409);
         }
 
-        // El lock de fila crudo de arriba ya serializa cualquier escritor concurrente sobre este header: esta es la ÚNICA
-        // lectura de la entidad, nacida después del lock (single-read-under-lock).
-        var orden = await db.OrdenesCompra.FirstAsync(o => o.Id == id, ct);
+        // Las órdenes que se escriben: la editada y, con alcance de lote, toda otra pendiente. El estado sale del lock de arriba.
+        var idsAEscribir = propaga
+            ? bloqueadas
+                .Where(o => o.Id == id
+                    || EscriturasDeOrdenDeCompra.ParsearEstado(o.Estado) == EstadoOrdenCompra.Pendiente)
+                .Select(o => o.Id)
+                .ToList()
+            : [id];
 
-        var itemsExistentes = await db.ItemsOrdenCompra.Where(i => i.IdOrdenCompra == id).ToListAsync(ct);
+        // El lock de fila crudo de arriba ya serializa cualquier escritor concurrente sobre estos headers: esta es la ÚNICA
+        // lectura de cada entidad, nacida después del lock (single-read-under-lock).
+        var ordenes = await db.OrdenesCompra.Where(o => idsAEscribir.Contains(o.Id)).ToListAsync(ct);
+        var itemsExistentes = await db.ItemsOrdenCompra.Where(i => idsAEscribir.Contains(i.IdOrdenCompra)).ToListAsync(ct);
+
+        // Las líneas resueltas y las de la solicitud van en el mismo orden: el costo que el cliente cargó es el de la misma posición.
+        var nuevas = lineas.Lineas
+            .Select((l, i) => new ReglaDeCostoManualDeOrden.LineaNueva(
+                l.IdArticulo, l.Descripcion, l.CostoUnitarioEstimado,
+                ReglaDeCostoManualDeOrden.Redondear(solicitud.Items[i].CostoEstimadoCargado)))
+            .ToList();
+        var guardadas = idsAEscribir.ToDictionary(
+            idOrden => idOrden,
+            idOrden => (IReadOnlyList<ReglaDeCostoManualDeOrden.LineaGuardada>)itemsExistentes
+                .Where(i => i.IdOrdenCompra == idOrden)
+                .OrderBy(i => i.Orden)
+                .Select(i => new ReglaDeCostoManualDeOrden.LineaGuardada(
+                    i.IdArticulo, i.Descripcion, i.CostoUnitarioEstimado, i.CostoEstimadoManual))
+                .ToList());
+
+        // Lo que cambió se mide una sola vez, contra la orden editada: es la que la persona tenía delante.
+        var costoCambiado = ReglaDeCostoManualDeOrden.CostoCambiado(guardadas[id], nuevas);
+
         db.ItemsOrdenCompra.RemoveRange(itemsExistentes);
 
-        orden.IdProveedor = solicitud.IdProveedor;
-        orden.FechaEsperada = solicitud.FechaEsperada;
-        orden.Observaciones = NormalizarOpcional(solicitud.Observaciones);
-        orden.UpdatedAt = momento;
+        var observaciones = NormalizarOpcional(solicitud.Observaciones);
+        List<ItemOrdenCompra> itemsDeLaEditada = [];
 
-        var itemsNuevos = MaterializarItems(id, idTenant, lineas, momento);
-        db.ItemsOrdenCompra.AddRange(itemsNuevos);
+        foreach (var orden in ordenes.OrderBy(o => o.Id))
+        {
+            var esLaEditada = orden.Id == id;
+            if (esLaEditada)
+            {
+                orden.IdProveedor = solicitud.IdProveedor;
+                orden.FechaEsperada = solicitud.FechaEsperada;
+            }
+
+            orden.Observaciones = observaciones;
+            orden.UpdatedAt = momento;
+
+            // La marca solo significa algo en una orden de un lote: una orden común no la lleva.
+            // El costo de cada línea y su marca salen de lo que ESA orden ya tenía: una línea cuyo costo no cambió en la editada
+            // conserva el suyo (y su marca) en cada orden, no se pisa con el valor guardado en la editada.
+            var marcas = idLote is null ? null : ReglaDeCostoManualDeOrden.Marcas(costoCambiado, guardadas[orden.Id], nuevas);
+            var costos = idLote is null ? null : ReglaDeCostoManualDeOrden.Costos(costoCambiado, guardadas[orden.Id], nuevas);
+            var itemsNuevos = MaterializarItems(orden.Id, idTenant, lineas, momento, marcas, costos);
+            db.ItemsOrdenCompra.AddRange(itemsNuevos);
+
+            if (esLaEditada)
+            {
+                itemsDeLaEditada = itemsNuevos;
+            }
+        }
 
         await db.SaveChangesAsync(ct);
         await transaccion.CommitAsync(ct);
 
-        return Proyectar(orden, itemsNuevos);
+        var escrita = Proyectar(ordenes.First(o => o.Id == id), itemsDeLaEditada);
+        return propaga
+            ? escrita with
+            {
+                Propagacion = new PropagacionDeLote(
+                    [.. idsAEscribir.Order()],
+                    [.. bloqueadas
+                        .Where(o => !idsAEscribir.Contains(o.Id))
+                        .Select(o => new OrdenOmitidaDeLote(o.Id, o.Numero, EscriturasDeOrdenDeCompra.ParsearEstado(o.Estado)))])
+            }
+            : escrita;
     }
 
     // ---- anular: solo pendiente ----------------------------------------------------------------------
@@ -819,41 +955,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         return await ObtenerParaRespuestaAsync(id, ct);
     }
 
-    // ---- COMPATIBILIDAD_WEB_OC: rutas retiradas que la web anterior todavía llama (se retira en S13-S15) ----------
-
-    /// <summary>COMPATIBILIDAD_WEB_OC: la orden ya nace enviada, así que enviar es un no-op idempotente que devuelve la orden
-    /// mientras está pendiente; en cualquier otro estado, 409. Se retira en los slices web S13-S15.</summary>
-    public async Task<OrdenDeCompraEscrita> EnviarAsync(int id, CancellationToken ct = default)
-    {
-        var orden = await ObtenerParaRespuestaOpcionalAsync(id, ct)
-            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
-
-        if (orden.Estado != EstadoOrdenCompra.Pendiente)
-        {
-            throw new ErrorDominio(
-                "orden_compra_no_enviable", "La orden de compra ya no está pendiente: no hay nada que enviar.", 409);
-        }
-
-        return orden;
-    }
-
-    /// <summary>COMPATIBILIDAD_WEB_OC: el cierre manual se retiró; responde 409 con un código claro en vez de 404. Se retira en
-    /// los slices web S13-S15.</summary>
-    public async Task CerrarRetiradoAsync(int id, CancellationToken ct = default)
-    {
-        if (!await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct))
-        {
-            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
-        }
-
-        throw new ErrorDominio(
-            "cierre_manual_retirado",
-            "El cierre manual de órdenes de compra ya no existe: el estado lo define la recepción de la compra ligada.", 409);
-    }
-
-    private async Task<OrdenDeCompraEscrita?> ObtenerParaRespuestaOpcionalAsync(int id, CancellationToken ct) =>
-        await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct) ? await ObtenerParaRespuestaAsync(id, ct) : null;
-
     // ---- statements crudos (sibling raw SQL, mismo criterio que ServicioDeCompras) ----------------
 
     /// <summary>El ÚNICO <c>FOR UPDATE</c> de los métodos de edición y anulación. <c>null</c> ⇒ la fila no existe para este
@@ -880,6 +981,45 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     }
 
     private readonly record struct EstadoOrdenBloqueado(string Estado, int IdPuntoVenta, int IdProveedor);
+
+    /// <summary>Una orden del lote tal como la devuelve el statement de lock: lo que la edición necesita decidir bajo el lock.</summary>
+    private sealed record OrdenBloqueada(int Id, long? Numero, string Estado, int IdPuntoVenta, int IdProveedor);
+
+    private static async Task<IReadOnlyList<OrdenBloqueada>> BloquearSoloLaOrdenAsync(
+        DbConnection conexion, DbTransaction? transaccion, int id, int idTenant, CancellationToken ct)
+    {
+        var bloqueada = await BloquearYLeerEstadoOrdenAsync(conexion, transaccion, id, idTenant, ct);
+        return bloqueada is { } o ? [new OrdenBloqueada(id, null, o.Estado, o.IdPuntoVenta, o.IdProveedor)] : [];
+    }
+
+    /// <summary>Bloquea TODAS las órdenes vivas del lote con UN <c>SELECT … ORDER BY id FOR UPDATE</c>: el lock se toma sobre cada
+    /// fila en el orden en que el <c>SELECT</c> las devuelve, o sea por id ascendente. Ese es el orden global de locks de orden de
+    /// compra de las escrituras de más de una orden (esta y <see cref="PropagadorDeCostoAOrdenesDeCompra"/>); la confirmación de una
+    /// compra toma una o dos órdenes por id ascendente, así que ningún par de escritores se espera en ciclo.</summary>
+    private static async Task<IReadOnlyList<OrdenBloqueada>> BloquearOrdenesDelLoteAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idLote, int idTenant, CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "SELECT id_orden_compra, numero, estado::text, id_punto_venta, id_proveedor FROM ordenes_compra " +
+            "WHERE id_orden_compra_recurrente = $1 AND id_tenant = $2 AND deleted_at IS NULL " +
+            "ORDER BY id_orden_compra FOR UPDATE";
+
+        ParametrosDeComando.Agregar(comando, idLote);
+        ParametrosDeComando.Agregar(comando, idTenant);
+
+        var resultado = new List<OrdenBloqueada>();
+        await using var lector = await comando.ExecuteReaderAsync(ct);
+        while (await lector.ReadAsync(ct))
+        {
+            resultado.Add(new OrdenBloqueada(
+                lector.GetInt32(0), lector.IsDBNull(1) ? null : lector.GetInt64(1), lector.GetString(2),
+                lector.GetInt32(3), lector.GetInt32(4)));
+        }
+
+        return resultado;
+    }
 
     /// <summary>EXISTS de una compra ligada borrador o confirmada (la anulada es historia y no ata el proveedor) — SIN lock de
     /// fila, por la misma razón que <see cref="TieneComprobanteLigadoEnBorradorAsync"/>: el orden de locks de la confirmación
@@ -957,9 +1097,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
     // ---- resolución de contexto (fuera de transacción, resolvers PRIVADOS PROPIOS — OD9) ---------
 
-    private static void ExigirItemsPresentes(IReadOnlyList<LineaDeOrdenSolicitada> items)
+    private static void ExigirItemsPresentes(IReadOnlyList<LineaDeOrdenSolicitada>? items)
     {
-        if (items.Count == 0)
+        if (items is null || items.Count == 0)
         {
             throw new ErrorDominio(
                 "orden_compra_sin_items", "La orden de compra necesita al menos una línea.", 400);
@@ -972,7 +1112,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
     /// <summary>Resuelve y valida las líneas ANTES de abrir ninguna transacción: el artículo existe (400
     /// <c>referencia_invalida</c>), la alícuota existe y, si la solicitud no la trae, es la del artículo
-    /// (COMPATIBILIDAD_WEB_OC: la web anterior no la envía; se retira en S13-S15) — un concepto no tiene artículo del que
+    /// — un concepto no tiene artículo del que
     /// tomarla, así que la exige (400 <c>concepto_sin_alicuota_iva</c>) — y la aritmética de <see
     /// cref="CalculadorDeOrdenDeCompra"/> acepta la línea. Nada de lo que acepta la solicitud se descarta: cada campo termina en
     /// <see cref="ItemOrdenCompra"/> o la solicitud se rechaza.</summary>
@@ -1052,7 +1192,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     }
 
     private static List<ItemOrdenCompra> MaterializarItems(
-        int idOrdenCompra, int idTenant, LineasResueltas resueltas, DateTimeOffset momento)
+        int idOrdenCompra, int idTenant, LineasResueltas resueltas, DateTimeOffset momento,
+        IReadOnlyList<bool>? marcasManuales = null, IReadOnlyList<decimal?>? costos = null)
     {
         var resultado = new List<ItemOrdenCompra>(resueltas.Lineas.Count);
 
@@ -1069,7 +1210,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 CantidadPedida = resueltas.Calculada.Lineas[i].Cantidad,
                 Bultos = linea.Bultos,
                 UnidadesPorBulto = linea.UnidadesPorBulto,
-                CostoUnitarioEstimado = linea.CostoUnitarioEstimado,
+                CostoUnitarioEstimado = costos is null ? linea.CostoUnitarioEstimado : costos[i],
+                CostoEstimadoManual = marcasManuales?[i] ?? false,
                 DescuentoPorcentaje = linea.DescuentoPorcentaje,
                 IdAlicuotaIva = linea.IdAlicuotaIva,
                 PorcentajeIva = linea.PorcentajeIva,

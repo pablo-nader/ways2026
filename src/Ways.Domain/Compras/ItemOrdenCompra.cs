@@ -59,4 +59,9 @@ public class ItemOrdenCompra : EntidadTenant
     /// de bonificación con costo estimado cero es real, mismo criterio que
     /// <c>ItemComprobanteCompra.CostoUnitario</c>.</summary>
     public decimal? CostoUnitarioEstimado { get; set; }
+
+    /// <summary><c>true</c> ⇒ el costo estimado lo cambió una persona al editar la orden de un lote recurrente y deja de seguir
+    /// al costo del artículo (<see cref="ReglaDeCostoManualDeOrden"/>). <c>false</c> (default) ⇒ en una orden pendiente de un lote
+    /// se actualiza solo cuando cambia el costo del artículo. No tiene efecto en una orden que no es de un lote.</summary>
+    public bool CostoEstimadoManual { get; set; }
 }

@@ -66,6 +66,11 @@ public class ItemOrdenCompraConfiguration : IEntityTypeConfiguration<ItemOrdenCo
         builder.Property(i => i.UnidadesPorBulto).HasColumnName("unidades_por_bulto").HasColumnType("numeric(10,2)");
         builder.Property(i => i.CostoUnitarioEstimado).HasColumnName("costo_unitario_estimado").HasColumnType("numeric(14,4)");
 
+        builder.Property(i => i.CostoEstimadoManual)
+            .HasColumnName("costo_estimado_manual")
+            .HasDefaultValue(false)
+            .IsRequired();
+
         builder.Property(i => i.DescuentoPorcentaje)
             .HasColumnName("descuento_porcentaje")
             .HasColumnType("numeric(5,2)")
