@@ -204,7 +204,7 @@ public class ResolucionDeParametrosTests
             ["zona_horaria", "lotes_habilitado", "dias_alerta_vencimiento", "dias_rotacion", "dias_cobertura_objetivo"];
         string[] deCaja =
             ["tolerancia_pago", "importe_adicional_recarga", "importe_envio", "slots_tickets_espera", "comision_porcentaje",
-             "redondeo_sugerencia_precio", "tolerancia_redondeo_pago_proveedor"];
+             "redondeo_sugerencia_precio", "tolerancia_redondeo_pago_proveedor", "margen_minimo_costo_porcentaje"];
 
         Assert.All(deSucursal, c => Assert.Equal(AlcanceDeParametro.Sucursal, ParametroConocido.Buscar(c).Alcance));
         Assert.All(deCaja, c => Assert.Equal(AlcanceDeParametro.Caja, ParametroConocido.Buscar(c).Alcance));

@@ -34,6 +34,8 @@ parametros (                  -- [operativa a nivel sucursal o punto de venta, c
 -- tolerancia_pago, importe_adicional_recarga, slots_tickets_espera…
 -- importe_envio: importe de la línea "Envío" de una venta con envío (decimal, default 0; de 0 a
 --   999999999999.99 con hasta 2 decimales, 400 `parametro_importe_envio_invalido`)
+-- margen_minimo_costo_porcentaje: margen mínimo sobre el costo nominal (decimal, default 10, alcance caja, no
+--   negativo, 400 `margen_minimo_invalido`); piso de venta = costo × (1 + margen/100), ver §4 `ajuste_por_piso`
 -- redondeo_sugerencia_precio: múltiplo al que se redondea el precio sugerido (decimal, default 100)
 -- tolerancia_redondeo_pago_proveedor: diferencia máxima que se perdona/absorbe al cerrar en cero una compra o un pago de
 --   proveedor (decimal, default 500, de 0 a 999999999999.99 con hasta 2 decimales, 400 `parametro_tolerancia_redondeo_invalida`;

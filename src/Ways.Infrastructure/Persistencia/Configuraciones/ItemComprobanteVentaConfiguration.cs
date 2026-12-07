@@ -42,6 +42,8 @@ public class ItemComprobanteVentaConfiguration : IEntityTypeConfiguration<ItemCo
             t.HasCheckConstraint(
                 "ck_items_comprobante_venta_ajuste_manual_con_porcentaje",
                 "ajuste_manual_porcentaje IS NOT NULL OR ajuste_manual = 0");
+
+            t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_por_piso_no_negativo", "ajuste_por_piso >= 0");
         });
 
         builder.HasKey(i => i.Id).HasName("pk_items_comprobante_venta");
@@ -93,6 +95,13 @@ public class ItemComprobanteVentaConfiguration : IEntityTypeConfiguration<ItemCo
 
         builder.Property(i => i.AjusteManual)
             .HasColumnName("ajuste_manual")
+            .HasColumnType("numeric(14,2)")
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        // Sin backfill: toda fila anterior a la columna no tuvo piso.
+        builder.Property(i => i.AjustePorPiso)
+            .HasColumnName("ajuste_por_piso")
             .HasColumnType("numeric(14,2)")
             .HasDefaultValue(0m)
             .IsRequired();

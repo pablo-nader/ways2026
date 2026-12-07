@@ -65,8 +65,9 @@ items_comprobante_venta (
     descuento       numeric(14,2) NOT NULL DEFAULT 0,   -- importe descontado en la línea (oferta + parte del combo)
     ajuste_manual_porcentaje numeric(5,2) NULL,         -- con signo: negativo = descuento, positivo = recargo
     ajuste_manual   numeric(14,2) NOT NULL DEFAULT 0,   -- monto con signo del ajuste, sobre el neto de la línea
+    ajuste_por_piso numeric(14,2) NOT NULL DEFAULT 0,   -- lo que el piso costo + margen subió la línea (>= 0; CHECK ck_items_comprobante_venta_ajuste_por_piso_no_negativo)
     id_alicuota_iva integer, porcentaje_iva numeric(5,2),  -- snapshot
-    total           numeric(14,2)            -- cantidad × precio − descuento + ajuste_manual
+    total           numeric(14,2)            -- cantidad × precio − descuento + ajuste_manual + ajuste_por_piso
 );
 -- UNIQUE (id_item, id_tenant)                                       ak_items_comprobante_venta_id_item_id_tenant  ⇒ soporte de la FK de origen
 -- INDEX  (id_item_comprobante_venta_origen, id_tenant)               ix_items_comprobante_venta_item_origen
@@ -1187,3 +1188,12 @@ slice). `ServicioDeRemitos` (draft CRUD, `emitir` — el cuarto write site — c
 `anular`) es slice 5; la consolidación (`ServicioDeFacturacionDeRemitos`) es slice 6;
 `Remitos.tsx`/`Remito.tsx`/`FacturarRemitos.tsx` son slice 8 — mergeados, la etapa cierra acá
 (regla 19 del programa).
+
+> **Piso de costo (`ajuste_por_piso`).** Ninguna línea de venta con artículo, cantidad positiva y `costo_nominal > 0` se
+> cobra por debajo de `costo_nominal × (1 + margen/100)`, sea cual sea la lista, oferta, combo o ajuste manual: el piso
+> de la línea es `ceil(cantidad × round2(costo × (1 + margen/100)))` y se aplica AL FINAL; lo que sube el total se guarda
+> en `ajuste_por_piso` (0 si no actuó; sin backfill). El margen es el parámetro `margen_minimo_costo_porcentaje` (§9,
+> default 10, punto de venta > empresa > default). El total del documento es la suma de los `total` de sus items, así que
+> `total = subtotal − descuento_total − descuento_manual_total + recargo_manual_total + SUM(items.ajuste_por_piso)`; el
+> encabezado no guarda esa suma aparte. Una devolución (NCX) no lleva piso. Una venta offline graba el
+> `ajuste_por_piso` que cobró el dispositivo (`precioMinimo` de la instantánea, ver §9.3), sin recalcularlo.

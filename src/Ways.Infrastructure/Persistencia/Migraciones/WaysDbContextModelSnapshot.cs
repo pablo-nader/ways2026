@@ -6969,6 +6969,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("ajuste_manual_porcentaje");
 
+                    b.Property<decimal>("AjustePorPiso")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("ajuste_por_piso");
+
                     b.Property<decimal>("Cantidad")
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("cantidad");
@@ -7117,6 +7123,8 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                             t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_manual_con_porcentaje", "ajuste_manual_porcentaje IS NOT NULL OR ajuste_manual = 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_manual_porcentaje_valido", "ajuste_manual_porcentaje IS NULL OR (ajuste_manual_porcentaje <> 0 AND ajuste_manual_porcentaje BETWEEN -100 AND 100)");
+
+                            t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_por_piso_no_negativo", "ajuste_por_piso >= 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_venta_costo_no_negativo", "costo_unitario IS NULL OR costo_unitario >= 0");
 

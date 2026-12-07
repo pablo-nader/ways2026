@@ -90,12 +90,20 @@ public sealed record ParametroConocido(
     public static readonly ParametroConocido ToleranciaRedondeoPagoProveedor =
         new("tolerancia_redondeo_pago_proveedor", typeof(decimal), "500");
 
+    /// <summary>Margen mínimo sobre el costo nominal: ninguna línea de venta se cobra por debajo de
+    /// <c>costo × (1 + margen / 100)</c>, sea cual sea la lista, oferta, combo o ajuste manual
+    /// (<see cref="Ventas.ReglaDePisoDeCosto"/>). Resuelve punto de venta → empresa → default; no puede ser negativo. Default
+    /// <c>10</c>. Sin migración.</summary>
+    public static readonly ParametroConocido MargenMinimoCostoPorcentaje =
+        new("margen_minimo_costo_porcentaje", typeof(decimal), "10");
+
     private static readonly IReadOnlyDictionary<string, ParametroConocido> PorClave =
         new[]
         {
             ToleranciaPago, ImporteAdicionalRecarga, ImporteEnvio, SlotsTicketsEspera,
             ZonaHoraria, ComisionPorcentaje, LotesHabilitado, DiasAlertaVencimiento,
-            DiasRotacion, DiasCoberturaObjetivo, RedondeoSugerenciaPrecio, ToleranciaRedondeoPagoProveedor
+            DiasRotacion, DiasCoberturaObjetivo, RedondeoSugerenciaPrecio, ToleranciaRedondeoPagoProveedor,
+            MargenMinimoCostoPorcentaje
         }.ToDictionary(p => p.Clave, p => p, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Devuelve el registro de <paramref name="clave"/>, o rechaza con un error de

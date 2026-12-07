@@ -339,6 +339,47 @@ public class ReliquidadorDeConsumosTests
         Assert.Equal(2, resultado.IdsMovimientosCubiertos.Count);
     }
 
+    // ---- piso de costo: el total del día tampoco baja del costo más margen ---------------------
+
+    [Fact]
+    public void ElPrecioActualBajoElPisoSeReliquidaAlPiso()
+    {
+        // Vendida a 3000 (total histórico 3000); la lista de hoy baja a 30 pero el piso de la línea es 2750.
+        var linea = new LineaAReliquidar(
+            1, Cantidad: 1m, PrecioUnitario: 3000m, Descuento: 0m, TotalHistorico: 3000m, PrecioMinimoUnitario: 2750m);
+        var consumo = UnConsumo(1, linea);
+
+        var resultado = ReliquidadorDeConsumos.Calcular([consumo], new Dictionary<int, decimal?> { [1] = 30m });
+
+        var detalleLinea = Assert.Single(Assert.Single(resultado.Detalle).Lineas);
+        Assert.Equal(2750m, detalleLinea.TotalDelDia);
+        Assert.Equal(-250m, detalleLinea.Delta);
+    }
+
+    [Fact]
+    public void ElPisoDeLaReliquidacionSeRedondeaHaciaArribaYGanaAlAjusteManual()
+    {
+        var linea = new LineaAReliquidar(
+            1, Cantidad: 3m, PrecioUnitario: 3000m, Descuento: 0m, TotalHistorico: 9000m,
+            AjusteManualPorcentaje: -90m, PrecioMinimoUnitario: 2750.10m);
+        var consumo = UnConsumo(1, linea);
+
+        var resultado = ReliquidadorDeConsumos.Calcular([consumo], new Dictionary<int, decimal?> { [1] = 3000m });
+
+        Assert.Equal(8251m, Assert.Single(Assert.Single(resultado.Detalle).Lineas).TotalDelDia);
+    }
+
+    [Fact]
+    public void ConUnPrecioPorEncimaDelPisoLaReliquidacionNoCambia()
+    {
+        var linea = new LineaAReliquidar(
+            1, Cantidad: 1m, PrecioUnitario: 3000m, Descuento: 0m, TotalHistorico: 3000m, PrecioMinimoUnitario: 2750m);
+
+        var resultado = ReliquidadorDeConsumos.Calcular([UnConsumo(1, linea)], new Dictionary<int, decimal?> { [1] = 3500m });
+
+        Assert.Equal(3500m, Assert.Single(Assert.Single(resultado.Detalle).Lineas).TotalDelDia);
+    }
+
     // ---- ajuste manual: el porcentaje del cajero sobrevive a la reliquidación -----------------
 
     [Fact]

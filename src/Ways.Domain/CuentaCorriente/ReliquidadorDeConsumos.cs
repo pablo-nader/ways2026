@@ -16,11 +16,13 @@ namespace Ways.Domain.CuentaCorriente;
 /// es el manual: <see cref="AjusteManualPorcentaje"/> es una decisión del cajero sobre esta
 /// línea, no una promoción, y se reaplica sobre el neto nuevo. <see cref="PorImporte"/> marca la línea de un artículo
 /// por importe: su precio es el monto que se tipeó en la caja, no uno de lista, así que no se re-precifica (queda como
-/// línea omitida, delta cero).
+/// línea omitida, delta cero). <see cref="PrecioMinimoUnitario"/> es el piso de costo más margen del artículo para el
+/// punto de venta del consumo (<see cref="ReglaDePisoDeCosto"/>; <c>null</c> sin costo): el total del día nunca baja de
+/// <c>ceil(cantidad × piso)</c>, igual que en el checkout. <see cref="TotalHistorico"/> ya incluye el piso que tuvo.
 /// </summary>
 public readonly record struct LineaAReliquidar(
     int? IdArticulo, decimal Cantidad, decimal PrecioUnitario, decimal Descuento, decimal TotalHistorico,
-    decimal? AjusteManualPorcentaje = null, bool PorImporte = false);
+    decimal? AjusteManualPorcentaje = null, bool PorImporte = false, decimal? PrecioMinimoUnitario = null);
 
 /// <summary>Un <c>Consumo</c> elegible con sus líneas ya resueltas (design: Interfaces/Contracts).
 /// <see cref="ImporteFinanciado"/> es <c>movimientos_cuenta_corriente.importe</c> del propio
@@ -79,7 +81,8 @@ public sealed record ResultadoDeReliquidacion(
 /// es <c>neto + AjusteManualSobre(neto, pct)</c> con ese neto sin descuento: el porcentaje manual se
 /// conserva, así que el delta no se infla por perder el descuento manual ni acredita por perder el
 /// recargo. El redondeo es el del checkout (<see cref="CalculadorDeTotales.AjusteManualSobre"/>,
-/// la única fórmula). Sin porcentaje el total del día es el neto, idéntico a antes.</para>
+/// la única fórmula). Sin porcentaje el total del día es el neto, idéntico a antes. Con piso de costo
+/// (<see cref="LineaAReliquidar.PrecioMinimoUnitario"/>) el total del día es el mayor entre eso y el piso de la línea.</para>
 /// </summary>
 public static class ReliquidadorDeConsumos
 {
@@ -146,6 +149,11 @@ public static class ReliquidadorDeConsumos
 
             var netoNuevo = CalculadorDeTotales.NetoDeLinea(linea.Cantidad, precioActual.Value, 0m);
             var totalDelDia = netoNuevo + CalculadorDeTotales.AjusteManualSobre(netoNuevo, linea.AjusteManualPorcentaje);
+            if (ReglaDePisoDeCosto.TotalMinimoDeLinea(linea.Cantidad, linea.PrecioMinimoUnitario) is { } piso)
+            {
+                totalDelDia = Math.Max(totalDelDia, piso);
+            }
+
             var deltaLinea = totalDelDia - linea.TotalHistorico;
             deltaBruto += deltaLinea;
 
