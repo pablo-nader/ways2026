@@ -8,7 +8,8 @@ type Props = {
   proveedor: OpcionDeProveedor
   focoDeReserva: RefObject<HTMLElement | null>
   onCerrar: () => void
-  /** El pago se registró, o pudo haberse registrado: quien monta cierra y relee. */
+  /** El pago se creó, o el alta termina con un `aviso` (resultado incierto, ya estaba registrado, o clave ya usada):
+   * quien monta cierra, muestra el aviso y relee. */
   onTerminado: (resultado: ResultadoDelAlta) => void
 }
 

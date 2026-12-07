@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
-import { COPIA_RESULTADO_INCIERTO } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
@@ -43,6 +42,7 @@ import { formatearImporte } from '../formato/importes'
 import { toast } from '../toasts/toasts'
 import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import { avisoTrasElAlta } from './pagos/avisosDelAlta'
 import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { motivoDeNoPagar, textoDeSaldo } from './proveedores/grillaDeProveedores'
 import { ModalDeAjusteDeProveedor } from './proveedores/ModalDeAjusteDeProveedor'
@@ -264,10 +264,10 @@ function PantallaCuentaCorrienteDeProveedor({
     cargar()
   }
 
-  /** El alta del encabezado avisa su propio éxito: acá se cierra y se relee. */
-  function alTerminarElAlta({ incierto }: ResultadoDelAlta) {
+  /** El alta del encabezado avisa su propio éxito: acá se cierra, se actualiza el aviso a la vista y se relee. */
+  function alTerminarElAlta({ aviso }: ResultadoDelAlta) {
     setPagoAbierto(false)
-    if (incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    setAvisoIncierto((vigente) => avisoTrasElAlta(vigente, aviso))
     setVersionDelCredito((v) => v + 1)
     releerTrasEscribir()
   }

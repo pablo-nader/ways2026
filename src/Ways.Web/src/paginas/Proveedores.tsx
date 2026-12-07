@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { COPIA_RESULTADO_INCIERTO, copiaDeFalloDeBaja } from '../api/bajas'
+import { copiaDeFalloDeBaja } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { ultimaPaginaDePadron } from '../api/padron'
@@ -44,6 +44,7 @@ import {
 } from './proveedores/grillaDeProveedores'
 import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import { avisoTrasElAlta } from './pagos/avisosDelAlta'
 import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { ModalDeProveedor } from './proveedores/ModalDeProveedor'
 
@@ -341,15 +342,16 @@ export function Proveedores() {
     }
   }
 
-  /** El pago lo escribe y lo avisa su propio modal: acá se cierra y se relee el saldo, con la pantalla inerte hasta
-   * que llega una página con el saldo releído (o la lectura falla). */
-  function alPagar({ incierto }: ResultadoDelAlta) {
+  /** El pago lo escribe su propio modal, que también avisa el éxito: acá se cierra, se actualiza el aviso a la vista
+   * y se relee el saldo, con la pantalla inerte hasta que llega una página con el saldo releído (o la lectura
+   * falla). */
+  function alPagar({ aviso }: ResultadoDelAlta) {
     ocupadoRef.current = true
     esperandoSaldoRef.current = true
     setRefrescandoPago(true)
     setAPagar(null)
-    if (incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
-    void refrescarTrasEscribir(++generacion.current, null, incierto ? AVISO_RELECTURA_FALLIDA : AVISO_REFRESCO_FALLIDO_PAGO)
+    setAvisoIncierto((vigente) => avisoTrasElAlta(vigente, aviso))
+    void refrescarTrasEscribir(++generacion.current, null, aviso ? AVISO_RELECTURA_FALLIDA : AVISO_REFRESCO_FALLIDO_PAGO)
   }
 
   // `Modal` restaura el foco antes de que el botón Pagar deje de estar `aria-disabled`, y lo descarta: se lo devuelve

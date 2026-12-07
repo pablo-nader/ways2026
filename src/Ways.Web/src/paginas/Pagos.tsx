@@ -29,6 +29,7 @@ import { useGrillaDeServidor } from '../componentes/grilla/useGrillaDeServidor'
 import { formatearImporte } from '../formato/importes'
 import { ModalDeAltaDePago, type AplicacionesDelAlta } from './pagos/ModalDeAltaDePago'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import { avisoTrasElAlta } from './pagos/avisosDelAlta'
 import { useAltaDePago } from './pagos/useAltaDePago'
 import { useCatalogosDePago } from './pagos/useCatalogosDePago'
 import { ModalDeEdicionDeAdministracion } from './pagos/ModalDeEdicionDeAdministracion'
@@ -147,7 +148,7 @@ export function Pagos() {
     const resultado = await alta.registrar(aplicar)
     if (resultado === null) return
     setMostrarFormulario(false)
-    if (resultado.incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    setAvisoIncierto((vigente) => avisoTrasElAlta(vigente, resultado.aviso))
     void grilla.recargar()
   }
 
