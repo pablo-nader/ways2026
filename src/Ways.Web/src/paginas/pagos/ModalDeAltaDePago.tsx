@@ -87,7 +87,9 @@ export function ModalDeAltaDePago({
 
   function alEnviar(evento: FormEvent) {
     evento.preventDefault()
-    onRegistrar(prepararAplicaciones(total, pendientes.compras, pendientes.seleccion))
+    onRegistrar(
+      prepararAplicaciones(total, pendientes.compras, pendientes.seleccion, { desaparecidas: pendientes.desaparecidas }),
+    )
   }
 
   const campoArea = (
@@ -324,6 +326,7 @@ export function ModalDeAltaDePago({
             <SeccionDeComprasPendientes
               nombreProveedor={nombreProveedor}
               compras={pendientes.compras}
+              desaparecidas={pendientes.desaparecidas}
               seleccion={pendientes.seleccion}
               reparto={reparto}
               onCambio={pendientes.cambiarSeleccion}

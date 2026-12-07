@@ -90,10 +90,15 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Diferencias con el prototipo (manda el backend): el alta suma una fila con Empresa, Punto de venta (obligatorio en pagos a proveedor; se preelige si hay uno solo),
   Área y Detalle; la fecha no se edita; la edición no es atómica con la aplicación (`PUT` y después `POST /{id}/aplicaciones`, estricto, sin tolerancia): si el pago se
   guardó y la aplicación falla, se avisa así; sin cambios en el pago solo se aplica. Con un empleado elegido no hay concepto ni factura.
-- Decisiones de interfaz: el alta abre en Proveedor y exige elegirlo; concepto vacío de un pago a proveedor se completa con "Pago a <proveedor>"; la tabla de
-  compras pendientes no ordena (filas editables en el lugar, como en "Pagar compra"); las compras se listan de la más nueva a la más vieja.
+- Decisiones de interfaz: el alta abre en Proveedor y exige elegirlo; concepto vacío de un pago a proveedor se completa con "Pago a <proveedor>"; las compras se listan de la más nueva a la más vieja.
 - Evidencia: RED observado antes de implementar (18 de 19 fallando). tsc -b limpio, lint sin avisos en los archivos tocados. vitest completo 410 archivos / 12262 correctas.
   Revisión visual con el stack real en local (oscuro, claro y angosto) contra el prototipo renderizado; alta con aplicación y "Aplicar a compras" probados contra la API.
+- Judgment-day, ronda 1:
+  - F1: al subir el importe de un pago ligado, el sin aplicar y el saldo de la compra ligada descuentan lo que el `PUT` le agrega (espejo de `AjustarAplicacionesAlNuevoImporteAsync`; sin la lista completa de pendientes no se ofrece el aumento).
+  - F2: una compra marcada que deja de estar pendiente se sigue viendo y bloquea el envío hasta desmarcarla.
+  - F3: por debajo de 576 px la referencia de cada medio pasa a una segunda fila (captura a 400 px en las dos ventanas).
+  - F4: en la edición, una validación local nueva reemplaza al rechazo anterior del servidor.
+  - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
 
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).

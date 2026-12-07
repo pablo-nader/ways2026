@@ -16,7 +16,15 @@ const SIN_SELECCION: SeleccionDeCompras = {}
  */
 export function useComprasPendientes(idProveedor: number | null, idEmpresa: number | null, revision = 0) {
   const clave = idProveedor === null || idEmpresa === null ? null : `${idProveedor}-${idEmpresa}`
-  const [lectura, setLectura] = useState<{ clave: string; compras: CompraListada[] | null; error: string } | null>(null)
+  const [lectura, setLectura] = useState<{
+    clave: string
+    compras: CompraListada[] | null
+    /** `false` si el servidor tiene más pendientes que las de la página pedida. */
+    completa: boolean
+    /** Toda compra que alguna lectura trajo: rotula una marcada que dejó de venir. */
+    vistas: Record<number, CompraListada>
+    error: string
+  } | null>(null)
   const [marcas, setMarcas] = useState<{ clave: string; seleccion: SeleccionDeCompras } | null>(null)
   const [reintento, setReintento] = useState(0)
 
@@ -37,12 +45,21 @@ export function useComprasPendientes(idProveedor: number | null, idEmpresa: numb
         { columna: 'fechaComprobante', direccion: 'descendente' },
       )
       .then((pagina) => {
-        if (vigente) setLectura({ clave, compras: pagina.items, error: '' })
+        if (!vigente) return
+        setLectura((prev) => ({
+          clave,
+          compras: pagina.items,
+          completa: pagina.total <= pagina.items.length,
+          vistas: { ...(prev?.clave === clave ? prev.vistas : {}), ...Object.fromEntries(pagina.items.map((c) => [c.id, c])) },
+          error: '',
+        }))
       })
       .catch((e) => {
         if (!vigente) return
         const error = e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras pendientes.'
-        setLectura((prev) => ({ clave, compras: prev?.clave === clave ? prev.compras : null, error }))
+        setLectura((prev) =>
+          prev?.clave === clave ? { ...prev, error } : { clave, compras: null, completa: false, vistas: {}, error },
+        )
       })
 
     return () => {
@@ -53,6 +70,12 @@ export function useComprasPendientes(idProveedor: number | null, idEmpresa: numb
   const vigente = clave !== null && lectura?.clave === clave ? lectura : null
   const seleccion = clave !== null && marcas?.clave === clave ? marcas.seleccion : SIN_SELECCION
 
+  const compras = vigente?.compras ?? SIN_COMPRAS
+  const desaparecidas = Object.keys(seleccion)
+    .map(Number)
+    .filter((id) => !compras.some((c) => c.id === id))
+    .flatMap((id) => (vigente?.vistas[id] ? [vigente.vistas[id]] : []))
+
   const cambiarSeleccion = useCallback(
     (cambio: (prev: SeleccionDeCompras) => SeleccionDeCompras) => {
       if (clave === null) return
@@ -62,7 +85,9 @@ export function useComprasPendientes(idProveedor: number | null, idEmpresa: numb
   )
 
   return {
-    compras: vigente?.compras ?? SIN_COMPRAS,
+    compras,
+    desaparecidas,
+    completa: vigente?.completa ?? false,
     /** `true` recién cuando la lectura del par vigente trajo la lista. */
     leidas: vigente !== null && vigente.compras !== null,
     error: vigente?.error ?? '',

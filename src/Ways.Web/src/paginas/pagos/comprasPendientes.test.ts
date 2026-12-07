@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CompraListada } from '../../api/tipos'
 import {
+  crecimientoDeLaCompraLigada,
   disponibleDeLaEdicion,
   fechaDeCompraPendiente,
   numeroDeCompraPendiente,
@@ -105,5 +106,27 @@ describe('rótulos de una compra pendiente', () => {
     expect(numeroDeCompraPendiente(compra({ numeroExterno: null }))).toBe('#9')
     expect(fechaDeCompraPendiente(compra())).toBe('05/12/2026')
     expect(fechaDeCompraPendiente(compra({ fechaComprobante: null }))).toBe('—')
+  })
+})
+
+describe('crecimientoDeLaCompraLigada', () => {
+  const pago = { importe: 1000, aplicado: 600, idComprobanteCompra: 1, aplicaciones: [{ idComprobanteCompra: 1 }] }
+  const lectura = { compras, completa: true }
+
+  it('es el menor entre el aumento, lo que queda libre y el saldo de la compra ligada', () => {
+    expect(crecimientoDeLaCompraLigada(pago, 1100, lectura)).toBe(100)
+    expect(crecimientoDeLaCompraLigada(pago, 2000, lectura)).toBe(300)
+    expect(crecimientoDeLaCompraLigada({ ...pago, aplicado: 1050 }, 1100, lectura)).toBe(50)
+  })
+
+  it('no crece sin aumento, sin vínculo, sin aplicación viva o con la compra ya saldada', () => {
+    expect(crecimientoDeLaCompraLigada(pago, 1000, lectura)).toBe(0)
+    expect(crecimientoDeLaCompraLigada({ ...pago, idComprobanteCompra: null }, 1500, lectura)).toBe(0)
+    expect(crecimientoDeLaCompraLigada({ ...pago, aplicaciones: [] }, 1500, lectura)).toBe(0)
+    expect(crecimientoDeLaCompraLigada({ ...pago, idComprobanteCompra: 9, aplicaciones: [{ idComprobanteCompra: 9 }] }, 1500, lectura)).toBe(0)
+  })
+
+  it('si no se conoce el saldo de la compra ligada, no ofrece el aumento', () => {
+    expect(crecimientoDeLaCompraLigada(pago, 1500, { compras: [], completa: false })).toBe(500)
   })
 })

@@ -56,7 +56,15 @@ export function prepararAplicaciones(
   disponible: number,
   compras: readonly CompraListada[],
   seleccion: SeleccionDeCompras,
+  opciones: {
+    /** Compras marcadas que una relectura ya no trajo: bloquean el envío hasta que se desmarquen. */
+    desaparecidas?: readonly CompraListada[]
+    /** Compra cuyo saldo mostrado es un tope que se valida acá (la ligada, achicada por el aumento del pago). */
+    idConTope?: number | null
+  } = {},
 ): { aplicaciones: AplicacionSolicitada[] } | { error: string } {
+  const [perdida] = opciones.desaparecidas ?? []
+  if (perdida) return { error: `Compra ${numeroDeCompraPendiente(perdida)} ya no está pendiente: desmarcala para continuar.` }
   const { importes, sinAplicar } = repartirEntreCompras(disponible, compras, seleccion)
   const marcadas = compras.filter((c) => seleccion[c.id] !== undefined)
   if (marcadas.length > MAXIMO_DE_COMPRAS_POR_PAGO) {
@@ -67,6 +75,10 @@ export function prepararAplicaciones(
     const importe = importes[compra.id]
     if (importe === null || !(importe > 0)) {
       return { error: `Compra ${numeroDeCompraPendiente(compra)}: ingresá un importe mayor a 0.` }
+    }
+    if (compra.id === opciones.idConTope && importe > compra.saldoPendiente) {
+      const saldo = formatearImporte(compra.saldoPendiente, { simbolo: true })
+      return { error: `Compra ${numeroDeCompraPendiente(compra)}: supera el saldo pendiente de ${saldo}.` }
     }
     aplicaciones.push({ idComprobanteCompra: compra.id, importe })
   }
@@ -91,4 +103,33 @@ export function disponibleDeLaEdicion(pago: PagoConAplicado, editado: { total: n
     pago.categoria === 'Proveedor' && pago.idProveedor === editado.idProveedor && pago.importe === editado.total
   if (sinCambios && typeof pago.disponible === 'number') return pago.disponible
   return Math.max(0, redondearImporte(editado.total - (pago.aplicado ?? 0)))
+}
+
+type PagoLigado = {
+  importe: number
+  aplicado?: number
+  idComprobanteCompra: number | null
+  aplicaciones?: readonly { idComprobanteCompra: number }[]
+}
+
+/**
+ * Espejo de `ServicioDePagos.AjustarAplicacionesAlNuevoImporteAsync`: al subir el importe, el servidor agranda primero la
+ * aplicación viva a la compra ligada, hasta el menor entre el aumento, lo libre del pago y el saldo de esa compra. Una
+ * compra que no figura en una lista completa de pendientes no tiene lugar; si la lista no se leyó entera, el saldo no se
+ * conoce y se supone que el aumento va todo a la compra ligada, para no ofrecer lo que quizás no quede.
+ */
+export function crecimientoDeLaCompraLigada(
+  pago: PagoLigado,
+  total: number,
+  lectura: { compras: readonly CompraListada[]; completa: boolean },
+): number {
+  const idLigada = pago.idComprobanteCompra
+  if (idLigada === null) return 0
+  if (pago.aplicaciones !== undefined && !pago.aplicaciones.some((a) => a.idComprobanteCompra === idLigada)) return 0
+  const aumento = redondearImporte(total - pago.importe)
+  const libre = redondearImporte(total - (pago.aplicado ?? 0))
+  const sinTope = Math.max(0, Math.min(aumento, libre))
+  const ligada = lectura.compras.find((c) => c.id === idLigada)
+  if (ligada) return Math.min(sinTope, ligada.saldoPendiente)
+  return lectura.completa ? 0 : sinTope
 }

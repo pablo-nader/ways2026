@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { totalDeLineasDePago } from '../../api/lineasDePago'
+import { redondearImporte } from '../../formato/importes'
 import type { FormularioDeEdicionDePago } from '../../api/registroDePagos'
 import { CATEGORIAS_PAGO, ORIGENES_DE_FONDOS_PAGO } from '../../api/tipos'
 import type {
@@ -17,7 +18,12 @@ import { ErrorDeFormulario } from '../../componentes/ErrorDeFormulario'
 import { Modal } from '../../componentes/Modal'
 import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from '../articulos/helpers'
 import { useFormularioDeEdicionDePago } from '../useFormularioDeEdicionDePago'
-import { disponibleDeLaEdicion, prepararAplicaciones, repartirEntreCompras } from './comprasPendientes'
+import {
+  crecimientoDeLaCompraLigada,
+  disponibleDeLaEdicion,
+  prepararAplicaciones,
+  repartirEntreCompras,
+} from './comprasPendientes'
 import { ResumenDelPago } from './ResumenDelPago'
 import { SeccionDeComprasPendientes } from './SeccionDeComprasPendientes'
 import { useComprasPendientes } from './useComprasPendientes'
@@ -107,10 +113,20 @@ export function ModalDeEdicionDeAdministracion({
   const idProveedor = formulario.categoria === 'Proveedor' && formulario.idProveedor !== '' ? formulario.idProveedor : null
   const proveedor = proveedores.find((p) => p.id === idProveedor)
   const nombreProveedor = proveedor ? etiquetaDeProveedor(proveedor) : `Proveedor #${idProveedor}`
-  const disponible = idProveedor === null ? 0 : disponibleDeLaEdicion(pago, { total, idProveedor })
-
   const pendientes = useComprasPendientes(idProveedor, pago.idEmpresa, revisionDePendientes)
-  const reparto = repartirEntreCompras(disponible, pendientes.compras, pendientes.seleccion)
+  // Lo que el `PUT` llevará solo a la compra ligada sale del disponible y del saldo de esa compra antes de aplicar.
+  const crecimiento = idProveedor === null ? 0 : crecimientoDeLaCompraLigada(pago, total, pendientes)
+  const disponible =
+    idProveedor === null ? 0 : Math.max(0, redondearImporte(disponibleDeLaEdicion(pago, { total, idProveedor }) - crecimiento))
+  const compras =
+    crecimiento === 0
+      ? pendientes.compras
+      : pendientes.compras.map((c) =>
+          c.id === pago.idComprobanteCompra
+            ? { ...c, saldoPendiente: redondearImporte(c.saldoPendiente - crecimiento) }
+            : c,
+        )
+  const reparto = repartirEntreCompras(disponible, compras, pendientes.seleccion)
   const hayMarcas = Object.keys(pendientes.seleccion).length > 0
   const ofreceAplicar = idProveedor !== null && (disponible > 0 || hayMarcas)
 
@@ -118,7 +134,10 @@ export function ModalDeEdicionDeAdministracion({
     evento.preventDefault()
     const preparado = preparar()
     const aplicar = ofreceAplicar
-      ? prepararAplicaciones(disponible, pendientes.compras, pendientes.seleccion)
+      ? prepararAplicaciones(disponible, compras, pendientes.seleccion, {
+          desaparecidas: pendientes.desaparecidas,
+          idConTope: crecimiento > 0 ? pago.idComprobanteCompra : null,
+        })
       : { aplicaciones: [] }
     if ('error' in preparado || 'error' in aplicar) {
       setErrorLocal('error' in preparado ? preparado.error : 'error' in aplicar ? aplicar.error : '')
@@ -183,7 +202,7 @@ export function ModalDeEdicionDeAdministracion({
           Este pago está ligado a una compra: la categoría y el proveedor no se pueden cambiar.
         </div>
       )}
-      <ErrorDeFormulario mensaje={error || errorLocal} disparo={disparoDeError} />
+      <ErrorDeFormulario mensaje={errorLocal || error} disparo={disparoDeError} />
 
       <form id={ID_FORMULARIO_EDICION} onSubmit={alEnviar}>
         <fieldset disabled={guardando} className="ws-pago border-0 p-0 m-0">
@@ -341,7 +360,8 @@ export function ModalDeEdicionDeAdministracion({
           {ofreceAplicar && (
             <SeccionDeComprasPendientes
               nombreProveedor={nombreProveedor}
-              compras={pendientes.compras}
+              compras={compras}
+              desaparecidas={pendientes.desaparecidas}
               seleccion={pendientes.seleccion}
               reparto={reparto}
               onCambio={pendientes.cambiarSeleccion}

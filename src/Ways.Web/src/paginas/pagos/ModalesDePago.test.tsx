@@ -381,3 +381,169 @@ describe('Aplicar a compras desde la grilla', () => {
     await act(async () => resolver(pago()))
   })
 })
+
+const lecturasDeCompras = () => apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/compras')).length
+const paginaDeCompras = (items: unknown[]) => () => Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 200 })
+
+describe('Editar un pago ligado a una compra — el aumento va primero a esa compra', () => {
+  const ligado = () =>
+    pago({
+      importe: 1000,
+      idComprobanteCompra: 31,
+      aplicado: 600,
+      disponible: 400,
+      aplicaciones: [{ idAplicacion: 5, idComprobanteCompra: 31, numeroCompra: '0003-00012902', importe: 600, fecha: '2026-12-04' }],
+    })
+
+  async function subirElTotal(total: string) {
+    filas = [ligado()]
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Anticipo' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await d.findByRole('checkbox', { name: 'Aplicar a la compra 0003-00012655' })
+    await userEvent.clear(d.getByLabelText('Importe de la línea 1'))
+    await userEvent.type(d.getByLabelText('Importe de la línea 1'), total)
+    return d
+  }
+
+  const filaDe = (d: ReturnType<typeof within>, numero: string) => d.getByText(numero).closest('tr')!
+
+  it('descuenta el aumento del sin aplicar y del saldo de la compra ligada', async () => {
+    apiPutMock.mockResolvedValue(ligado())
+    apiPostMock.mockResolvedValue(ligado())
+    const d = await subirElTotal('1500')
+
+    expect(resumen(d)).toHaveTextContent(/Queda sin aplicar: \$\s400,00/)
+    expect(within(filaDe(d, '0003-00012902')).getByText(/\$\s185\.900,00/)).toBeInTheDocument()
+
+    await userEvent.click(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012655' }))
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/7/aplicaciones', {
+        aplicaciones: [{ idComprobanteCompra: 32, importe: 400 }],
+      }),
+    )
+  })
+
+  it('la compra ligada sin lugar tras el aumento no se puede marcar y el resto queda sin aplicar', async () => {
+    responderCompras = paginaDeCompras([{ ...compras[0], saldoPendiente: 200 }, compras[1]])
+
+    const d = await subirElTotal('1500')
+
+    expect(resumen(d)).toHaveTextContent(/Queda sin aplicar: \$\s700,00/)
+    expect(within(filaDe(d, '0003-00012902')).getByText(/\$\s0,00/)).toBeInTheDocument()
+    expect(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012902' })).toBeDisabled()
+  })
+
+  it('un importe a mano sobre el saldo que le quedará a la compra ligada no llega al servidor', async () => {
+    responderCompras = paginaDeCompras([{ ...compras[0], saldoPendiente: 600 }, compras[1]])
+    const d = await subirElTotal('1500')
+    await userEvent.click(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012902' }))
+    await userEvent.clear(d.getByLabelText('Importe a aplicar a 0003-00012902'))
+    await userEvent.type(d.getByLabelText('Importe a aplicar a 0003-00012902'), '300')
+
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(await d.findByRole('alert')).toHaveTextContent(/Compra 0003-00012902: supera el saldo pendiente de \$\s100,00\./)
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('Una compra marcada que deja de estar pendiente', () => {
+  const rechazo = () => Promise.reject(new ErrorApi(409, 'aplicacion_excede_saldo', 'Supera el saldo.'))
+  const MOTIVO = 'Compra 0003-00012655 ya no está pendiente: desmarcala para continuar.'
+
+  async function marcarYPerder(d: ReturnType<typeof within>, boton: string) {
+    await userEvent.click(await d.findByRole('checkbox', { name: 'Aplicar a la compra 0003-00012655' }))
+    responderCompras = paginaDeCompras([])
+    const antes = lecturasDeCompras()
+    await userEvent.click(d.getByRole('button', { name: boton }))
+    await waitFor(() => expect(lecturasDeCompras()).toBe(antes + 1))
+    expect(await d.findByText('Ya no está pendiente')).toBeInTheDocument()
+  }
+
+  it('en el alta bloquea el envío hasta desmarcarla', async () => {
+    apiPostMock.mockImplementationOnce(rechazo).mockResolvedValue({ id: 99 })
+    const d = await abrirAlta()
+    await elegirProveedor(d)
+    await cargarLinea(d, '100')
+    await marcarYPerder(d, 'Registrar pago')
+
+    await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+    expect(await d.findByText(MOTIVO)).toBeInTheDocument()
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012655' }))
+    await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(2))
+    expect(apiPostMock.mock.calls[1][1]).not.toHaveProperty('aplicaciones')
+  })
+
+  it('al solo aplicar no manda el PUT ni informa éxito', async () => {
+    apiPostMock.mockImplementation(rechazo)
+    filas = [pago()]
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Aplicar a compras el pago Anticipo' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await marcarYPerder(d, 'Guardar cambios')
+
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(await d.findByText(MOTIVO)).toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Pago actualizado.')).not.toBeInTheDocument()
+  })
+})
+
+describe('Errores de la edición', () => {
+  it('una validación local posterior reemplaza al rechazo del servidor', async () => {
+    apiPutMock.mockImplementation(() => Promise.reject(new ErrorApi(409, 'x', 'Rechazo del servidor.')))
+    filas = [pago()]
+    montar()
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Anticipo' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await d.findByText('Rechazo del servidor.')).toBeInTheDocument()
+
+    await userEvent.clear(d.getByLabelText('Concepto'))
+    await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(d.getByRole('alert')).toHaveTextContent('Completá el concepto.')
+    expect(d.queryByText('Rechazo del servidor.')).not.toBeInTheDocument()
+  })
+})
+
+describe('Tabla de compras pendientes — orden', () => {
+  const numeros = (d: ReturnType<typeof within>) =>
+    d.getAllByRole('checkbox').map((c: HTMLElement) => c.getAttribute('aria-label')!.replace('Aplicar a la compra ', ''))
+
+  it('todas las columnas de datos ordenan', async () => {
+    const d = await abrirAlta()
+    await elegirProveedor(d)
+
+    const datos = d.getAllByRole('columnheader').filter((th) => th.textContent !== 'Aplicar')
+    expect(datos.map((th) => th.textContent)).toEqual(['Compra', 'Fecha', 'Saldo'])
+    for (const th of datos) {
+      await userEvent.click(within(th).getByRole('button'))
+      expect(th).toHaveAttribute('aria-sort', 'ascending')
+    }
+  })
+
+  it('el orden es solo de la vista: el reparto automático sigue el orden original', async () => {
+    const d = await abrirAlta()
+    await elegirProveedor(d)
+    await userEvent.click(d.getByRole('button', { name: 'Saldo' }))
+    expect(numeros(d)).toEqual(['0003-00012655', '0003-00012902'])
+
+    await cargarLinea(d, '200000')
+    await userEvent.click(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012655' }))
+    await userEvent.click(d.getByRole('checkbox', { name: 'Aplicar a la compra 0003-00012902' }))
+
+    expect(d.getByLabelText('Importe a aplicar a 0003-00012902')).toHaveValue('186.400,00')
+    expect(d.getByLabelText('Importe a aplicar a 0003-00012655')).toHaveValue('13.600,00')
+  })
+})
