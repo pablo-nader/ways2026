@@ -37,6 +37,7 @@ public class OrdenesDeCompraLineasDeCompraMigracionTests(WaysApiFixture fixture)
 {
     private const string MigracionAnterior = "20261206233740_OrdenesDeCompraSinBorrador";
     private const string MigracionAnteriorALotes = "20261207003751_OrdenesDeCompraLineasDeCompra";
+    private const string MigracionDeLotes = "20261207030610_OrdenesDeCompraRecurrentes";
     private const string PrefijoDelGuc = "SET LOCAL app.acceso = 'plataforma';";
 
     private static readonly DateTimeOffset Dia1 = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
@@ -198,6 +199,54 @@ public class OrdenesDeCompraLineasDeCompraMigracionTests(WaysApiFixture fixture)
         await entorno.MigrarAsync(MigracionAnteriorALotes);
         Assert.Equal(
             0L, await Escalar<long>(owner, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'ordenes_compra_recurrentes'"));
+        await entorno.MigrarAsync();
+        await VerificarAsync();
+    }
+
+    /// <summary>Migración <c>OrdenesDeCompraRecurrentesIdempotencia</c>: aditiva y sin backfill. Un lote anterior queda con clave y
+    /// huella NULL, dos de ellos conviven bajo el índice único y Down y Up de nuevo siguen andando.</summary>
+    [Fact]
+    public async Task LaMigracionDeIdempotenciaDejaLosLotesViejosSinClaveYCreaElIndiceUnico()
+    {
+        await using var entorno = await EntornoAislado.CrearAsync(fixture);
+        await using var owner = new NpgsqlConnection(entorno.CadenaOwner);
+        await owner.OpenAsync();
+
+        await entorno.MigrarAsync(MigracionDeLotes);
+        await Ejecutar(owner, "ALTER TABLE ordenes_compra_recurrentes DISABLE TRIGGER ALL;");
+        for (var i = 0; i < 2; i++)
+        {
+            await Insertar(
+                owner, "ordenes_compra_recurrentes",
+                new()
+                {
+                    ["id_tenant"] = 1, ["id_punto_venta"] = 10, ["id_proveedor"] = 1, ["id_empleado"] = 1,
+                    ["desde"] = new DateOnly(2030, 1, 1), ["hasta"] = new DateOnly(2030, 1, 2), ["dias_semana"] = (short)1,
+                    ["created_at"] = Dia1, ["updated_at"] = Dia1
+                },
+                "id_orden_compra_recurrente");
+        }
+
+        await entorno.MigrarAsync();
+
+        async Task VerificarAsync()
+        {
+            Assert.Equal(
+                2L, await Escalar<long>(
+                    owner,
+                    "SELECT count(*) FROM ordenes_compra_recurrentes WHERE clave_de_idempotencia IS NULL AND huella_de_solicitud IS NULL"));
+            Assert.Equal(
+                1L, await Escalar<long>(
+                    owner,
+                    "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_ordenes_compra_recurrentes_clave' AND indexdef LIKE 'CREATE UNIQUE INDEX%'"));
+        }
+
+        await VerificarAsync();
+
+        await entorno.MigrarAsync(MigracionDeLotes);
+        Assert.Equal(
+            0L, await Escalar<long>(
+                owner, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'ordenes_compra_recurrentes' AND column_name = 'clave_de_idempotencia'"));
         await entorno.MigrarAsync();
         await VerificarAsync();
     }
