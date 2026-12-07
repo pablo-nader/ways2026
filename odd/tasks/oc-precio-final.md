@@ -25,6 +25,10 @@ El servidor sigue guardando el costo NETO (`ItemOrdenCompra.CostoUnitarioEstimad
   - RED: `ElDetalleTraeElCodigoDelProveedorDeLaOrdenPorLinea` falla con KeyNotFoundException (no existe `codigoProveedor`); Vitest `lineaDesdeCoberturaDeOrden`: 3 failed (alícuota/código y ida y vuelta a Remito 100 → 100 en vez de 121).
 - [x] T6 Compra desde OC hereda descuento. `lineaDesdeCoberturaDeOrden` copia `descuentoPorcentaje` de las líneas cotizadas del artículo en la orden; si difieren, usa el efectivo (descuento total / bruto total, aritmética del calculador, 2 decimales). El importe sigue siendo `costoEstimado` (antes del descuento), así que importe × (1 − d) reproduce el neto de la orden. Sin cambios de backend.
   - RED: 5 tests de `descuento heredado de la orden` fallan (descuentoPorcentaje null en vez de 12,5 / 10 / 15 / 3,33 / 10).
+- [x] T7 Líneas de la OC en el modo de precios vigente de la compra. Verificación visual en la app real: la compra nueva no tiene tipo ("Elegir…"), `discriminaIvaEfectivo(null, …)` da false y los importes se leen como FINALES; las líneas cargaban 100/100/200 (netos), Remito dejaba 100 (esperado 121) y Factura A las llevaba a 82,6446 (neto leído como final). El test de ida y vuelta partía de un modo neto que la UI nunca usa.
+  - Web: `lineasDeOrdenEnModo` (`reconvertirImportesPorModo` desde `MODO_NETO_DE_ORDEN`, mismo camino que un cambio de modo) se aplica al precargar con el modo vigente (`modoDePreciosRef`, actualizado en cada render) y las tasas de los items de la orden (`porcentajesConAlicuotasDeItems({}, items)`), sin depender de que el catálogo de alícuotas ya haya llegado. Sin tipo: 121; Remito: 121; Factura A: 100; vuelta a Remito: 121.
+  - Impuesto interno: al precargar `impuestoInternoPorUnidad` es 0 (lo completa el artículo después), así que la conversión no lo mueve; queda documentado en un test.
+  - RED: test de página `las líneas de la orden arrancan en el modo vigente` falla (importe 100,00 en vez de 121,00).
 
 ## Checks
 vitest (api, ordenesDeCompra, compras, OrdenDeCompra, OrdenesDeCompra), suite completa, `tsc -b`, oxlint.

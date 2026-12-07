@@ -895,6 +895,22 @@ export function reconvertirImportesPorModo(
   return convertidas.every((l, i) => l === lineas[i]) ? lineas : convertidas
 }
 
+/** Modo en el que el servidor guarda el costo de una orden: neto de IVA y antes del descuento. */
+export const MODO_NETO_DE_ORDEN: ModoDePreciosDeCompra = { discriminaIva: true, preciosIncluyenIva: false }
+
+/**
+ * Las filas que salen de una orden traen el importe neto; el comprobante nuevo las lee en su modo vigente (sin tipo elegido, con
+ * IVA incluido). Las lleva a ese modo por el mismo camino que un cambio de modo. Los impuestos internos de la fila son 0 al
+ * precargar (los completa el artículo después), así que no mueven el importe.
+ */
+export function lineasDeOrdenEnModo(
+  lineas: LineaDeCompraFormulario[],
+  modo: ModoDePreciosDeCompra,
+  porcentajePorAlicuota: Record<number, number>,
+): LineaDeCompraFormulario[] {
+  return reconvertirImportesPorModo(lineas, MODO_NETO_DE_ORDEN, modo, porcentajePorAlicuota)
+}
+
 /** Impuestos internos de la línea por cada unidad de su UM (por bulto si cuenta por bulto), sin mirar el modo de precios: 0 si no es de artículo o es negativa. */
 function impuestoInternoPorUnidadDeMedida(l: LineaDeCompraFormulario): number {
   if (tipoDeLinea(l) !== 'articulo' || esLineaDeCantidadNegativa(l)) return 0

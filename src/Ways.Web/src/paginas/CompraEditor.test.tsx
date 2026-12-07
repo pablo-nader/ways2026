@@ -1922,6 +1922,34 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
     expect(within(filaDeItems(0)).getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('3')
   })
 
+  it('las líneas de la orden arrancan en el modo vigente (sin tipo, precio final) y siguen los cambios de tipo', async () => {
+    const usuario = userEvent.setup()
+    const tipoRemito = tipoFixture({ id: 7, codigo: 'C-RM', nombre: 'Remito', letra: 'X', discriminaIva: false, registraLibroIva: false })
+    mockearReferencia(
+      (ruta) => {
+        if (ruta !== '/ordenes-compra/30') return undefined
+        const orden = ordenFixture()
+        return Promise.resolve({ ...orden, items: [{ ...orden.items[0], idAlicuotaIva: 3, porcentajeIva: 21, codigoProveedor: null, descuentoPorcentaje: null }] })
+      },
+      [tipoFixture(), tipoRemito],
+    )
+
+    renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
+
+    // Esperar los datos (tipos y orden cargados), no el select que se renderiza antes del fetch.
+    await screen.findByRole('option', { name: /Remito/ })
+    await screen.findByText(/Vinculada a OC/)
+    const importe = () => within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
+    await waitFor(() => expect(importe()).toHaveValue('121,00'))
+
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
+    await waitFor(() => expect(importe()).toHaveValue('121,00'))
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+    await waitFor(() => expect(importe()).toHaveValue('100,00'))
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
+    await waitFor(() => expect(importe()).toHaveValue('121,00'))
+  })
+
   it('un artículo nunca cotizado precarga costo unitario vacío, nunca "0"', async () => {
     mockearReferencia((ruta) => {
       if (ruta === '/ordenes-compra/30') return Promise.resolve(ordenFixture({ cobertura: [coberturaFixture({ costoEstimado: null })] }))

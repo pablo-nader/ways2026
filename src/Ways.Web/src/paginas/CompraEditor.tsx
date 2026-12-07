@@ -14,6 +14,7 @@ import {
   lineaCompletaParaEnvio,
   lineaDeCompraVacia,
   lineaDesdeCoberturaDeOrden,
+  lineasDeOrdenEnModo,
   lineaFormularioACalculo,
   normalizarFilas,
   completarConArticulo,
@@ -26,11 +27,12 @@ import {
   textoDePagoRegistrado,
   type EncabezadoDeCompraFormulario,
   type LineaDeCompraFormulario,
+  type ModoDePreciosDeCompra,
 } from '../api/compras'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { clienteDePagos, clienteDePagosDeAdministracion } from '../api/registroDePagos'
-import { clienteDeOrdenesDeCompra } from '../api/ordenesDeCompra'
+import { clienteDeOrdenesDeCompra, porcentajesConAlicuotasDeItems } from '../api/ordenesDeCompra'
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDePrecios } from '../api/precios'
 import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../api/proveedores'
@@ -469,6 +471,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const [encabezado, setEncabezado] = useState<EncabezadoDeCompraFormulario>(() => encabezadoVacio(fechaDeHoy))
   const proximaClaveRef = useRef(1)
   const [lineas, setLineas] = useState<LineaDeCompraFormulario[]>(() => [lineaDeCompraVacia(0)])
+  const modoDePreciosRef = useRef<ModoDePreciosDeCompra>({ discriminaIva: false, preciosIncluyenIva: false })
   useUnidadesDeVentaDeLineas(lineas, setLineas, esNuevo || compra?.estado === 'Borrador' || editando, completarConArticulo)
 
   useEffect(() => {
@@ -480,7 +483,9 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       idOrdenCompra: ordenParaPrecargar.id,
     }))
     const pendientes = ordenParaPrecargar.cobertura.filter((c) => c.pendiente > 0)
-    const filas = pendientes.map((c) => lineaDesdeCoberturaDeOrden(proximaClaveRef.current++, c, ordenParaPrecargar.items))
+    const netas = pendientes.map((c) => lineaDesdeCoberturaDeOrden(proximaClaveRef.current++, c, ordenParaPrecargar.items))
+    // Las tasas vienen con los items de la orden: no dependen de que el catálogo de alícuotas ya haya llegado.
+    const filas = lineasDeOrdenEnModo(netas, modoDePreciosRef.current, porcentajesConAlicuotasDeItems({}, ordenParaPrecargar.items))
     setLineas(normalizarFilas(filas, proximaClaveRef.current++))
   }, [ordenParaPrecargar])
 
@@ -621,6 +626,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const lineasCompletas = useMemo(() => lineas.filter(lineaCompletaParaEnvio), [lineas])
   const cantidadDeIncompletas = useMemo(() => lineasIncompletas(lineas).length, [lineas])
   const preciosFinales = discriminaIva && encabezado.preciosIncluyenIva
+  modoDePreciosRef.current = { discriminaIva, preciosIncluyenIva: preciosFinales }
   const calculo = useMemo(
     () => lineasCompletas.map((l) => lineaFormularioACalculo(l, porcentajePorAlicuota, { discriminaIva, preciosIncluyenIva: preciosFinales })),
     [lineasCompletas, porcentajePorAlicuota, discriminaIva, preciosFinales],

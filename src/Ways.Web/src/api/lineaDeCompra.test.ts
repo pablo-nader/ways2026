@@ -21,6 +21,7 @@ import {
   lineaCompletaParaEnvio,
   lineaDeCompraVacia,
   lineaDesdeCoberturaDeOrden,
+  lineasDeOrdenEnModo,
   lineaTieneDatos,
   MENSAJE_DE_BULTOS_CON_DECIMALES_DE_MAS,
   mensajeDeCantidadDeBultos,
@@ -544,18 +545,44 @@ describe('lineaDesdeCoberturaDeOrden', () => {
     expect(l).toMatchObject({ idAlicuotaIva: 3, codigoProveedor: '', codigoConsultado: '' })
   })
 
-  it('una línea precargada de la orden pasa a Remito (precio con IVA) y vuelve al neto sin perder centavos', () => {
-    const neta = lineaDesdeCoberturaDeOrden(
-      5,
-      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
-      [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
-    )
+  describe('lineasDeOrdenEnModo', () => {
+    const netaDeOrden = () =>
+      lineaDesdeCoberturaDeOrden(
+        5,
+        { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+        [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+      )
+    const sinTipo = { discriminaIva: false, preciosIncluyenIva: false }
     const netos = { discriminaIva: true, preciosIncluyenIva: false }
-    const remito = { discriminaIva: false, preciosIncluyenIva: false }
-    const [enRemito] = reconvertirImportesPorModo([neta], netos, remito, { 3: 21 })
-    expect(enRemito.importe).toBe(121)
-    const [deNuevoNeta] = reconvertirImportesPorModo([enRemito], remito, netos, { 3: 21 })
-    expect(deNuevoNeta.importe).toBe(100)
+
+    it('sin tipo elegido (el modo real de un comprobante nuevo) la línea queda con el precio final', () => {
+      const [l] = lineasDeOrdenEnModo([netaDeOrden()], sinTipo, { 3: 21 })
+      expect(l.importe).toBe(121)
+    })
+
+    it('desde ese arranque, un tipo que discrimina vuelve al neto y el regreso no pierde centavos', () => {
+      const [inicial] = lineasDeOrdenEnModo([netaDeOrden()], sinTipo, { 3: 21 })
+      const [enFactura] = reconvertirImportesPorModo([inicial], sinTipo, netos, { 3: 21 })
+      expect(enFactura.importe).toBe(100)
+      const [deNuevoFinal] = reconvertirImportesPorModo([enFactura], netos, sinTipo, { 3: 21 })
+      expect(deNuevoFinal.importe).toBe(121)
+    })
+
+    it('si el modo vigente ya es neto no toca la línea', () => {
+      const [l] = lineasDeOrdenEnModo([netaDeOrden()], netos, { 3: 21 })
+      expect(l.importe).toBe(100)
+    })
+
+    it('la línea sin costo cotizado queda sin importe', () => {
+      const vacia = { ...netaDeOrden(), importe: null }
+      expect(lineasDeOrdenEnModo([vacia], sinTipo, { 3: 21 })[0].importe).toBeNull()
+    })
+
+    it('el impuesto interno de la línea es 0 al precargar: la conversión no lo mueve', () => {
+      const l = netaDeOrden()
+      expect(l.impuestoInternoPorUnidad).toBe(0)
+      expect(l.impuestoInterno).toBeNull()
+    })
   })
 
   describe('descuento heredado de la orden', () => {
