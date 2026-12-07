@@ -125,6 +125,24 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - F3: tras un guardado fallido, parcial o frenado por la comprobación, y tras un "Reintentar" exitoso, el foco va explícitamente al cuerpo del diálogo.
 - Evidencia: RED observado (15 fallando); `tsc -b` limpio, lint sin avisos en los archivos tocados, vitest completo 413 archivos / 12327 correctas.
 
+### Guarda de conciliación del redondeo de un pago
+- Ruta: delegada (un escritor). Sin migración ni cambios web.
+- Defecto: `POST /api/pagos/{id}/ajuste-de-redondeo` no rechazaba un pago de un período conciliado, a diferencia de la edición, la baja,
+  desaplicar y cambiar el importe de una aplicación. Regla del dueño: los movimientos se corrigen hasta conciliar.
+- Ahora responde `409 periodo_conciliado` sin escribir nada, con la guarda compartida (`ExigirPagoNoConciliadoBajoLockAsync`) y el mismo orden
+  de locks: marca de conciliación compartida → pago `FOR UPDATE` → fila del proveedor. El 404 sigue primero.
+- Evidencia: 4 casos nuevos en `RedondeoDePagosTests` (límite inclusivo de la marca, 404 con la empresa conciliada, orden de locks). Antes del
+  cambio fallaban 2 (200 en el pago conciliado y sin espera del lock). Mutaciones (revertidas): sin la guarda fallan el caso conciliado y el
+  del lock; con el lock compartido pedido después del lock del pago falla el del orden (`55P03` al pedir la fila).
+  Ways.Application.Tests 1911, Ways.Domain.Tests 2954 e integración filtrada 179 correctas (corrida final, con las dos partes).
+- `POST /api/pagos/de-compra/{idCompra}` con `cerrarEnCero`: un pago existente conciliado que absorbería el exceso responde `409
+  periodo_conciliado` sin escribir nada. La marca compartida es el primer lock (con líneas nuevas ya lo era), así que no hay orden inverso
+  contra esa rama.
+- Sin guarda a propósito: aplicar un pago existente sin redondearlo (`POST /api/pagos/{id}/aplicaciones` y `/de-compra`), vincular compra y
+  `POST /api/compras/{id}/ajuste-de-redondeo` (lado compra): no alteran el movimiento conciliado.
+- Evidencia de la segunda parte: 6 casos de `/de-compra` (antes del cambio fallaban 2) y 1 de precedencia sobre la tolerancia. Las pruebas de
+  orden de locks observan la espera en `pg_locks`.
+
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
@@ -139,3 +157,6 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - JUDGMENT: APPROVED. Ronda 1 corregida en de5aff22; el re-juicio no encontró nada.
 - Sugerencias de los dos jueces, sin corregir: el aviso de guardado parcial informa el importe pedido y no el guardado; la confirmación de "Quitar" no suma el redondeo que se revierte.
 - Pendiente (slice aparte): el cierre en cero del pago no exige período no conciliado en el servidor.
+
+### Guarda de conciliación: judgment-day
+- JUDGMENT: APPROVED. Ronda 1 (documentación de la sección 07 y test de orden de locks) corregida en 9f06f0bb junto con el alcance agregado de `/de-compra`; el re-juicio no encontró nada.

@@ -97,7 +97,8 @@ public static class PagosEndpoints
             servicio.AjustarRedondeoDePagoAsync(id, ct))
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary(
-            "Absorbe con un redondeo lo que queda disponible de un pago de proveedor si no supera la tolerancia de redondeo.");
+            "Absorbe con un redondeo lo que queda disponible de un pago de proveedor si no supera la tolerancia de redondeo. " +
+            "Un pago de un período conciliado responde 409 periodo_conciliado.");
 
         var comprasAplicables = app.MapGroup("/api/compras")
             .WithTags("Pagos")

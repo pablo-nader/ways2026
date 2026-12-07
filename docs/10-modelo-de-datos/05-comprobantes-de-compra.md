@@ -629,14 +629,17 @@ aplicaciones_pago (          -- [operativa, hija de pagos: scope id_tenant únic
 >   no escribe nada; `0 < dif ≤ tolerancia` escribe un redondeo del lado de la compra por `dif` (queda Pagada); `−tolerancia ≤ dif < 0`
 >   (pagó de más) convierte el excedente del pago nuevo en un redondeo del lado del pago (disponible 0, sin crédito a favor);
 >   `|dif| > tolerancia` es `409 redondeo_excede_tolerancia` sin escribir nada. La respuesta gana `redondeo` (= `dif` con signo, `null`
->   sin cierre). Con `false` el comportamiento de E3-S4 no cambia.
+>   sin cierre). Con `false` el comportamiento de E3-S4 no cambia. Si un pago existente que absorbería el exceso es de un período
+>   conciliado, `409 periodo_conciliado` sin escribir nada; aplicarlo sin redondearlo (también si se perdona saldo de la compra) sigue
+>   permitido. La marca de conciliación compartida es el primer lock cuando hay líneas nuevas, o `cerrarEnCero` con pagos existentes.
 > - `POST /api/compras/{id}/ajuste-de-redondeo` (sin cuerpo): compra confirmada con `0 < saldo ≤ tolerancia` → redondeo del lado de la
 >   compra por todo el saldo (`{idCompra, redondeo, pagado, saldoPendiente}`); sin saldo `409 compra_sin_saldo_pendiente`, más que
 >   la tolerancia `409 redondeo_excede_tolerancia`, anulada o borrador el 409 de siempre; compra inexistente 404. Locks: compra
 >   `FOR UPDATE` → fila del proveedor.
 > - `POST /api/pagos/{id}/ajuste-de-redondeo` (sin cuerpo): pago de proveedor con `0 < disponible ≤ tolerancia` → redondeo del lado
 >   del pago por todo el disponible (`{idPago, redondeo, disponible: 0}`); `409 pago_sin_proveedor`, `409 pago_sin_disponible`, `409
->   redondeo_excede_tolerancia`; pago inexistente 404. Locks: pago `FOR UPDATE` → fila del proveedor.
+>   redondeo_excede_tolerancia`; pago de un período conciliado `409 periodo_conciliado`; pago inexistente 404. Locks: marca de
+>   conciliación compartida → pago `FOR UPDATE` → fila del proveedor.
 > - `GET /api/compras/{id}/pagos-aplicables` gana `toleranciaRedondeo` (la vigente para esa compra) para que la UI sepa si ofrece
 >   cerrar en cero; la lista de un proveedor lo deja `null`.
 > - Los tres caminos apilan `GestionDeCatalogo`, usan `FabricaDeEstrategiaSinReintento` y auditan `compra.redondeo` (entidad
