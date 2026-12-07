@@ -288,7 +288,7 @@ describe('GrillaDeArticulos — columnas', () => {
     await screen.findByText('Articulo Uno')
 
     const anchos = [...container.querySelectorAll('colgroup col')].map((c) => (c as HTMLElement).style.width)
-    expect(anchos).toEqual(['100px', '', '180px', '160px', '115px', '115px', '90px', '100px', '120px'])
+    expect(anchos).toEqual(['150px', '', '190px', '160px', '115px', '115px', '130px', '130px', '140px'])
   })
 
   it('el estado es una insignia', async () => {

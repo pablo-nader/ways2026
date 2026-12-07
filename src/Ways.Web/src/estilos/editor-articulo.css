@@ -470,3 +470,23 @@
   font-size: 14px;
   font-weight: 600;
 }
+
+/* El editor mide siempre lo mismo: el pie no se mueve al cambiar de pestaña y solo scrollea el cuerpo. */
+.modal.ws-ed-modal .modal-dialog {
+  --bs-modal-margin: var(--ws-space-6);
+  --bs-modal-width: min(1180px, calc(100vw - 2 * var(--ws-space-6)));
+}
+
+.modal.ws-ed-modal .modal-content {
+  height: 100%;
+}
+
+/* Los tres botones del alcance entran en una fila. */
+.modal.ws-ed-pregunta .modal-dialog {
+  --bs-modal-width: 560px;
+}
+
+.ws-ed-contenido .form-control[readonly] {
+  background-color: var(--ws-surface-sunken);
+  color: var(--ws-ink-muted);
+}

@@ -165,9 +165,14 @@ describe('motivosDeBloqueo', () => {
 
   it('un costo por bulto exige las unidades por bulto', () => {
     const e = conNombre(estadoInicial(defaults))
-    const porBulto = { ...e, formulario: { ...e.formulario, costoListaPor: 'Bulto' as const } }
+    const porBulto = { ...e, formulario: { ...e.formulario, costoListaPor: 'Bulto' as const, unidadesPorBulto: '' } }
     expect(motivosDeBloqueo(porBulto, entorno)).toEqual(['bulto'])
     expect(motivosDeBloqueo({ ...porBulto, formulario: { ...porBulto.formulario, unidadesPorBulto: '6' } }, entorno)).toEqual([])
+  })
+
+  it('el alta en blanco arranca con una unidad por bulto, disponible a la venta y online', () => {
+    const e = estadoInicial(defaults)
+    expect([e.formulario.unidadesPorBulto, e.disponibleVenta, e.disponibleOnline]).toEqual(['1', true, true])
   })
 
   it('para algunas empresas exige al menos una', () => {

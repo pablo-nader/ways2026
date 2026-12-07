@@ -53,6 +53,8 @@ type Props = {
    * de la `Box`.
    */
   regreso?: RefObject<HTMLElement | null> | null
+  /** Asegura el foco inicial en Cancelar (ver `focoInicial` de `Modal`). */
+  enfocarCancelar?: boolean
   /** Pone Cancelar antes del botón que confirma; sin él, el que confirma va primero. */
   cancelarPrimero?: boolean
   /** Ver `Modal`. */
@@ -92,6 +94,7 @@ export function ConfirmacionDeBaja({
   regreso: regresoExplicito = null,
   error = null,
   cancelarPrimero = false,
+  enfocarCancelar = false,
   centrado = false,
   clase,
   onConfirmar,
@@ -106,6 +109,7 @@ export function ConfirmacionDeBaja({
     () => disparador?.closest('.box')?.querySelector<HTMLElement>('header h5, table') ?? null,
   )
   const confirmandoRef = useRef(false)
+  const cancelarRef = useRef<HTMLButtonElement>(null)
   const idDescripcion = useId()
 
   useEffect(() => {
@@ -144,7 +148,7 @@ export function ConfirmacionDeBaja({
     </button>
   )
   const botonCancelar = (
-    <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
+    <button type="button" ref={cancelarRef} className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
       {etiquetaCancelar}
     </button>
   )
@@ -159,6 +163,7 @@ export function ConfirmacionDeBaja({
       idDescripcion={idDescripcion}
       ocupado={ocupado}
       restaurarFoco={false}
+      focoInicial={enfocarCancelar ? cancelarRef : null}
       onCerrar={onCancelar}
       pie={
         cancelarPrimero ? (

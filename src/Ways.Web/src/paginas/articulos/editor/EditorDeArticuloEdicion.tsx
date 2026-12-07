@@ -125,6 +125,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [membresiaSinRelectura, setMembresiaSinRelectura] = useState(false)
   const ocupadoRef = useRef(false)
   const tokenRef = useRef(0)
+  const todaLaFamiliaRef = useRef<HTMLButtonElement>(null)
 
   const listas = catalogos.listasPrecio
   const idDeLaFamilia = detalle?.idFamilia ?? null
@@ -559,6 +560,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       <Modal
         titulo={detalle?.nombre ?? 'Artículo'}
         tamano="xl"
+        clase="ws-ed-modal"
         desplazable
         ocupado={ocupado}
         focoDeReserva={focoDeReserva}
@@ -630,6 +632,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     proveedoresTruncados={catalogos.proveedoresTruncados}
                     empresas={catalogos.empresas}
                     deFamilia={false}
+                    marcaDeFamilia={detalle.idFamilia !== null}
                     errorDeTecla={errorDeTecla}
                     errorDeImagen={errorDeImagen}
                     onElegirImagen={elegirImagen}
@@ -644,6 +647,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     alicuotasIva={catalogos.alicuotasIva}
                     listasPrecio={catalogos.listasPrecio}
                     deFamilia={false}
+                    marcaDeFamilia={detalle.idFamilia !== null}
                     desglosa={desglosa}
                     costoNominal={costoNominal}
                     sugerencia={sugerencia}
@@ -703,6 +707,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       {pregunta !== null && (
         <Modal
           titulo="Cambio en la familia"
+          clase="ws-ed-pregunta"
+          focoInicial={todaLaFamiliaRef}
           ocupado={guardando}
           onCerrar={() => setPregunta(null)}
           pie={
@@ -713,7 +719,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
               <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={() => void guardar({ alcance: 'SoloEste' })}>
                 Solo este (sale de la familia)
               </button>
-              <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void guardar({ alcance: 'Familia' })}>
+              <button type="button" ref={todaLaFamiliaRef} className="btn btn-primary" disabled={guardando} onClick={() => void guardar({ alcance: 'Familia' })}>
                 Toda la familia
               </button>
             </>

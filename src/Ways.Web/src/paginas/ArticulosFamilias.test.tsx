@@ -381,7 +381,36 @@ describe('Articulos — edición: la pertenencia a una familia', () => {
     expect(within(dialogo).getByLabelText('Unidades por bulto')).toBeEnabled()
     expect(within(dialogo).getByLabelText('Unidad de venta')).toBeEnabled()
     expect(within(dialogo).getByLabelText('Área')).toBeEnabled()
-    expect(within(dialogo).queryByTitle('De la familia')).not.toBeInTheDocument()
+  })
+
+  it.each(['Unidad de venta', 'Unidades por bulto', 'Es producto', 'Área', 'Categoría', 'Grupo', 'Proveedor habitual', 'Controla lote / vencimiento', 'Acumula en una sola línea al vender'])(
+    'en la edición de un miembro "%s" lleva el eslabón de la familia sin quedar bloqueado',
+    async (campo) => {
+      escenarioDelMiembro()
+      const dialogo = await abrirEdicion()
+
+      const control = within(dialogo).getByLabelText(new RegExp(`^${campo}`))
+      const etiqueta = dialogo.querySelector(`label[for="${control.id}"]`) as HTMLElement
+      expect(within(etiqueta).getByTitle('De la familia')).toBeInTheDocument()
+      expect(control).toBeEnabled()
+    },
+  )
+
+  it('la marca no es compartida: no lleva eslabón', async () => {
+    escenarioDelMiembro()
+    const dialogo = await abrirEdicion()
+
+    expect(within(dialogo.querySelector('label[for="ed-marca"]') as HTMLElement).queryByTitle('De la familia')).not.toBeInTheDocument()
+  })
+
+  it('en Precios el costo, el IVA y las listas llevan el eslabón sin quedar bloqueados', async () => {
+    escenarioDelMiembro()
+    const dialogo = await abrirEdicion()
+    await irA('Precios')
+
+    expect(within(dialogo).getAllByTitle('De la familia')).toHaveLength(3)
+    expect(within(dialogo).getByLabelText('Con IVA')).toBeEnabled()
+    expect(within(dialogo.querySelector('label[for="ed-alicuota-iva"]') as HTMLElement).getByTitle('De la familia')).toBeInTheDocument()
   })
 
   it('si el detalle de la familia no carga, el artículo se abre igual y la pestaña lo avisa', async () => {

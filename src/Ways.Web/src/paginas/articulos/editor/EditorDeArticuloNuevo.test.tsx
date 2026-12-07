@@ -210,7 +210,7 @@ function mockearApi(entorno: Entorno = {}) {
   })
 }
 
-function renderAlta() {
+function renderAlta({ estricto = false } = {}) {
   return render(
     <MemoryRouter initialEntries={['/articulos/create']}>
       <Routes>
@@ -218,6 +218,7 @@ function renderAlta() {
       </Routes>
       <Toaster />
     </MemoryRouter>,
+    { reactStrictMode: estricto },
   )
 }
 
@@ -905,6 +906,9 @@ describe('Editor de alta — costo', () => {
     await irA('Precios')
     expect(guardar()).toBeEnabled()
 
+    await irA('General')
+    await userEvent.clear(within(dialogo()).getByLabelText('Unidades por bulto'))
+    await irA('Precios')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Por'), 'Bulto')
 
     expect(within(dialogo()).getByRole('alert')).toHaveTextContent('Un costo por bulto necesita las unidades por bulto')
@@ -1222,5 +1226,17 @@ describe('Editor de alta — filtro de familia de la grilla', () => {
     await userEvent.click(guardar())
 
     await waitFor(() => expect(ofrecida()).toBeInTheDocument())
+  })
+})
+
+describe('Editor de alta — foco y tamaño', () => {
+  // StrictMode, como en la aplicación: repite los efectos y la limpieza del modal se lleva el foco afuera.
+  it('el paso de la familia abre con el foco en "Buscar familia", en el modal de tamaño fijo del editor', async () => {
+    mockearApi()
+    renderAlta({ estricto: true })
+    await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+
+    expect(within(dialogo()).getByRole('searchbox', { name: 'Buscar familia' })).toHaveFocus()
+    expect(dialogo()).toHaveClass('ws-ed-modal')
   })
 })

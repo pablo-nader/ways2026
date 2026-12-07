@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { clienteDeFamilias } from '../../../api/familias'
 import { Icono } from '../../../componentes/BotonIcono'
 import type { CategoriaListado, FamiliaDetalle, FamiliaListado, ListaPrecioListado, ProveedorListado } from '../../../api/tipos'
@@ -40,6 +40,7 @@ function useResumenesDeFamilias(ids: readonly number[]): ReadonlyMap<number, Fam
 }
 
 type Props = {
+  refBusqueda: RefObject<HTMLInputElement | null>
   /** Todas las familias vivas: las que no se ofrecen (inactivas, vacías) conservan su nombre para validar el de una nueva. */
   familias: readonly FamiliaListado[]
   errorDeFamilias: string
@@ -57,6 +58,7 @@ type Props = {
 /** Primer paso del alta: la familia. Las familias nunca se proponen: con menos de dos letras no hay lista, y después solo
  * las que coinciden. */
 export function PasoDeFamilia({
+  refBusqueda,
   familias,
   errorDeFamilias,
   categorias,
@@ -114,6 +116,7 @@ export function PasoDeFamilia({
         </div>
       )}
       <input
+        ref={refBusqueda}
         type="search"
         className="form-control"
         placeholder="Buscar familia"

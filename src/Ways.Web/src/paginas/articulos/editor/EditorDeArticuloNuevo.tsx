@@ -121,6 +121,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
   const eligiendoRef = useRef(false)
   const guardandoRef = useRef(false)
   const tokenRef = useRef(0)
+  const busquedaDeFamiliaRef = useRef<HTMLInputElement>(null)
 
   useEffect(
     () => () => {
@@ -360,6 +361,8 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
       <Modal
         titulo="Nuevo artículo"
         tamano="xl"
+        clase="ws-ed-modal"
+        focoInicial={busquedaDeFamiliaRef}
         desplazable
         ocupado={ocupado}
         focoDeReserva={focoDeReserva}
@@ -397,6 +400,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
       >
         {paso === 'familia' ? (
           <PasoDeFamilia
+            refBusqueda={busquedaDeFamiliaRef}
             familias={familias.opciones}
             errorDeFamilias={familias.errorOpciones}
             categorias={catalogos.categorias}

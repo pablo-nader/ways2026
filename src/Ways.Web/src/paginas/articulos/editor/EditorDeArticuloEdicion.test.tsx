@@ -280,7 +280,7 @@ function usuario(rolId: number): UsuarioAutenticado {
   return { id: 1, usuario: 'ana', mail: 'ana@comercio.test', rolId, rol: 'Rol', ultimaConexion: null, idTenant: 1 }
 }
 
-function renderEdicion(rolId: number = ROL.Admin) {
+function renderEdicion(rolId: number = ROL.Admin, { estricto = false } = {}) {
   return render(
     <AuthContext.Provider value={{ usuario: usuario(rolId), cargando: false, iniciarSesion: vi.fn(), cerrarSesion: vi.fn() }}>
       <MemoryRouter initialEntries={['/articulos/edit/31']}>
@@ -290,6 +290,7 @@ function renderEdicion(rolId: number = ROL.Admin) {
         <Toaster />
       </MemoryRouter>
     </AuthContext.Provider>,
+    { reactStrictMode: estricto },
   )
 }
 
@@ -1176,5 +1177,49 @@ describe('EditorDeArticuloEdicion — ofertas y combos', () => {
 
       expect(await within(puerta).findByText('El combo está en uso.')).toBeInTheDocument()
     })
+  })
+})
+
+describe('EditorDeArticuloEdicion — foco inicial de las preguntas', () => {
+  // StrictMode, como en la aplicación: repite los efectos y un `autoFocus` solo se pierde.
+  async function abrirEstricto(entorno: Entorno = {}) {
+    mockearApi(entorno)
+    renderEdicion(ROL.Admin, { estricto: true })
+    const d = await screen.findByRole('dialog', { name: 'Coca-Cola 2,25 L' })
+    await waitFor(() => expect(within(d).getByLabelText('Nombre')).toHaveValue('Coca-Cola 2,25 L'))
+    await waitFor(() => expect(within(d).getByRole('option', { name: 'Bebidas' })).toBeInTheDocument())
+    return d
+  }
+
+  it('el descarte abre con el foco en "Seguir editando"', async () => {
+    const d = await abrirEstricto()
+    await userEvent.type(within(d).getByLabelText('Descripción'), 'x')
+
+    await userEvent.click(within(d).getByRole('button', { name: 'Cancelar' }))
+
+    const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
+    expect(within(pregunta).getByRole('button', { name: 'Seguir editando' })).toHaveFocus()
+  })
+
+  it('"Cambio en la familia" abre con el foco en "Toda la familia", en su modal más ancho', async () => {
+    const d = await abrirEstricto({ detalle: articulo({ idFamilia: 7 }) })
+    const unidades = within(d).getByLabelText(/^Unidades por bulto/)
+    await userEvent.clear(unidades)
+    await userEvent.type(unidades, '24')
+
+    await userEvent.click(botonGuardar())
+
+    const pregunta = await screen.findByRole('dialog', { name: 'Cambio en la familia' })
+    expect(within(pregunta).getByRole('button', { name: 'Toda la familia' })).toHaveFocus()
+    expect(pregunta).toHaveClass('ws-ed-pregunta')
+  })
+
+  it('los botones para crear ofertas y combos llevan el ícono de agregar', async () => {
+    const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
+    await irA('Ofertas')
+
+    for (const nombre of ['Oferta para este artículo', 'Oferta para la familia', 'Combo con este artículo', 'Combo con la familia']) {
+      expect((await within(d).findByRole('button', { name: nombre })).querySelector('svg')).not.toBeNull()
+    }
   })
 })

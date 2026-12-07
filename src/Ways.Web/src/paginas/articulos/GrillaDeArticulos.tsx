@@ -31,14 +31,14 @@ const TAMANIOS_DE_PAGINA = [25, 50, 100]
 type ColumnaDeGrilla = { clave: string; titulo: string; ancho?: string; numerica?: boolean }
 
 const COLUMNAS: readonly ColumnaDeGrilla[] = [
-  { clave: 'codigo', titulo: 'Código', ancho: '100px' },
+  { clave: 'codigo', titulo: 'Código', ancho: '150px' },
   { clave: 'nombre', titulo: 'Nombre' },
-  { clave: 'familia', titulo: 'Familia', ancho: '180px' },
+  { clave: 'familia', titulo: 'Familia', ancho: '190px' },
   { clave: 'proveedor', titulo: 'Proveedor', ancho: '160px' },
   { clave: 'costo', titulo: 'Costo', ancho: '115px', numerica: true },
   { clave: 'precio', titulo: 'Precio', ancho: '115px', numerica: true },
-  { clave: 'stock', titulo: 'Stock', ancho: '90px', numerica: true },
-  { clave: 'estado', titulo: 'Estado', ancho: '100px' },
+  { clave: 'stock', titulo: 'Stock', ancho: '130px', numerica: true },
+  { clave: 'estado', titulo: 'Estado', ancho: '130px' },
 ]
 
 const ESTILO_NUMERICO = { fontVariantNumeric: 'tabular-nums' } as const
@@ -287,13 +287,13 @@ export function GrillaDeArticulos({
       ) : (
         <>
           <div className="table-responsive">
-            <table className="table table-hover align-middle" style={{ tableLayout: 'fixed', minWidth: 1100 }}>
+            <table className="table table-hover align-middle" style={{ tableLayout: 'fixed', minWidth: 1280 }}>
               <colgroup>
                 {seleccion && <col style={{ width: '48px' }} />}
                 {COLUMNAS.map((c) => (
                   <col key={c.clave} style={c.ancho ? { width: c.ancho } : undefined} />
                 ))}
-                {!seleccion && <col style={{ width: '120px' }} />}
+                {!seleccion && <col style={{ width: '140px' }} />}
               </colgroup>
               <thead>
                 <tr>

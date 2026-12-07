@@ -102,6 +102,9 @@ type PropsModalBase = {
    * el cleanup (al cerrar, muchos renders después) lo encuentra siempre ya asignado.
    */
   focoDeReserva?: React.RefObject<HTMLElement | null> | null
+  /** Control que recibe el foco al abrir. Se enfoca en el mismo efecto que registra el modal, así que también gana cuando
+   * StrictMode repite los efectos y la limpieza se llevó el foco afuera, donde un `autoFocus` se pierde. */
+  focoInicial?: React.RefObject<HTMLElement | null> | null
   /** `false` cuando el llamador es el único dueño del foco al cerrar (p. ej. el POS lo devuelve
    * siempre al input de código, y recién cuando ese input vuelve a estar habilitado): el modal no
    * toca el foco al desmontar — ni el previo ni `focoDeReserva`. Se lee al montar. */
@@ -143,6 +146,7 @@ export function Modal({
   clase,
   ocupado = false,
   focoDeReserva = null,
+  focoInicial = null,
   restaurarFoco = true,
   etiquetaCerrar = 'Cerrar',
   rol = 'dialog',
@@ -180,7 +184,10 @@ export function Modal({
     const contenedor = contenidoRef.current
     // Si ya hay foco adentro del modal (p. ej. un campo con `autoFocus` que React ya enfocó al
     // montar), se respeta ese destino — nunca se lo pisa con el primer focusable a la fuerza.
-    if (contenedor && !contenedor.contains(document.activeElement)) {
+    const pedido = focoInicial?.current ?? null
+    if (pedido !== null) {
+      pedido.focus()
+    } else if (contenedor && !contenedor.contains(document.activeElement)) {
       obtenerFocusables(contenedor)[0]?.focus()
     }
 

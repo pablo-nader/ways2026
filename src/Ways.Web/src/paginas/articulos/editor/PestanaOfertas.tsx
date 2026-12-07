@@ -24,7 +24,7 @@ import {
   type FormularioOferta,
 } from '../../../api/ofertas'
 import type { ComboListado, OfertaListado, UnidadVenta } from '../../../api/tipos'
-import { BotonIcono } from '../../../componentes/BotonIcono'
+import { BotonIcono, Icono } from '../../../componentes/BotonIcono'
 import { ConfirmacionDeBaja } from '../../../componentes/ConfirmacionDeBaja'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../../componentes/grilla'
 import { formatearImporte } from '../../../formato/importes'
@@ -383,11 +383,13 @@ export function PestanaOfertas({
         <div className="ws-ed-seccion-cabecera">
           <h3>Ofertas</h3>
           <span className="ws-ed-acciones">
-            <button type="button" className="btn btn-outline-secondary" disabled={bloqueado} onClick={() => abrirOferta(async () => formularioDeOfertaParaArticulo(idArticulo, nombreArticulo))}>
+            <button type="button" className="btn btn-outline-secondary d-inline-flex align-items-center gap-1" disabled={bloqueado} onClick={() => abrirOferta(async () => formularioDeOfertaParaArticulo(idArticulo, nombreArticulo))}>
+              <Icono icono="agregar" />
               Oferta para este artículo
             </button>
             {familia !== null && (
-              <button type="button" className="btn btn-outline-secondary" disabled={bloqueado} onClick={() => abrirOferta(async () => formularioDeOfertaParaFamilia(familia.id))}>
+              <button type="button" className="btn btn-outline-secondary d-inline-flex align-items-center gap-1" disabled={bloqueado} onClick={() => abrirOferta(async () => formularioDeOfertaParaFamilia(familia.id))}>
+                <Icono icono="agregar" />
                 Oferta para la familia
               </button>
             )}
@@ -453,19 +455,21 @@ export function PestanaOfertas({
           <span className="ws-ed-acciones">
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-outline-secondary d-inline-flex align-items-center gap-1"
               disabled={bloqueado || !articuloElegible}
               onClick={() => abrirCombo(formularioDeComboConArticulo(idArticulo, nombreArticulo, unidadVenta))}
             >
+              <Icono icono="agregar" />
               Combo con este artículo
             </button>
             {familia !== null && (
               <button
                 type="button"
-                className="btn btn-outline-secondary"
+                className="btn btn-outline-secondary d-inline-flex align-items-center gap-1"
                 disabled={bloqueado}
                 onClick={() => abrirCombo(formularioDeComboConFamilia(familia.id, familia.nombre ?? ''))}
               >
+                <Icono icono="agregar" />
                 Combo con la familia
               </button>
             )}

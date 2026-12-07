@@ -32,6 +32,8 @@ type Props = {
   empresas: EmpresaListado[]
   /** Los campos compartidos vienen de la familia elegida: quedan bloqueados. */
   deFamilia: boolean
+  /** Los campos compartidos llevan el eslabón de la familia, sin que eso los bloquee. Por defecto, los bloqueados. */
+  marcaDeFamilia?: boolean
   errorDeTecla: ErrorDeTecla | null
   errorDeImagen: string
   onElegirImagen: (archivo: File | null) => void
@@ -139,6 +141,7 @@ export function PestanaGeneral({
   proveedoresTruncados,
   empresas,
   deFamilia,
+  marcaDeFamilia = deFamilia,
   errorDeTecla,
   errorDeImagen,
   onElegirImagen,
@@ -193,7 +196,7 @@ export function PestanaGeneral({
               <input id="ed-nombre" className="form-control" maxLength={150} value={f.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} />
             </div>
             <div>
-              <EtiquetaDeCampo htmlFor="ed-unidad-venta" deFamilia={deFamilia}>
+              <EtiquetaDeCampo htmlFor="ed-unidad-venta" deFamilia={marcaDeFamilia}>
                 Unidad de venta
               </EtiquetaDeCampo>
               <select
@@ -211,7 +214,7 @@ export function PestanaGeneral({
               </select>
             </div>
             <div>
-              <EtiquetaDeCampo htmlFor="ed-unidades-por-bulto" deFamilia={deFamilia}>
+              <EtiquetaDeCampo htmlFor="ed-unidades-por-bulto" deFamilia={marcaDeFamilia}>
                 Unidades por bulto
               </EtiquetaDeCampo>
               <input
@@ -233,7 +236,7 @@ export function PestanaGeneral({
                   disabled={deFamilia}
                   onChange={(e) => cambiar({ esProducto: e.target.checked })}
                 />
-                <EtiquetaDeCampo htmlFor="ed-es-producto" deFamilia={deFamilia} className="form-check-label">
+                <EtiquetaDeCampo htmlFor="ed-es-producto" deFamilia={marcaDeFamilia} className="form-check-label">
                   Es producto
                 </EtiquetaDeCampo>
               </div>
@@ -250,7 +253,7 @@ export function PestanaGeneral({
         <fieldset className="ws-ed-grupo">
           <legend>Clasificación</legend>
           <div className="ws-ed-rejilla ws-ed-rejilla-2">
-            <SelectConAlta id="ed-area" etiqueta="Área" deFamilia={deFamilia} bloqueado={deFamilia} valor={f.idArea} requerido onCambio={(v) => cambiar({ idArea: v })}>
+            <SelectConAlta id="ed-area" etiqueta="Área" deFamilia={marcaDeFamilia} bloqueado={deFamilia} valor={f.idArea} requerido onCambio={(v) => cambiar({ idArea: v })}>
               <option value="" disabled>
                 Elegir…
               </option>
@@ -264,7 +267,7 @@ export function PestanaGeneral({
             <SelectConAlta
               id="ed-categoria"
               etiqueta="Categoría"
-              deFamilia={deFamilia}
+              deFamilia={marcaDeFamilia}
               bloqueado={deFamilia}
               valor={f.idCategoria}
               etiquetaDeAlta="Nueva categoría"
@@ -300,7 +303,7 @@ export function PestanaGeneral({
             <SelectConAlta
               id="ed-grupo"
               etiqueta="Grupo"
-              deFamilia={deFamilia}
+              deFamilia={marcaDeFamilia}
               bloqueado={deFamilia}
               valor={f.idGrupo}
               etiquetaDeAlta="Nuevo grupo"
@@ -318,7 +321,7 @@ export function PestanaGeneral({
             <SelectConAlta
               id="ed-proveedor-habitual"
               etiqueta="Proveedor habitual"
-              deFamilia={deFamilia}
+              deFamilia={marcaDeFamilia}
               bloqueado={deFamilia}
               valor={f.idProveedorHabitual}
               etiquetaDeAlta="Nuevo proveedor"
@@ -400,7 +403,7 @@ export function PestanaGeneral({
                 disabled={deFamilia}
                 onChange={(e) => cambiar({ controlaLote: e.target.checked })}
               />
-              <EtiquetaDeCampo htmlFor="ed-controla-lote" deFamilia={deFamilia} className="form-check-label">
+              <EtiquetaDeCampo htmlFor="ed-controla-lote" deFamilia={marcaDeFamilia} className="form-check-label">
                 Controla lote / vencimiento
               </EtiquetaDeCampo>
             </div>
@@ -413,7 +416,7 @@ export function PestanaGeneral({
                 disabled={deFamilia || porImporte}
                 onChange={(e) => cambiar({ acumulaEnVenta: e.target.checked })}
               />
-              <EtiquetaDeCampo htmlFor="ed-acumula-en-venta" deFamilia={deFamilia} className="form-check-label">
+              <EtiquetaDeCampo htmlFor="ed-acumula-en-venta" deFamilia={marcaDeFamilia} className="form-check-label">
                 Acumula en una sola línea al vender
               </EtiquetaDeCampo>
             </div>

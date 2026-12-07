@@ -390,6 +390,7 @@ export function Articulos() {
           etiquetaConfirmar="Descartar"
           etiquetaCancelar="Seguir editando"
           cancelarPrimero
+          enfocarCancelar
           etiquetaEnCurso="Descartando…"
           ocupado={false}
           regreso={descarte.origen === 'url' ? regresoAlModal : null}

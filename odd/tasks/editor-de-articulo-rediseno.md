@@ -158,3 +158,15 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   Evidence: `Icono` `agregar`; `etiquetaDeAlicuota` ("Exento"/"No gravado" keep their name). Legacy `FormularioArticulo` unchanged.
 - Out of scope (owner asked for them): disabled Duplicar, baja of ofertas and combos, join/create familia when the article has none.
 - [ ] Screenshots in dark and light compared side by side with the prototype board, attached to the PR.
+
+### S7-T2 (route: delegated writer, web + integration test) — Second pass from the app screenshots
+- [x] Initial focus: Seguir editando, Toda la familia, Buscar familia (`Modal` `focoInicial`, opt-in; the X won under StrictMode, which replays effects).
+- [x] Scope question on one row; editor modal 1180px with full fixed height; read-only fields sunken; plus icon on Oferta/Combo buttons; wider grid
+  columns (min width 1280). Layout and colors are CSS only: pending a new screenshot.
+- [x] Edit of a family member shows the family link on shared fields without locking them (`marcaDeFamilia` apart from `deFamilia`).
+- [x] Alta defaults: Unidades por bulto 1. Kept: Área (first active one, a tested rule also used by Pagos and the purchase quick create) and
+  Disponible online (documented default, doc 10 "Tienda online").
+- [x] Última compra cost: no change. A confirmed purchase writes `costo_nominal` with VAT and impuestos internos
+  (`CalculadorDeCompra.CalcularCostoEfectivoDesdeItem`), the same figure the header shows; pinned by
+  `ArticulosResumenTests` (net 1890 -> 2286.90 in both). The screenshot data had `actualizaCosto: false`.
+- Mutations killed, reverted: `focoInicial` handling, `marcaDeFamilia` in the editor.

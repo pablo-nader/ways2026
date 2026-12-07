@@ -54,10 +54,10 @@ export type EstadoDelEditor = {
 
 type Defaults = { idArea: number | ''; idAlicuotaIva: number | '' }
 
-/** El alta en blanco, con el área y la alícuota por defecto. */
+/** El alta en blanco, con el área y la alícuota por defecto y una unidad por bulto. */
 export function estadoInicial({ idArea, idAlicuotaIva }: Defaults): EstadoDelEditor {
   return {
-    formulario: { ...formularioVacio(), idArea, idAlicuotaIva },
+    formulario: { ...formularioVacio(), idArea, idAlicuotaIva, unidadesPorBulto: '1' },
     disponibleVenta: true,
     disponibleOnline: true,
     codigosBarra: [],
