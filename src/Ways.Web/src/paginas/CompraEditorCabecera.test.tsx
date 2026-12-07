@@ -678,6 +678,7 @@ describe('CompraEditor — datos fiscales del proveedor', () => {
           percibeIibb: false,
           percibeIva: false,
           preciosIncluyenIva: false,
+          pedidos: { cualquierDia: true, demoraDias: 1, dias: [] },
         })
       }
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') {
@@ -698,13 +699,13 @@ describe('CompraEditor — datos fiscales del proveedor', () => {
     await usuario.click(screen.getByRole('button', { name: 'Completar datos del proveedor' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Editar proveedor' })
     await within(dialogo).findByDisplayValue('Proveedor Uno SA')
-    await usuario.type(within(dialogo).getByLabelText('CUIT'), '30-71234567-8')
+    await usuario.type(within(dialogo).getByLabelText('CUIT'), '30-71234567-1')
     await usuario.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
     const [ruta, cuerpo] = apiPutMock.mock.calls[0] as [string, { cuit: string }]
     expect(ruta).toBe('/proveedores/1')
-    expect(cuerpo.cuit).toBe('30-71234567-8')
+    expect(cuerpo.cuit).toBe('30-71234567-1')
     await waitFor(() => expect(screen.queryByText(/necesita la razón social y el CUIT/)).not.toBeInTheDocument())
     expect(screen.queryByRole('dialog', { name: 'Editar proveedor' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Proveedor')).toHaveValue('1')

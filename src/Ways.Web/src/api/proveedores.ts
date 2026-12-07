@@ -21,9 +21,12 @@ export type PedidosSolicitados = Omit<PedidosDeProveedor, 'demoraDias'> & { demo
 export type AltaProveedorConPedidos = AltaProveedor & { pedidos?: PedidosSolicitados }
 export type EdicionProveedorConPedidos = EdicionProveedor & { pedidos?: PedidosSolicitados }
 
+/** El proveedor como lo devuelven `GET /api/proveedores/{id}` y el listado: con sus pedidos y entregas. */
+export type ProveedorConPedidos = ProveedorListado & { pedidos: PedidosDeProveedor }
+
 /** Fila del listado: el servidor agrega el saldo cacheado (positivo = se le debe, negativo = a favor), sus pedidos y
  * `enUso` (`true` cuando algo lo referencia y su baja respondería `proveedor_en_uso`). */
-export type ProveedorDeGrilla = ProveedorListado & { saldo: number; pedidos: PedidosDeProveedor; enUso: boolean }
+export type ProveedorDeGrilla = ProveedorConPedidos & { saldo: number; enUso: boolean }
 
 /** Página de `GET /api/proveedores`: los totales cubren todas las filas filtradas; `totalAFavor` es una magnitud >= 0. */
 export type PaginaDeProveedores = Omit<PaginaDe<ProveedorListado>, 'items'> & {
@@ -126,7 +129,7 @@ export const clienteDeProveedores = {
    * listado (stage-15-cc-proveedores-ledger, Slice 6): único camino de `CuentaCorrienteDeProveedor`
    * cuando se llega por URL directa, sin `location.state` (mismo criterio que
    * `clienteDeClientes.obtener`). */
-  obtener: (id: number) => api.get<ProveedorListado>(`/proveedores/${id}`),
+  obtener: (id: number) => api.get<ProveedorConPedidos>(`/proveedores/${id}`),
   crear: (datos: AltaProveedorConPedidos) => api.post<ProveedorListado>('/proveedores', datos),
   actualizar: (id: number, datos: EdicionProveedorConPedidos) => api.put<ProveedorListado>(`/proveedores/${id}`, datos),
   eliminar: (id: number) => api.delete(`/proveedores/${id}`),
