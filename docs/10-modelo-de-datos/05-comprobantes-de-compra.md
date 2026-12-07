@@ -311,6 +311,9 @@ pagos (                      -- [operativa]
     id_area NULL, concepto, detalle,
     numero_factura text NULL, importe,        -- el medio vive en items_pago (abajo), no en la cabecera
     id_movimiento_personal integer NULL,     -- pago de personal que lo generó (§8c)
+    clave_de_idempotencia uuid NULL,         -- GUID que genera el cliente por alta administrativa (no por envío)
+    huella_de_solicitud varchar(64) NULL,    -- SHA-256 de la solicitud que creó el pago con esa clave
+    -- UNIQUE (id_tenant, clave_de_idempotencia): ux_pagos_clave
 
     CONSTRAINT ck_pagos_caja_turno_requiere_turno
         CHECK (origen_fondos <> 'caja_turno' OR id_turno_caja IS NOT NULL),
@@ -374,6 +377,20 @@ van a `movimientos_caja` (§7).
 > (`ValidarFormaPorTipo` exige punto de venta en cualquier movimiento que no sea `apertura`). Mismo
 > orden de locks que el alta (compra `FOR SHARE` primero — nunca abre un ciclo contra la anulación,
 > que toma el header EXCLUSIVO como su único lock) seguido del pago `FOR UPDATE`.
+
+**Idempotencia del alta administrativa.** `POST /api/pagos/administracion` acepta `claveDeIdempotencia` (opcional: un GUID que el
+cliente genera por alta, no por envío, y repite mientras no conozca el resultado, aunque cambie el contenido; 400 `clave_de_idempotencia_invalida` si viene y no es un GUID, también en
+blanco o el GUID vacío). Sin clave, cada pedido crea un pago y las dos columnas quedan en NULL. Con clave se guarda junto con la
+`huella_de_solicitud` (todos los campos del cuerpo salvo la clave: las líneas en orden, las aplicaciones ordenadas por compra, los
+importes sin ceros de relleno, las referencias recortadas). Precedencia: clave válida → forma del cuerpo → búsqueda de la clave →
+chequeos de estado y escritura. Por eso un reintento responde aunque el estado actual ya rechazaría el pedido (período conciliado,
+compra anulada, proveedor o medio dados de baja) y no escribe nada: 200 con el mismo pago como está ahora y `repetido: true` (201 y
+`repetido: false` en el alta). Misma clave y otra huella, o pago eliminado: 409 `clave_de_idempotencia_reutilizada` (un pago eliminado
+no se vuelve a crear). Dos pedidos simultáneos: el índice único `ux_pagos_clave` deja entrar uno; el otro, tanto si choca con ese
+índice como si un chequeo de su transacción lo rechaza antes (conciliación, compra anulada), vuelve a buscar la clave y responde como
+un reintento; sin pago con esa clave sale el error original (respaldo 23505 → 409 `clave_de_idempotencia_reutilizada`). Los demás caminos que crean pagos (`POST /api/pagos`,
+`/api/pagos/de-compra/{idCompra}`, `/api/compras/{id}/pagos` y los pagos de personal) no tienen clave. Migración `PagosIdempotencia`:
+aditiva y sin backfill.
 
 ### Líneas por medio de pago: `items_pago` (E2-S1)
 

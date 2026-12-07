@@ -151,15 +151,19 @@ public static class PagosEndpoints
             var conLineas = await servicio.ConLineasAsync(pago, ct);
             var estado = await servicio.ObtenerDeAdministracionAsync(pago.Id, ct);
             var redondeo = await servicio.RedondeoAbsorbidoDelPagoAsync(pago.Id, ct);
-            return Results.Created(
-                $"/api/pagos/administracion/{pago.Id}",
-                conLineas with { Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible, RedondeoAbsorbido = redondeo });
+            var cuerpo = conLineas with
+            {
+                Aplicaciones = estado.Aplicaciones, Disponible = estado.Disponible, RedondeoAbsorbido = redondeo, Repetido = pago.Repetido
+            };
+            return pago.Repetido ? Results.Ok(cuerpo) : Results.Created($"/api/pagos/administracion/{pago.Id}", cuerpo);
         })
         .WithSummary(
             "Registra un pago administrativo con líneas por medio, sin turno, pagado de la tesorería. Con aplicaciones " +
             "(solo categoría proveedor) las aplica a compras en la misma transacción y devuelve lo que queda sin aplicar. Lo pedido de más " +
             "que el saldo de una compra se aplica hasta el saldo y el resto se absorbe como redondeo del pago si lo absorbido en total entra en la tolerancia (por pago) " +
-            "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo.");
+            "(redondeoAbsorbido); pasada la tolerancia es 409 aplicacion_excede_saldo. Con claveDeIdempotencia (opcional, un GUID), repetir " +
+            "el mismo pedido devuelve 200 con el pago ya creado (repetido: true) sin escribir nada; la misma clave con otro pedido, o de un " +
+            "pago eliminado, es 409 clave_de_idempotencia_reutilizada.");
 
         administracion.MapPut("/{id:int}", async (
             ServicioDePagos servicio, int id, SolicitudDeEdicionDePagoConLineas solicitud, CancellationToken ct) =>

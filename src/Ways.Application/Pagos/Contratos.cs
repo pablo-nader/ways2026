@@ -22,7 +22,8 @@ public sealed record PagoRegistrado(
     decimal Importe,
     int IdEmpleado,
     int? IdComprobanteCompra,
-    OrigenFondosPago OrigenFondos);
+    OrigenFondosPago OrigenFondos,
+    [property: JsonIgnore] bool Repetido = false);
 
 /// <summary>Fila de <c>GET /api/pagos</c> (historial paginado) — mismo criterio de shape
 /// reducido que <c>Ways.Application.Caja.TurnoListado</c>. <c>IdPuntoVenta</c> nullable: un pago
@@ -228,7 +229,8 @@ public sealed record ComandoDePagoDeAdministracion(
     IReadOnlyList<LineaDePago> Lineas,
     string? NumeroFactura,
     int? IdComprobanteCompra = null,
-    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null);
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null,
+    string? ClaveDeIdempotencia = null);
 
 /// <summary>Edición con líneas por medio: reemplaza el conjunto de líneas del pago.</summary>
 public sealed record ComandoDeEdicionDePago(
@@ -281,7 +283,10 @@ public sealed record SolicitudDePagoConLineas(
 /// aplicaciones_requieren_proveedor</c>) y no se combinan con <see cref="IdComprobanteCompra"/> (<c>400
 /// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las reglas de
 /// <c>POST /api/pagos/{id}/aplicaciones</c>, salvo que lo que excede el saldo de una compra se absorbe como redondeo si
-/// entra en la tolerancia (es por pago: lo absorbido en todas las compras juntas no puede superarla), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.</summary>
+/// entra en la tolerancia (es por pago: lo absorbido en todas las compras juntas no puede superarla), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.
+/// <see cref="ClaveDeIdempotencia"/> es opcional: un GUID que el cliente genera por alta (no por envío) y repite mientras no conozca
+/// el resultado, aunque cambie el contenido (<c>400
+/// clave_de_idempotencia_invalida</c> si viene y no es un GUID, o es el vacío). Sin clave, cada pedido crea un pago.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,
     int IdEmpresa,
@@ -294,11 +299,12 @@ public sealed record SolicitudDePagoDeAdministracionConLineas(
     string? NumeroFactura,
     IReadOnlyList<LineaDePago> Lineas,
     int? IdComprobanteCompra = null,
-    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null)
+    IReadOnlyList<AplicacionSolicitada>? Aplicaciones = null,
+    string? ClaveDeIdempotencia = null)
 {
     public ComandoDePagoDeAdministracion AComando() => new(
         Fecha, IdEmpresa, IdPuntoVenta, Categoria, IdProveedor, IdArea, Concepto, Detalle, Lineas, NumeroFactura,
-        IdComprobanteCompra, Aplicaciones);
+        IdComprobanteCompra, Aplicaciones, ClaveDeIdempotencia);
 }
 
 /// <summary>Cuerpo de <c>PUT /api/pagos/{id}</c> y <c>PUT /api/pagos/administracion/{id}</c>: reemplaza el conjunto de líneas
@@ -353,7 +359,8 @@ public sealed record SolicitudDePagoDeCompraConLineas(
 /// administración (<c>POST /api/pagos/administracion</c>): las aplicaciones vivas con las que quedó el pago y lo que le sobra;
 /// <c>disponible</c> es <c>null</c> en un pago que no es de proveedor. <see cref="RedondeoAbsorbido"/> es lo que se pidió aplicar
 /// de más que el saldo de las compras y entró en la tolerancia: no se aplica sino que se absorbe como redondeo del pago (0 si no hubo
-/// exceso). En el resto de las rutas son <c>null</c>.</summary>
+/// exceso). <see cref="Repetido"/> es del mismo alta: <c>true</c> (status 200) cuando la clave de idempotencia ya había creado ese pago y no
+/// se escribió nada, con el pago como está ahora; <c>false</c> (201) cuando lo creó este pedido. En el resto de las rutas son <c>null</c>.</summary>
 public sealed record PagoConLineas(
     int Id,
     int? IdTurnoCaja,
@@ -372,7 +379,8 @@ public sealed record PagoConLineas(
     IReadOnlyList<LineaDePagoListada> Lineas,
     IReadOnlyList<AplicacionDePagoListada>? Aplicaciones = null,
     decimal? Disponible = null,
-    decimal? RedondeoAbsorbido = null)
+    decimal? RedondeoAbsorbido = null,
+    bool? Repetido = null)
 {
     public static PagoConLineas Desde(PagoRegistrado p, IReadOnlyList<LineaDePagoListada> lineas) => new(
         p.Id, p.IdTurnoCaja, p.IdPuntoVenta, p.Fecha, p.Categoria, p.IdProveedor, p.IdArea, p.Concepto, p.Detalle,

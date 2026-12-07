@@ -72,4 +72,11 @@ public class Pago : EntidadTenant
     /// cabecera del pago). Se escribe solo al insertar y nunca cambia: un pago con vínculo no se edita, no se
     /// da de baja ni se liga a una compra por sí solo, porque desalinearía los libros que el pago movió.</summary>
     public int? IdMovimientoPersonal { get; set; }
+
+    /// <summary>Clave de idempotencia con la que el alta administrativa creó el pago; <c>null</c> si el pedido no la trajo o el pago
+    /// nació por otro camino. Se escribe solo al insertar y la conserva la baja lógica.</summary>
+    public Guid? ClaveDeIdempotencia { get; set; }
+
+    /// <summary>Huella de la solicitud que creó el pago con <see cref="ClaveDeIdempotencia"/>; las ediciones posteriores no la cambian.</summary>
+    public string? HuellaDeSolicitud { get; set; }
 }
