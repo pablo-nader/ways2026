@@ -19,6 +19,7 @@ import {
   lineaDeOrdenDesdePrecarga,
   lineaDePrecargaAFinal,
   MODO_DE_PRECIOS_DE_ORDEN,
+  porcentajesConAlicuotasDeItems,
   lineasDeOrdenIncompletas,
   totalesDeOrdenEnPantalla,
 } from './ordenesDeCompra'
@@ -488,5 +489,25 @@ describe('edición de una orden de un lote: costo cargado, manual y alcance', ()
 
     expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
     expect(solicitud.items[1]).not.toHaveProperty('costoEstimadoCargado')
+  })
+})
+
+describe('alícuota de una línea guardada que ya no está en el catálogo', () => {
+  const item = itemFixture({ idAlicuotaIva: 9, porcentajeIva: 21, costoUnitarioEstimado: 82.6446 })
+
+  it('el índice incorpora la tasa que el servidor devolvió con cada línea, sin pisar el catálogo', () => {
+    expect(porcentajesConAlicuotasDeItems({ 3: 21 }, [item])).toEqual({ 3: 21, 9: 21 })
+    expect(porcentajesConAlicuotasDeItems({ 9: 10.5 }, [item])).toEqual({ 9: 10.5 })
+  })
+
+  it('sin tocar el costo reenvía el neto guardado', () => {
+    const porcentajes = porcentajesConAlicuotasDeItems(PORCENTAJES, [item])
+    expect(aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item), false, porcentajes).costoUnitarioEstimado).toBe(82.6446)
+  })
+
+  it('tocando el costo convierte con la tasa real de la línea', () => {
+    const porcentajes = porcentajesConAlicuotasDeItems(PORCENTAJES, [item])
+    const fila = { ...itemDeOrdenAFormulario(1, item), importe: 100 }
+    expect(aLineaDeOrdenSolicitada(fila, false, porcentajes).costoUnitarioEstimado).toBe(82.6446)
   })
 })

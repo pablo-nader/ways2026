@@ -11,6 +11,7 @@ import {
   encabezadoDeOrdenVacio,
   estadoDePrecargaDeFaltantes,
   itemDeOrdenAFormulario,
+  porcentajesConAlicuotasDeItems,
   lineaDeOrdenDesdePrecarga,
   lineaDePrecargaAFinal,
   MODO_DE_PRECIOS_DE_ORDEN,
@@ -117,11 +118,6 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   const referenciaOk = alicuotas !== null && puntosVenta !== null && errorReferencia === '' && errorProveedores === ''
 
-  const porcentajePorAlicuota = useMemo(() => {
-    const indice: Record<number, number> = {}
-    for (const a of alicuotas ?? []) indice[a.id] = a.porcentaje
-    return indice
-  }, [alicuotas])
   const nombrePorAlicuota = useMemo(
     () => Object.fromEntries((alicuotas ?? []).map((a) => [a.id, a.nombre])) as Record<number, string>,
     [alicuotas],
@@ -129,6 +125,11 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   // ---- detalle (edición y solo lectura): GET /{id}, la única fuente de recepción, desvío y estado ----------------------------------
   const [detalle, setDetalle] = useState<OrdenDeCompraDetalle | null>(null)
+  const porcentajePorAlicuota = useMemo(() => {
+    const catalogo: Record<number, number> = {}
+    for (const a of alicuotas ?? []) catalogo[a.id] = a.porcentaje
+    return porcentajesConAlicuotasDeItems(catalogo, detalle?.items ?? [])
+  }, [alicuotas, detalle])
   const [cargandoDetalle, setCargandoDetalle] = useState(!esNuevo)
   const [errorDetalle, setErrorDetalle] = useState('')
   const generacionRef = useRef(0)

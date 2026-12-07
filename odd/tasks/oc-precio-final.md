@@ -31,3 +31,8 @@ vitest (api, ordenesDeCompra, compras, OrdenDeCompra, OrdenesDeCompra), suite co
 
 ## Evidencia
 Ver el mensaje del commit y el reporte de verificación.
+
+## Judgment day
+
+- JD-1 (fixed): al cargar una orden, el índice de alícuotas del editor suma la tasa que el servidor devolvió con cada línea (`porcentajesConAlicuotasDeItems`, el catálogo prevalece), de modo que una alícuota dada de baja ya no cae a 0 al guardar. ModalDeOrdenRecurrente solo crea líneas nuevas desde el catálogo: sin cambios.
+- Verificación: vitest (13 archivos, 337 tests) verde, `tsc -b` limpio, oxlint sin errores nuevos.

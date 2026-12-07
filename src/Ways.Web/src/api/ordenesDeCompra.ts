@@ -191,6 +191,14 @@ function porcentajeDeLinea(l: Pick<LineaDeCompraFormulario, 'idAlicuotaIva'>, po
   return l.idAlicuotaIva === '' ? 0 : (porcentajePorAlicuota[l.idAlicuotaIva] ?? 0)
 }
 
+/** Catálogo de alícuotas más la tasa que el servidor devolvió con cada línea guardada: una alícuota dada de baja ya no está en el
+ * catálogo, pero la línea que la usa tiene que seguir convirtiendo su costo con su tasa real. El catálogo prevalece. */
+export function porcentajesConAlicuotasDeItems(catalogo: Record<number, number>, items: readonly ItemDeOrden[]): Record<number, number> {
+  const indice: Record<number, number> = {}
+  for (const item of items) if (item.idAlicuotaIva > 0) indice[item.idAlicuotaIva] = item.porcentajeIva
+  return { ...indice, ...catalogo }
+}
+
 /** Costo neto por unidad (lo que guarda el servidor) → importe final de la fila: por unidad, o por bulto si la fila cuenta por bulto. */
 function importeFinalDeFila(costoNeto: number, porBulto: number | null, porcentajeIva: number): number {
   const porUnidad = importeConIvaDesdeNeto(costoNeto, porcentajeIva)
