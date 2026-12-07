@@ -187,3 +187,9 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 
 ### Guarda de conciliación: judgment-day
 - JUDGMENT: APPROVED. Ronda 1 (documentación de la sección 07 y test de orden de locks) corregida en 9f06f0bb junto con el alcance agregado de `/de-compra`; el re-juicio no encontró nada.
+
+### Idempotencia del alta: judgment-day
+- JUDGMENT: APPROVED (ronda 1: 4 hallazgos confirmados y corregidos; re-juicio del delta: los 4 resueltos, sin defectos severos).
+- Sugerencias de ambos jueces, para aplicar cuando corresponda:
+  - Un campo nuevo en la huella debe llevar una etiqueta con su nombre (y la línea o compra), además de agregarse solo si difiere del valor por defecto; sin etiqueta, dos campos opcionales podrían dar la misma huella.
+  - Web: tras un 409 `clave_de_idempotencia_reutilizada`, el alta que se haga después de revisar el listado usa una clave nueva.
