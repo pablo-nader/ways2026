@@ -1,8 +1,8 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using Ways.Domain.Common;
 using Ways.Domain.Pagos;
+using static Ways.Application.Abstracciones.TextoDeHuella;
 
 namespace Ways.Application.Pagos;
 
@@ -66,14 +66,6 @@ public static class HuellaDePagoDeAdministracion
             Campo(texto, Importe(aplicacion.Importe));
         }
 
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(texto.ToString())));
+        return Sha256(texto);
     }
-
-    private static string? Entero(int? valor) => valor?.ToString(CultureInfo.InvariantCulture);
-
-    private static string Importe(decimal valor) => valor.ToString("0.############################", CultureInfo.InvariantCulture);
-
-    /// <summary>El largo por delante evita que dos campos se confundan; un campo ausente (<c>~</c>) no es uno vacío (<c>0:</c>).</summary>
-    private static void Campo(StringBuilder texto, string? valor) =>
-        texto.Append(valor is null ? "~" : $"{valor.Length}:{valor}").Append(';');
 }

@@ -365,6 +365,12 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para registrar un pago.",
                     "clave_de_idempotencia_reutilizada"),
 
+            // Pago de personal: una sola creación por clave de idempotencia y tenant, en cualquiera de sus dos rutas. El servicio
+            // ya resuelve la carrera (el perdedor relee el asiento del ganador), así que esta rama es el respaldo.
+            { SqlState: "23505", ConstraintName: "ux_movimientos_personal_clave" } =>
+                (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para registrar un pago de personal.",
+                    "clave_de_idempotencia_reutilizada"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que

@@ -52,10 +52,11 @@ public static class EscriturasDePersonal
     public static Task<int> InsertarMovimientoAsync(
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idPersonal, int idEmpleado,
         DateOnly fecha, TipoMovimientoPersonal tipo, decimal? horas, decimal? valorHora, decimal importe,
-        decimal saldoResultante, string? detalle, DateTimeOffset creadoEn, CancellationToken ct) =>
+        decimal saldoResultante, string? detalle, DateTimeOffset creadoEn, CancellationToken ct,
+        Guid? claveDeIdempotencia = null, string? huellaDeSolicitud = null) =>
         InsertarAsync(
             conexion, transaccion, idTenant, idPersonal, idEmpleado, fecha, tipo, horas, valorHora, importe,
-            saldoResultante, detalle, idMovimientoAnulado: null, creadoEn, ct);
+            saldoResultante, detalle, idMovimientoAnulado: null, creadoEn, claveDeIdempotencia, huellaDeSolicitud, ct);
 
     /// <summary>El asiento que anula un pago: un <see cref="TipoMovimientoPersonal.Ajuste"/> que apunta al pago anulado.
     /// Tiene su propio método porque es la única forma que lleva <c>id_movimiento_anulado</c>.</summary>
@@ -65,14 +66,15 @@ public static class EscriturasDePersonal
         DateTimeOffset creadoEn, CancellationToken ct) =>
         InsertarAsync(
             conexion, transaccion, idTenant, idPersonal, idEmpleado, fecha, TipoMovimientoPersonal.Ajuste, horas: null,
-            valorHora: null, importe, saldoResultante, detalle, idMovimientoAnulado, creadoEn, ct);
+            valorHora: null, importe, saldoResultante, detalle, idMovimientoAnulado, creadoEn, claveDeIdempotencia: null,
+            huellaDeSolicitud: null, ct);
 
     /// <summary>El ÚNICO <c>INSERT</c> del libro de personal.</summary>
     private static async Task<int> InsertarAsync(
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idPersonal, int idEmpleado,
         DateOnly fecha, TipoMovimientoPersonal tipo, decimal? horas, decimal? valorHora, decimal importe,
         decimal saldoResultante, string? detalle, int? idMovimientoAnulado, DateTimeOffset creadoEn,
-        CancellationToken ct)
+        Guid? claveDeIdempotencia, string? huellaDeSolicitud, CancellationToken ct)
     {
         ValidarFormaPorTipo(tipo, horas, valorHora);
 
@@ -81,8 +83,8 @@ public static class EscriturasDePersonal
         comando.CommandText =
             "INSERT INTO movimientos_personal " +
             "(id_tenant, id_personal, id_empleado, fecha, tipo, horas, valor_hora, importe, " +
-            " saldo_resultante, detalle, created_at, id_movimiento_anulado) " +
-            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) " +
+            " saldo_resultante, detalle, created_at, id_movimiento_anulado, clave_de_idempotencia, huella_de_solicitud) " +
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) " +
             "RETURNING id_movimiento";
 
         ParametrosDeComando.Agregar(comando, idTenant);
@@ -97,6 +99,8 @@ public static class EscriturasDePersonal
         ParametrosDeComando.AgregarNulo(comando, detalle);
         ParametrosDeComando.Agregar(comando, creadoEn);
         ParametrosDeComando.AgregarNulo(comando, idMovimientoAnulado);
+        ParametrosDeComando.AgregarNulo(comando, claveDeIdempotencia);
+        ParametrosDeComando.AgregarNulo(comando, huellaDeSolicitud);
 
         var resultado = await comando.ExecuteScalarAsync(ct)
             ?? throw new InvalidOperationException("No se pudo insertar el movimiento de personal.");

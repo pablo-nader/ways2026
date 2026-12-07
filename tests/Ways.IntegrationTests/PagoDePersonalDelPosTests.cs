@@ -164,7 +164,7 @@ public class PagoDePersonalDelPosTests(WaysApiFixture fixture) : IClassFixture<W
         var pago = await CuerpoAsync(respuesta, HttpStatusCode.Created);
 
         Assert.Equal(-200m, pago.GetProperty("importe").GetDecimal());
-        Assert.Equal(["fecha", "idMovimiento", "importe"], pago.EnumerateObject().Select(p => p.Name).Order().ToList());
+        Assert.Equal(["fecha", "idMovimiento", "importe", "repetido"], pago.EnumerateObject().Select(p => p.Name).Order().ToList());
         Assert.DoesNotContain("saldo", texto, StringComparison.OrdinalIgnoreCase);
 
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
