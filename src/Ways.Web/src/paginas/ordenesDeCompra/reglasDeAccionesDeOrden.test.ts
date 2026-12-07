@@ -10,7 +10,6 @@ function orden(sobrescribir: Partial<OrdenDeCompraListada> = {}): OrdenDeCompraL
     numero: 12,
     fechaEmision: '2026-12-01T12:00:00Z',
     fechaEsperada: '2026-12-10',
-    estado: 'Enviada',
     estadoOc: 'Pendiente',
     nombreProveedor: 'Proveedor Uno SA',
     nombrePuntoVenta: 'Local Centro',
@@ -37,7 +36,7 @@ describe('accionesDeOrden', () => {
   })
 
   it('una parcial se abre para ver, ofrece volver a pedir los faltantes y no se anula', () => {
-    const parcial = orden({ estadoOc: 'Parcial', estado: 'RecibidaParcial', cantidadDeCompras: 1 })
+    const parcial = orden({ estadoOc: 'Parcial', cantidadDeCompras: 1 })
     expect(tipos(parcial)).toEqual(['ver', 'repetir', 'verCompras', 'anular'])
     expect(porTipo(parcial, 'ver')).toMatchObject({ deshabilitada: false, tooltip: 'Ver detalle', href: '/ordenes-compra/4' })
     expect(porTipo(parcial, 'repetir')).toMatchObject({ deshabilitada: false, tooltip: 'Volver a pedir faltantes' })

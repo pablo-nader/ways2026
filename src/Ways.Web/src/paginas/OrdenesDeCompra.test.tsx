@@ -125,7 +125,6 @@ function ordenFixture(sobrescribir: Partial<OrdenDeCompraListada> = {}): OrdenDe
     numero: 12,
     fechaEmision: '2026-08-01T12:00:00Z',
     fechaEsperada: '2026-08-15',
-    estado: 'Enviada',
     estadoOc: 'Pendiente',
     nombreProveedor: 'Proveedor Uno SA',
     nombrePuntoVenta: 'Local Centro',
@@ -183,9 +182,9 @@ function paginaConUnaDeCadaEstado(): PaginaDeOrdenesDeCompra {
   return paginaFixture({
     items: [
       ordenFixture({ id: 1, numero: 12, atrasada: true }),
-      ordenFixture({ id: 2, numero: 13, estado: 'RecibidaParcial', estadoOc: 'Parcial', sinRecibir: 500, cantidadDeCompras: 1 }),
-      ordenFixture({ id: 3, numero: 14, estado: 'Cerrada', estadoOc: 'Recibida', sinRecibir: 0, cantidadDeCompras: 1 }),
-      ordenFixture({ id: 4, numero: 15, estado: 'Anulada', estadoOc: 'Anulada', sinRecibir: 0 }),
+      ordenFixture({ id: 2, numero: 13, estadoOc: 'Parcial', sinRecibir: 500, cantidadDeCompras: 1 }),
+      ordenFixture({ id: 3, numero: 14, estadoOc: 'Recibida', sinRecibir: 0, cantidadDeCompras: 1 }),
+      ordenFixture({ id: 4, numero: 15, estadoOc: 'Anulada', sinRecibir: 0 }),
     ],
     total: 4,
   })
@@ -356,7 +355,7 @@ describe('OrdenesDeCompra — listado', () => {
       ruta.startsWith('/ordenes-compra?')
         ? Promise.resolve(
             paginaFixture({
-              items: [ordenFixture({ numero: 20, estadoOc: 'Recibida', estado: 'Cerrada', totalEstimado: null, sinRecibir: 0 })],
+              items: [ordenFixture({ numero: 20, estadoOc: 'Recibida', totalEstimado: null, sinRecibir: 0 })],
               totales: { totalEstimado: null, sinRecibir: 0, sinRecibirUnidades: 0 },
             }),
           )
@@ -417,7 +416,7 @@ describe('OrdenesDeCompra — estado y atraso', () => {
             paginaFixture({
               items: [
                 ordenFixture({ id: 1, numero: 12, atrasada: false }),
-                ordenFixture({ id: 2, numero: 13, estadoOc: 'Parcial', estado: 'RecibidaParcial', atrasada: true }),
+                ordenFixture({ id: 2, numero: 13, estadoOc: 'Parcial', atrasada: true }),
               ],
               total: 2,
             }),

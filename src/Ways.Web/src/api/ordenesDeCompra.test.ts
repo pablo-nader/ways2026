@@ -2,34 +2,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   aLineaDeOrdenSolicitada,
   aSolicitudDeOrdenDeCompra,
+  camposInvalidosDeLineaDeOrden,
   claseDeBadgeDeEstadoOc,
-  claseDeBadgeDeEstadoOrdenCompra,
   COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA,
   construirQueryDeOrdenesDeCompra,
   ESTADOS_OC,
   encabezadoDeOrdenVacio,
   estadoDePrecargaDeFaltantes,
-  etiquetaDeEstadoOrdenCompra,
+  fechaEsperadaVencida,
   filtrosDeOrdenesDeCompraVacios,
   formatearCantidadNullable,
   formatearDesvio,
   formatearMonedaNullable,
   itemDeOrdenAFormulario,
-  lineaDeOrdenCompletaParaEnvio,
-  lineaDeOrdenVacia,
+  lineaDeOrdenCompleta,
+  lineaDeOrdenDesdePrecarga,
+  lineasDeOrdenIncompletas,
+  totalesDeOrdenEnPantalla,
 } from './ordenesDeCompra'
-import type { EstadoOrdenCompra, ItemDeOrden } from './tipos'
+import { lineaDeCompraVacia, type LineaDeCompraFormulario } from './lineaDeCompra'
+import type { ItemDeOrden } from './tipos'
 
-describe('aLineaDeOrdenSolicitada — separador decimal', () => {
-  it('la cantidad y el costo estimado con coma se leen igual que con punto', () => {
-    const base = { clave: 1, idArticulo: 10, descripcion: '' } as const
-    const conComa = aLineaDeOrdenSolicitada({ ...base, cantidadPedida: '0,25', costoUnitarioEstimado: '10,5' })
-    const conPunto = aLineaDeOrdenSolicitada({ ...base, cantidadPedida: '0.25', costoUnitarioEstimado: '10.5' })
-
-    expect(conComa).toMatchObject({ cantidadPedida: 0.25, costoUnitarioEstimado: 10.5 })
-    expect(conComa).toEqual(conPunto)
-  })
-})
+function linea(sobrescribir: Partial<LineaDeCompraFormulario> = {}): LineaDeCompraFormulario {
+  return { ...lineaDeCompraVacia(1), idArticulo: 10, descripcion: 'Yerba', cantidad: '5', importe: 100, idAlicuotaIva: 3, ...sobrescribir }
+}
 
 describe('filtrosDeOrdenesDeCompraVacios / construirQueryDeOrdenesDeCompra', () => {
   it('sin filtros manda solo pagina/tamanio', () => {
@@ -70,18 +66,6 @@ describe('construirQueryDeOrdenesDeCompra — offset fijo (sin espejar la fórmu
   })
 })
 
-describe('etiquetaDeEstadoOrdenCompra / claseDeBadgeDeEstadoOrdenCompra', () => {
-  const estados: EstadoOrdenCompra[] = ['Borrador', 'Enviada', 'RecibidaParcial', 'Cerrada', 'Anulada']
-
-  it('cada estado tiene una etiqueta y una clase de badge propias y distintas', () => {
-    const etiquetas = estados.map(etiquetaDeEstadoOrdenCompra)
-    const clases = estados.map(claseDeBadgeDeEstadoOrdenCompra)
-    expect(new Set(etiquetas).size).toBe(estados.length)
-    expect(etiquetas).toContain('Recibida parcial')
-    expect(clases).toContain('text-bg-warning')
-  })
-})
-
 describe('formatearCantidadNullable', () => {
   it('null renderiza —, nunca 0', () => {
     expect(formatearCantidadNullable(null)).toBe('—')
@@ -109,6 +93,11 @@ describe('formatearDesvio', () => {
     expect(formatearDesvio(-5)).toBe('-5%')
   })
 
+  it('un decimal usa la coma de es-AR y se recorta a dos', () => {
+    expect(formatearDesvio(8.3)).toBe('+8,3%')
+    expect(formatearDesvio(-2.456)).toBe('-2,46%')
+  })
+
   it('cero genuino renderiza 0%, nunca —', () => {
     expect(formatearDesvio(0)).toBe('0%')
   })
@@ -129,74 +118,168 @@ describe('formatearMonedaNullable', () => {
 })
 
 function itemFixture(sobrescribir: Partial<ItemDeOrden> = {}): ItemDeOrden {
-  return { orden: 1, idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: 5, costoUnitarioEstimado: 120.5, ...sobrescribir }
+  return {
+    orden: 1,
+    idArticulo: 10,
+    descripcion: 'Yerba mate 1kg',
+    cantidadPedida: 5,
+    costoUnitarioEstimado: 120.5,
+    unidades: 5,
+    bultos: null,
+    unidadesPorBulto: null,
+    descuentoPorcentaje: null,
+    idAlicuotaIva: 3,
+    porcentajeIva: 21,
+    total: 602.5,
+    totalConIva: 729.03,
+    ...sobrescribir,
+  }
 }
 
-describe('itemDeOrdenAFormulario / lineaDeOrdenVacia', () => {
-  it('un item persistido con costo se vuelca tal cual', () => {
-    const linea = itemDeOrdenAFormulario(1, itemFixture())
-    expect(linea).toEqual({ clave: 1, idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: '5', costoUnitarioEstimado: '120.5' })
+describe('itemDeOrdenAFormulario', () => {
+  it('un item persistido se vuelca por unidad, con su costo sin IVA y su alícuota', () => {
+    const l = itemDeOrdenAFormulario(1, itemFixture())
+    expect(l).toMatchObject({ idArticulo: 10, descripcion: 'Yerba mate 1kg', unidadDeMedida: 'Unidad', cantidad: '5', importe: 120.5, idAlicuotaIva: 3 })
+    expect(l.descuentoPorcentaje).toBeNull()
   })
 
-  it('un item nunca cotizado vuelca costoUnitarioEstimado como cadena vacía, nunca "0"', () => {
-    const linea = itemDeOrdenAFormulario(2, itemFixture({ costoUnitarioEstimado: null }))
-    expect(linea.costoUnitarioEstimado).toBe('')
+  it('un item nunca cotizado deja el costo vacío, nunca 0', () => {
+    expect(itemDeOrdenAFormulario(2, itemFixture({ costoUnitarioEstimado: null })).importe).toBeNull()
   })
 
-  it('lineaDeOrdenVacia arranca sin artículo ni cantidad', () => {
-    expect(lineaDeOrdenVacia(9)).toEqual({ clave: 9, idArticulo: '', descripcion: '', cantidadPedida: '', costoUnitarioEstimado: '' })
+  it('solo bultos se reabre como UM Bulto con la cantidad de bultos y el precio por bulto', () => {
+    const l = itemDeOrdenAFormulario(
+      3,
+      itemFixture({ cantidadPedida: 36, unidades: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10 }),
+    )
+    expect(l).toMatchObject({ unidadDeMedida: 'Bulto', cantidad: '3', importe: 120, unidadesPorBulto: 12 })
+  })
+
+  it('bultos más unidades sueltas se reabre por la cantidad total en UM Unidad', () => {
+    const l = itemDeOrdenAFormulario(4, itemFixture({ cantidadPedida: 38, unidades: 2, bultos: 3, unidadesPorBulto: 12 }))
+    expect(l).toMatchObject({ unidadDeMedida: 'Unidad', cantidad: '38', unidadesPorBulto: 12 })
+  })
+
+  it('una línea por concepto se reabre sin artículo y un descuento en cero queda vacío', () => {
+    const l = itemDeOrdenAFormulario(5, itemFixture({ idArticulo: null, descuentoPorcentaje: 0 }))
+    expect(l.idArticulo).toBe('')
+    expect(l.descuentoPorcentaje).toBeNull()
+  })
+
+  it('un descuento positivo y la alícuota sin dato (0) se reabren como están', () => {
+    const l = itemDeOrdenAFormulario(6, itemFixture({ descuentoPorcentaje: 7.5, idAlicuotaIva: 0 }))
+    expect(l.descuentoPorcentaje).toBe(7.5)
+    expect(l.idAlicuotaIva).toBe('')
   })
 })
 
-describe('lineaDeOrdenCompletaParaEnvio', () => {
-  it('sin artículo es incompleta', () => {
-    expect(lineaDeOrdenCompletaParaEnvio(lineaDeOrdenVacia(1))).toBe(false)
+describe('lineaDeOrdenDesdePrecarga', () => {
+  it('toma cantidad, costo sin IVA, descuento y alícuota de la precarga', () => {
+    const l = lineaDeOrdenDesdePrecarga(1, { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 4, costoUnitarioEstimado: 10, descuentoPorcentaje: 5, idAlicuotaIva: 2 })
+    expect(l).toMatchObject({ idArticulo: 5, descripcion: 'Yerba', unidadDeMedida: 'Unidad', cantidad: '4', importe: 10, descuentoPorcentaje: 5, idAlicuotaIva: 2 })
   })
 
-  it('con artículo pero sin cantidad es incompleta', () => {
-    expect(lineaDeOrdenCompletaParaEnvio({ ...lineaDeOrdenVacia(1), idArticulo: 10 })).toBe(false)
+  it('una línea por concepto no lleva artículo, y sin descuento ni alícuota (Reposición) quedan vacíos', () => {
+    const l = lineaDeOrdenDesdePrecarga(2, { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: null })
+    expect(l).toMatchObject({ idArticulo: '', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '' })
+  })
+})
+
+describe('camposInvalidosDeLineaDeOrden / lineaDeOrdenCompleta', () => {
+  it('una fila sin datos no es incompleta: se ignora', () => {
+    expect(camposInvalidosDeLineaDeOrden(lineaDeCompraVacia(1))).toEqual([])
+    expect(lineasDeOrdenIncompletas([lineaDeCompraVacia(1)])).toEqual([])
   })
 
-  it('cantidad 0 o negativa es incompleta (cantidad_pedida > 0 en el CHECK del servidor)', () => {
-    expect(lineaDeOrdenCompletaParaEnvio({ ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '0' })).toBe(false)
-    expect(lineaDeOrdenCompletaParaEnvio({ ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '-3' })).toBe(false)
+  it('el costo puede quedar vacío: una orden se pide sin cotizar', () => {
+    expect(lineaDeOrdenCompleta(linea({ importe: null }))).toBe(true)
   })
 
-  it('artículo + cantidad positiva es completa, con o sin costo', () => {
-    expect(lineaDeOrdenCompletaParaEnvio({ ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '5' })).toBe(true)
+  it('un costo negativo, sin alícuota, sin cantidad o con descuento mayor a 100 la deja incompleta', () => {
+    expect(camposInvalidosDeLineaDeOrden(linea({ importe: -1 }))).toEqual(['importe'])
+    expect(camposInvalidosDeLineaDeOrden(linea({ idAlicuotaIva: '' }))).toEqual(['iva'])
+    expect(camposInvalidosDeLineaDeOrden(linea({ cantidad: '' }))).toEqual(['cantidad'])
+    expect(camposInvalidosDeLineaDeOrden(linea({ descuentoPorcentaje: 101 }))).toEqual(['descuento'])
   })
 
-  it('una fracción es incompleta para un artículo por unidad y completa para uno por peso o sin unidad conocida', () => {
-    const base = { ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '2.5' }
-
-    expect(lineaDeOrdenCompletaParaEnvio({ ...base, unidadVenta: 'Unidad' })).toBe(false)
-    expect(lineaDeOrdenCompletaParaEnvio({ ...base, unidadVenta: 'Peso' })).toBe(true)
-    expect(lineaDeOrdenCompletaParaEnvio(base)).toBe(true)
+  it('una cantidad negativa o 0 es inválida (una orden pide stock, no lo descuenta)', () => {
+    expect(camposInvalidosDeLineaDeOrden(linea({ cantidad: '-3' }))).toEqual(['cantidad'])
+    expect(camposInvalidosDeLineaDeOrden(linea({ cantidad: '0' }))).toEqual(['cantidad'])
   })
 
-  it('un entero es completo para un artículo por unidad', () => {
-    expect(lineaDeOrdenCompletaParaEnvio({ ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '4', unidadVenta: 'Unidad' })).toBe(true)
+  it('un concepto necesita descripción, y el lote de un artículo no se exige', () => {
+    expect(camposInvalidosDeLineaDeOrden(linea({ idArticulo: '', descripcion: '' }))).toEqual(['detalle'])
+    expect(lineaDeOrdenCompleta(linea({ controlaLote: true, fechaVencimiento: '' }))).toBe(true)
+  })
+
+  it('una fracción es inválida para un artículo por unidad y válida por peso', () => {
+    expect(lineaDeOrdenCompleta(linea({ cantidad: '2.5', unidadVenta: 'Unidad' }))).toBe(false)
+    expect(lineaDeOrdenCompleta(linea({ cantidad: '2.5', unidadVenta: 'Peso' }))).toBe(true)
   })
 })
 
 describe('aLineaDeOrdenSolicitada', () => {
-  it('mapea cantidadPedida/costoUnitarioEstimado a número, costo vacío a null', () => {
-    const linea = aLineaDeOrdenSolicitada({ clave: 1, idArticulo: 10, descripcion: '  Yerba  ', cantidadPedida: '7', costoUnitarioEstimado: '' })
-    expect(linea).toEqual({ idArticulo: 10, descripcion: 'Yerba', cantidadPedida: 7, costoUnitarioEstimado: null })
+  it('un artículo por unidad viaja con cantidad en unidades, costo sin IVA, descuento y alícuota', () => {
+    expect(aLineaDeOrdenSolicitada(linea({ descripcion: '  Yerba  ', cantidad: '7', importe: 99.9, descuentoPorcentaje: 10 }))).toEqual({
+      idArticulo: 10,
+      descripcion: 'Yerba',
+      cantidadPedida: 7,
+      costoUnitarioEstimado: 99.9,
+      bultos: null,
+      unidadesPorBulto: null,
+      descuentoPorcentaje: 10,
+      idAlicuotaIva: 3,
+    })
   })
 
-  it('un costo seteado viaja como número, nunca string', () => {
-    const linea = aLineaDeOrdenSolicitada({ clave: 1, idArticulo: 10, descripcion: 'X', cantidadPedida: '3', costoUnitarioEstimado: '99.9' })
-    expect(linea.costoUnitarioEstimado).toBe(99.9)
+  it('con UM Bulto viaja bultos y unidades por bulto, cantidad suelta 0 y el costo por unidad', () => {
+    const enviada = aLineaDeOrdenSolicitada(linea({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, cantidad: '3', importe: 120 }))
+    expect(enviada).toMatchObject({ cantidadPedida: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10 })
+  })
+
+  it('un concepto viaja sin artículo, bultos ni unidades por bulto, con su alícuota', () => {
+    const enviada = aLineaDeOrdenSolicitada(linea({ idArticulo: '', descripcion: 'Flete', unidadesPorBulto: 12, cantidad: '1', importe: 500 }))
+    expect(enviada).toEqual({
+      idArticulo: null,
+      descripcion: 'Flete',
+      cantidadPedida: 1,
+      costoUnitarioEstimado: 500,
+      bultos: null,
+      unidadesPorBulto: null,
+      descuentoPorcentaje: null,
+      idAlicuotaIva: 3,
+    })
+  })
+
+  it('una fila sin costo viaja sin cotizar: null, nunca 0', () => {
+    expect(aLineaDeOrdenSolicitada(linea({ importe: null })).costoUnitarioEstimado).toBeNull()
+  })
+
+  it('la cantidad con coma se lee igual que con punto', () => {
+    expect(aLineaDeOrdenSolicitada(linea({ cantidad: '0,25', unidadVenta: 'Peso' })).cantidadPedida).toBe(0.25)
+  })
+
+  it('reabrir un item y volver a enviarlo no cambia lo pedido', () => {
+    const item = itemFixture({ cantidadPedida: 36, unidades: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10, descuentoPorcentaje: 5 })
+    expect(aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item))).toEqual({
+      idArticulo: 10,
+      descripcion: 'Yerba mate 1kg',
+      cantidadPedida: 0,
+      costoUnitarioEstimado: 10,
+      bultos: 3,
+      unidadesPorBulto: 12,
+      descuentoPorcentaje: 5,
+      idAlicuotaIva: 3,
+    })
   })
 })
 
 describe('aSolicitudDeOrdenDeCompra', () => {
   it('la fracción de un artículo por unidad no llega a los items de la solicitud', () => {
     const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }, [
-      { ...lineaDeOrdenVacia(1), idArticulo: 10, cantidadPedida: '2.5', unidadVenta: 'Unidad' },
-      { ...lineaDeOrdenVacia(2), idArticulo: 11, cantidadPedida: '2.5', unidadVenta: 'Peso' },
-      { ...lineaDeOrdenVacia(3), idArticulo: 12, cantidadPedida: '3', unidadVenta: 'Unidad' },
+      linea({ clave: 1, idArticulo: 10, cantidad: '2.5', unidadVenta: 'Unidad' }),
+      linea({ clave: 2, idArticulo: 11, cantidad: '2.5', unidadVenta: 'Peso' }),
+      linea({ clave: 3, idArticulo: 12, cantidad: '3', unidadVenta: 'Unidad' }),
     ])
 
     expect(solicitud.items.map((i) => i.idArticulo)).toEqual([11, 12])
@@ -216,12 +299,41 @@ describe('aSolicitudDeOrdenDeCompra', () => {
     expect(solicitud.fechaEsperada).toBe('2026-09-15')
   })
 
-  it('filtra las líneas incompletas — nunca viajan a medio llenar', () => {
+  it('filtra las líneas incompletas y la fila vacía del final — nunca viajan a medio llenar', () => {
     const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }, [
-      { clave: 1, idArticulo: 10, descripcion: 'A', cantidadPedida: '5', costoUnitarioEstimado: '' },
-      { clave: 2, idArticulo: '', descripcion: '', cantidadPedida: '', costoUnitarioEstimado: '' },
+      linea({ clave: 1 }),
+      linea({ clave: 2, cantidad: '' }),
+      lineaDeCompraVacia(3),
     ])
     expect(solicitud.items).toHaveLength(1)
+  })
+})
+
+describe('totalesDeOrdenEnPantalla', () => {
+  const porcentajes = { 3: 21 }
+
+  it('suma el neto, el descuento y el IVA de las filas completas y cotizadas', () => {
+    const totales = totalesDeOrdenEnPantalla(
+      [linea({ cantidad: '10', importe: 100, descuentoPorcentaje: 10 }), linea({ clave: 2, importe: null }), linea({ clave: 3, cantidad: '' })],
+      porcentajes,
+    )
+    expect(totales).toMatchObject({ subtotal: 1000, descuentoTotal: 100, ivaTotal: 189, total: 1089 })
+    expect(totales.alicuotas).toHaveLength(1)
+  })
+
+  it('sin filas cotizadas el total es 0 y no hay desglose', () => {
+    const totales = totalesDeOrdenEnPantalla([linea({ importe: null })], porcentajes)
+    expect(totales.total).toBe(0)
+    expect(totales.alicuotas).toEqual([])
+  })
+})
+
+describe('fechaEsperadaVencida', () => {
+  it('solo una fecha anterior a hoy está vencida; hoy, el futuro y el vacío no', () => {
+    expect(fechaEsperadaVencida('2026-12-05', '2026-12-06')).toBe(true)
+    expect(fechaEsperadaVencida('2026-12-06', '2026-12-06')).toBe(false)
+    expect(fechaEsperadaVencida('2026-12-07', '2026-12-06')).toBe(false)
+    expect(fechaEsperadaVencida('', '2026-12-06')).toBe(false)
   })
 })
 

@@ -1,27 +1,35 @@
 /**
- * Cliente HTTP + mappers puros de órdenes de compra (stage-16-ordenes-de-compra, Slice 6):
- * CRUD de borrador, `enviar`/`cerrar`/`anular`, y el listado paginado — espejo del contrato de
- * `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`OrdenesDeCompraEndpoints`
- * (`design.md`: "client + pure mappers; `tipos.ts` mirrors the read/write DTOs").
+ * Cliente HTTP + mappers puros de órdenes de compra: listado, detalle, alta y edición de una orden pendiente, anulación,
+ * compras ligadas y faltantes — espejo del contrato de `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`OrdenesDeCompraEndpoints`.
+ * La línea del editor es la misma del editor de compras (`LineaDeCompraFormulario`): el costo estimado es el importe SIN IVA.
  */
 import { api } from './cliente'
 import { agregarOrdenAlQuery, type OrdenDeServidor } from './reportes'
-import { esTextoDeCantidadValido } from './cantidadPorUnidad'
-import { formatearImporte } from '../formato/importes'
+import { formatearImporte, productoRedondeado } from '../formato/importes'
+import { parsearNumeroDecimal } from '../formato/numeros'
+import { calcularTotalesDeCompra, lineaFormularioACalculo, type TotalesDeCompra } from './compras'
+import {
+  camposInvalidosDeLinea,
+  lineaDeCompraVacia,
+  lineaTieneDatos,
+  tipoDeLinea,
+  valoresParaApi,
+  type CampoDeLinea,
+  type LineaDeCompraFormulario,
+  type ModoDePreciosDeCompra,
+} from './lineaDeCompra'
 import type {
   CompraLigadaAOrden,
   EstadoOc,
-  EstadoOrdenCompra,
   ItemDeOrden,
+  LineaDeOrdenFaltante,
   LineaDeOrdenSolicitada,
   OrdenDeCompraBorrador,
   OrdenDeCompraDetalle,
   PaginaDeOrdenesDeCompra,
   PrecargaDeOrdenFaltante,
   SolicitudDeOrdenDeCompra,
-  UnidadVenta,
 } from './tipos'
-import { parsearNumeroDecimal } from '../formato/numeros'
 
 // ---- Offset local para desde/hasta — mismo criterio que compras.ts/cuentaCorriente.ts: el
 // servidor corre en UTC, `fecha_emision` es `timestamptz` y un `<input type="date">` sin offset
@@ -100,8 +108,6 @@ export const clienteDeOrdenesDeCompra = {
   obtener: (id: number) => api.get<OrdenDeCompraDetalle>(`/ordenes-compra/${id}`),
   crear: (solicitud: SolicitudDeOrdenDeCompra) => api.post<OrdenDeCompraBorrador>('/ordenes-compra', solicitud),
   actualizar: (id: number, solicitud: SolicitudDeOrdenDeCompra) => api.put<OrdenDeCompraBorrador>(`/ordenes-compra/${id}`, solicitud),
-  enviar: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/enviar`),
-  cerrar: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/cerrar`),
   anular: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/anular`),
   compras: (id: number) => api.get<CompraLigadaAOrden[]>(`/ordenes-compra/${id}/compras`),
   faltantes: (id: number) => api.get<PrecargaDeOrdenFaltante>(`/ordenes-compra/${id}/faltantes`),
@@ -142,36 +148,6 @@ export function estadoDePrecargaDeFaltantes(precarga: PrecargaDeOrdenFaltante): 
   }
 }
 
-export function etiquetaDeEstadoOrdenCompra(estado: EstadoOrdenCompra): string {
-  switch (estado) {
-    case 'Borrador':
-      return 'Borrador'
-    case 'Enviada':
-      return 'Enviada'
-    case 'RecibidaParcial':
-      return 'Recibida parcial'
-    case 'Cerrada':
-      return 'Cerrada'
-    case 'Anulada':
-      return 'Anulada'
-  }
-}
-
-export function claseDeBadgeDeEstadoOrdenCompra(estado: EstadoOrdenCompra): string {
-  switch (estado) {
-    case 'Borrador':
-      return 'text-bg-secondary'
-    case 'Enviada':
-      return 'text-bg-primary'
-    case 'RecibidaParcial':
-      return 'text-bg-warning'
-    case 'Cerrada':
-      return 'text-bg-success'
-    case 'Anulada':
-      return 'text-bg-danger'
-  }
-}
-
 /** `Pendiente`/`Desvio`/`CostoEstimado`/`CostoReal` renderizan `—`, NUNCA `0` — la celda que un
  * operador leería como "nada pendiente"/"sin desvío" cuando el dato en realidad no existe (spec
  * ordenes-de-compra: "no comparable, never zero"; design decisión 13: `Pendiente` sí puede ser
@@ -185,69 +161,97 @@ export function formatearCantidadNullable(valor: number | null): string {
 export function formatearDesvio(valorPorcentaje: number | null): string {
   if (valorPorcentaje === null) return '—'
   const signo = valorPorcentaje > 0 ? '+' : ''
-  return `${signo}${valorPorcentaje}%`
+  return `${signo}${valorPorcentaje.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%`
 }
 
 export function formatearMonedaNullable(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
-// ---- Formulario del editor de borrador: una línea por fila de la grilla (mismo shape que
-// `LineaDeCompraFormulario`/`EncabezadoDeCompraFormulario` de `compras.ts`, sin bultos/lote/IVA —
-// una OC no tiene esos conceptos, `orden` es server-asignado igual que en compras) -------------
+// ---- Formulario del editor: una línea por fila de la grilla de compras -----------------------------------------
 
-export type LineaDeOrdenFormulario = {
-  /** Clave solo de React — el `PUT` es un replace-set completo (mismo criterio que compras),
-   * ningún `orden` persistido viaja en el request. */
-  clave: number
-  idArticulo: number | ''
-  descripcion: string
-  cantidadPedida: string
-  costoUnitarioEstimado: string
-  /** Unidad de venta del artículo elegido (`cantidadPorUnidad.ts`): decide el paso del campo de
-   * cantidad y si una fracción se acepta. Se toma del artículo al elegirlo; en un documento
-   * reabierto la completa `useUnidadesDeVentaDeLineas`. Ausente se trata como `Peso` (permisivo). */
-  unidadVenta?: UnidadVenta
+/** El costo estimado de una orden va sin IVA y antes del descuento: el modo de precios de un comprobante que discrimina IVA con precios netos. */
+export const MODO_DE_PRECIOS_DE_ORDEN: ModoDePreciosDeCompra = { discriminaIva: true, preciosIncluyenIva: false }
+
+/** Qué le falta o tiene mal una fila de la orden. Como en una compra salvo tres cosas: el costo puede quedar vacío (no cotizado),
+ * una orden no pide cantidades negativas y no hay lote. Una fila sin datos no devuelve nada. */
+export function camposInvalidosDeLineaDeOrden(l: LineaDeCompraFormulario): CampoDeLinea[] {
+  const invalidos = camposInvalidosDeLinea(l).filter((campo) => campo !== 'vencimiento' && !(campo === 'importe' && l.importe === null))
+  const cantidad = parsearNumeroDecimal(l.cantidad, { permitirNegativo: true })
+  if (lineaTieneDatos(l) && cantidad !== null && cantidad < 0 && !invalidos.includes('cantidad')) invalidos.push('cantidad')
+  return invalidos
 }
 
-export function lineaDeOrdenVacia(clave: number): LineaDeOrdenFormulario {
-  return { clave, idArticulo: '', descripcion: '', cantidadPedida: '', costoUnitarioEstimado: '' }
+export function lineaDeOrdenCompleta(l: LineaDeCompraFormulario): boolean {
+  return lineaTieneDatos(l) && camposInvalidosDeLineaDeOrden(l).length === 0
 }
 
-/** Un item ya persistido → fila de formulario, para reabrir un borrador existente. */
-export function itemDeOrdenAFormulario(clave: number, item: ItemDeOrden): LineaDeOrdenFormulario {
+/** Filas con datos a las que todavía les falta algo: no se guardan, así que bloquean el guardado. */
+export function lineasDeOrdenIncompletas(lineas: LineaDeCompraFormulario[]): LineaDeCompraFormulario[] {
+  return lineas.filter((l) => lineaTieneDatos(l) && !lineaDeOrdenCompleta(l))
+}
+
+/** Fila de formulario → línea de la solicitud: `cantidadPedida` son las unidades sueltas (0 con UM Bulto), el costo es por unidad
+ * y sin IVA, y un concepto viaja sin artículo ni bultos. Una fila sin costo viaja sin cotizar. */
+export function aLineaDeOrdenSolicitada(l: LineaDeCompraFormulario): LineaDeOrdenSolicitada {
+  const v = valoresParaApi(l)
+  const esConcepto = tipoDeLinea(l) === 'concepto'
   return {
-    clave,
-    idArticulo: item.idArticulo,
-    descripcion: item.descripcion,
-    cantidadPedida: String(item.cantidadPedida),
-    costoUnitarioEstimado: item.costoUnitarioEstimado === null ? '' : String(item.costoUnitarioEstimado),
-  }
-}
-
-/** Una línea sin artículo o sin cantidad válida para su unidad de venta (positiva y, por unidad,
- * entera) nunca viaja al servidor — mismo criterio que `lineaCompletaParaEnvio` de compras. */
-export function lineaDeOrdenCompletaParaEnvio(l: LineaDeOrdenFormulario): boolean {
-  return l.idArticulo !== '' && esTextoDeCantidadValido(l.unidadVenta, l.cantidadPedida)
-}
-
-function numeroDeOrden(valor: string): number {
-  return parsearNumeroDecimal(valor) ?? 0
-}
-
-function numeroDeOrdenONulo(valor: string): number | null {
-  return parsearNumeroDecimal(valor)
-}
-
-/** Fila de formulario → `LineaDeOrdenSolicitada` — solo las líneas completas
- * (`lineaDeOrdenCompletaParaEnvio`) viajan; una fila a medio llenar nunca llega al servidor. */
-export function aLineaDeOrdenSolicitada(l: LineaDeOrdenFormulario): LineaDeOrdenSolicitada {
-  return {
-    idArticulo: Number(l.idArticulo),
+    idArticulo: esConcepto ? null : Number(l.idArticulo),
     descripcion: l.descripcion.trim(),
-    cantidadPedida: numeroDeOrden(l.cantidadPedida),
-    costoUnitarioEstimado: numeroDeOrdenONulo(l.costoUnitarioEstimado),
+    cantidadPedida: v.unidades,
+    costoUnitarioEstimado: l.importe === null ? null : v.costoUnitario,
+    bultos: esConcepto ? null : v.bultos,
+    unidadesPorBulto: esConcepto ? null : v.unidadesPorBulto,
+    descuentoPorcentaje: l.descuentoPorcentaje,
+    idAlicuotaIva: Number(l.idAlicuotaIva),
   }
+}
+
+/** Una línea ya persistida → fila de la grilla. Solo bultos se reabre como UM Bulto con el precio por bulto; una que mezcla bultos y
+ * unidades sueltas (posible desde el editor anterior) se muestra por su cantidad total en UM Unidad. */
+export function itemDeOrdenAFormulario(clave: number, item: ItemDeOrden): LineaDeCompraFormulario {
+  const porBulto = item.unidadesPorBulto !== null && item.unidadesPorBulto > 0 ? item.unidadesPorBulto : null
+  const soloBultos = porBulto !== null && item.bultos !== null && item.bultos > 0 && item.unidades === 0
+  const costo = item.costoUnitarioEstimado
+
+  return {
+    ...lineaDeCompraVacia(clave),
+    idArticulo: item.idArticulo ?? '',
+    descripcion: item.descripcion,
+    unidadDeMedida: soloBultos ? 'Bulto' : 'Unidad',
+    cantidad: String(soloBultos ? item.bultos : item.cantidadPedida),
+    importe: costo === null ? null : soloBultos ? productoRedondeado([costo, porBulto], 4) : costo,
+    descuentoPorcentaje: item.descuentoPorcentaje !== null && item.descuentoPorcentaje > 0 ? item.descuentoPorcentaje : null,
+    idAlicuotaIva: item.idAlicuotaIva > 0 ? item.idAlicuotaIva : '',
+    unidadesPorBulto: porBulto,
+  }
+}
+
+/** Lo que precargan Reposición y "Volver a pedir faltantes": la cantidad ya está en unidades y el costo, sin IVA. */
+export type LineaDePrecargaDeOrden = Pick<LineaDeOrdenFaltante, 'idArticulo' | 'descripcion' | 'cantidadPedida' | 'costoUnitarioEstimado'> &
+  { descuentoPorcentaje?: number | null; idAlicuotaIva?: number | null }
+
+/** Una línea precargada → fila de la grilla. Sin alícuota (Reposición) la completa el artículo al leerlo. */
+export function lineaDeOrdenDesdePrecarga(clave: number, l: LineaDePrecargaDeOrden): LineaDeCompraFormulario {
+  return {
+    ...lineaDeCompraVacia(clave),
+    idArticulo: l.idArticulo ?? '',
+    descripcion: l.descripcion,
+    cantidad: String(l.cantidadPedida),
+    importe: l.costoUnitarioEstimado,
+    descuentoPorcentaje: l.descuentoPorcentaje != null && l.descuentoPorcentaje > 0 ? l.descuentoPorcentaje : null,
+    idAlicuotaIva: l.idAlicuotaIva != null && l.idAlicuotaIva > 0 ? l.idAlicuotaIva : '',
+  }
+}
+
+/** Totales en pantalla de las filas completas y cotizadas (una sin costo no suma: no se sabe lo que cuesta). */
+export function totalesDeOrdenEnPantalla(lineas: LineaDeCompraFormulario[], porcentajePorAlicuota: Record<number, number>): TotalesDeCompra {
+  const cotizadas = lineas.filter((l) => lineaDeOrdenCompleta(l) && l.importe !== null)
+  return calcularTotalesDeCompra(
+    cotizadas.map((l) => lineaFormularioACalculo(l, porcentajePorAlicuota)),
+    true,
+  )
 }
 
 export type EncabezadoDeOrdenFormulario = {
@@ -261,17 +265,21 @@ export function encabezadoDeOrdenVacio(): EncabezadoDeOrdenFormulario {
   return { idProveedor: '', idPuntoVenta: '', fechaEsperada: '', observaciones: '' }
 }
 
-/** `fechaEsperada` es `date` (`DateOnly`), viaja tal cual el `<input type="date">` la entrega —
- * mismo criterio que `fechaComprobante` en `compras.ts`, ningún offset horario. */
+/** `fechaEsperada` es `date` (`DateOnly`): viaja tal cual la entrega el campo de fecha, sin offset horario. Solo viajan las filas completas. */
 export function aSolicitudDeOrdenDeCompra(
   encabezado: EncabezadoDeOrdenFormulario,
-  lineas: LineaDeOrdenFormulario[],
+  lineas: LineaDeCompraFormulario[],
 ): SolicitudDeOrdenDeCompra {
   return {
     idProveedor: encabezado.idProveedor === '' ? 0 : encabezado.idProveedor,
     idPuntoVenta: encabezado.idPuntoVenta === '' ? 0 : encabezado.idPuntoVenta,
     fechaEsperada: encabezado.fechaEsperada === '' ? null : encabezado.fechaEsperada,
     observaciones: encabezado.observaciones.trim() === '' ? null : encabezado.observaciones.trim(),
-    items: lineas.filter(lineaDeOrdenCompletaParaEnvio).map(aLineaDeOrdenSolicitada),
+    items: lineas.filter(lineaDeOrdenCompleta).map(aLineaDeOrdenSolicitada),
   }
+}
+
+/** `true` si la fecha esperada ya pasó: una orden nueva no se pide para un día anterior a hoy. */
+export function fechaEsperadaVencida(fechaEsperada: string, hoy: string): boolean {
+  return fechaEsperada !== '' && fechaEsperada < hoy
 }

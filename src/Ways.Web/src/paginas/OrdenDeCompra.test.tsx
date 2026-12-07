@@ -1,12 +1,24 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OrdenDeCompra } from './OrdenDeCompra'
 import { ErrorApi } from '../api/cliente'
+import { fechaDeHoyParaPago } from '../api/compras'
 import { ROL } from '../api/tipos'
+import { PuntoVentaContext } from '../puntoVenta/PuntoVentaContext'
 import { Toaster } from '../toasts/Toaster'
-import type { OrdenDeCompraBorrador, OrdenDeCompraDetalle, ProveedorListado, PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
+import type {
+  AlicuotaIvaListado,
+  ArticuloListado,
+  ItemDeOrden,
+  LineaDeOrdenDetalle,
+  OrdenDeCompraBorrador,
+  OrdenDeCompraDetalle,
+  PrecargaDeOrdenFaltante,
+  PuntoVentaListado,
+  UsuarioAutenticado,
+} from '../api/tipos'
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -31,16 +43,7 @@ vi.mock('../api/cliente', () => ({
 }))
 
 function usuarioFixture(sobrescribir: Partial<UsuarioAutenticado> = {}): UsuarioAutenticado {
-  return {
-    id: 1,
-    usuario: 'admin',
-    mail: 'admin@ways.test',
-    rolId: ROL.Admin,
-    rol: 'Admin',
-    ultimaConexion: null,
-    idTenant: 1,
-    ...sobrescribir,
-  }
+  return { id: 1, usuario: 'admin', mail: 'admin@ways.test', rolId: ROL.Admin, rol: 'Admin', ultimaConexion: null, idTenant: 1, ...sobrescribir }
 }
 
 let usuarioActual: UsuarioAutenticado | null = usuarioFixture()
@@ -49,37 +52,17 @@ vi.mock('../auth/useAuth', () => ({
   useAuth: () => ({ usuario: usuarioActual, cargando: false, iniciarSesion: vi.fn(), cerrarSesion: vi.fn() }),
 }))
 
-function proveedorFixture(sobrescribir: Partial<ProveedorListado> = {}): ProveedorListado {
-  return {
-    id: 4,
-    razonSocial: 'Proveedor Cuatro SA',
-    nombreFantasia: null,
-    cuit: null,
-    idCondicionFiscal: 1,
-    domicilio: null,
-    telefono: null,
-    email: null,
-    vendedor: null,
-    celularVendedor: null,
-    supervisor: null,
-    celularSupervisor: null,
-    margen: null,
-    observaciones: null,
-    activo: true,
-    idEmpresa: null,
-    percibeIibb: false,
-    percibeIva: false,
-    preciosIncluyenIva: false,
-    ...sobrescribir,
-  }
-}
+const ALICUOTAS: AlicuotaIvaListado[] = [
+  { id: 3, nombre: '21%', porcentaje: 21, codigoAfip: null, activo: true },
+  { id: 4, nombre: '10,5%', porcentaje: 10.5, codigoAfip: null, activo: true },
+]
 
-function puntoVentaFixture(sobrescribir: Partial<PuntoVentaListado> = {}): PuntoVentaListado {
+function puntoVentaFixture(id: number, nombre: string, idEmpresa = 1): PuntoVentaListado {
   return {
-    id: 9,
+    id,
     idTenant: 1,
-    idEmpresa: 1,
-    nombre: 'Depósito Norte',
+    idEmpresa,
+    nombre,
     domicilio: null,
     horario: null,
     whatsapp: null,
@@ -89,6 +72,88 @@ function puntoVentaFixture(sobrescribir: Partial<PuntoVentaListado> = {}): Punto
     nombreTenant: 'Tenant Demo',
     razonSocialEmpresa: 'Empresa Demo',
     modo: 'Web',
+  }
+}
+
+function opcionDeProveedor(id: number, etiqueta: string) {
+  return {
+    id,
+    etiqueta,
+    razonSocial: `${etiqueta} SA`,
+    nombreFantasia: null,
+    activo: true,
+    percibeIva: false,
+    percibeIibb: false,
+    preciosIncluyenIva: false,
+    tieneDatosFiscales: true,
+    alicuotaPercepcionIvaPorDefecto: null,
+    alicuotaPercepcionIibbPorDefecto: null,
+  }
+}
+
+function articuloFixture(sobrescribir: Partial<ArticuloListado> = {}): ArticuloListado {
+  return {
+    disponibleOnline: true,
+    disponibleVenta: true,
+    tieneImagen: false,
+    id: 10,
+    codigoInterno: 'ART-10',
+    nombre: 'Yerba 1kg',
+    descripcion: null,
+    idArea: 1,
+    idCategoria: null,
+    idMarca: null,
+    idGrupo: null,
+    idProveedorHabitual: null,
+    idAlicuotaIva: 3,
+    unidadVenta: 'Unidad',
+    unidadesPorBulto: null,
+    esProducto: true,
+    costoLista: null,
+    costoListaPor: null,
+    costoListaIncluyeIva: null,
+    descuentoProveedor: null,
+    costoNominal: null,
+    disponibleParaTodas: true,
+    idsEmpresas: [],
+    activo: true,
+    controlaLote: false,
+    acumulaEnVenta: true,
+    idFamilia: null,
+    ...sobrescribir,
+  }
+}
+
+function itemFixture(sobrescribir: Partial<ItemDeOrden> = {}): ItemDeOrden {
+  return {
+    orden: 1,
+    idArticulo: 10,
+    descripcion: 'Yerba 1kg',
+    cantidadPedida: 36,
+    costoUnitarioEstimado: 100,
+    unidades: 0,
+    bultos: 3,
+    unidadesPorBulto: 12,
+    descuentoPorcentaje: 10,
+    idAlicuotaIva: 3,
+    porcentajeIva: 21,
+    total: 3240,
+    totalConIva: 3920.4,
+    ...sobrescribir,
+  }
+}
+
+function lineaFixture(sobrescribir: Partial<LineaDeOrdenDetalle> = {}): LineaDeOrdenDetalle {
+  return {
+    orden: 1,
+    idArticulo: 10,
+    descripcion: 'Yerba 1kg',
+    pedida: 36,
+    recibida: null,
+    faltante: null,
+    costoEstimado: 100,
+    costoReal: null,
+    desvio: null,
     ...sobrescribir,
   }
 }
@@ -100,78 +165,123 @@ function detalleFixture(sobrescribir: Partial<OrdenDeCompraDetalle> = {}): Orden
     idPuntoVenta: 9,
     numero: 55,
     fechaEmision: '2026-08-19T12:00:00Z',
-    fechaEnvio: '2026-08-19T12:00:00Z',
-    fechaEsperada: '2026-09-01',
-    fechaCierre: null,
-    cierreManual: false,
-    observaciones: null,
-    estado: 'Enviada',
-    items: [{ orden: 1, idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: 7, costoUnitarioEstimado: 100 }],
-    cobertura: [
-      { idArticulo: 10, pedida: 7, recibida: 5, pendiente: 2, costoEstimado: 100, costoReal: 112, desvio: 12 },
-      { idArticulo: 11, pedida: 0, recibida: 3, pendiente: 0, costoEstimado: null, costoReal: null, desvio: null },
-    ],
-    totalEstimado: 700,
-    totalReal: 560,
-    desvioTotal: -20,
-    comprobantesLigados: [88],
+    fechaEsperada: '2099-09-01',
+    observaciones: 'Entrega por la mañana',
+    estadoOc: 'Pendiente',
+    items: [itemFixture()],
+    cobertura: [],
+    totalEstimado: 3920.4,
+    totalReal: null,
+    desvioTotal: null,
+    comprobantesLigados: [],
+    lineas: [lineaFixture()],
+    totales: { neto: 3240, iva: 680.4, totalEstimado: 3920.4, recibido: null, faltante: 3920.4, faltanteUnidades: 36, desvio: null },
+    atrasada: false,
     ...sobrescribir,
   }
 }
 
-function borradorFixture(sobrescribir: Partial<OrdenDeCompraBorrador> = {}): OrdenDeCompraBorrador {
+function escritaFixture(sobrescribir: Partial<OrdenDeCompraBorrador> = {}): OrdenDeCompraBorrador {
   return {
     id: 30,
     idProveedor: 4,
     idPuntoVenta: 9,
-    numero: null,
+    numero: 77,
     fechaEmision: '2026-08-19T12:00:00Z',
-    fechaEnvio: null,
     fechaEsperada: null,
-    fechaCierre: null,
-    idEmpleadoCierre: null,
     observaciones: null,
-    estado: 'Borrador',
+    estadoOc: 'Pendiente',
     items: [],
     ...sobrescribir,
   }
 }
 
-function mockearReferencia(sobrescribirGet?: (ruta: string) => Promise<unknown> | undefined) {
+let puntosVenta: PuntoVentaListado[] = []
+let proveedores: ReturnType<typeof opcionDeProveedor>[] = []
+let rutasPropias: (ruta: string) => Promise<unknown> | undefined = () => undefined
+let resultadosDeBusqueda: Record<string, ArticuloListado[]> = {}
+
+function mockearReferencia() {
   apiGetMock.mockImplementation((ruta: string) => {
-    if (ruta.startsWith('/proveedores')) return Promise.resolve({ items: [proveedorFixture()], total: 1, pagina: 1, tamanio: 200 })
-    if (ruta === '/puntos-venta') return Promise.resolve([puntoVentaFixture()])
-    const propia = sobrescribirGet?.(ruta)
+    const propia = rutasPropias(ruta)
     if (propia) return propia
+    const busqueda = /^\/articulos\?busqueda=([^&]+)/.exec(ruta)
+    if (busqueda) {
+      const items = resultadosDeBusqueda[decodeURIComponent(busqueda[1])] ?? []
+      return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 25 })
+    }
+    const articulo = /^\/articulos\/(\d+)$/.exec(ruta)
+    if (articulo) return Promise.resolve(articuloFixture({ id: Number(articulo[1]) }))
+    if (ruta.startsWith('/proveedores/opciones-de-compra')) {
+      return Promise.resolve({ items: proveedores, alicuotaPercepcionIvaDeLaEmpresa: null, alicuotaPercepcionIibbDeLaEmpresa: null })
+    }
+    if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve(ALICUOTAS)
+    if (ruta === '/puntos-venta') return Promise.resolve(puntosVenta)
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
 
-function renderPantalla(idOrden: string | number = 30, state?: unknown) {
-  return render(
-    <MemoryRouter initialEntries={[{ pathname: `/ordenes-compra/${idOrden}`, state }]}>
+function UbicacionActual() {
+  const ubicacion = useLocation()
+  return <div data-testid="ubicacion">{ubicacion.pathname}</div>
+}
+
+function renderPantalla(ruta: string, state?: unknown, idPuntoVentaDeSesion: number | null = null) {
+  const vista = (
+    <MemoryRouter initialEntries={[{ pathname: ruta, state }]}>
       <Routes>
         <Route path="/ordenes-compra/:id" element={<OrdenDeCompra />} />
+        <Route path="/ordenes-compra" element={<div>Listado de órdenes</div>} />
       </Routes>
+      <UbicacionActual />
       <Toaster />
-    </MemoryRouter>,
+    </MemoryRouter>
+  )
+  if (idPuntoVentaDeSesion === null) return render(vista)
+  return render(
+    <PuntoVentaContext.Provider
+      value={{
+        puntosVenta,
+        puntoVenta: puntosVenta.find((pv) => pv.id === idPuntoVentaDeSesion) ?? null,
+        elegir: () => undefined,
+        recargar: () => Promise.resolve(),
+      }}
+    >
+      {vista}
+    </PuntoVentaContext.Provider>,
   )
 }
 
-/** El resultado de una escritura se avisa con un toast de éxito, nunca con un banner. */
-async function toastDeExito(texto: string) {
-  const aviso = await screen.findByText(texto)
-  expect(aviso.closest('.ws-toaster')).not.toBeNull()
-  expect(aviso.closest('[role="status"]')).not.toBeNull()
-  expect(document.body.querySelector('.alert-success')).toBeNull()
+type Usuario = ReturnType<typeof userEvent.setup>
+
+const tablaDeItems = () => screen.getByRole('table', { name: 'Items de la orden de compra' })
+const filasDeItems = () => Array.from(tablaDeItems().querySelectorAll<HTMLElement>('tr[data-fila]'))
+const celda = (fila: number, etiqueta: string) => within(filasDeItems()[fila]).getByLabelText(`${etiqueta}, línea ${fila + 1}`)
+
+/** Espera los DATOS de la referencia (proveedores y alícuotas), no el elemento que se pinta antes. */
+async function esperarReferencia() {
+  await screen.findByRole('option', { name: 'Proveedor Cuatro' })
+  await within(celda(0, 'IVA')).findByRole('option', { name: '21%' })
 }
 
-/** Un fallo de escritura queda en un banner junto a la acción: ni es un toast ni hay uno con su texto. */
-async function bannerPersistente(texto: string) {
-  const aviso = await screen.findByText(texto)
-  expect(aviso.closest('.alert-danger')).not.toBeNull()
-  expect(aviso.closest('.ws-toaster')).toBeNull()
-  expect(screen.getAllByText(texto)).toHaveLength(1)
+async function cargarFilaDeConcepto(usuario: Usuario, fila: number, valores: { detalle: string; cantidad: string; costo: string; iva: string }) {
+  await usuario.type(celda(fila, 'Detalle'), valores.detalle)
+  await usuario.type(celda(fila, 'Cantidad'), valores.cantidad)
+  await usuario.type(celda(fila, 'Costo estimado'), valores.costo)
+  await usuario.selectOptions(celda(fila, 'IVA'), valores.iva)
+}
+
+const hoy = () => fechaDeHoyParaPago()
+const textoDeFecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+
+function deferida<T>() {
+  let resolver!: (valor: T) => void
+  let rechazar!: (motivo: unknown) => void
+  const promesa = new Promise<T>((res, rej) => {
+    resolver = res
+    rechazar = rej
+  })
+  return { promesa, resolver, rechazar }
 }
 
 beforeEach(() => {
@@ -179,461 +289,751 @@ beforeEach(() => {
   apiPostMock.mockReset()
   apiPutMock.mockReset()
   usuarioActual = usuarioFixture()
+  puntosVenta = [puntoVentaFixture(9, 'Depósito Norte')]
+  proveedores = [opcionDeProveedor(4, 'Proveedor Cuatro'), opcionDeProveedor(5, 'Proveedor Cinco')]
+  rutasPropias = () => undefined
+  resultadosDeBusqueda = {}
 })
 
-describe('OrdenDeCompra — detalle (lectura)', () => {
-  it('muestra el estado, la cobertura con valores per-artículo distintos y los totales', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture()) : undefined))
-    renderPantalla()
+afterEach(cleanup)
 
-    expect(await screen.findByText('Enviada')).toBeInTheDocument()
-    // mutation-proof-tests regla 12b: cada campo posicional de la cobertura leído con su propio
-    // valor discriminante — nunca un — genérico ni un 0 fabricado.
-    expect(screen.getByText('2')).toBeInTheDocument() // Pendiente del artículo 10
-    expect(screen.getByText('+12%')).toBeInTheDocument() // Desvio del artículo 10
-    expect(screen.getByText('$ 700,00')).toBeInTheDocument() // Total estimado
-    expect(screen.getByText('$ 560,00')).toBeInTheDocument() // Total real
-    expect(screen.getByText('-20%')).toBeInTheDocument() // Desvío total
-  })
-
-  it('un artículo sin costo comparable renderiza — en costo/desvío, nunca 0', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture()) : undefined))
-    renderPantalla()
-
-    await screen.findByText('Enviada')
-    // fila del artículo 11: costoEstimado/costoReal/desvio todos null.
-    const filas = screen.getAllByRole('row')
-    const filaArticulo11 = filas.find((f) => f.textContent?.includes('Artículo #11'))!
-    expect(filaArticulo11.textContent).toContain('—')
-  })
-
-  it('un detalle sin dinero (Vendedor) renderiza — en cada monto y conserva las cantidades', async () => {
-    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
-    const sinDinero = detalleFixture({
-      items: [{ orden: 1, idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: 7, costoUnitarioEstimado: null }],
-      cobertura: [{ idArticulo: 10, pedida: 7, recibida: 5, pendiente: 2, costoEstimado: null, costoReal: null, desvio: null }],
-      totalEstimado: null,
-      totalReal: null,
-      desvioTotal: null,
-    })
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(sinDinero) : undefined))
-    renderPantalla()
-
-    await screen.findByText('Enviada')
-    const [tablaDeItems, tablaDeCobertura] = screen.getAllByRole('table')
-    expect(within(tablaDeItems).getAllByText('—')).toHaveLength(1)
-    expect(within(tablaDeCobertura).getAllByText('—')).toHaveLength(3)
-    expect(within(tablaDeCobertura).getByText('5')).toBeInTheDocument() // Recibida: las cantidades se conservan
-    expect(screen.getByText('Total estimado').nextElementSibling).toHaveTextContent(/^—$/)
-    expect(screen.getByText('Total real').nextElementSibling).toHaveTextContent(/^—$/)
-    expect(screen.getByText('Desvío total').nextElementSibling).toHaveTextContent(/^—$/)
-    expect(document.body.textContent).not.toMatch(/\$|NaN|%/)
-  })
-
-  it('"Registrar recepción" navega con idOrdenCompra en la URL', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Enviada' })) : undefined))
-    renderPantalla()
-
-    const boton = await screen.findByRole('button', { name: 'Registrar recepción' })
-    expect(boton).toBeInTheDocument()
-  })
-
-  it('una OC Anulada no ofrece "Registrar recepción" ni "Cerrar"/"Anular"', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Anulada' })) : undefined))
-    renderPantalla()
-
-    await screen.findByText('Anulada')
-    expect(screen.queryByRole('button', { name: 'Registrar recepción' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Cerrar' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument()
-  })
-
-  it('un Vendedor lee el detalle pero no ve ninguna acción de escritura', async () => {
-    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture()) : undefined))
-    renderPantalla()
-
-    await screen.findByText('Enviada')
-    expect(screen.queryByRole('button', { name: 'Cerrar' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Registrar recepción' })).not.toBeInTheDocument()
-  })
-})
-
-describe('OrdenDeCompra — generación (react-async-state regla 2, mutation-proof-tests regla 7)', () => {
-  // Dos refetches de detalle en carrera (uno por "Enviar", otro por "Anular", disparados en
-  // secuencia porque el detalle stale todavía muestra los botones de Borrador hasta que el primer
-  // refetch aterriza) — el de "Enviar" queda pendiente y se resuelve DESPUÉS de que el de "Anular"
-  // (más nuevo) ya aterrizó; el resultado stale nunca debe pisar el más reciente.
-  it('una respuesta de refetch desactualizada nunca pisa la más reciente', async () => {
-    let llamadas = 0
-    let resolverSegundaLlamada: (v: OrdenDeCompraDetalle) => void = () => {}
-    const segundaLlamadaPendiente = new Promise<OrdenDeCompraDetalle>((resolve) => {
-      resolverSegundaLlamada = resolve
-    })
-
-    mockearReferencia((ruta) => {
-      if (ruta !== '/ordenes-compra/30') return undefined
-      llamadas += 1
-      if (llamadas === 1) return Promise.resolve(detalleFixture({ estado: 'Borrador', observaciones: 'inicial' }))
-      if (llamadas === 2) return segundaLlamadaPendiente
-      return Promise.resolve(detalleFixture({ estado: 'Anulada', observaciones: 'la-mas-nueva' }))
-    })
-    apiPostMock.mockImplementation((ruta: string) => {
-      if (ruta === '/ordenes-compra/30/enviar') return Promise.resolve(borradorFixture({ estado: 'Enviada' }))
-      if (ruta === '/ordenes-compra/30/anular') return Promise.resolve(borradorFixture({ estado: 'Anulada' }))
-      return Promise.reject(new Error(`ruta no mockeada: ${ruta}`))
-    })
-
-    renderPantalla()
-    await screen.findByText('Borrador')
-
-    // "Enviar" dispara el refetch #2 (queda pendiente).
-    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }))
-    await toastDeExito('Orden enviada.')
-
-    // El detalle sigue stale (Borrador) hasta que el refetch #2 aterrice — "Anular" sigue visible.
-    // Dispara el refetch #3, que resuelve YA (más nuevo que el #2 todavía pendiente).
-    await userEvent.click(screen.getByRole('button', { name: 'Anular' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirmar anulación' }))
-    await toastDeExito('Orden anulada.')
-    await screen.findByText('Anulada')
-
-    // El flush del microtask stale va DENTRO de act (mutation-proof-tests regla 7): un waitFor
-    // solo pasaría en su primer tick, antes de que el .then obsoleto aterrice.
-    await act(async () => {
-      resolverSegundaLlamada(detalleFixture({ estado: 'Enviada', observaciones: 'stale' }))
-      await segundaLlamadaPendiente
-    })
-    expect(screen.getByText('Anulada')).toBeInTheDocument()
-    expect(screen.queryByText('la-mas-nueva')).not.toBeInTheDocument()
-  })
-})
-
-describe('OrdenDeCompra — crear borrador', () => {
-  it('crea el borrador y navega a la ruta real de la orden recién creada', async () => {
-    mockearReferencia()
-    apiPostMock.mockResolvedValue(borradorFixture())
-
-    renderPantalla('nueva')
-
-    // Los dos `<select>` se renderizan vacíos y deshabilitados hasta que llega la referencia:
-    // esperar solo al elemento deja a `selectOptions` corriendo contra un select sin opciones
-    // — "Value 4 not found in options" bajo carga. `referenciaOk` habilita los dos a la vez, así
-    // que un solo gate cubre proveedor y punto de venta.
-    const proveedor = await screen.findByLabelText('Proveedor')
-    await waitFor(() => expect(proveedor).toBeEnabled())
-
-    await userEvent.selectOptions(proveedor, '4')
-    await userEvent.selectOptions(screen.getByLabelText('Punto de venta'), '9')
-    await userEvent.click(screen.getByRole('button', { name: 'Crear borrador' }))
-
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra', expect.objectContaining({ idProveedor: 4, idPuntoVenta: 9 })))
-  })
-
-  it('un Vendedor no ve "Crear borrador"', async () => {
-    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
-    mockearReferencia()
-    renderPantalla('nueva')
-
-    await screen.findByLabelText('Proveedor')
-    expect(screen.queryByRole('button', { name: 'Crear borrador' })).not.toBeInTheDocument()
-  })
-})
-
-describe('OrdenDeCompra — precarga desde Reposicion.tsx (location.state)', () => {
-  it('precarga proveedor/punto de venta/items desde el state de navegación', async () => {
+describe('OrdenDeCompra — encabezado de una orden nueva', () => {
+  it('arranca con el punto de venta de la sesión, sin fecha esperada, con Cancelar y Crear orden', async () => {
+    puntosVenta = [puntoVentaFixture(9, 'Depósito Norte'), puntoVentaFixture(10, 'Sucursal Sur')]
     mockearReferencia()
 
-    renderPantalla('nueva', {
+    renderPantalla('/ordenes-compra/nueva', undefined, 10)
+    await esperarReferencia()
+
+    expect(screen.getByRole('heading', { name: 'Nueva orden de compra' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Punto de venta')).toHaveValue('10'))
+    expect(screen.getByLabelText('Fecha esperada')).toHaveValue('')
+    expect(screen.getByLabelText('Observaciones')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Crear orden' })).toBeInTheDocument()
+  })
+
+  it('los proveedores se piden por la empresa del punto de venta y se ofrecen en el orden del servidor', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+
+    expect(apiGetMock).toHaveBeenCalledWith('/proveedores/opciones-de-compra?idEmpresa=1')
+    const opciones = within(screen.getByLabelText('Proveedor')).getAllByRole('option').map((o) => o.textContent)
+    expect(opciones).toEqual(['Elegir…', 'Proveedor Cuatro', 'Proveedor Cinco'])
+  })
+
+  it('la fecha esperada no deja elegir un día anterior a hoy', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+
+    expect(document.querySelector<HTMLInputElement>('input[type="date"]')).toHaveAttribute('min', hoy())
+  })
+
+  it('no tiene percepciones ni impuestos internos, y cierra con Impuestos y "Total estimado"', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+
+    const encabezados = within(tablaDeItems()).getAllByRole('columnheader').map((c) => c.textContent)
+    expect(encabezados.slice(0, 9)).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Costo estimado', 'Desc. %', 'IVA', 'Total', 'Quitar'])
+    expect(screen.queryByText(/percepci/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Imp(uestos|\.) internos/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Impuestos' })).toBeInTheDocument()
+    expect(screen.getByText('Total estimado')).toBeInTheDocument()
+    expect(filasDeItems()).toHaveLength(1)
+  })
+
+  it('Cancelar vuelve al listado sin guardar nada', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('OrdenDeCompra — precarga desde el calendario de Proveedores', () => {
+  it('toma el proveedor y la fecha esperada de location.state', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2099-01-15' })
+    await esperarReferencia()
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.getByLabelText('Fecha esperada')).toHaveValue(textoDeFecha('2099-01-15'))
+  })
+
+  it('una fecha que ya pasó no se precarga, pero el proveedor sí', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2020-01-15' })
+    await esperarReferencia()
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.getByLabelText('Fecha esperada')).toHaveValue('')
+  })
+
+  it('un estado con otra forma se ignora y la orden abre vacía', async () => {
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 'cuatro', items: 7 })
+    await esperarReferencia()
+
+    expect(screen.getByLabelText('Proveedor')).toHaveValue('')
+    expect(filasDeItems()).toHaveLength(1)
+  })
+
+  it('crear la orden envía el proveedor y la fecha precargados', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2099-01-15' })
+    await esperarReferencia()
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idProveedor: 4, idPuntoVenta: 9, fechaEsperada: '2099-01-15' })
+  })
+})
+
+describe('OrdenDeCompra — precarga de "Volver a pedir faltantes"', () => {
+  const faltantes = {
+    idProveedor: 4,
+    idPuntoVenta: 9,
+    idOrdenOrigen: 31,
+    numeroOrdenOrigen: 31,
+    items: [
+      { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 6, costoUnitarioEstimado: 100, descuentoPorcentaje: null, idAlicuotaIva: 3 },
+      { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, descuentoPorcentaje: 5, idAlicuotaIva: 4 },
+    ],
+  }
+
+  it('precarga proveedor, punto de venta y todas las líneas, con el concepto, el descuento, el IVA y el costo sin IVA', async () => {
+    puntosVenta = [puntoVentaFixture(9, 'Depósito Norte'), puntoVentaFixture(10, 'Sucursal Sur')]
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/nueva', faltantes, 10)
+    await esperarReferencia()
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.getByLabelText('Punto de venta')).toHaveValue('9')
+    expect(filasDeItems()).toHaveLength(3)
+
+    expect(celda(0, 'Detalle')).toHaveValue('Yerba 1kg')
+    expect(celda(0, 'Cantidad')).toHaveValue('6')
+    expect(celda(0, 'Costo estimado')).toHaveValue('100,0000')
+    expect(celda(0, 'IVA')).toHaveValue('3')
+    expect(celda(0, 'Descuento (%)')).toHaveValue('')
+    expect(celda(1, 'Detalle')).toHaveValue('Flete')
+    expect(within(filasDeItems()[1]).getByText('Concepto')).toBeInTheDocument()
+    expect(celda(1, 'Costo estimado')).toHaveValue('500,0000')
+    expect(celda(1, 'Descuento (%)')).toHaveValue('5,00')
+    expect(celda(1, 'IVA')).toHaveValue('4')
+    expect(screen.getByText('Faltantes de la orden 31')).toBeInTheDocument()
+  })
+
+  it('crear la orden envía las líneas tal como se precargaron', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', faltantes)
+    await esperarReferencia()
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][0]).toBe('/ordenes-compra')
+    expect(apiPostMock.mock.calls[0][1]).toEqual({
       idProveedor: 4,
       idPuntoVenta: 9,
-      items: [{ idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: 17, costoUnitarioEstimado: null }],
+      fechaEsperada: null,
+      observaciones: null,
+      items: [
+        { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 6, costoUnitarioEstimado: 100, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 3 },
+        { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: 5, idAlicuotaIva: 4 },
+      ],
+    })
+  })
+})
+
+describe('OrdenDeCompra — precarga de Reposición', () => {
+  it('sigue funcionando: las líneas llegan sin costo ni IVA y el IVA lo completa el artículo', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', {
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      items: [{ idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 12, costoUnitarioEstimado: null }],
+    })
+    await esperarReferencia()
+
+    await waitFor(() => expect(celda(0, 'IVA')).toHaveValue('3'))
+    expect(celda(0, 'Cantidad')).toHaveValue('12')
+    expect(celda(0, 'Costo estimado')).toHaveValue('')
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      items: [{ idArticulo: 10, cantidadPedida: 12, costoUnitarioEstimado: null, idAlicuotaIva: 3 }],
+    })
+  })
+})
+
+describe('OrdenDeCompra — alta de una orden', () => {
+  it('envía una línea por bulto con descuento y una por concepto con su IVA, con el costo sin IVA', async () => {
+    resultadosDeBusqueda['yerba'] = [
+      articuloFixture({ unidadesPorBulto: 12, costoLista: 121, costoListaPor: 'Unidad', costoListaIncluyeIva: true }),
+    ]
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await usuario.type(celda(0, 'Detalle'), 'yerba')
+    await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
+
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    expect(celda(0, 'Costo estimado')).toHaveValue('1.200,0000')
+    await usuario.type(celda(0, 'Cantidad'), '3')
+    await usuario.type(celda(0, 'Descuento (%)'), '10')
+    expect(within(filasDeItems()[0]).getByText('3×12 = 36')).toBeInTheDocument()
+    await cargarFilaDeConcepto(usuario, 1, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '4' })
+
+    await waitFor(() => expect(screen.getByText('$ 4.472,90')).toBeInTheDocument())
+    await usuario.type(screen.getByLabelText('Observaciones'), '  Entrega por la mañana ')
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][0]).toBe('/ordenes-compra')
+    expect(apiPostMock.mock.calls[0][1]).toEqual({
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      fechaEsperada: null,
+      observaciones: 'Entrega por la mañana',
+      items: [
+        { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 0, costoUnitarioEstimado: 100, bultos: 3, unidadesPorBulto: 12, descuentoPorcentaje: 10, idAlicuotaIva: 3 },
+        { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 4 },
+      ],
+    })
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(await screen.findByText('Orden 77 creada.')).toBeInTheDocument()
+  })
+
+  it('una línea sin cotizar viaja con el costo en null', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await usuario.type(celda(0, 'Detalle'), 'Flete')
+    await usuario.type(celda(0, 'Cantidad'), '2')
+    await usuario.selectOptions(celda(0, 'IVA'), '3')
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ items: [{ idArticulo: null, costoUnitarioEstimado: null }] })
+  })
+
+  it('un concepto muestra su chip y el "+" para crear el artículo', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await usuario.type(celda(0, 'Detalle'), 'Flete')
+
+    expect(within(filasDeItems()[0]).getByText('Concepto')).toBeInTheDocument()
+    expect(within(filasDeItems()[0]).getByRole('button', { name: /^Crear artículo, línea 1$/ })).toBeInTheDocument()
+  })
+
+  it('sin proveedor, con una línea incompleta o sin líneas no se envía nada y se dice por qué', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('Elegí un proveedor.')).toBeInTheDocument()
+
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('La orden necesita al menos una línea.')).toBeInTheDocument()
+
+    await usuario.type(celda(0, 'Detalle'), 'Flete')
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('1 línea incompleta — complétela o quítela para poder guardar.')).toBeInTheDocument()
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('los importes negativos se pintan en el color de peligro', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '-2', costo: '500', iva: '3' })
+
+    expect(celda(0, 'Cantidad')).toHaveClass('text-danger')
+    expect(celda(0, 'Cantidad')).toBeEnabled()
+  })
+})
+
+describe('OrdenDeCompra — escritura: reentrada y errores', () => {
+  async function prepararAlta(usuario: Usuario) {
+    mockearReferencia()
+    renderPantalla('/ordenes-compra/nueva')
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+  }
+
+  it('dos clics seguidos en "Crear orden" crean una sola orden y mientras tanto nada responde', async () => {
+    const escritura = deferida<OrdenDeCompraBorrador>()
+    apiPostMock.mockReturnValue(escritura.promesa)
+    const usuario = userEvent.setup()
+    await prepararAlta(usuario)
+
+    // Los dos clics caen en el mismo tick: el botón todavía no se pintó deshabilitado, solo la guarda síncrona los separa.
+    const boton = screen.getByRole('button', { name: 'Crear orden' })
+    act(() => {
+      boton.click()
+      boton.click()
     })
 
-    // `referenciaOk` es la conjunción de los dos fetches, así que `toBeEnabled()` es el único gate
-    // que prueba que aterrizaron LOS DOS: un `<select>` sin su opción cargada vale '' aunque el
-    // estado ya diga 4, y esperar solo al valor del proveedor dejaría el punto de venta sin gate.
-    const proveedor = await screen.findByLabelText('Proveedor')
-    await waitFor(() => expect(proveedor).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Creando…' })).toBeDisabled())
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Proveedor')).toBeDisabled()
+    expect(screen.getByLabelText('Observaciones')).toBeDisabled()
+    expect(celda(0, 'Cantidad')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
 
-    expect(proveedor).toHaveValue('4')
+    await act(async () => escritura.resolver(escritaFixture()))
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+  })
+
+  it('un rechazo deja el formulario como estaba, con el mensaje, y se puede reintentar', async () => {
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(400, 'referencia_invalida', 'No existe el artículo 999.')).mockResolvedValueOnce(escritaFixture())
+    const usuario = userEvent.setup()
+    await prepararAlta(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('No existe el artículo 999.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Crear orden' })).toBeEnabled()
+    expect(celda(0, 'Detalle')).toHaveValue('Flete')
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(apiPostMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('un fallo que no es del servidor dice que no se pudo guardar, sin inventar un motivo', async () => {
+    apiPostMock.mockRejectedValue(new Error('caído'))
+    const usuario = userEvent.setup()
+    await prepararAlta(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    expect(await screen.findByText('No se pudo guardar la orden de compra.')).toBeInTheDocument()
+  })
+
+  it('si el usuario se va mientras se guarda, la respuesta no lo lleva de vuelta al listado', async () => {
+    const escritura = deferida<OrdenDeCompraBorrador>()
+    apiPostMock.mockReturnValue(escritura.promesa)
+    const usuario = userEvent.setup()
+    await prepararAlta(usuario)
+
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    cleanup()
+    await act(async () => escritura.resolver(escritaFixture()))
+
+    expect(screen.queryByText('Listado de órdenes')).not.toBeInTheDocument()
+  })
+})
+
+describe('OrdenDeCompra — edición de una orden pendiente', () => {
+  function mockearDetalle(detalle: OrdenDeCompraDetalle) {
+    rutasPropias = (ruta) => (ruta === `/ordenes-compra/${detalle.id}` ? Promise.resolve(detalle) : undefined)
+    mockearReferencia()
+  }
+
+  it('abre con el estado Pendiente junto al título, el formulario cargado y el punto de venta fijo', async () => {
+    mockearDetalle(detalleFixture())
+
+    renderPantalla('/ordenes-compra/30')
+    const titulo = await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(within(titulo).getByText('Pendiente')).toHaveClass('text-bg-primary')
+
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.getByLabelText('Punto de venta')).toBeDisabled()
     expect(screen.getByLabelText('Punto de venta')).toHaveValue('9')
-    expect(screen.getByLabelText('Cantidad pedida')).toHaveValue('17')
+    expect(screen.getByLabelText('Fecha esperada')).toHaveValue(textoDeFecha('2099-09-01'))
+    expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    expect(celda(0, 'Cantidad')).toHaveValue('3')
+    expect(celda(0, 'Costo estimado')).toHaveValue('1.200,0000')
+    expect(celda(0, 'Descuento (%)')).toHaveValue('10,00')
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Crear orden' })).not.toBeInTheDocument()
+  })
+
+  it('guardar reemplaza las líneas con lo editado y vuelve al listado', async () => {
+    mockearDetalle(detalleFixture())
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    await usuario.clear(celda(0, 'Cantidad'))
+    await usuario.type(celda(0, 'Cantidad'), '4')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][0]).toBe('/ordenes-compra/30')
+    expect(apiPutMock.mock.calls[0][1]).toEqual({
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      fechaEsperada: '2099-09-01',
+      observaciones: 'Entrega por la mañana',
+      items: [
+        { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 0, costoUnitarioEstimado: 100, bultos: 4, unidadesPorBulto: 12, descuentoPorcentaje: 10, idAlicuotaIva: 3 },
+      ],
+    })
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(await screen.findByText('Cambios guardados.')).toBeInTheDocument()
+  })
+
+  it('abrir y guardar sin tocar nada vuelve a enviar exactamente lo guardado', async () => {
+    mockearDetalle(detalleFixture({ items: [itemFixture({ idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, unidades: 1, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: 0, costoUnitarioEstimado: 500 })] }))
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Flete'))
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({
+      items: [{ idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 3 }],
+    })
+  })
+
+  it('si la orden ya no está pendiente lo dice, vuelve a leerla y pasa a solo lectura', async () => {
+    mockearDetalle(detalleFixture())
+    apiPutMock.mockRejectedValue(new ErrorApi(409, 'orden_compra_no_editable', 'Solo una orden de compra pendiente puede editarse.'))
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    const lecturasAntes = apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30').length
+    rutasPropias = (ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estadoOc: 'Recibida' })) : undefined)
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByText('La orden ya no está pendiente: no se puede editar.')).toBeInTheDocument()
+    await waitFor(() => expect(apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30').length).toBe(lecturasAntes + 1))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument())
+  })
+
+  it('un cambio de proveedor con compras ligadas se rechaza con su mensaje', async () => {
+    mockearDetalle(detalleFixture())
+    apiPutMock.mockRejectedValue(new ErrorApi(409, 'orden_compra_proveedor_con_compras_ligadas', 'x'))
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '5')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByText('La orden tiene compras ligadas: no se puede cambiar el proveedor.')).toBeInTheDocument()
+  })
+
+  it('una fecha esperada ya vencida se conserva si no se toca', async () => {
+    mockearDetalle(detalleFixture({ fechaEsperada: '2020-01-10', atrasada: true }))
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({ fechaEsperada: '2020-01-10' })
+  })
+
+  it('una lectura vieja no pisa lo que se está editando', async () => {
+    const lectura = deferida<OrdenDeCompraDetalle>()
+    rutasPropias = (ruta) => (ruta === '/ordenes-compra/30' ? lectura.promesa : undefined)
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/30')
+    expect(await screen.findByText('Cargando…')).toBeInTheDocument()
+    await act(async () => lectura.resolver(detalleFixture()))
+
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana'))
+  })
+
+  it('una orden que no existe muestra el error y el camino de vuelta', async () => {
+    rutasPropias = (ruta) => (ruta === '/ordenes-compra/30' ? Promise.reject(new ErrorApi(404, 'no_encontrado', 'No existe la orden de compra 30.')) : undefined)
+    mockearReferencia()
+
+    renderPantalla('/ordenes-compra/30')
+
+    expect(await screen.findByText('No existe la orden de compra 30.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a órdenes de compra' })).toHaveAttribute('href', '/ordenes-compra')
   })
 })
 
-describe('OrdenDeCompra — doble click (react-async-state regla 9)', () => {
-  it('un doble click en "Enviar" dispara exactamente un POST', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Borrador' })) : undefined))
-
-    let resolverEnviar: (v: OrdenDeCompraBorrador) => void = () => {}
-    const enviarPendiente = new Promise<OrdenDeCompraBorrador>((resolve) => {
-      resolverEnviar = resolve
-    })
-    apiPostMock.mockImplementation((ruta: string) => (ruta === '/ordenes-compra/30/enviar' ? enviarPendiente : Promise.reject(new Error(`ruta no mockeada: ${ruta}`))))
-
-    renderPantalla()
-    const boton = await screen.findByRole('button', { name: 'Enviar' })
-
-    // Los dos dispatchEvent viajan DENTRO de un mismo act() para que ningún re-render de React
-    // corra entre ellos — mismo patrón que BotonDeDescarga.test.tsx/CuentaCorrienteDeProveedor.test.tsx.
-    act(() => {
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    })
-
-    expect(apiPostMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30/enviar')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Enviando…' })).toBeDisabled()
-
-    await act(async () => {
-      resolverEnviar(borradorFixture({ estado: 'Enviada' }))
-      await enviarPendiente
-    })
-  })
-
-  it('un doble click en "Cerrar" dispara exactamente un POST', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Enviada' })) : undefined))
-
-    let resolverCerrar: (v: OrdenDeCompraBorrador) => void = () => {}
-    const cerrarPendiente = new Promise<OrdenDeCompraBorrador>((resolve) => {
-      resolverCerrar = resolve
-    })
-    apiPostMock.mockImplementation((ruta: string) => (ruta === '/ordenes-compra/30/cerrar' ? cerrarPendiente : Promise.reject(new Error(`ruta no mockeada: ${ruta}`))))
-
-    renderPantalla()
-    const boton = await screen.findByRole('button', { name: 'Cerrar' })
-
-    // Mismo patrón same-tick que "Enviar" arriba — replica la red de reentrancia de `cerrandoRef`.
-    act(() => {
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+describe('OrdenDeCompra — solo lectura', () => {
+  const lineaConRecepcion = [
+    lineaFixture({ orden: 1, descripcion: 'Yerba 1kg', pedida: 36, recibida: 30, faltante: 6, costoEstimado: 100, costoReal: 112, desvio: 12 }),
+    lineaFixture({ orden: 2, idArticulo: 11, descripcion: 'Fideos', pedida: 10, recibida: 10, faltante: 0, costoEstimado: 50, costoReal: 47.5, desvio: -5 }),
+    lineaFixture({ orden: 3, idArticulo: null, descripcion: 'Flete', pedida: 1, recibida: null, faltante: null, costoEstimado: 500, costoReal: null, desvio: null }),
+  ]
+  const itemsConRecepcion = [
+    itemFixture({ orden: 1 }),
+    itemFixture({ orden: 2, idArticulo: 11, descripcion: 'Fideos', cantidadPedida: 10, unidades: 10, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, costoUnitarioEstimado: 50, total: 500 }),
+    itemFixture({ orden: 3, idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, unidades: 1, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: 5, costoUnitarioEstimado: 500, total: 475 }),
+  ]
+  const parcial = () =>
+    detalleFixture({
+      estadoOc: 'Parcial',
+      items: itemsConRecepcion,
+      lineas: lineaConRecepcion,
+      comprobantesLigados: [88],
+      totales: { neto: 4215, iva: 0, totalEstimado: 5100, recibido: 3860, faltante: 1240, faltanteUnidades: 7, desvio: 8.3 },
     })
 
-    expect(apiPostMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30/cerrar')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Cerrando…' })).toBeDisabled()
-
-    await act(async () => {
-      resolverCerrar(borradorFixture({ estado: 'Cerrada' }))
-      await cerrarPendiente
-    })
-  })
-
-  it('un doble click en "Guardar borrador" dispara exactamente un PUT', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Borrador' })) : undefined))
-
-    let resolverGuardar: (v: OrdenDeCompraBorrador) => void = () => {}
-    const guardarPendiente = new Promise<OrdenDeCompraBorrador>((resolve) => {
-      resolverGuardar = resolve
-    })
-    apiPutMock.mockImplementation((ruta: string) => (ruta === '/ordenes-compra/30' ? guardarPendiente : Promise.reject(new Error(`ruta no mockeada: ${ruta}`))))
-
-    renderPantalla()
-    const boton = await screen.findByRole('button', { name: 'Guardar borrador' })
-
-    // A diferencia de Enviar/Cerrar/Anular (habilitados solo por `ocupado`), este botón también
-    // depende de `encabezadoCompleto`, que hidrata desde `detalle` en un useEffect posterior al
-    // primer render — hay que esperar a que ese estado asincrónico asiente antes del doble click,
-    // si no el guard de reentrancia puede correr contra un botón todavía deshabilitado.
-    await waitFor(() => expect(boton).not.toBeDisabled())
-    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
-
-    // Mismo patrón same-tick — replica la red de reentrancia de `guardandoRef`.
-    act(() => {
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      boton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    })
-
-    expect(apiPutMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled()
-
-    await act(async () => {
-      resolverGuardar(borradorFixture({ estado: 'Borrador' }))
-      await guardarPendiente
-    })
-  })
-})
-
-describe('OrdenDeCompra — Anular pide confirmación en un modal', () => {
-  const RUTA_ANULAR = '/ordenes-compra/30/anular'
-
-  function mockearDetalle() {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Enviada' })) : undefined))
+  function abrir(detalle: OrdenDeCompraDetalle) {
+    rutasPropias = (ruta) => (ruta === `/ordenes-compra/${detalle.id}` ? Promise.resolve(detalle) : undefined)
+    mockearReferencia()
+    return renderPantalla(`/ordenes-compra/${detalle.id}`)
   }
 
-  async function abrirConfirmacion() {
-    await userEvent.click(await screen.findByRole('button', { name: 'Anular' }))
-    return screen.findByRole('alertdialog', { name: 'Confirmar anulación' })
-  }
+  it('una parcial muestra pedida, recibida, faltante, costos y desvío, sin ningún campo de edición', async () => {
+    abrir(parcial())
 
-  it('abre un diálogo que nombra la orden y no llama a la API hasta confirmar', async () => {
-    mockearDetalle()
-    renderPantalla()
-
-    const dialogo = await abrirConfirmacion()
-
-    expect(within(dialogo).getByText(/¿Anular la orden de compra 55\?/)).toBeInTheDocument()
-    expect(apiPostMock).not.toHaveBeenCalled()
+    const titulo = await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(within(titulo).getByText('Parcial')).toHaveClass('text-bg-warning')
+    const tabla = await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    const encabezados = within(tabla).getAllByRole('columnheader').map((c) => c.textContent)
+    expect(encabezados).toEqual(['Detalle', 'Pedida', 'Recibida', 'Faltante', 'Costo estimado', 'Costo real', 'Desvío %', 'Desc. %', 'IVA %', 'Total'])
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Proveedor')).not.toBeInTheDocument()
   })
 
-  it('Cancelar cierra el diálogo y no llama a la API', async () => {
-    mockearDetalle()
-    renderPantalla()
+  it('el desvío es peligro si subió, bien si bajó y un guion si no hay dato', async () => {
+    abrir(parcial())
 
-    const dialogo = await abrirConfirmacion()
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(apiPostMock).not.toHaveBeenCalled()
+    const tabla = await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    const desvio = (orden: number) => tabla.querySelector(`tr[data-linea="${orden}"] [data-celda="desvio"]`) as HTMLElement
+    expect(desvio(1)).toHaveTextContent('+12%')
+    expect(desvio(1)).toHaveClass('text-danger')
+    expect(desvio(2)).toHaveTextContent('-5%')
+    expect(desvio(2)).toHaveClass('text-success')
+    expect(desvio(3)).toHaveTextContent('—')
+    expect(desvio(3)).not.toHaveClass('text-danger')
+    expect(desvio(3)).not.toHaveClass('text-success')
   })
 
-  it('doble click en confirmar dispara exactamente un POST', async () => {
-    mockearDetalle()
-    let resolverAnular: (v: OrdenDeCompraBorrador) => void = () => {}
-    const anularPendiente = new Promise<OrdenDeCompraBorrador>((resolve) => {
-      resolverAnular = resolve
-    })
-    apiPostMock.mockImplementation((ruta: string) => (ruta === RUTA_ANULAR ? anularPendiente : Promise.reject(new Error(`ruta no mockeada: ${ruta}`))))
+  it('un concepto muestra el chip y la cuenta de bultos de la línea por bulto, sin acción de convertir', async () => {
+    abrir(parcial())
 
-    renderPantalla()
-    const dialogo = await abrirConfirmacion()
-    const confirmar = within(dialogo).getByRole('button', { name: 'Confirmar anulación' })
-
-    // Mismo patrón same-tick — replica la red de reentrancia de `anulandoRef`.
-    act(() => {
-      confirmar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      confirmar.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    })
-
-    expect(apiPostMock.mock.calls.filter((c) => c[0] === RUTA_ANULAR)).toHaveLength(1)
-    expect(within(dialogo).getByRole('button', { name: 'Anulando…' })).toBeDisabled()
-
-    await act(async () => {
-      resolverAnular(borradorFixture({ estado: 'Anulada' }))
-      await anularPendiente
-    })
+    const tabla = await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    expect(within(tabla.querySelector('tr[data-linea="3"]') as HTMLElement).getByText('Concepto')).toBeInTheDocument()
+    expect(within(tabla.querySelector('tr[data-linea="1"]') as HTMLElement).getByText('3×12 = 36')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Convertir en artículo/ })).not.toBeInTheDocument()
   })
 
-  it('un rechazo muestra el motivo dentro del diálogo, que sigue abierto', async () => {
-    mockearDetalle()
-    apiPostMock.mockRejectedValue(new ErrorApi(409, 'orden_con_recepciones', 'La orden ya tiene recepciones.'))
+  it('los totales son Total estimado, Recibido (costo real), Faltante y Desvío', async () => {
+    abrir(parcial())
 
-    renderPantalla()
-    const dialogo = await abrirConfirmacion()
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar anulación' }))
-
-    expect(await within(dialogo).findByText('La orden ya tiene recepciones.')).toBeInTheDocument()
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    const totales = screen.getByRole('region', { name: 'Totales' })
+    expect(within(totales).getByText('Total estimado').nextSibling).toHaveTextContent('$ 5.100,00')
+    expect(within(totales).getByText('Recibido (costo real)').nextSibling).toHaveTextContent('$ 3.860,00')
+    expect(within(totales).getByText('Faltante').nextSibling).toHaveTextContent('$ 1.240,00')
+    expect(within(totales).getByText('Desvío').nextSibling).toHaveTextContent('+8,3%')
+    expect(within(totales).getByText('Desvío').nextSibling).toHaveClass('text-danger')
   })
 
-  it('al salir bien cierra el diálogo, avisa y relee el detalle', async () => {
-    let anulada = false
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: anulada ? 'Anulada' : 'Enviada' })) : undefined))
-    apiPostMock.mockImplementation(async () => {
-      anulada = true
-      return borradorFixture({ estado: 'Anulada' })
-    })
+  it('una parcial ofrece Ver compras y "Volver a pedir faltantes" como acción principal', async () => {
+    abrir(parcial())
 
-    renderPantalla()
-    const dialogo = await abrirConfirmacion()
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Confirmar anulación' }))
-
-    await toastDeExito('Orden anulada.')
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument())
+    expect(await screen.findByRole('button', { name: 'Volver a pedir faltantes' })).toHaveClass('btn-primary')
+    expect(screen.getByRole('button', { name: 'Ver compras' })).toBeEnabled()
   })
-})
 
-describe('OrdenDeCompra — un 2xx de enviar/cerrar/anular nunca se reporta como fallo (regla 6)', () => {
-  it('enviar 2xx muestra el toast de éxito y el banner de refresco aunque el refetch posterior falle', async () => {
-    let llamadasDetalle = 0
-    mockearReferencia((ruta) => {
-      if (ruta !== '/ordenes-compra/30') return undefined
-      llamadasDetalle += 1
-      if (llamadasDetalle === 1) return Promise.resolve(detalleFixture({ estado: 'Borrador' }))
-      return Promise.reject(new Error('falló el refresco'))
-    })
-    apiPostMock.mockImplementation((ruta: string) =>
-      ruta === '/ordenes-compra/30/enviar' ? Promise.resolve(borradorFixture({ estado: 'Enviada' })) : Promise.reject(new Error(`ruta no mockeada: ${ruta}`)),
-    )
+  it('"Volver a pedir faltantes" lee los faltantes y abre una orden nueva con todo precargado', async () => {
+    const precarga: PrecargaDeOrdenFaltante = {
+      idOrdenOrigen: 30,
+      numeroOrdenOrigen: 55,
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      items: [{ idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, descuentoPorcentaje: 5, idAlicuotaIva: 4 }],
+    }
+    const detalle = parcial()
+    rutasPropias = (ruta) => {
+      if (ruta === '/ordenes-compra/30') return Promise.resolve(detalle)
+      if (ruta === '/ordenes-compra/30/faltantes') return Promise.resolve(precarga)
+      return undefined
+    }
+    mockearReferencia()
+    const usuario = userEvent.setup()
 
-    renderPantalla()
-    await userEvent.click(await screen.findByRole('button', { name: 'Enviar' }))
+    renderPantalla('/ordenes-compra/30')
+    await usuario.click(await screen.findByRole('button', { name: 'Volver a pedir faltantes' }))
 
-    await toastDeExito('Orden enviada.')
-    const banner = await screen.findByText('No se pudo actualizar la orden de compra — los datos mostrados pueden estar desactualizados.')
-    expect(banner.closest('.alert-warning')).not.toBeNull()
-    expect(banner.closest('.ws-toaster')).toBeNull()
-  })
-})
-
-describe('OrdenDeCompra — resultado de las escrituras', () => {
-  it('guardar un borrador avisa con un toast de éxito', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Borrador' })) : undefined))
-    apiPutMock.mockResolvedValue(borradorFixture({ estado: 'Borrador' }))
-
-    renderPantalla()
-    const boton = await screen.findByRole('button', { name: 'Guardar borrador' })
+    expect(await screen.findByRole('heading', { name: 'Nueva orden de compra' })).toBeInTheDocument()
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/ordenes-compra/nueva')
     await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
-    await userEvent.click(boton)
-
-    await toastDeExito('Borrador guardado.')
+    expect(celda(0, 'Detalle')).toHaveValue('Flete')
+    expect(screen.getByText('Faltantes de la orden 55')).toBeInTheDocument()
   })
 
-  it('cerrar avisa con un toast de éxito', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Enviada' })) : undefined))
-    apiPostMock.mockResolvedValue(borradorFixture({ estado: 'Cerrada' }))
+  it('dos clics en "Volver a pedir faltantes" leen los faltantes una sola vez', async () => {
+    const lectura = deferida<PrecargaDeOrdenFaltante>()
+    const detalle = parcial()
+    rutasPropias = (ruta) => {
+      if (ruta === '/ordenes-compra/30') return Promise.resolve(detalle)
+      if (ruta === '/ordenes-compra/30/faltantes') return lectura.promesa
+      return undefined
+    }
+    mockearReferencia()
 
-    renderPantalla()
-    await userEvent.click(await screen.findByRole('button', { name: 'Cerrar' }))
+    renderPantalla('/ordenes-compra/30')
+    const boton = await screen.findByRole('button', { name: 'Volver a pedir faltantes' })
+    act(() => {
+      boton.click()
+      boton.click()
+    })
 
-    await toastDeExito('Orden cerrada.')
+    expect(apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30/faltantes')).toHaveLength(1)
+    await act(async () => lectura.resolver({ idOrdenOrigen: 30, numeroOrdenOrigen: 55, idProveedor: 4, idPuntoVenta: 9, items: [] }))
   })
 
-  it('un fallo al enviar queda en un banner persistente junto a la acción', async () => {
-    mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture({ estado: 'Borrador' })) : undefined))
-    apiPostMock.mockRejectedValue(new ErrorApi(503, 'resultado_incierto', 'No sabemos si la orden se envió.'))
+  it('si la orden dejó de estar parcial, lo dice y no navega', async () => {
+    const detalle = parcial()
+    rutasPropias = (ruta) => {
+      if (ruta === '/ordenes-compra/30') return Promise.resolve(detalle)
+      if (ruta === '/ordenes-compra/30/faltantes') return Promise.reject(new ErrorApi(409, 'orden_compra_no_parcial', 'x'))
+      return undefined
+    }
+    mockearReferencia()
+    const usuario = userEvent.setup()
 
-    renderPantalla()
-    await userEvent.click(await screen.findByRole('button', { name: 'Enviar' }))
+    renderPantalla('/ordenes-compra/30')
+    await usuario.click(await screen.findByRole('button', { name: 'Volver a pedir faltantes' }))
 
-    await bannerPersistente('No sabemos si la orden se envió.')
+    expect(await screen.findByText('Solo una orden parcial puede volver a pedirse por lo que le faltó.')).toBeInTheDocument()
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/ordenes-compra/30')
+  })
+
+  it('Ver compras abre el listado de compras ligadas', async () => {
+    const detalle = parcial()
+    rutasPropias = (ruta) => {
+      if (ruta === '/ordenes-compra/30') return Promise.resolve(detalle)
+      if (ruta === '/ordenes-compra/30/compras') {
+        return Promise.resolve([{ id: 88, numeroExterno: '0001-00000088', fechaComprobante: '2026-09-02', fechaRecepcion: null, estado: 'Confirmada', total: 3860 }])
+      }
+      return undefined
+    }
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await usuario.click(await screen.findByRole('button', { name: 'Ver compras' }))
+
+    const dialogo = await screen.findByRole('dialog', { name: 'Compras de la orden 55' })
+    expect(await within(dialogo).findByText('0001-00000088')).toBeInTheDocument()
+  })
+
+  it('una recibida muestra la recepción pero no ofrece volver a pedir', async () => {
+    abrir({ ...parcial(), estadoOc: 'Recibida' })
+
+    const titulo = await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(within(titulo).getByText('Recibida')).toHaveClass('text-bg-success')
+    expect(await screen.findByRole('columnheader', { name: 'Costo real' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Volver a pedir faltantes' })).not.toBeInTheDocument()
+  })
+
+  it('una anulada se ve sin recepción ni acciones', async () => {
+    abrir(detalleFixture({ estadoOc: 'Anulada' }))
+
+    const titulo = await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(within(titulo).getByText('Anulada')).toHaveClass('text-bg-danger')
+    expect(screen.queryByRole('columnheader', { name: 'Recibida' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Volver a pedir faltantes' })).not.toBeInTheDocument()
+  })
+
+  it('quien no escribe ve una pendiente en solo lectura', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Supervisor, rol: 'Supervisor' })
+    abrir(detalleFixture())
+
+    await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('el vendedor no ve costos, descuentos ni totales', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
+    abrir(parcial())
+
+    const tabla = await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    const encabezados = within(tabla).getAllByRole('columnheader').map((c) => c.textContent)
+    expect(encabezados).toEqual(['Detalle', 'Pedida', 'Recibida', 'Faltante', 'IVA %'])
+    expect(screen.queryByRole('region', { name: 'Totales' })).not.toBeInTheDocument()
+  })
+
+  it('las columnas de datos se pueden ordenar', async () => {
+    abrir(parcial())
+
+    const tabla = await screen.findByRole('table', { name: 'Items de la orden de compra, solo lectura' })
+    for (const th of within(tabla).getAllByRole('columnheader')) expect(within(th).getByRole('button')).toBeInTheDocument()
   })
 })
 
-describe('OrdenDeCompra — cantidad según la unidad de venta', () => {
-  const itemEnBorrador = { orden: 1, idArticulo: 10, descripcion: 'Fideos 500g', cantidadPedida: 6, costoUnitarioEstimado: 80 }
+describe('OrdenDeCompra — ciclo de vida anterior', () => {
+  it('no ofrece Enviar, Cerrar ni Borrador y funciona con un detalle que solo trae estadoOc', async () => {
+    rutasPropias = (ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve(detalleFixture()) : undefined)
+    mockearReferencia()
 
-  it('un borrador reabierto resuelve la unidad de su artículo: por unidad pide enteros y marca una fracción', async () => {
-    mockearReferencia((ruta) => {
-      if (ruta === '/ordenes-compra/30') return Promise.resolve(borradorFixture({ items: [itemEnBorrador] }))
-      if (ruta === '/articulos/10') return Promise.resolve({ id: 10, unidadVenta: 'Unidad' })
-      return undefined
-    })
-    renderPantalla()
+    renderPantalla('/ordenes-compra/30')
+    await screen.findByRole('heading', { name: /Orden de compra 55/ })
 
-    const cantidad = await screen.findByLabelText('Cantidad pedida')
-    await waitFor(() => expect(cantidad).toHaveAttribute('inputmode', 'numeric')
-)
-
-    fireEvent.change(cantidad, { target: { value: '2.5' } })
-
-    expect(cantidad).toHaveClass('is-invalid')
-    expect(screen.getByText('Este artículo se vende por unidad: la cantidad tiene que ser entera. No se va a guardar.')).toBeInTheDocument()
+    for (const nombre of ['Enviar', 'Cerrar', 'Crear borrador', 'Guardar borrador']) {
+      expect(screen.queryByRole('button', { name: nombre })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText(/Enviada|Cerrada|Borrador/)).not.toBeInTheDocument()
   })
 
-  it('un artículo por peso, o uno cuya unidad no se pudo resolver, conserva el paso de 0.001', async () => {
-    mockearReferencia((ruta) => {
-      if (ruta === '/ordenes-compra/30') return Promise.resolve(borradorFixture({ items: [itemEnBorrador] }))
-      return undefined
-    })
-    renderPantalla()
+  it('un id que no es un número muestra el aviso', () => {
+    mockearReferencia()
+    renderPantalla('/ordenes-compra/abc')
 
-    const cantidad = await screen.findByLabelText('Cantidad pedida')
-    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/articulos/10'))
-    fireEvent.change(cantidad, { target: { value: '2.5' } })
-
-    expect(cantidad).toHaveAttribute('inputmode', 'decimal')
-    expect(cantidad).not.toHaveClass('is-invalid')
+    expect(screen.getByText('No se especificó una orden de compra válida.')).toBeInTheDocument()
   })
 })
