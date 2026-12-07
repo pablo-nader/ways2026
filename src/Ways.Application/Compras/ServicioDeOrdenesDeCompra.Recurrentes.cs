@@ -31,6 +31,8 @@ public partial class ServicioDeOrdenesDeCompra
     /// <c>clave_de_idempotencia_reutilizada</c>. El árbitro de dos pedidos simultáneos con la misma clave es el índice único
     /// <c>ux_ordenes_compra_recurrentes_clave</c>: el que pierde recibe 23505 al insertar el lote, deshace su transacción, relee
     /// el lote del ganador y lo devuelve igual. Ese perdedor sí había reservado su bloque, que queda como hueco de la serie.
+    /// La búsqueda ve también los lotes dados de baja (el índice único los cubre): con la clave de uno de ellos es 409
+    /// <c>clave_de_idempotencia_reutilizada</c> sin reservar números ni escribir nada.
     /// Un primer intento que falla no deja fila de clave (la transacción la deshace), así que reintentar crea normalmente.</summary>
     public async Task<LoteRecurrenteCreado> CrearLoteRecurrenteAsync(
         SolicitudDeLoteRecurrente solicitud, CancellationToken ct = default)
@@ -78,9 +80,7 @@ public partial class ServicioDeOrdenesDeCompra
                 await EjecutarCreacionDeLoteAsync(
                     idTenant, idEmpleado, solicitud, mascara, fechas, lineas, primerNumero, momento, clave, huella, ct));
         }
-        catch (DbUpdateException ex) when (
-            ex.InnerException is DbException { SqlState: "23505" } interna
-            && interna.Message.Contains("ux_ordenes_compra_recurrentes_clave", StringComparison.Ordinal))
+        catch (DbUpdateException ex) when (EsChoqueDeLaClaveDelLote(ex))
         {
             db.ChangeTracker.Clear();
             var ganador = await LeerLoteDeLaClaveAsync(idTenant, clave, ct);
@@ -93,8 +93,17 @@ public partial class ServicioDeOrdenesDeCompra
         }
     }
 
+    /// <summary>Violación de unicidad (23505) cuyo escritor fue el INSERT del lote. El lote se guarda solo en el primer
+    /// <c>SaveChanges</c> de la transacción, así que las entidades del fallo lo identifican sin leer el texto del mensaje: un
+    /// 23505 de las órdenes o de las líneas (por ejemplo el número) no entra acá y se propaga.</summary>
+    private static bool EsChoqueDeLaClaveDelLote(DbUpdateException ex) =>
+        ex.InnerException is DbException { SqlState: "23505" }
+        && ex.Entries.Any(e => e.Entity is OrdenCompraRecurrente);
+
+    /// <summary>El índice único de la clave cubre también los lotes dados de baja, así que la búsqueda los ve (el filtro de baja
+    /// lógica se ignora; el de tenant sigue activo): <see cref="RepetirLoteAsync"/> decide qué hacer con uno dado de baja.</summary>
     private async Task<OrdenCompraRecurrente?> LeerLoteDeLaClaveAsync(int idTenant, Guid clave, CancellationToken ct) =>
-        await db.OrdenesCompraRecurrentes.AsNoTracking()
+        await db.OrdenesCompraRecurrentes.IgnoreQueryFilters(["BajaLogica"]).AsNoTracking()
             .FirstOrDefaultAsync(l => l.IdTenant == idTenant && l.ClaveDeIdempotencia == clave, ct);
 
     /// <summary>La respuesta de un lote ya creado con esa clave: el mismo lote, con sus órdenes de AHORA (número, id y fecha
@@ -102,6 +111,13 @@ public partial class ServicioDeOrdenesDeCompra
     /// muestra su total actual y no el del primer intento. 409 si la huella no es la de esta solicitud.</summary>
     private async Task<LoteRecurrenteCreado> RepetirLoteAsync(OrdenCompraRecurrente lote, string huella, CancellationToken ct)
     {
+        if (lote.DeletedAt is not null)
+        {
+            throw ErrorDominio.Conflicto(
+                "clave_de_idempotencia_reutilizada",
+                "Esa clave de idempotencia pertenece a un lote que ya no existe. Generá una clave nueva para crear otro.");
+        }
+
         if (!string.Equals(lote.HuellaDeSolicitud, huella, StringComparison.Ordinal))
         {
             throw ErrorDominio.Conflicto(

@@ -1,8 +1,10 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Ways.Application.Abstracciones;
@@ -684,6 +686,99 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
         Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
     }
 
+    /// <summary>Fuerza el intercalado que una carrera libre no garantiza: justo ANTES del primer INSERT del lote ejecuta
+    /// <paramref name="competidor"/> (un pedido completo y comprometido con la misma clave), así que el INSERT del que está en
+    /// curso choca sí o sí con el índice único. Solo el primer INSERT dispara: el del competidor pasa sin volver a disparar.</summary>
+    private sealed class InterceptorQueCompiteAntesDelInsertDelLote(Func<Task> competidor)
+        : DbCommandInterceptor
+    {
+        private int insertsVistos;
+
+        public int InsertsVistos => Volatile.Read(ref insertsVistos);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>>
+            ReaderExecutingAsync(
+                DbCommand command, CommandEventData eventData,
+                InterceptionResult<DbDataReader> result,
+                CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INSERT INTO ordenes_compra_recurrentes", StringComparison.Ordinal)
+                && Interlocked.Increment(ref insertsVistos) == 1)
+            {
+                await competidor();
+            }
+
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ElPerdedorDeLaCarreraRecibeElLoteDelGanadorTrasElChoqueDelIndiceYSuBloqueQuedaComoHueco()
+    {
+        var ctx = await PrepararAsync(nameof(ElPerdedorDeLaCarreraRecibeElLoteDelGanadorTrasElChoqueDelIndiceYSuBloqueQuedaComoHueco));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(2), TodosLosDias);
+        LoteRecurrenteCreado? ganador = null;
+        var interceptor = new InterceptorQueCompiteAntesDelInsertDelLote(async () =>
+            ganador = await LeerLoteAsync(await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.Created));
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await PostLoteAsync(ctx.Admin, solicitud);
+        }
+
+        var perdedor = await LeerLoteAsync(respuesta, HttpStatusCode.OK);
+
+        // El INSERT del perdedor (que dispara al competidor) y el del competidor mismo, que pasa sin disparar de nuevo.
+        Assert.Equal(2, interceptor.InsertsVistos);
+        Assert.NotNull(ganador);
+        Assert.False(ganador.Repetido);
+        Assert.True(perdedor.Repetido);
+        Assert.Equal(ganador.IdLote, perdedor.IdLote);
+        Assert.Equal(ganador.Ordenes, perdedor.Ordenes);
+
+        // Sin huérfanos: solo existe el lote del ganador con sus 3 órdenes y 6 líneas. El perdedor reservó antes su bloque
+        // (1-3), que queda como hueco: el ganador numeró 4-6 y el próximo lote sigue en 7.
+        Assert.Equal((1, 3, 6), await ContarAsync(ctx.IdTenant));
+        Assert.Equal([4L, 5L, 6L], perdedor.Ordenes.Select(o => o.Numero!.Value).ToList());
+        var siguiente = await CrearLoteAsync(ctx, Lote(ctx, desde, desde, TodosLosDias));
+        Assert.Equal([7L], siguiente.Ordenes.Select(o => o.Numero!.Value).ToList());
+    }
+
+    [Fact]
+    public async Task ReintentarConLaClaveDeUnLoteDadoDeBajaSeRechazaConUn409SinGastarNumerosNiEscribir()
+    {
+        var ctx = await PrepararAsync(nameof(ReintentarConLaClaveDeUnLoteDadoDeBajaSeRechazaConUn409SinGastarNumerosNiEscribir));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(1), TodosLosDias);
+        var lote = await CrearLoteAsync(ctx, solicitud);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            await db.OrdenesCompraRecurrentes.IgnoreQueryFilters(["BajaLogica"]).Where(l => l.Id == lote.IdLote)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DeletedAt, DateTimeOffset.UtcNow));
+        }
+
+        var cuerpo = await RechazadaConAsync(
+            await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.Conflict, "clave_de_idempotencia_reutilizada");
+        Assert.Contains("ya no existe", cuerpo);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            Assert.Equal(1, await db.OrdenesCompraRecurrentes.IgnoreQueryFilters(["BajaLogica"]).CountAsync(l => l.IdTenant == ctx.IdTenant));
+        }
+
+        Assert.Equal((0, 2, 4), await ContarAsync(ctx.IdTenant));
+
+        // El bloque no se gastó: una clave nueva sigue la serie sin hueco (1-2 ya eran del lote dado de baja).
+        var otro = await CrearLoteAsync(ctx, Lote(ctx, desde, desde, TodosLosDias));
+        Assert.Equal([3L], otro.Ordenes.Select(o => o.Numero!.Value).ToList());
+    }
+
+    /// <summary>Prueba de humo de la carrera libre por HTTP: no garantiza que los pedidos se intercalen —pueden serializarse
+    /// todos por la búsqueda previa—, así que NO demuestra el camino del perdedor del índice único; ese lo fuerza de forma
+    /// determinística <see cref="ElPerdedorDeLaCarreraRecibeElLoteDelGanadorTrasElChoqueDelIndiceYSuBloqueQuedaComoHueco"/>.</summary>
     [Fact]
     public async Task SeisPedidosSimultaneosConLaMismaClaveCreanUnSoloLoteYTodosRecibenElMismo()
     {
