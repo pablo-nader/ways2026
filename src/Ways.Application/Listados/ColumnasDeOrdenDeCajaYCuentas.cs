@@ -28,6 +28,8 @@ public enum ColumnaDeOrdenDeCuentaDeProveedor
     Referencia,
     Detalle,
     Importe,
+    Debe,
+    Haber,
     SaldoResultante,
 }
 
