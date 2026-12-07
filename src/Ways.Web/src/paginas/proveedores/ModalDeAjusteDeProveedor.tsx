@@ -99,7 +99,10 @@ export function ModalDeAjusteDeProveedor({
   return (
     <Modal
       titulo="Ajuste manual"
+      subtitulo={<span id={idDescripcion}>{razonSocial}</span>}
       idDescripcion={idDescripcion}
+      clase="ws-gestion"
+      centrado
       ocupado={registrando}
       onCerrar={onCerrar}
       pie={
@@ -113,92 +116,102 @@ export function ModalDeAjusteDeProveedor({
         </>
       }
     >
-      <div id={idDescripcion} className="small text-muted mb-3">
-        {razonSocial}
-      </div>
-
-      <div className="row g-2 mb-3">
-        <div className="col-sm-4">
-          <label className="form-label" htmlFor="ccp-ajuste-importe">
-            Importe
-          </label>
-          <CampoImporte
-            id="ccp-ajuste-importe"
-            className="form-control"
-            placeholder="0,00"
-            valor={importe}
-            disabled={registrando}
-            admiteNegativos
-            onChange={setImporte}
-          />
+      <div className="ws-ajuste">
+        <div className="ws-ajuste-campos">
+          <div>
+            <label className="form-label" htmlFor="ccp-ajuste-importe">
+              Importe
+            </label>
+            <CampoImporte
+              id="ccp-ajuste-importe"
+              className="form-control"
+              placeholder="0,00"
+              valor={importe}
+              disabled={registrando}
+              admiteNegativos
+              onChange={setImporte}
+            />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="ccp-ajuste-fecha">
+              Fecha
+            </label>
+            <CampoFecha
+              id="ccp-ajuste-fecha"
+              className="form-control"
+              value={fecha}
+              max={hoy}
+              disabled={registrando}
+              onChange={setFecha}
+            />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="ccp-ajuste-punto-venta">
+              Punto de venta
+            </label>
+            <select
+              id="ccp-ajuste-punto-venta"
+              className="form-select"
+              value={idPuntoVenta}
+              disabled={registrando}
+              onChange={(e) => setIdPuntoVenta(Number(e.target.value))}
+            >
+              {puntosVenta.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="col-sm-4">
-          <label className="form-label" htmlFor="ccp-ajuste-fecha">
-            Fecha
-          </label>
-          <CampoFecha
-            id="ccp-ajuste-fecha"
-            className="form-control"
-            value={fecha}
-            max={hoy}
-            disabled={registrando}
-            onChange={setFecha}
-          />
-        </div>
-        <div className="col-sm-4">
-          <label className="form-label" htmlFor="ccp-ajuste-punto-venta">
-            Punto de venta
-          </label>
-          <select
-            id="ccp-ajuste-punto-venta"
-            className="form-select"
-            value={idPuntoVenta}
-            disabled={registrando}
-            onChange={(e) => setIdPuntoVenta(Number(e.target.value))}
-          >
-            {puntosVenta.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.nombre}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
 
-      <div className="mb-3">
-        <label className="form-label" htmlFor="ccp-ajuste-detalle">
-          Motivo
-        </label>
-        <input
-          id="ccp-ajuste-detalle"
-          type="text"
-          className="form-control"
-          placeholder="Ej.: diferencia de lista acordada con el vendedor"
-          value={detalle}
-          disabled={registrando}
-          onChange={(e) => setDetalle(e.target.value)}
-        />
-      </div>
-
-      <div className="d-flex justify-content-between align-items-center rounded bg-body-tertiary px-3 py-2">
         <div>
-          <div className="small text-muted">Saldo actual</div>
-          <div className="fw-semibold">{textoDeSaldoConSentido(saldoActual)}</div>
+          <label className="form-label" htmlFor="ccp-ajuste-detalle">
+            Motivo
+          </label>
+          <input
+            id="ccp-ajuste-detalle"
+            type="text"
+            className="form-control"
+            placeholder="Ej.: diferencia de lista acordada con el vendedor"
+            value={detalle}
+            disabled={registrando}
+            onChange={(e) => setDetalle(e.target.value)}
+          />
         </div>
-        <span aria-hidden="true" className="text-muted">
-          →
-        </span>
-        <div className="text-end">
-          <div className="small text-muted">Queda</div>
-          <div className={`fs-5 fw-bold ${claseDeSaldo(queda)}`}>{textoDeSaldoConSentido(queda)}</div>
-        </div>
-      </div>
 
-      {error && (
-        <div role="alert" className="alert alert-danger mt-3 mb-0">
-          {error}
+        <div className="ws-ajuste-resumen">
+          <div>
+            <div className="small text-muted">Saldo actual</div>
+            <div className="fw-semibold">{textoDeSaldoConSentido(saldoActual)}</div>
+          </div>
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+            className="text-muted"
+          >
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+          <div className="text-end">
+            <div className="small text-muted">Queda</div>
+            <div className={`ws-ajuste-queda ${claseDeSaldo(queda)}`}>{textoDeSaldoConSentido(queda)}</div>
+          </div>
         </div>
-      )}
+
+        {error && (
+          <div role="alert" className="alert alert-danger mb-0">
+            {error}
+          </div>
+        )}
+      </div>
     </Modal>
   )
 }
