@@ -391,8 +391,8 @@ export function App() {
 
             {/* stage-15-cc-proveedores-ledger (Slice 6, design: Web Composition): estado de
                 cuenta del proveedor — Politicas.OperacionDePos (todo rol opera), a diferencia de
-                /proveedores que es admin-only. Entrada desde ResumenSaldoDeProveedor (panel de
-                Proveedores.tsx y header filtrado de Compras.tsx). */}
+                /proveedores que es admin-only. Entrada desde la grilla de Proveedores.tsx (pestaña nueva)
+                y desde ResumenSaldoDeProveedor (header filtrado de Compras.tsx). */}
             <Route
               path="/proveedores/:id/cuenta-corriente"
               element={

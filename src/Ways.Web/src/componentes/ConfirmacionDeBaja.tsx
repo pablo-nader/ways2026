@@ -27,8 +27,10 @@ type Props = {
   /** Contenido propio del diálogo, en lugar de la pregunta, `arrastra` y `nota`: para una confirmación que tiene que detallar
    * los efectos de la acción con sus propias palabras. */
   cuerpo?: ReactNode
-  /** Etiqueta del botón que confirma, y nombre accesible de la puerta. */
+  /** Etiqueta del botón que confirma. */
   etiquetaConfirmar?: string
+  /** Título y nombre accesible de la puerta; sin él, la etiqueta del botón. */
+  encabezado?: string
   /** Etiqueta de ese mismo botón mientras la escritura está en vuelo. */
   etiquetaEnCurso?: string
   /** `true` mientras la escritura (y su refresco) están en vuelo: la puerta entera queda inerte. */
@@ -75,6 +77,7 @@ export function ConfirmacionDeBaja({
   nota = NOTA_DE_BAJA_LOGICA,
   cuerpo,
   etiquetaConfirmar = 'Confirmar baja',
+  encabezado,
   etiquetaEnCurso = 'Dando de baja…',
   ocupado,
   disparador = null,
@@ -126,7 +129,7 @@ export function ConfirmacionDeBaja({
 
   return (
     <Modal
-      titulo={etiquetaConfirmar}
+      titulo={encabezado ?? etiquetaConfirmar}
       tamano="sm"
       rol="alertdialog"
       idDescripcion={idDescripcion}
