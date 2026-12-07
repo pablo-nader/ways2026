@@ -5,7 +5,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Proveedores } from './Proveedores'
 import { ErrorApi } from '../api/cliente'
 import { Toaster } from '../toasts/Toaster'
-import type { PaginaDe, ProveedorListado, SaldoDeProveedor } from '../api/tipos'
+import type { PaginaDeProveedores, ProveedorDeGrilla } from '../api/proveedores'
+import type { ProveedorListado } from '../api/tipos'
 
 function renderProveedores() {
   return render(<><Proveedores /><Toaster /></>, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> })
@@ -34,7 +35,7 @@ vi.mock('../api/cliente', () => ({
   },
 }))
 
-function proveedorFixture(sobrescribir: Partial<ProveedorListado> = {}): ProveedorListado {
+function proveedorFixture(sobrescribir: Partial<ProveedorDeGrilla> = {}): ProveedorDeGrilla {
   return {
     id: 1,
     razonSocial: 'Proveedor Uno SA',
@@ -55,19 +56,25 @@ function proveedorFixture(sobrescribir: Partial<ProveedorListado> = {}): Proveed
     percibeIibb: false,
     percibeIva: false,
     preciosIncluyenIva: false,
+    saldo: 0,
+    pedidos: { cualquierDia: true, demoraDias: 1, dias: [] },
+    enUso: false,
     ...sobrescribir,
   }
 }
 
-function paginaFixture(items: ProveedorListado[]): PaginaDe<ProveedorListado> {
-  return { items, total: items.length, pagina: 1, tamanio: 25 }
+function paginaFixture(items: ProveedorDeGrilla[]): PaginaDeProveedores {
+  return { items, total: items.length, pagina: 1, tamanio: 25, totalDebo: 0, totalAFavor: 0 }
 }
+
+/** El listado con el que abre la grilla: solo los activos. */
+const LISTADO = '/proveedores?activo=true'
 
 function mockearRutasBase(sobrescribir?: (ruta: string) => Promise<unknown> | undefined) {
   apiGetMock.mockImplementation((ruta: string) => {
     const propia = sobrescribir?.(ruta)
     if (propia) return propia
-    if (ruta === '/proveedores') return Promise.resolve(paginaFixture([proveedorFixture()]))
+    if (ruta === LISTADO) return Promise.resolve(paginaFixture([proveedorFixture()]))
     if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
@@ -80,90 +87,11 @@ beforeEach(() => {
   apiDeleteMock.mockReset()
 })
 
-describe('Proveedores — listado', () => {
-  it('renderiza las filas con el botón "Ver saldo"', async () => {
-    mockearRutasBase()
-    renderProveedores()
-
-    expect(await screen.findByText('Proveedor Uno SA')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Ver saldo' })).toBeInTheDocument()
-  })
-})
-
-describe('Proveedores — panel de saldo', () => {
-  it('muestra el saldo derivado y el estado de pago por compra', async () => {
-    const saldo: SaldoDeProveedor = {
-      idProveedor: 1,
-      saldo: 2000,
-      compras: [{ idComprobanteCompra: 1, numeroExterno: '0003-00012345', total: 5000, pagado: 3000, estadoPago: 'Parcial' }],
-    }
-    mockearRutasBase((ruta) => (ruta === '/proveedores/1/saldo' ? Promise.resolve(saldo) : undefined))
-    const usuario = userEvent.setup()
-
-    renderProveedores()
-    await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Ver saldo' }))
-
-    expect(await screen.findByText('Saldo de Proveedor Uno SA')).toBeInTheDocument()
-    expect(screen.getByText('$ 2.000,00')).toBeInTheDocument()
-    expect(screen.getByText('0003-00012345')).toBeInTheDocument()
-    expect(screen.getByText('Parcial')).toBeInTheDocument()
-  })
-
-  // stage-15-cc-proveedores-ledger (Slice 6): `ResumenSaldoDeProveedor` fue re-apuntada al ledger —
-  // el callout "aproximación, no invariante" describía la fórmula RETIRADA por esta etapa, ahora
-  // dice simplemente "Saldo a favor." (mutation target #28, `ResumenSaldoDeProveedor.test.tsx`).
-  it('un saldo negativo se muestra tal cual, con el callout de saldo a favor', async () => {
-    const saldo: SaldoDeProveedor = {
-      idProveedor: 1,
-      saldo: -500,
-      compras: [{ idComprobanteCompra: 1, numeroExterno: '0003-00012345', total: 2000, pagado: 0, estadoPago: 'Impaga' }],
-    }
-    mockearRutasBase((ruta) => (ruta === '/proveedores/1/saldo' ? Promise.resolve(saldo) : undefined))
-    const usuario = userEvent.setup()
-
-    renderProveedores()
-    await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Ver saldo' }))
-
-    expect(await screen.findByText('-$ 500,00')).toBeInTheDocument()
-    expect(screen.getByText('Saldo a favor.')).toBeInTheDocument()
-    // la compra sigue impaga individualmente aunque el saldo total ya sea negativo — honesto, no invariante.
-    expect(screen.getByText('Impaga')).toBeInTheDocument()
-  })
-
-  it('un proveedor sin compras confirmadas muestra el estado vacío de la tabla', async () => {
-    const saldo: SaldoDeProveedor = { idProveedor: 1, saldo: 0, compras: [] }
-    mockearRutasBase((ruta) => (ruta === '/proveedores/1/saldo' ? Promise.resolve(saldo) : undefined))
-    const usuario = userEvent.setup()
-
-    renderProveedores()
-    await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Ver saldo' }))
-
-    expect(await screen.findByText('Este proveedor no tiene compras confirmadas.')).toBeInTheDocument()
-  })
-
-  it('cerrar el panel lo desmonta', async () => {
-    const saldo: SaldoDeProveedor = { idProveedor: 1, saldo: 0, compras: [] }
-    mockearRutasBase((ruta) => (ruta === '/proveedores/1/saldo' ? Promise.resolve(saldo) : undefined))
-    const usuario = userEvent.setup()
-
-    renderProveedores()
-    await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Ver saldo' }))
-    await screen.findByText('Saldo de Proveedor Uno SA')
-
-    await usuario.click(screen.getByRole('button', { name: 'Cerrar' }))
-    expect(screen.queryByText('Saldo de Proveedor Uno SA')).not.toBeInTheDocument()
-  })
-})
-
 // fix/web-bajas-catalogos: la baja de un proveedor reusa `ConfirmacionDeBaja` + `copiaDeFalloDeBaja`,
 // mismo patrón que `Empresas.test.tsx`/`PaginaCatalogo.test.tsx` (`react-async-state` regla 10).
 
 function bajaDe(razonSocial: string) {
-  return within(screen.getByRole('row', { name: new RegExp(razonSocial) })).getByRole('button', { name: 'Eliminar' })
+  return within(screen.getByRole('row', { name: new RegExp(razonSocial) })).getByRole('button', { name: `Eliminar ${razonSocial}` })
 }
 
 describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
@@ -179,12 +107,12 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     await screen.findByText('Proveedor Uno SA')
     await usuario.click(bajaDe('Proveedor Uno SA'))
     expect(apiDeleteMock).not.toHaveBeenCalled()
-    expect(screen.getByRole('alertdialog', { name: 'Confirmar baja' })).toHaveTextContent(
-      '¿Dar de baja el proveedor "Proveedor Uno SA"?',
+    expect(screen.getByRole('alertdialog', { name: 'Eliminar proveedor' })).toHaveTextContent(
+      'Vas a eliminar a Proveedor Uno SA. No tiene compras ni pagos, así que no se pierde nada.',
     )
 
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" dado de baja.')
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')
     expect(document.body.querySelector('.alert-success')).toBeNull()
     expect(apiDeleteMock).toHaveBeenCalledWith('/proveedores/1')
   })
@@ -210,7 +138,7 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
 
     await screen.findByText('Proveedor Uno SA')
     await userEvent.setup().click(bajaDe('Proveedor Uno SA'))
-    const confirmar = screen.getByRole('button', { name: 'Confirmar baja' })
+    const confirmar = screen.getByRole('button', { name: 'Eliminar' })
     await act(async () => {
       confirmar.click()
       confirmar.click()
@@ -224,17 +152,17 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
   it('durante el DELETE y su refresco no queda ninguna acción alcanzable', async () => {
     const usuario = userEvent.setup()
     let resolverDelete!: () => void
-    let resolverRefresco!: (pagina: PaginaDe<ProveedorListado>) => void
+    let resolverRefresco!: (pagina: PaginaDeProveedores) => void
 
     const otro = proveedorFixture({ id: 2, razonSocial: 'Proveedor Dos SA' })
     let cargas = 0
     apiGetMock.mockImplementation((ruta: string) => {
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([])
-      if (ruta !== '/proveedores') return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+      if (ruta !== LISTADO) return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
       cargas += 1
       if (cargas === 1) return Promise.resolve(paginaFixture([proveedorFixture(), otro]))
 
-      return new Promise<PaginaDe<ProveedorListado>>((resolver) => {
+      return new Promise<PaginaDeProveedores>((resolver) => {
         resolverRefresco = resolver
       })
     })
@@ -249,18 +177,20 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     await screen.findByText('Proveedor Uno SA')
 
     await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
 
-    expect(screen.getByRole('button', { name: 'Dando de baja…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Eliminando…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Agregar' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Buscar' })).toBeDisabled()
-    for (const boton of [
-      ...screen.getAllByRole('button', { name: 'Editar' }),
-      ...screen.getAllByRole('button', { name: 'Eliminar' }),
-      ...screen.getAllByRole('button', { name: 'Ver saldo' }),
-    ]) {
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+    for (const boton of screen.getAllByRole('button', { name: /^Editar / })) {
       expect(boton).toBeDisabled()
+    }
+    for (const accion of [
+      ...screen.getAllByRole('button', { name: /^(Eliminar|Pagar a) / }),
+      ...screen.getAllByRole('link', { name: /^Cuenta corriente de / }),
+    ]) {
+      expect(accion).toHaveAttribute('aria-disabled', 'true')
     }
 
     await act(async () => {
@@ -268,15 +198,15 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
       await Promise.resolve()
     })
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" dado de baja.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')
     // La tabla no se desmonta durante el refresco (sus filtros conservan el foco): las filas de antes quedan atenuadas
     // y sus acciones siguen inertes hasta que el refresco aterrice.
     expect(screen.getAllByRole('rowgroup')[1]).toHaveStyle({ opacity: '0.6' })
-    for (const boton of [
-      ...screen.getAllByRole('button', { name: 'Editar' }),
-      ...screen.getAllByRole('button', { name: 'Eliminar' }),
-    ]) {
+    for (const boton of screen.getAllByRole('button', { name: /^Editar / })) {
       expect(boton).toBeDisabled()
+    }
+    for (const boton of screen.getAllByRole('button', { name: /^Eliminar / })) {
+      expect(boton).toHaveAttribute('aria-disabled', 'true')
     }
 
     await act(async () => {
@@ -296,7 +226,7 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     let cargas = 0
     apiGetMock.mockImplementation((ruta: string) => {
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([])
-      if (ruta !== '/proveedores') return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+      if (ruta !== LISTADO) return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
       cargas += 1
       if (cargas === 1) return Promise.resolve(paginaFixture([proveedorFixture()]))
 
@@ -306,11 +236,11 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     await screen.findByText('Proveedor Uno SA')
 
     await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
 
     const aviso = await screen.findByText('Se eliminó, pero no se pudo actualizar la vista. Recargá la pantalla.')
     expect(aviso.closest('[role="status"]')).not.toBeNull()
-    expect(screen.getByText('Proveedor "Proveedor Uno SA" dado de baja.').closest('[role="status"]')).not.toBeNull()
+    expect(screen.getByText('Proveedor "Proveedor Uno SA" eliminado.').closest('[role="status"]')).not.toBeNull()
     expect(document.body.querySelector('.alert-danger')).toBeNull()
   })
 
@@ -326,11 +256,11 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
 
     await screen.findByText('Proveedor Uno SA')
     await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
 
     await screen.findByText(/porque tiene compras/)
     expect(screen.getByText(/Reasigná esos datos o desactivá el proveedor/)).toBeInTheDocument()
-    expect(screen.getByRole('alertdialog', { name: 'Confirmar baja' })).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: 'Eliminar proveedor' })).toBeInTheDocument()
   })
 
   /** Cláusula bajo prueba: el `setError('')` de `cancelarBaja` — ver `Empresas.test.tsx`. */
@@ -344,7 +274,7 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
 
     await screen.findByText('Proveedor Uno SA')
     await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
     await screen.findByText(/porque tiene compras/)
 
     await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
@@ -359,42 +289,23 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     renderProveedores()
 
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Editar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
     expect(screen.getByRole('dialog', { name: 'Editar proveedor' })).toBeInTheDocument()
 
     await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" dado de baja.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')
     expect(screen.queryByRole('dialog', { name: 'Editar proveedor' })).not.toBeInTheDocument()
   })
 
-  it('la baja del proveedor cuyo saldo está a la vista cierra también ese panel', async () => {
-    const usuario = userEvent.setup()
-    mockearRutasBase((ruta) =>
-      ruta === '/proveedores/1/saldo' ? Promise.resolve({ idProveedor: 1, saldo: 0, compras: [] }) : undefined,
-    )
-    renderProveedores()
-
-    await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Ver saldo' }))
-    await screen.findByText('Saldo de Proveedor Uno SA')
-
-    await usuario.click(bajaDe('Proveedor Uno SA'))
-    await usuario.click(screen.getByRole('button', { name: 'Confirmar baja' }))
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" dado de baja.')
-    expect(screen.queryByText('Saldo de Proveedor Uno SA')).not.toBeInTheDocument()
-  })
 })
 
 const CONDICION_RI = { id: 1, codigo: 'RI', nombre: 'Responsable Inscripto', codigoAfip: 1, activo: true }
 
-const BUSCADOR = 'Buscar por razón social, nombre de fantasía o CUIT…'
-
-function mockearConCondicion(items: ProveedorListado[] = [proveedorFixture()]) {
+function mockearConCondicion(items: ProveedorDeGrilla[] = [proveedorFixture()]) {
   mockearRutasBase((ruta) => {
-    if (ruta === '/proveedores') return Promise.resolve(paginaFixture(items))
+    if (ruta === LISTADO) return Promise.resolve(paginaFixture(items))
     if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([CONDICION_RI])
     return undefined
   })
@@ -402,7 +313,7 @@ function mockearConCondicion(items: ProveedorListado[] = [proveedorFixture()]) {
 
 async function abrirAlta(usuario: ReturnType<typeof userEvent.setup>) {
   await screen.findByText('Proveedor Uno SA')
-  await usuario.click(screen.getByRole('button', { name: 'Agregar' }))
+  await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
   await screen.findByRole('option', { name: 'Responsable Inscripto' })
 }
 
@@ -435,7 +346,7 @@ describe('Proveedores — alta y edición en una modal', () => {
     renderProveedores()
 
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Editar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
 
     const dialogo = screen.getByRole('dialog', { name: 'Editar proveedor' })
     expect(within(dialogo).getByLabelText('Razón social')).toHaveValue('Proveedor Uno SA')
@@ -460,7 +371,7 @@ describe('Proveedores — alta y edición en una modal', () => {
   it('un guardado exitoso cierra la modal, avisa con un toast y recarga el listado', async () => {
     let cargas = 0
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') {
+      if (ruta === LISTADO) {
         cargas += 1
         return Promise.resolve(
           paginaFixture(cargas === 1 ? [proveedorFixture()] : [proveedorFixture(), proveedorFixture({ id: 2, razonSocial: 'Nuevo SA' })]),
@@ -528,7 +439,7 @@ describe('Proveedores — alta y edición en una modal', () => {
     await screen.findByText('Ya existe un proveedor con ese CUIT.')
 
     await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
-    await usuario.click(screen.getByRole('button', { name: 'Agregar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
 
     expect(screen.queryByText('Ya existe un proveedor con ese CUIT.')).not.toBeInTheDocument()
   })
@@ -536,7 +447,7 @@ describe('Proveedores — alta y edición en una modal', () => {
   it('un guardado ya hecho cuyo refresco falla cierra la modal y avisa con un toast', async () => {
     let cargas = 0
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') {
+      if (ruta === LISTADO) {
         cargas += 1
         return cargas === 1
           ? Promise.resolve(paginaFixture([proveedorFixture()]))
@@ -599,7 +510,7 @@ describe('Proveedores — impuestos de la compra', () => {
 
     renderProveedores()
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Agregar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
     await usuario.type(screen.getByLabelText('Razón social'), 'Nuevo SA')
     await usuario.selectOptions(screen.getByLabelText('Condición fiscal'), '1')
@@ -615,7 +526,7 @@ describe('Proveedores — impuestos de la compra', () => {
 
   it('editar trae los flags del proveedor y manda los que se cambiaron', async () => {
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') {
+      if (ruta === LISTADO) {
         return Promise.resolve(paginaFixture([proveedorFixture({ percibeIibb: true, preciosIncluyenIva: true })]))
       }
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') {
@@ -628,7 +539,7 @@ describe('Proveedores — impuestos de la compra', () => {
 
     renderProveedores()
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Editar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
 
     expect(screen.getByLabelText('Percibe IIBB')).toBeChecked()
@@ -675,14 +586,14 @@ describe('Proveedores — error y foco de la modal', () => {
   })
 
   it('con el refresco en vuelo tras guardar, el foco queda en el contenedor de la pantalla y no en <body>', async () => {
-    let liberarRefresco: (pagina: PaginaDe<ProveedorListado>) => void = () => {}
+    let liberarRefresco: (pagina: PaginaDeProveedores) => void = () => {}
     let cargas = 0
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') {
+      if (ruta === LISTADO) {
         cargas += 1
         return cargas === 1
           ? Promise.resolve(paginaFixture([proveedorFixture()]))
-          : new Promise<PaginaDe<ProveedorListado>>((resolver) => {
+          : new Promise<PaginaDeProveedores>((resolver) => {
               liberarRefresco = resolver
             })
       }
@@ -700,12 +611,12 @@ describe('Proveedores — error y foco de la modal', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Nuevo SA" creado.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Agregar' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeDisabled()
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement).toBe(container.firstElementChild)
 
     await act(async () => liberarRefresco(paginaFixture([proveedorFixture()])))
-    expect(screen.getByRole('button', { name: 'Agregar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled()
     expect(document.activeElement).toBe(container.firstElementChild)
   })
 
@@ -717,14 +628,14 @@ describe('Proveedores — error y foco de la modal', () => {
     await abrirAlta(usuario)
     await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }))
 
-    expect(screen.getByRole('button', { name: 'Agregar' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toHaveFocus()
   })
 })
 
 describe('Proveedores — empresa de la fila al guardar', () => {
   function mockearUnProveedor(idEmpresa: number | null) {
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') return Promise.resolve(paginaFixture([proveedorFixture({ idEmpresa })]))
+      if (ruta === LISTADO) return Promise.resolve(paginaFixture([proveedorFixture({ idEmpresa })]))
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') {
         return Promise.resolve([{ id: 1, codigo: 'RI', nombre: 'Responsable Inscripto', codigoAfip: 1, activo: true }])
       }
@@ -739,7 +650,7 @@ describe('Proveedores — empresa de la fila al guardar', () => {
 
     renderProveedores()
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Editar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
@@ -754,7 +665,7 @@ describe('Proveedores — empresa de la fila al guardar', () => {
 
     renderProveedores()
     await screen.findByText('Proveedor Uno SA')
-    await usuario.click(screen.getByRole('button', { name: 'Editar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
@@ -781,11 +692,11 @@ function lecturasDelListado(): string[] {
 describe('Proveedores — lectura en vuelo al guardar y término aplicado', () => {
   /** Cláusula bajo prueba: la relectura de la rama de fallo de `guardar` (`habiaLecturaEnVuelo`). */
   it('un guardado rechazado con la lectura inicial en vuelo no deja la tabla en el spinner', async () => {
-    const inicial = diferido<PaginaDe<ProveedorListado>>()
+    const inicial = diferido<PaginaDeProveedores>()
     const post = diferido<ProveedorListado>()
     let lecturas = 0
     mockearRutasBase((ruta) => {
-      if (ruta === '/proveedores') {
+      if (ruta === LISTADO) {
         return ++lecturas === 1 ? inicial.promesa : Promise.resolve(paginaFixture([proveedorFixture()]))
       }
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([CONDICION_RI])
@@ -795,7 +706,7 @@ describe('Proveedores — lectura en vuelo al guardar y término aplicado', () =
     const usuario = userEvent.setup()
     renderProveedores()
 
-    await usuario.click(screen.getByRole('button', { name: 'Agregar' }))
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
     await usuario.type(screen.getByLabelText('Razón social'), 'Nuevo SA')
     await usuario.selectOptions(screen.getByLabelText('Condición fiscal'), '1')
@@ -835,29 +746,21 @@ describe('Proveedores — lectura en vuelo al guardar y término aplicado', () =
     expect(screen.getByText('Proveedor Uno SA')).toBeInTheDocument()
   })
 
-  /** Cláusula bajo prueba: `consultaRef` en el refresco posterior a la escritura. El texto tipeado
-   * y todavía no enviado no viaja; el último término enviado, sí. */
-  it.each([
-    { enviado: '', tipeado: 'zzz', esperada: '/proveedores' },
-    { enviado: 'uno', tipeado: 'uno zzz', esperada: '/proveedores?busqueda=uno' },
-  ])('el refresco tras guardar recarga con el término aplicado "$enviado", no con "$tipeado"', async ({ enviado, tipeado, esperada }) => {
-    apiGetMock.mockImplementation((ruta: string) => {
-      if (ruta === '/proveedores' || ruta.startsWith('/proveedores?')) return Promise.resolve(paginaFixture([proveedorFixture()]))
+  /** Cláusula bajo prueba: `consultaRef` en el refresco posterior a la escritura. */
+  it('el refresco tras guardar recarga con el filtro aplicado', async () => {
+    const filtrada = '/proveedores?razonSocial=uno&activo=true'
+    mockearRutasBase((ruta) => {
+      if (ruta === filtrada) return Promise.resolve(paginaFixture([proveedorFixture()]))
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([CONDICION_RI])
-      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+      return undefined
     })
     apiPostMock.mockResolvedValue(proveedorFixture({ id: 2 }))
     const usuario = userEvent.setup()
     renderProveedores()
     await screen.findByText('Proveedor Uno SA')
-    if (enviado) {
-      await usuario.type(screen.getByPlaceholderText(BUSCADOR), enviado)
-      await usuario.click(screen.getByRole('button', { name: 'Buscar' }))
-      await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(esperada))
-    }
-    await usuario.clear(screen.getByPlaceholderText(BUSCADOR))
-    await usuario.type(screen.getByPlaceholderText(BUSCADOR), tipeado)
-    await usuario.click(screen.getByRole('button', { name: 'Agregar' }))
+    await usuario.type(screen.getByLabelText('Filtrar por razón social o nombre de fantasía'), 'uno')
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(filtrada))
+    await usuario.click(screen.getByRole('button', { name: 'Nuevo proveedor' }))
     await screen.findByRole('option', { name: 'Responsable Inscripto' })
     await usuario.type(screen.getByLabelText('Razón social'), 'Nuevo SA')
     await usuario.selectOptions(screen.getByLabelText('Condición fiscal'), '1')
@@ -866,7 +769,6 @@ describe('Proveedores — lectura en vuelo al guardar y término aplicado', () =
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => expect(lecturasDelListado()).toHaveLength(antes + 1))
-    expect(lecturasDelListado().at(-1)).toBe(esperada)
-    expect(lecturasDelListado().some((r) => r.includes('zzz'))).toBe(false)
+    expect(lecturasDelListado().at(-1)).toBe(filtrada)
   })
 })

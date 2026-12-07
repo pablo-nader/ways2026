@@ -14,11 +14,10 @@ export function esSaldoAFavor(saldo: number): boolean {
 }
 
 /**
- * Figura de saldo de proveedor + el link al estado de cuenta completo — pieza presentacional
- * compartida entre `Proveedores.tsx` (panel completo, Admin-only) y `Compras.tsx` (header
- * agregado cuando el listado está filtrado por proveedor, decisión: la lectura del saldo sigue
- * `Politicas.OperacionDePos` igual que el resto de `/compras` — Vendedor/Supervisor/Admin tienen
- * que poder verlo, no solo Admin vía `/proveedores`, judgment-day stage-8 Slice 6).
+ * Figura de saldo de proveedor + el link al estado de cuenta completo — pieza presentacional del
+ * header de `Compras.tsx` cuando el listado está filtrado por proveedor (decisión: la lectura del
+ * saldo sigue `Politicas.OperacionDePos` igual que el resto de `/compras` — Vendedor/Supervisor/Admin
+ * tienen que poder verlo, no solo Admin vía `/proveedores`, judgment-day stage-8 Slice 6).
  *
  * stage-15-cc-proveedores-ledger (Slice 6, design: Web Composition): re-apuntada al ledger — el
  * saldo ahora es la caché mantenida de `movimientos_cuenta_corriente_proveedor`
@@ -29,8 +28,8 @@ export function esSaldoAFavor(saldo: number): boolean {
  * inputs.
  *
  * `proveedor` (opcional): cuando el llamador ya tiene el `ProveedorListado` completo a mano
- * (`Proveedores.tsx`, `Compras.tsx` vía su índice por id), este es el ÚNICO punto de entrada real
- * a `/proveedores/:id/cuenta-corriente` — hay que pasarlo como `location.state.proveedor`, mismo
+ * (`Compras.tsx` vía su índice por id), este es el punto de entrada a
+ * `/proveedores/:id/cuenta-corriente` para quien no es Admin — hay que pasarlo como `location.state.proveedor`, mismo
  * patrón que `Clientes.tsx` (`state={{ cliente: c }}`), para que la pantalla destino no dependa de
  * un GET Admin-only para mostrar el nombre (judgment-day stage-15 Slice 6, hallazgo CRITICAL: sin
  * esto, TODA navegación real llegaba con `state` null). Cuando el llamador no lo tiene, el Link va

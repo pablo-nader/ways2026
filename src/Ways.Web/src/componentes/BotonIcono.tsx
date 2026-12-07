@@ -23,6 +23,7 @@ export type IconoDeAccion =
   | 'repetir'
   | 'reloj'
   | 'recurrente'
+  | 'cuentaCorriente'
 
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
@@ -46,6 +47,7 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   repetir: 'Volver a pedir faltantes',
   reloj: 'Atrasada',
   recurrente: 'Recurrente',
+  cuentaCorriente: 'Cuenta corriente',
 }
 
 const VARIANTE: Record<IconoDeAccion, string> = {
@@ -70,6 +72,7 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   repetir: 'btn-outline-secondary',
   reloj: 'btn-outline-danger',
   recurrente: 'btn-outline-secondary',
+  cuentaCorriente: 'btn-outline-secondary',
 }
 
 const PAPELERA = (
@@ -111,6 +114,12 @@ const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
       <path d="M4 13a8 8 0 0 0 14.9 3" />
       <path d="M20 20v-4h-4" />
       <circle cx="12" cy="12" r="1.5" />
+    </>
+  ),
+  cuentaCorriente: (
+    <>
+      <path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4Z" />
+      <path d="M8 9h8M8 13h8M8 17h5" />
     </>
   ),
   reactivar: (
