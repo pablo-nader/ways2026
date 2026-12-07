@@ -16,6 +16,7 @@ public class EtiquetasDeMovimientoDeCuentaTests
             [("Apertura", "Apertura"), ("Compra", "Compra"), ("Pago", "Pago"), ("Ajuste", "Ajuste manual"), ("Redondeo", "Redondeo")],
             EtiquetasDeMovimientoDeCuenta.Proveedor.Select(p => (p.Key.ToString(), p.Value)).ToList());
         Assert.Equal("Contramov. de anulación", EtiquetasDeMovimientoDeCuenta.ContramovimientoDeAnulacion);
+        Assert.Equal("Nota de crédito", EtiquetasDeMovimientoDeCuenta.NotaDeCredito);
     }
 
     [Fact]

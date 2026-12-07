@@ -401,6 +401,36 @@ public class CuentaCorrienteProveedorRedisenoTests(WaysApiFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task DosAjustesDelMismoDiaPasadoSeEncadenanEnOrdenDeAltaYElOrdenPorFechaLosDesempataPorId()
+    {
+        var ctx = await PrepararAsync();
+        var anterior = await SembrarMovimientoAsync(
+            ctx, ctx.IdProveedor, TipoMovimientoCcProveedor.Ajuste, DateTimeOffset.UtcNow.AddDays(-10), 1000m, 1000m);
+        var posterior = await SembrarMovimientoAsync(
+            ctx, ctx.IdProveedor, TipoMovimientoCcProveedor.Ajuste, DateTimeOffset.UtcNow.AddDays(-2), 500m, 1500m);
+        await DarSaldoAsync(ctx, 1500m);
+        var dia = FechaDelNegocio.Hoy().AddDays(-5);
+
+        var ids = new List<int>();
+        foreach (var importe in new[] { -200m, 50m })
+        {
+            var respuesta = await AjustarAsync(
+                ctx, new { idPuntoVenta = ctx.IdPuntoVenta, importe, detalle = "Mismo día", fecha = dia });
+            var cuerpo = await respuesta.Content.ReadAsStringAsync();
+            Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+            ids.Add(IdMovimiento(JsonDocument.Parse(cuerpo).RootElement));
+        }
+
+        Assert.Equal([(1000m, 1000m), (-200m, 800m), (50m, 850m), (500m, 1350m)], await CadenaPorFechaAsync(ctx));
+        Assert.Equal(
+            [anterior, ids[0], ids[1], posterior],
+            Filas(await LeerAsync(ctx, "&orden=fecha&direccion=ascendente")).Select(IdMovimiento).ToList());
+        Assert.Equal(
+            [posterior, ids[1], ids[0], anterior],
+            Filas(await LeerAsync(ctx, "&orden=fecha&direccion=descendente")).Select(IdMovimiento).ToList());
+    }
+
+    [Fact]
     public async Task UnAjusteAnteriorATodoElLibroQuedaPrimeroYNoTocaElLibroDeOtroProveedor()
     {
         var ctx = await PrepararAsync();

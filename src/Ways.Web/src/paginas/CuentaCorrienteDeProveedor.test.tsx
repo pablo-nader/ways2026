@@ -112,6 +112,8 @@ function movimientoFixture(sobrescribir: Partial<MovimientoDeCuentaDeProveedor> 
     idGasto: null,
     etiqueta: null,
     saldoPendienteDeLaCompra: null,
+    comprobante: `Compra #${sobrescribir.idComprobanteCompra ?? 10}`,
+    esNotaDeCredito: false,
     ...sobrescribir,
   }
 }
@@ -183,6 +185,36 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     expect(screen.getByText('Compra')).toBeInTheDocument()
     expect(screen.getByText('Compra #10')).toBeInTheDocument()
     expect(screen.getByText(/Página 1 de 1/)).toBeInTheDocument()
+  })
+
+  it('muestra el comprobante del servidor, el rótulo de nota de crédito y un guion sin comprobante', async () => {
+    mockearRutasBase((ruta) => {
+      if (ruta.includes('/cuenta-corriente')) {
+        return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
+          paginaFixture({
+            items: [
+              movimientoFixture({ comprobante: 'NC-A 00003-00000412', esNotaDeCredito: true, detalle: 'Devolución' }),
+              movimientoFixture({
+                idMovimiento: 2,
+                tipo: 'Ajuste',
+                etiqueta: 'Manual',
+                idComprobanteCompra: null,
+                comprobante: null,
+                detalle: 'Diferencia de lista',
+              }),
+            ],
+            total: 2,
+          }),
+        )
+      }
+      return undefined
+    })
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    const nota = (await screen.findByText('NC-A 00003-00000412')).closest('tr')!
+    expect(within(nota).getByText('Nota de crédito')).toBeInTheDocument()
+    expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+    expect(within(screen.getByText('Diferencia de lista').closest('tr')!).getByText('—')).toBeInTheDocument()
   })
 
   it('un saldo negativo en el header y en una fila muestra "(saldo a favor)", nunca clampeado a cero', async () => {

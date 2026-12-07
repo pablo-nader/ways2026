@@ -3160,6 +3160,12 @@ export type MovimientoDeCuentaDeProveedor = {
   saldoPendienteDeLaCompra: number | null
   /** Solo en las filas de tipo `Pago`: lo que queda del pago sin aplicar a ninguna compra. */
   disponibleDelPago?: number | null
+  /** Texto de la columna del comprobante o pago; `null` si el movimiento no referencia ninguno. */
+  comprobante: string | null
+  /** Asiento `Compra` de un comprobante de signo negativo. */
+  esNotaDeCredito: boolean
+  /** Acompaña a `saldoPendienteDeLaCompra`: queda un pendiente con algo ya cancelado. */
+  pagoParcialDeLaCompra?: boolean | null
 }
 
 /** `saldo` viene de `proveedores.saldo` — NUNCA re-derivado de los movimientos de esta misma

@@ -318,9 +318,9 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         return (ordenadas.ThenBy(f => f.Id).Skip((pagina - 1) * tamanio).Take(tamanio).ToList(), textos);
     }
 
-    /// <summary>Sin orden pedido: fecha e <c>Id</c> descendentes (el orden de siempre del libro). Con orden: la columna pedida
-    /// y SIEMPRE <c>Id</c> ascendente como desempate; ordenar nunca recalcula nada, cada fila conserva el saldo resultante
-    /// guardado. Debe es el importe positivo y Haber el valor absoluto del negativo; la celda vacía va al final en las dos
+    /// <summary>Sin orden pedido: fecha e <c>Id</c> descendentes (el orden de siempre del libro). Por fecha, <c>Id</c> desempata
+    /// en la misma dirección, así se sigue la corrida del saldo; por cualquier otra columna, <c>Id</c> ascendente. Ordenar
+    /// nunca recalcula nada, cada fila conserva el saldo resultante guardado. Debe es el importe positivo y Haber el valor absoluto del negativo; la celda vacía va al final en las dos
     /// direcciones. Las columnas de texto no pasan por acá (<see cref="LeerPaginaOrdenadaPorTextoAsync"/>).</summary>
     private static IOrderedQueryable<MovimientoCuentaCorrienteProveedor> Ordenar(
         IQueryable<MovimientoCuentaCorrienteProveedor> query, OrdenDeListado<ColumnaDeOrdenDeCuentaDeProveedor>? orden)
@@ -331,9 +331,14 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         }
 
         var desc = pedido.Descendente;
+        if (pedido.Columna == ColumnaDeOrdenDeCuentaDeProveedor.Fecha)
+        {
+            var porFecha = OrdenarPor.Clave(query, m => m.Fecha, desc);
+            return desc ? porFecha.ThenByDescending(m => m.Id) : porFecha.ThenBy(m => m.Id);
+        }
+
         var ordenado = pedido.Columna switch
         {
-            ColumnaDeOrdenDeCuentaDeProveedor.Fecha => OrdenarPor.Clave(query, m => m.Fecha, desc),
             ColumnaDeOrdenDeCuentaDeProveedor.Importe => OrdenarPor.Clave(query, m => m.Importe, desc),
             ColumnaDeOrdenDeCuentaDeProveedor.Debe => OrdenarPor.ClaveConVacios(
                 query, m => m.Importe > 0m ? (decimal?)m.Importe : null, desc),

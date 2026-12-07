@@ -89,8 +89,9 @@ public static class EscriturasDeCuentaCorrienteProveedor
     /// con fecha posterior a <paramref name="fecha"/> pasan a incluir <paramref name="importe"/> en su saldo resultante.
     /// Devuelve el saldo resultante que le toca al movimiento nuevo (<paramref name="saldoNuevo"/> menos los importes de esas
     /// filas); las de la misma fecha quedan antes que él. El llamador ya tiene el lock de la fila del proveedor
-    /// (<see cref="ActualizarSaldoProveedorAsync"/>), que serializa a todos los escritores del libro. Es la única excepción a
-    /// "el saldo resultante guardado no cambia".</summary>
+    /// (<see cref="ActualizarSaldoProveedorAsync"/>), que serializa a los escritores de <c>saldo</c> y
+    /// <c>saldo_resultante</c> (no a <see cref="ImputarMovimientoDePagoAsync"/>, que no toca ninguno de los dos). Es la única
+    /// excepción a "el saldo resultante guardado no cambia".</summary>
     public static async Task<decimal> IntercalarPorFechaAsync(
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idProveedor, DateTimeOffset fecha,
         decimal importe, decimal saldoNuevo, CancellationToken ct)
