@@ -352,6 +352,13 @@ public class ManejadorDeErrores(
                 when string.Equals(uxOrdenCompraNumero, "ux_ordenes_compra_numero", StringComparison.OrdinalIgnoreCase) =>
                 (StatusCodes.Status409Conflict, "Ya existe una orden de compra con ese número en este punto de venta.", "numero_de_orden_duplicado"),
 
+            // Rediseño de órdenes de compra, S19: una sola creación por clave de idempotencia y tenant. El servicio ya
+            // resuelve la carrera (el perdedor relee el lote del ganador y lo devuelve), así que esta rama es el respaldo
+            // de una escritura que llegara cruda: nunca un 500.
+            { SqlState: "23505", ConstraintName: "ux_ordenes_compra_recurrentes_clave" } =>
+                (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para crear un lote.",
+                    "clave_de_idempotencia_reutilizada"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que
@@ -865,7 +872,7 @@ public class ManejadorDeErrores(
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops, design
             // decisión 10, proposal §E): switch por nombre EXACTO detrás de un guard de prefijo
             // "ck_ordenes_compra_"/"ck_items_orden_compra_" — mismo criterio que ckCompra de
-            // arriba. Las dos CHECKs de ordenes_compra son server-derivadas (ninguna llega desde
+            // arriba. La CHECK de ordenes_compra es server-derivada (no llega desde
             // input de cliente); las dos de items_orden_compra sí reciben input de cliente
             // (cantidad/costo) y ya se validan en el servicio antes de escribir (Slice 2) — bajo
             // operación normal ninguna de las cuatro ramas es alcanzable, quedan como backstop
@@ -1536,10 +1543,10 @@ public class ManejadorDeErrores(
         };
 
     /// <summary>stage-16-ordenes-de-compra (Slice 1, task 1.19, design decisión 10, proposal §E):
-    /// switch por nombre EXACTO de las cuatro CHECKs nuevas de <c>ordenes_compra</c>/
-    /// <c>items_orden_compra</c>, detrás del guard de prefijo del caso de arriba. CHECK 1/CHECK 2
-    /// son 409 (server-derivadas, ninguna entra por input de cliente — un rechazo de esquema acá
-    /// solo puede significar una escritura cruda). CHECK 3/CHECK 4 son 400, misma familia y
+    /// switch por nombre EXACTO de las tres CHECKs de <c>ordenes_compra</c>/
+    /// <c>items_orden_compra</c>, detrás del guard de prefijo del caso de arriba. La CHECK de
+    /// <c>ordenes_compra</c> es 409 (server-derivada, no entra por input de cliente — un rechazo de esquema acá
+    /// solo puede significar una escritura cruda). Las dos de <c>items_orden_compra</c> son 400, misma familia y
     /// mismo status que <c>ck_items_comprobante_compra_cantidad_no_cero</c>/
     /// <c>..._costo_no_negativo</c> en <see cref="ClasificarCheckDeCompras"/>: ambas reciben
     /// input real de cliente (cantidad pedida, costo estimado) y el servicio ya las valida
@@ -1547,15 +1554,22 @@ public class ManejadorDeErrores(
     private static (int EstadoHttp, string Titulo, string Codigo)? ClasificarCheckDeOrdenesDeCompra(string nombreDeCheck) =>
         nombreDeCheck switch
         {
-            "ck_ordenes_compra_envio_completo" =>
+            "ck_ordenes_compra_numero_asignado" =>
                 (StatusCodes.Status409Conflict,
-                    "El número y la fecha de envío de la orden de compra tienen que llegar juntos.",
-                    "orden_compra_envio_incompleto"),
+                    "Una orden de compra que no está anulada tiene que tener número.",
+                    "orden_compra_sin_numero"),
 
-            "ck_ordenes_compra_cierre" =>
-                (StatusCodes.Status409Conflict,
-                    "El cierre de la orden de compra es inconsistente.",
-                    "orden_compra_cierre_incoherente"),
+            // Lote recurrente: server-derivadas (días y rango ya los valida el servicio con 400), así que acá solo llegan por
+            // una escritura cruda.
+            "ck_ordenes_compra_recurrentes_dias" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los días de un lote recurrente son de lunes a domingo y tiene que haber al menos uno.",
+                    "lote_dias_invalidos"),
+
+            "ck_ordenes_compra_recurrentes_rango" =>
+                (StatusCodes.Status400BadRequest,
+                    "La fecha desde de un lote recurrente no puede ser posterior a la fecha hasta.",
+                    "lote_rango_invalido"),
 
             "ck_items_orden_compra_cantidad_positiva" =>
                 (StatusCodes.Status400BadRequest,
@@ -1566,6 +1580,21 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status400BadRequest,
                     "El costo estimado de un ítem de orden de compra no puede ser negativo.",
                     "costo_estimado_invalido"),
+
+            "ck_items_orden_compra_descuento_porcentaje" =>
+                (StatusCodes.Status400BadRequest,
+                    "El descuento de un ítem de orden de compra tiene que estar entre 0 y 100 por ciento.",
+                    "descuento_de_item_invalido"),
+
+            "ck_items_orden_compra_bultos_no_negativos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los bultos y las unidades por bulto de un ítem de orden de compra no pueden ser negativos.",
+                    "cantidad_de_item_invalida"),
+
+            "ck_items_orden_compra_concepto_sin_bultos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Una línea por concepto de una orden de compra no admite bultos ni unidades por bulto.",
+                    "concepto_con_bultos"),
 
             _ => null
         };

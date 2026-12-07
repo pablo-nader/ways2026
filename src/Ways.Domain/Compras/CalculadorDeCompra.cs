@@ -95,7 +95,32 @@ public static class CalculadorDeCompra
         IReadOnlyDictionary<int, decimal>? ivaImpreso = null,
         bool preciosIncluyenIva = false,
         IReadOnlyList<PercepcionDeCompra>? percepciones = null,
-        decimal multiploDeRedondeo = 0m)
+        decimal multiploDeRedondeo = 0m) =>
+        CalcularInterno(
+            lineas, discriminaIva, margenes, ivaImpreso, preciosIncluyenIva, percepciones, multiploDeRedondeo,
+            exigirTotalPositivo: true);
+
+    /// <summary>Las mismas fórmulas de <see cref="Calcular"/> para una orden de compra: precios netos, IVA discriminado, sin
+    /// percepciones ni IVA impreso ni sugerencia de precio. Lo único que cambia es que un total en cero no se rechaza: una
+    /// orden puede pedir solo mercadería de bonificación o sin cotizar, y su total estimado en cero es un dato, no un error.</summary>
+    public static CompraCalculada CalcularEstimado(IReadOnlyList<LineaDeCompra> lineas) =>
+        CalcularInterno(
+            lineas, discriminaIva: true, new Dictionary<int, (decimal?, decimal?)>(), ivaImpreso: null,
+            preciosIncluyenIva: false, percepciones: null, multiploDeRedondeo: 0m, exigirTotalPositivo: false);
+
+    /// <summary>Cantidad de una línea: <c>unidades + bultos × unidadesPorBulto</c>, a tres decimales. Es la única derivación de
+    /// la cantidad: compras y órdenes de compra la comparten.</summary>
+    public static decimal CantidadDeLinea(decimal unidades, decimal? bultos, decimal? unidadesPorBulto) =>
+        Redondear(unidades + (bultos ?? 0m) * (unidadesPorBulto ?? 0m), 3);
+
+    private static CompraCalculada CalcularInterno(
+        IReadOnlyList<LineaDeCompra> lineas, bool discriminaIva,
+        IReadOnlyDictionary<int, (decimal? MargenGrupo, decimal? MargenProveedor)> margenes,
+        IReadOnlyDictionary<int, decimal>? ivaImpreso,
+        bool preciosIncluyenIva,
+        IReadOnlyList<PercepcionDeCompra>? percepciones,
+        decimal multiploDeRedondeo,
+        bool exigirTotalPositivo)
     {
         if (!discriminaIva && ivaImpreso is { Count: > 0 })
         {
@@ -130,7 +155,7 @@ public static class CalculadorDeCompra
                 ValidarLineaDeConcepto(linea);
             }
 
-            var cantidad = Redondear(linea.Unidades + (linea.Bultos ?? 0m) * (linea.UnidadesPorBulto ?? 0m), 3);
+            var cantidad = CantidadDeLinea(linea.Unidades, linea.Bultos, linea.UnidadesPorBulto);
 
             if (cantidad == 0m)
             {
@@ -242,7 +267,7 @@ public static class CalculadorDeCompra
 
         // Sin líneas es un borrador vacío (no se puede confirmar); con líneas, una compra nunca queda en cero ni en
         // negativo: para eso existe la nota de crédito. Rige igual para una nota, que se guarda en positivo.
-        if (items.Count > 0 && totalComprobante <= 0m)
+        if (exigirTotalPositivo && items.Count > 0 && totalComprobante <= 0m)
         {
             throw new ErrorDominio(
                 CodigoDeTotalNoPositivo,

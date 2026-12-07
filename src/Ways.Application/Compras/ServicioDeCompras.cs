@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
 using Ways.Application.CuentaCorriente;
@@ -51,7 +52,7 @@ namespace Ways.Application.Compras;
 /// </summary>
 public partial class ServicioDeCompras(
     IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDePrecios servicioDePrecios,
-    ServicioDeParametros servicioDeParametros)
+    ServicioDeParametros servicioDeParametros, ILogger<ServicioDeCompras>? log = null)
 {
     // ---- lectura --------------------------------------------------------------------------------
 
@@ -562,9 +563,13 @@ public partial class ServicioDeCompras(
         // el FOR SHARE de ExigirOrdenLigableAsync SÍ es un guard TOCTOU real contra una anulación
         // concurrente de la OC (la anulación toma su propio lock EXCLUSIVO como primer statement,
         // slice 4). Unlink permitido mientras borrador (solicitud.IdOrdenCompra == null).
+        // Un borrador cuya ligadura no cambia no es una recepción nueva: que otra compra ya haya movido la orden a parcial o
+        // recibida no le impide guardar (confirmar sigue exigiendo la orden pendiente).
         if (solicitud.IdOrdenCompra is { } idOrdenCompraSolicitada)
         {
-            await ExigirOrdenLigableAsync(idOrdenCompraSolicitada, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct);
+            await ExigirOrdenLigableAsync(
+                idOrdenCompraSolicitada, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
+                esRecepcionNueva: idOrdenCompraSolicitada != comprobante.IdOrdenCompra);
         }
 
         var itemsExistentes = await db.ItemsComprobanteCompra.Where(i => i.IdComprobanteCompra == id).ToListAsync(ct);
@@ -811,12 +816,17 @@ public partial class ServicioDeCompras(
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        return await estrategia.ExecuteAsync(async () =>
-            await EjecutarConfirmarAsync(id, idTenant, idEmpleado, momento, ct));
+        List<int> idsConCostoCambiado = [];
+        var detalle = await estrategia.ExecuteAsync(async () =>
+            await EjecutarConfirmarAsync(id, idTenant, idEmpleado, momento, idsConCostoCambiado, ct));
+
+        // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
+        return detalle;
     }
 
     private async Task<CompraDetalle> EjecutarConfirmarAsync(
-        int id, int idTenant, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        int id, int idTenant, int idEmpleado, DateTimeOffset momento, List<int> idsConCostoCambiado, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -871,13 +881,13 @@ public partial class ServicioDeCompras(
         // inmediatamente después del header y ANTES de lotes/stock/proveedores (decisión 3 del
         // design: "proveedores es el ÚLTIMO row lock", mutation target #21). Con
         // encabezado.IdOrdenCompra IS NULL (100% del tráfico anterior a esta etapa) este bloque no
-        // emite NINGÚN statement extra (mutation target #29). BloquearYExigirNoAnuladaAsync tira
-        // 409 orden_compra_anulada ANTES de que ProyectarEstadoAsync escriba nada (decisión 9,
+        // emite NINGÚN statement extra (mutation target #29). BloquearYExigirRecibibleAsync tira
+        // 409 orden_compra_anulada/orden_compra_ya_recibida (una sola recepción termina la orden) ANTES de que ProyectarEstadoAsync escriba nada (decisión 9,
         // defensa en profundidad); ProyectarEstadoAsync hace su propio lock → cortocircuito →
         // derivación → UPDATE condicional (design decisión 2, EscriturasDeOrdenDeCompra).
         if (encabezado.IdOrdenCompra is { } idOc)
         {
-            await EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync(conexion, transaccionCruda, idTenant, idOc, ct);
+            await EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync(conexion, transaccionCruda, idTenant, idOc, ct);
             await EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(conexion, transaccionCruda, idTenant, idOc, momento, ct);
         }
 
@@ -1056,7 +1066,15 @@ public partial class ServicioDeCompras(
 
             var articulosConCosto = await BloquearArticulosConCostoAsync(
                 conexion, transaccionCruda, idTenant, costosAActualizar, ct);
+            var costosAnteriores = await LeerCostosNominalesAsync(
+                conexion, transaccionCruda, idTenant, [.. articulosConCosto.Select(a => a.IdArticulo)], ct);
             await ActualizarCostosNominalesAsync(conexion, transaccionCruda, idTenant, articulosConCosto, momento, ct);
+
+            idsConCostoCambiado.AddRange(
+                articulosConCosto
+                    .Where(a => !costosAnteriores.TryGetValue(a.IdArticulo, out var previo)
+                        || previo != Math.Round(a.Costo, 2, MidpointRounding.AwayFromZero))
+                    .Select(a => a.IdArticulo));
         }
 
         // 4.b. Códigos de proveedor de las líneas con artículo (doc 10 §3, codigos_proveedor): se asocian dentro de
@@ -1245,8 +1263,8 @@ public partial class ServicioDeCompras(
         // COMPRA): si la compra anulada estaba ligada a una OC, re-proyectar su estado — MISMA
         // posición 2, MISMA transacción que la reversa de stock (design: "Failure semantics: any
         // throw rolls the comprobante and the OC estado back together"). Puede REGRESAR
-        // cerrada→recibida_parcial→enviada; nunca sale de `anulada` ni de un cierre manual
-        // (cortocircuitos de EscriturasDeOrdenDeCompra.ProyectarEstadoAsync). Con
+        // recibida→parcial→pendiente; nunca sale de `anulada` (cortocircuito de
+        // EscriturasDeOrdenDeCompra.ProyectarEstadoAsync). Con
         // encabezadoAnulado.Value.IdOrdenCompra IS NULL este bloque no emite ningún statement
         // extra (mismo criterio que el confirm, mutation target #29).
         if (encabezadoAnulado.Value.IdOrdenCompra is { } idOc)
@@ -1700,22 +1718,18 @@ public partial class ServicioDeCompras(
         return resultado is not null;
     }
 
-    /// <summary>stage-16-ordenes-de-compra, Slice 3 (design decisión 8, spec ordenes-de-compra:
-    /// "Ligadura Invariant"; spec comprobantes-compra: "A Comprobante Compra MAY Carry A Linked
-    /// Orden De Compra") — <c>SELECT ... FOR SHARE</c> crudo, MISMO shape que
-    /// <c>ServicioDePagos.ExigirCompraLigableAsync</c> (<c>:224-267</c>): bajo la transacción de
-    /// <see cref="EjecutarActualizacionAsync"/> y de <see cref="EjecutarAltaDeBorradorAsync"/>
-    /// es un guard TOCTOU real contra una anulación concurrente de la MISMA OC (la anulación toma su
-    /// propio lock EXCLUSIVO como primer statement, slice 4): el <c>FOR SHARE</c> se sostiene hasta el
-    /// commit del borrador. La autoridad VINCULANTE al confirmar sigue siendo el lock de posición 2 de
-    /// <see cref="EjecutarConfirmarAsync"/> (<c>EscriturasDeOrdenDeCompra.BloquearYExigirNoAnuladaAsync</c>).
-    /// Linkable: <c>enviada</c>/<c>recibida_parcial</c>/<c>cerrada</c> (design decisión 8, conflicto
-    /// #2 de tasks.md — `state.yaml` OD8/T2 ratifica que `cerrada` SIGUE ligable: una entrega tardía
-    /// tras un cierre automático es la misma postura informativa de la derivación). Refusadas:
-    /// <c>borrador</c> (mutation target #30 no aplica acá, es el conjunto proveedor/PV) y
-    /// <c>anulada</c>.</summary>
+    /// <summary><c>SELECT ... FOR SHARE</c> crudo, MISMO shape que <c>ServicioDePagos.ExigirCompraLigableAsync</c>: bajo la
+    /// transacción de <see cref="EjecutarActualizacionAsync"/> y de <see cref="EjecutarAltaDeBorradorAsync"/> es un guard
+    /// TOCTOU real contra una anulación concurrente de la MISMA OC (la anulación toma su propio lock EXCLUSIVO como primer
+    /// statement): el <c>FOR SHARE</c> se sostiene hasta el commit del borrador. La autoridad VINCULANTE al confirmar sigue
+    /// siendo el lock de posición 2 de <see cref="EjecutarConfirmarAsync"/>
+    /// (<c>EscriturasDeOrdenDeCompra.BloquearYExigirRecibibleAsync</c>).
+    /// Una orden solo se liga mientras está pendiente (una sola recepción la termina): <paramref name="esRecepcionNueva"/>
+    /// es <c>false</c> cuando la compra confirmada YA es la recepción de esa orden y solo se revalida proveedor y punto de
+    /// venta; una anulada nunca se liga.</summary>
     private async Task ExigirOrdenLigableAsync(
-        int idOrdenCompra, int idTenant, int idProveedor, int idPuntoVenta, CancellationToken ct)
+        int idOrdenCompra, int idTenant, int idProveedor, int idPuntoVenta, CancellationToken ct,
+        bool esRecepcionNueva = true)
     {
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
@@ -1739,15 +1753,15 @@ public partial class ServicioDeCompras(
         var idProveedorDeLaOrden = lector.GetInt32(1);
         var idPuntoVentaDeLaOrden = lector.GetInt32(2);
 
-        if (estado == "borrador")
-        {
-            throw new ErrorDominio(
-                "orden_compra_no_enviada", "La orden de compra ligada todavía no fue enviada.", 409);
-        }
-
-        if (estado == "anulada")
+        var estadoDeLaOrden = EscriturasDeOrdenDeCompra.ParsearEstado(estado);
+        if (estadoDeLaOrden == EstadoOrdenCompra.Anulada)
         {
             throw new ErrorDominio("orden_compra_anulada", "La orden de compra ligada está anulada.", 409);
+        }
+
+        if (esRecepcionNueva)
+        {
+            EscriturasDeOrdenDeCompra.ExigirRecibible(estadoDeLaOrden);
         }
 
         // mutation target #30: cada conjunto es su propia línea — borrar cualquiera de los dos

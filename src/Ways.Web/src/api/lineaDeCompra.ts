@@ -107,6 +107,11 @@ export type LineaDeCompraFormulario = {
    * lista es por bulto), con el que se sugiere el importe de la línea; 0 en un concepto. */
   impuestoInternoPorUnidad: number
   guardada: LineaGuardada | null
+  /** Solo orden de compra de un lote: el costo unitario estimado que el servidor devolvió para esta línea, para reenviarlo al guardar.
+   * Ausente en una línea que se creó en esta edición. */
+  costoEstimadoCargado?: number | null
+  /** Solo orden de compra: el servidor marcó el costo de la línea como manual (ya no sigue al costo del artículo). */
+  costoEstimadoManual?: boolean
 }
 
 export function lineaDeCompraVacia(clave: number): LineaDeCompraFormulario {

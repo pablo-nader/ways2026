@@ -12,11 +12,13 @@ import type { AlicuotaIvaListado, ArticuloListado } from '../../api/tipos'
 import type { PrecargaDeAlta } from '../articulos/useFormularioDeArticulo'
 import { AltaDeArticuloDesdeCompra } from './AltaDeArticuloDesdeCompra'
 import { AltaRapidaDeArticuloDeCompra } from './AltaRapidaDeArticuloDeCompra'
-import { FilaDeGrilla } from './FilaDeGrilla'
+import { FilaDeGrilla, type VarianteDeGrilla } from './FilaDeGrilla'
 import { precargaDeArticuloDesdeLinea } from './precargaDeArticuloDesdeLinea'
 import { useConsultaDeCodigos } from './useConsultaDeCodigos'
 
 type Props = {
+  /** `orden`: el importe es el costo estimado sin IVA y no hay lote ni impuestos internos. Por defecto, una compra. */
+  variante?: VarianteDeGrilla
   lineas: LineaDeCompraFormulario[]
   alicuotas: AlicuotaIvaListado[]
   disabled: boolean
@@ -62,6 +64,7 @@ function sonIguales(fila: LineaDeCompraFormulario, cambios: Partial<LineaDeCompr
  * de artículo desde la fila: un modal de alta rápida y, desde él, el formulario completo del ABM.
  */
 export function GrillaDeItemsDeCompra({
+  variante = 'compra',
   lineas,
   alicuotas,
   disabled,
@@ -78,6 +81,7 @@ export function GrillaDeItemsDeCompra({
   onQuitar,
 }: Props) {
   const tablaRef = useRef<HTMLTableElement>(null)
+  const esOrden = variante === 'orden'
   const lineasRef = useRef(lineas)
   const [foco, setFoco] = useState<PedidoDeFoco | null>(null)
   const [creando, setCreando] = useState<AltaEnCurso | null>(null)
@@ -218,7 +222,7 @@ export function GrillaDeItemsDeCompra({
         <table
           ref={tablaRef}
           className="table table-sm table-bordered align-middle mb-2"
-          aria-label="Items de la compra"
+          aria-label={esOrden ? 'Items de la orden de compra' : 'Items de la compra'}
           onKeyDown={alTeclear}
         >
           <thead>
@@ -227,14 +231,16 @@ export function GrillaDeItemsDeCompra({
               <th scope="col">Detalle</th>
               <th scope="col">UM</th>
               <th scope="col">Cantidad</th>
-              <th scope="col">Importe</th>
+              <th scope="col">{esOrden ? 'Costo estimado' : 'Importe'}</th>
               <th scope="col" title="Porcentaje sobre el bruto de la línea">
-                Descuento
+                {esOrden ? 'Desc. %' : 'Descuento'}
               </th>
               <th scope="col">IVA</th>
-              <th scope="col" title="Importe impreso para toda la línea, fuera de la base del IVA">
-                Imp. internos
-              </th>
+              {!esOrden && (
+                <th scope="col" title="Importe impreso para toda la línea, fuera de la base del IVA">
+                  Imp. internos
+                </th>
+              )}
               <th scope="col" className="text-end">
                 Total
               </th>
@@ -247,6 +253,7 @@ export function GrillaDeItemsDeCompra({
             {lineas.map((linea, indice) => (
               <FilaDeGrilla
                 key={linea.clave}
+                variante={variante}
                 numero={indice + 1}
                 linea={linea}
                 alicuotas={alicuotas}
