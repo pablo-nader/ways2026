@@ -101,6 +101,21 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
 - Judgment-day, ronda 2: con la lectura de pendientes fallida la edición mantiene el error con "Reintentar" y omite "Queda sin aplicar" si depende del saldo no leído de la compra ligada. vitest completo 411 / 12276 (la primera corrida tuvo un fallo por carga en `GrillaDeItemsDeCompra`, que pasa solo).
 
+### Idempotencia del alta administrativa (backend)
+- Motivo: en producción un reintento tras una respuesta perdida registró el pago dos veces.
+- Ruta: delegada (un escritor). Migración `PagosIdempotencia`: `pagos.clave_de_idempotencia` y `pagos.huella_de_solicitud` nullable,
+  índice único `ux_pagos_clave (id_tenant, clave_de_idempotencia)`. Contrato y precedencia en doc 10 §5.
+- Web (slice posterior): generar un GUID por intento de alta, reenviarlo en cada reintento del mismo formulario y generar otro cuando
+  cambia el contenido o después de un alta; tratar 200 `repetido: true` como éxito.
+- Evidencia: RED observado antes de implementar; `PagosIdempotenciaTests` y el respaldo en `ManejadorDeErroresOrdenesDeCompraTests`
+  22 correctas; Ways.Application.Tests 1930 y Ways.Domain.Tests 2954 correctas; integración filtrada (clases que tocan `pagos`,
+  `SuperficieDeAutorizacion`, `AislamientoDeTenant` y `ManejadorDeErrores`) 779 correctas.
+- Mutaciones (revertidas): sin la búsqueda de la clave fallan los 4 casos de estado cambiado; sin el manejo del 23505 fallan el
+  perdedor de la carrera y los seis pedidos simultáneos; sin el chequeo de baja falla el test del pago eliminado.
+- Pendiente: sin clave siguen `POST /api/pagos`, `/api/pagos/de-compra/{idCompra}`, `/api/compras/{id}/pagos`,
+  `/api/personal/{id}/pagos` y `/api/pos/personal/{id}/pagos`. El alta de la pantalla Pagos con un empleado elegido
+  usa `/api/personal/{id}/pagos`, así que ese caso sigue sin protección.
+
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.

@@ -91,10 +91,20 @@ public partial class ServicioDePagos(
     /// venta opcional (404 si no existe, 400 si es de otra empresa) → medio de pago (excluye
     /// cuenta corriente, mismo criterio que el POS) → fecha (nunca futura, resuelta en la zona
     /// horaria de la empresa/punto de venta) — recién ahí se abre la transacción de
-    /// escritura. Cada medio DISTINTO se valida en orden ascendente de id.</summary>
+    /// escritura. Cada medio DISTINTO se valida en orden ascendente de id.
+    ///
+    /// Idempotencia (solo con <see cref="ComandoDePagoDeAdministracion.ClaveDeIdempotencia"/>; sin ella nada cambia). Precedencia:
+    /// 1) la clave es un GUID (400); 2) la forma de la solicitud (líneas, concepto, categoría, punto de venta y aplicaciones, sin
+    /// base de datos); 3) se busca el pago de esa clave: si existe se responde ahí mismo —el mismo pago con
+    /// <see cref="PagoRegistrado.Repetido"/>, o 409 <c>clave_de_idempotencia_reutilizada</c> si se eliminó o la huella es otra— sin
+    /// escribir nada y sin que vuelvan a regir los chequeos de estado (referencias, saldos, fecha, conciliación); 4) si no existe,
+    /// el alta de siempre. El árbitro de dos pedidos simultáneos con la misma clave es el índice único <c>ux_pagos_clave</c>: el que
+    /// pierde recibe 23505 al insertar el pago, antes de que se calculen los topes de sus aplicaciones, deshace su transacción,
+    /// relee el pago del ganador y responde igual que en 3. Un intento que falla no deja la clave tomada.</summary>
     public async Task<PagoRegistrado> RegistrarDeAdministracionAsync(
         ComandoDePagoDeAdministracion solicitud, CancellationToken ct = default)
     {
+        var clave = HuellaDePagoDeAdministracion.LeerClave(solicitud.ClaveDeIdempotencia);
         var idTenant = ExigirTenantDeLaSesion();
         var idEmpleado = contexto.UsuarioId;
         var momento = reloj.Ahora;
@@ -104,6 +114,17 @@ public partial class ServicioDePagos(
         ExigirCategoriaCoherenteConLaCompra(solicitud.Categoria, solicitud.IdComprobanteCompra is not null);
         ExigirPuntoVentaParaElPagoAProveedor(solicitud.Categoria, solicitud.IdPuntoVenta);
         var aplicaciones = ExigirAplicacionesDelAlta(solicitud);
+
+        Idempotencia? idempotencia = null;
+        if (clave is { } claveDelPedido)
+        {
+            idempotencia = new Idempotencia(claveDelPedido, HuellaDePagoDeAdministracion.Calcular(solicitud, plan, aplicaciones));
+            var existente = await LeerPagoDeLaClaveAsync(idTenant, claveDelPedido, ct);
+            if (existente is not null)
+            {
+                return await RepetirPagoAsync(existente, idempotencia.Huella, ct);
+            }
+        }
 
         // judgment-day PR3 follow-up: mismo guard 404 que RegistrarAsync arriba — ver ese
         // doc-comment para el análisis completo.
@@ -127,11 +148,25 @@ public partial class ServicioDePagos(
         var fechaDeNegocio = FechaDeNegocioAInstante(solicitud.Fecha, zona, momento);
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        var pago = await estrategia.ExecuteAsync(async () =>
-            await InsertarPagoDeAdministracionAsync(
-                idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, aplicaciones, idEmpleado, momento, ct));
+        try
+        {
+            var pago = await estrategia.ExecuteAsync(async () =>
+                await InsertarPagoDeAdministracionAsync(
+                    idTenant, empresa.Id, fechaDeNegocio, solicitud, plan, aplicaciones, idempotencia, idEmpleado, momento, ct));
 
-        return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
+            return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
+        }
+        catch (DbUpdateException ex) when (idempotencia is not null && EsChoqueDelInsertDelPago(ex))
+        {
+            db.ChangeTracker.Clear();
+            var ganador = await LeerPagoDeLaClaveAsync(idTenant, idempotencia.Clave, ct);
+            if (ganador is null)
+            {
+                throw;
+            }
+
+            return await RepetirPagoAsync(ganador, idempotencia.Huella, ct);
+        }
     }
 
     /// <summary>dto-contract-honesty: las aplicaciones del alta se usan o se rechazan. Una lista vacía equivale a ninguna; con
@@ -1621,8 +1656,8 @@ public partial class ServicioDePagos(
     /// autoría) y por eso sí lleva la fecha real elegida por el admin.</summary>
     private async Task<Pago> InsertarPagoDeAdministracionAsync(
         int idTenant, int idEmpresa, DateTimeOffset fechaDeNegocio, ComandoDePagoDeAdministracion solicitud,
-        PlanDeLineasDePago plan, IReadOnlyList<AplicacionSolicitada> aplicaciones, int idEmpleado, DateTimeOffset momento,
-        CancellationToken ct)
+        PlanDeLineasDePago plan, IReadOnlyList<AplicacionSolicitada> aplicaciones, Idempotencia? idempotencia, int idEmpleado,
+        DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -1646,7 +1681,7 @@ public partial class ServicioDePagos(
         }
 
         var pago = await PersistirPagoDeAdministracionAsync(
-            idTenant, idEmpresa, fechaDeNegocio, solicitud, plan, idProveedor, compra, idEmpleado, momento, ct);
+            idTenant, idEmpresa, fechaDeNegocio, solicitud, plan, idProveedor, compra, idEmpleado, momento, ct, idempotencia);
 
         if (comprasAAplicar is not null)
         {
@@ -1668,7 +1703,7 @@ public partial class ServicioDePagos(
     private async Task<Pago> PersistirPagoDeAdministracionAsync(
         int idTenant, int idEmpresa, DateTimeOffset fechaDeNegocio, ComandoDePagoDeAdministracion solicitud,
         PlanDeLineasDePago plan, int? idProveedor, CompraBloqueada? compra, int idEmpleado, DateTimeOffset momento,
-        CancellationToken ct)
+        CancellationToken ct, Idempotencia? idempotencia = null)
     {
         var pago = new Pago
         {
@@ -1687,6 +1722,8 @@ public partial class ServicioDePagos(
             NumeroFactura = solicitud.NumeroFactura,
             Importe = plan.Total,
             IdComprobanteCompra = solicitud.IdComprobanteCompra,
+            ClaveDeIdempotencia = idempotencia?.Clave,
+            HuellaDeSolicitud = idempotencia?.Huella,
             CreatedAt = momento,
             UpdatedAt = momento
         };

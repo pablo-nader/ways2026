@@ -5485,6 +5485,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("categoria_pago")
                         .HasColumnName("categoria");
 
+                    b.Property<Guid?>("ClaveDeIdempotencia")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clave_de_idempotencia");
+
                     b.Property<string>("Concepto")
                         .IsRequired()
                         .HasColumnType("text")
@@ -5505,6 +5509,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<DateTimeOffset>("Fecha")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha");
+
+                    b.Property<string>("HuellaDeSolicitud")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("huella_de_solicitud");
 
                     b.Property<int?>("IdArea")
                         .HasColumnType("integer")
@@ -5584,6 +5593,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.HasIndex("IdProveedor", "IdTenant")
                         .HasDatabaseName("ix_pagos_proveedor");
+
+                    b.HasIndex("IdTenant", "ClaveDeIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("ux_pagos_clave");
 
                     b.HasIndex("IdTurnoCaja", "IdTenant")
                         .HasDatabaseName("ix_pagos_turno");

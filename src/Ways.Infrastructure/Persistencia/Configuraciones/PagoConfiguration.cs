@@ -89,6 +89,9 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
 
         builder.Property(g => g.IdMovimientoPersonal).HasColumnName("id_movimiento_personal");
 
+        builder.Property(g => g.ClaveDeIdempotencia).HasColumnName("clave_de_idempotencia").HasColumnType("uuid");
+        builder.Property(g => g.HuellaDeSolicitud).HasColumnName("huella_de_solicitud").HasColumnType("character varying(64)").HasMaxLength(64);
+
         builder.Property(g => g.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(g => g.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.Property(g => g.DeletedAt).HasColumnName("deleted_at");
@@ -102,6 +105,11 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
         builder.HasIndex(g => new { g.IdProveedor, g.IdTenant }).HasDatabaseName("ix_pagos_proveedor");
         builder.HasIndex(g => new { g.IdComprobanteCompra, g.IdTenant }).HasDatabaseName("ix_pagos_comprobante_compra");
         builder.HasIndex(g => new { g.IdMovimientoPersonal, g.IdTenant }).HasDatabaseName("ix_pagos_movimiento_personal");
+
+        // Árbitro de la idempotencia del alta administrativa. Los NULL (pagos sin clave) no chocan entre sí.
+        builder.HasIndex(g => new { g.IdTenant, g.ClaveDeIdempotencia })
+            .IsUnique()
+            .HasDatabaseName("ux_pagos_clave");
 
         // Índices de soporte de FK (evitan el índice implícito PascalCase de EF, misma trampa
         // que documenta ComprobanteVentaConfiguration).
