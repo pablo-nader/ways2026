@@ -226,7 +226,7 @@ public class OrdenesDeCompraLineasDeCompraTests(WaysApiFixture fixture) : IClass
     [Fact]
     public async Task LaFormaAnteriorDeLaLineaSigueSiendoValidaYTomaLaAlicuotaDelArticulo()
     {
-        // La precarga de Reposición manda articulo + cantidad + costo, sin bultos, descuento ni alícuota.
+        // Línea sin idAlicuotaIva: el servidor toma la alícuota del artículo y deja el descuento en 0.
         var ctx = await PrepararAsync(nameof(LaFormaAnteriorDeLaLineaSigueSiendoValidaYTomaLaAlicuotaDelArticulo));
         var cuerpo =
             $$"""{"idProveedor":{{ctx.IdProveedor}},"idPuntoVenta":{{ctx.IdPuntoVenta}},"fechaEsperada":null,"observaciones":null,"items":[{"idArticulo":{{ctx.IdArticulo}},"descripcion":"Vieja","cantidadPedida":5,"costoUnitarioEstimado":100}]}""";

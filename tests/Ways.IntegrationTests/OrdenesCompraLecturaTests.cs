@@ -545,6 +545,12 @@ public class OrdenesCompraLecturaTests(WaysApiFixture fixture) : IClassFixture<W
         var cobertura = Assert.Single(detalle.Cobertura);
         Assert.Equal(7m, cobertura.Pedida);
         Assert.Equal(100m, cobertura.CostoEstimado); // el promedio por-artículo sigue siendo 100
+
+        // Totales: solo la línea cotizada aporta importes. 3 u x 100 sin IVA = 300 neto; IVA 21% (alícuota del artículo) = 63;
+        // total con IVA = 363. Las 4 u sin cotizar no suman nada.
+        Assert.Equal(300m, detalle.Totales.Neto);
+        Assert.Equal(63m, detalle.Totales.Iva);
+        Assert.Equal(363m, detalle.Totales.TotalEstimado);
     }
 
     // ====================================================================================================

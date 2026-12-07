@@ -95,7 +95,7 @@ public sealed record CoberturaDeArticulo(
 /// cref="EscriturasDeOrdenDeCompra"/>, cuya prueba de consistencia es la "projection fidelity" del
 /// Testing Strategy de design.md, task 5.9 — no la reutilización de SQL: la escritura solo
 /// necesita dos booleanos agregados por su propio <c>WITH</c>, mientras que esta lectura necesita
-/// las filas per-artículo incluyendo recibido-no-pedido, un shape distinto).. <see
+/// las filas per-artículo incluyendo recibido-no-pedido, un shape distinto). <see
 /// cref="ComprobantesLigados"/> son TODOS los comprobantes con <c>id_orden_compra</c> = esta orden
 /// (cualquier estado — informativo, design: API Surface "linked comprobante ids").</summary>
 public sealed record OrdenDeCompraDetalle(
