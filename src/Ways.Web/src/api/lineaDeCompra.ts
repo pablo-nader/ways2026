@@ -480,11 +480,32 @@ export function itemAFormulario(clave: number, item: ItemDeCompra): LineaDeCompr
   }
 }
 
+/** Descuento de un artículo en la orden: el de sus líneas cotizadas si es uno solo; si difieren, el efectivo
+ * (descuento total / bruto total, con la aritmética de `CalculadorDeOrdenDeCompra`) a 2 decimales. */
+function descuentoHeredadoDeOrden(idArticulo: number, itemsDeOrden: ItemDeOrden[]): number | null {
+  const cotizados = itemsDeOrden.filter((i) => i.idArticulo === idArticulo && i.costoUnitarioEstimado !== null)
+  const porcentajes = new Set(cotizados.map((i) => i.descuentoPorcentaje ?? 0))
+  if (porcentajes.size === 0) return null
+  const [unico] = [...porcentajes]
+  if (porcentajes.size === 1) return unico > 0 ? unico : null
+
+  let bruto = 0
+  let descuento = 0
+  for (const i of cotizados) {
+    const brutoDeItem = productoRedondeado([i.cantidadPedida, i.costoUnitarioEstimado as number], 2)
+    bruto += brutoDeItem
+    descuento += descuentoDesdePorcentaje(brutoDeItem, i.descuentoPorcentaje ?? 0)
+  }
+  const efectivo = bruto > 0 ? redondearImporte((descuento * 100) / bruto, 2) : 0
+  return efectivo > 0 ? efectivo : null
+}
+
 /** stage-16-ordenes-de-compra, Slice 6: una fila de `CoberturaDeArticulo` (`Pendiente > 0`) de una
  * orden de compra → una fila de la grilla de recepción. La cantidad arranca en el pendiente; el
  * importe, en el `costoEstimado` de la OC (vacío — nunca 0 — cuando nunca se cotizó, para que el
  * operador lo confirme). La descripción, la alícuota y el código del proveedor salen de la línea original de la orden,
- * nunca inventados: sin la alícuota en la fila, cambiar el modo de precios no puede convertir el importe neto. */
+ * nunca inventados: sin la alícuota en la fila, cambiar el modo de precios no puede convertir el importe neto.
+ * El descuento de la orden se hereda: el importe queda antes del descuento y el porcentaje reproduce el neto de la orden. */
 export function lineaDesdeCoberturaDeOrden(
   clave: number,
   cobertura: CoberturaDeArticulo,
@@ -497,6 +518,7 @@ export function lineaDesdeCoberturaDeOrden(
     descripcion: itemOriginal?.descripcion ?? `Artículo #${cobertura.idArticulo}`,
     cantidad: String(cobertura.pendiente),
     importe: cobertura.costoEstimado,
+    descuentoPorcentaje: descuentoHeredadoDeOrden(cobertura.idArticulo, itemsDeOrden),
     idAlicuotaIva: itemOriginal !== undefined && itemOriginal.idAlicuotaIva > 0 ? itemOriginal.idAlicuotaIva : '',
     // Igual que al reabrir una compra guardada: un código que ya vino con la línea no se vuelve a consultar.
     codigoProveedor: itemOriginal?.codigoProveedor ?? '',

@@ -21,8 +21,10 @@ El servidor sigue guardando el costo NETO (`ItemOrdenCompra.CostoUnitarioEstimad
   - Servidor: `ItemDeOrden.CodigoProveedor` (el código vivo más antiguo del proveedor de la orden, una consulta por detalle; `null` sin artículo, sin código vivo o si el vivo es de otro proveedor; solo en `GET /{id}`, las respuestas de escritura lo dejan `null`).
   - Web: `lineaDesdeCoberturaDeOrden` toma `idAlicuotaIva`, `codigoProveedor` y `codigoConsultado` del item. El importe sigue siendo `costoEstimado` (neto de IVA).
   - La cobertura siempre encuentra el item (pendiente > 0 implica pedida > 0), así que la alícuota nunca queda vacía en estas líneas y no hace falta un guardia asíncrono en `completarConArticulo`.
-  - Hallazgo: `costoEstimado` es el promedio ponderado de `CostoUnitarioEstimado`, que se guarda ANTES del descuento; la compra no hereda el descuento de la OC. Comportamiento previo, fuera de este arreglo.
+  - Hallazgo: `costoEstimado` es el promedio ponderado de `CostoUnitarioEstimado`, que se guarda ANTES del descuento; el descuento se hereda en T6.
   - RED: `ElDetalleTraeElCodigoDelProveedorDeLaOrdenPorLinea` falla con KeyNotFoundException (no existe `codigoProveedor`); Vitest `lineaDesdeCoberturaDeOrden`: 3 failed (alícuota/código y ida y vuelta a Remito 100 → 100 en vez de 121).
+- [x] T6 Compra desde OC hereda descuento. `lineaDesdeCoberturaDeOrden` copia `descuentoPorcentaje` de las líneas cotizadas del artículo en la orden; si difieren, usa el efectivo (descuento total / bruto total, aritmética del calculador, 2 decimales). El importe sigue siendo `costoEstimado` (antes del descuento), así que importe × (1 − d) reproduce el neto de la orden. Sin cambios de backend.
+  - RED: 5 tests de `descuento heredado de la orden` fallan (descuentoPorcentaje null en vez de 12,5 / 10 / 15 / 3,33 / 10).
 
 ## Checks
 vitest (api, ordenesDeCompra, compras, OrdenDeCompra, OrdenesDeCompra), suite completa, `tsc -b`, oxlint.

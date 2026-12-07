@@ -558,6 +558,60 @@ describe('lineaDesdeCoberturaDeOrden', () => {
     expect(deNuevoNeta.importe).toBe(100)
   })
 
+  describe('descuento heredado de la orden', () => {
+    type Cobertura = Parameters<typeof lineaDesdeCoberturaDeOrden>[1]
+    type Item = Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]
+    const item = (idArticulo: number, cantidadPedida: number, costo: number | null, descuentoPorcentaje: number | null) =>
+      ({ idArticulo, descripcion: 'Fideos', idAlicuotaIva: 3, cantidadPedida, costoUnitarioEstimado: costo, descuentoPorcentaje }) as Item
+
+    it('un solo descuento en la orden se copia a la línea de la compra', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, 12.5)])
+      expect(l).toMatchObject({ importe: 100, descuentoPorcentaje: 12.5 })
+    })
+
+    it('varias líneas del artículo con el mismo descuento lo copian tal cual', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 15, costoEstimado: 110 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 5, 130, 10),
+        item(11, 3, 50, 40),
+      ])
+      expect(l.descuentoPorcentaje).toBe(10)
+    })
+
+    it('descuentos distintos dan el porcentaje efectivo y la línea de compra reproduce el neto de la orden', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 20, costoEstimado: 100 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 10, 100, 20),
+      ])
+      expect(l.descuentoPorcentaje).toBe(15)
+      const bruto = brutoDeLinea(20, null, null, l.importe as number)
+      expect(bruto - descuentoDesdePorcentaje(bruto, l.descuentoPorcentaje)).toBe(1700)
+    })
+
+    it('el porcentaje efectivo se redondea a 2 decimales', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 3, costoEstimado: 100 } as Cobertura, [
+        item(10, 1, 100, 10),
+        item(10, 2, 100, 0),
+      ])
+      expect(l.descuentoPorcentaje).toBe(3.33)
+    })
+
+    it('sin descuento (null o 0) la línea queda sin descuento', () => {
+      const sinDescuento = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, null)])
+      const enCero = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, 0)])
+      expect(sinDescuento.descuentoPorcentaje).toBeNull()
+      expect(enCero.descuentoPorcentaje).toBeNull()
+    })
+
+    it('las líneas sin cotizar no cuentan para el porcentaje', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 4, null, 0),
+      ])
+      expect(l.descuentoPorcentaje).toBe(10)
+    })
+  })
+
   it('un artículo nunca cotizado deja el importe vacío, no 0', () => {
     const l = lineaDesdeCoberturaDeOrden(
       5,
