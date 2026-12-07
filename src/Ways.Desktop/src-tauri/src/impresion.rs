@@ -378,7 +378,7 @@ pub fn resolver_impresora_efectiva(configurada: Option<&str>) -> Result<String, 
 
     if evaluar_si_es_virtual(&candidata) {
         return Err(format!(
-            "La impresora \"{candidata}\" no es una impresora de tickets; configura una en Configuracion (Ctrl+Shift+F10)."
+            "La impresora \"{candidata}\" no es una impresora de tickets; configurá una en Configuración (Ctrl+Shift+F10)."
         ));
     }
 
@@ -408,7 +408,7 @@ pub fn imprimir_raw(nombre_impresora: &str, datos: &[u8]) -> Result<(), String> 
             Some(&defaults),
         )
         .map_err(|_| {
-            format!("No se encontro la impresora \"{nombre_impresora}\" o no se pudo abrir.")
+            format!("No se encontró la impresora \"{nombre_impresora}\" o no se pudo abrir.")
         })?;
 
         let resultado = imprimir_raw_con_handle(handle, datos);
@@ -431,12 +431,12 @@ unsafe fn imprimir_raw_con_handle(handle: HANDLE, datos: &[u8]) -> Result<(), St
 
     let id_documento = StartDocPrinterW(handle, 1, &doc_info as *const DOC_INFO_1W);
     if id_documento == 0 {
-        return Err("No se pudo iniciar el trabajo de impresion.".to_string());
+        return Err("No se pudo iniciar el trabajo de impresión.".to_string());
     }
 
     if StartPagePrinter(handle).0 == 0 {
         let _ = EndDocPrinter(handle);
-        return Err("No se pudo iniciar la pagina de impresion.".to_string());
+        return Err("No se pudo iniciar la página de impresión.".to_string());
     }
 
     match escribir_todos_los_bytes(handle, datos) {

@@ -145,8 +145,8 @@ pub async fn instalar(app: &AppHandle) -> Result<(), String> {
         .unwrap()
         .tomar_para_instalar()
         .map_err(|error| match error {
-            ErrorAlTomar::SinActualizacion => "No hay ninguna actualizacion descargada.".to_string(),
-            ErrorAlTomar::YaInstalando => "La actualizacion ya se esta instalando.".to_string(),
+            ErrorAlTomar::SinActualizacion => "No hay ninguna actualización descargada.".to_string(),
+            ErrorAlTomar::YaInstalando => "La actualización ya se está instalando.".to_string(),
         })?;
 
     let resultado = tauri::async_runtime::spawn_blocking(move || update.install(bytes))
@@ -156,7 +156,7 @@ pub async fn instalar(app: &AppHandle) -> Result<(), String> {
 
     if let Err(error) = resultado {
         estado.lock().unwrap().instalacion_fallida();
-        return Err(format!("No se pudo instalar la actualizacion: {error}"));
+        return Err(format!("No se pudo instalar la actualización: {error}"));
     }
     Ok(())
 }

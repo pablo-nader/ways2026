@@ -58,7 +58,7 @@ pub fn impresora_predeterminada_detallada() -> impresion::ImpresoraPredeterminad
 #[tauri::command]
 pub fn imprimir_raw(app: AppHandle, bytes: Vec<u8>) -> Result<(), String> {
     let configuracion =
-        config::leer(&app).ok_or_else(|| "La aplicacion no esta configurada.".to_string())?;
+        config::leer(&app).ok_or_else(|| "La aplicación no está configurada.".to_string())?;
     let impresora = impresion::resolver_impresora_efectiva(configuracion.impresora.as_deref())?;
     impresion::imprimir_raw(&impresora, &bytes)
 }
@@ -91,10 +91,10 @@ pub fn guardar_configuracion(app: AppHandle, configuracion: Configuracion) -> Re
 
     config::guardar(&app, &configuracion)?;
     config::leer(&app)
-        .ok_or_else(|| "No se pudo releer la configuracion recien guardada.".to_string())?;
+        .ok_or_else(|| "No se pudo releer la configuración recién guardada.".to_string())?;
 
     crate::mostrar_ventana_pos(&app).map_err(|error| {
-        format!("La configuracion se guardo, pero no se pudo abrir el punto de venta: {error}")
+        format!("La configuración se guardó, pero no se pudo abrir el punto de venta: {error}")
     })
 }
 
@@ -108,7 +108,7 @@ pub fn leer_configuracion(app: AppHandle) -> Option<Configuracion> {
 #[tauri::command]
 pub fn abrir_configuracion(app: AppHandle) -> Result<(), String> {
     crate::mostrar_ventana_configuracion(&app)
-        .map_err(|error| format!("No se pudo abrir la configuracion: {error}"))
+        .map_err(|error| format!("No se pudo abrir la configuración: {error}"))
 }
 
 /// Vuelve a mostrar la ventana del punto de venta usando la configuracion ya guardada, sin
@@ -116,7 +116,7 @@ pub fn abrir_configuracion(app: AppHandle) -> Result<(), String> {
 /// para no dejar al usuario atrapado ahi cuando solo quiere descartar la edicion en curso.
 #[tauri::command]
 pub fn volver_a_pos(app: AppHandle) -> Result<(), String> {
-    config::leer(&app).ok_or_else(|| "No hay una configuracion guardada.".to_string())?;
+    config::leer(&app).ok_or_else(|| "No hay una configuración guardada.".to_string())?;
     crate::mostrar_ventana_pos(&app)
         .map_err(|error| format!("No se pudo volver al punto de venta: {error}"))
 }
