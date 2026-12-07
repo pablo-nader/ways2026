@@ -96,6 +96,13 @@ async function esperarAlConsumidorFinal() {
   await waitFor(() => expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(consumidorFinal)))
 }
 
+/** El botón nace deshabilitado hasta que se leen las ventas en espera: se espera el dato, no el nodo. */
+async function botonCerrarCajaHabilitado() {
+  const boton = await screen.findByRole('button', { name: 'Cerrar caja' })
+  await waitFor(() => expect(boton).toBeEnabled())
+  return boton
+}
+
 /** Abre el selector de cliente y elige la opción que ya está en la lista, sin tipear. */
 async function elegirCliente(nombre: string | RegExp) {
   await userEvent.click(screen.getByLabelText('Cliente'))
@@ -3025,7 +3032,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
     await esperarAlConsumidorFinal()
     await screen.findByText('Caja abierta')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+    await userEvent.click(await botonCerrarCajaHabilitado())
 
     // `Pos()` no expone el router acá: se verifica indirectamente por la ausencia de la pantalla
     // de venta y la aparición de la ruta declarada en `arbolDePos` para `/caja/cierre`.
@@ -3359,7 +3366,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('Cierre de turno 4242')).toBeInTheDocument()
       expect(cantidadDeConsultas).toBe(2)
@@ -3380,7 +3387,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByRole('button', { name: 'Verificando…' })).toBeDisabled()
 
@@ -3401,7 +3408,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
       expect(await screen.findByText('Caja cerrada')).toBeInTheDocument()
@@ -3422,7 +3429,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('No se pudo verificar el turno abierto.')).toBeInTheDocument()
       // El badge de turno sigue "abierto" (esta consulta es propia del click, no del mount/reintentar).
@@ -3440,7 +3447,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       renderPos()
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
-      const boton = screen.getByRole('button', { name: 'Cerrar caja' })
+      const boton = await botonCerrarCajaHabilitado()
 
       fireEvent.click(boton)
       fireEvent.click(boton)
@@ -3463,7 +3470,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
 
       // "Cerrar caja" encuentra que ya no hay turno (cerrado por otra pestaña mientras tanto).
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(null) : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
       await screen.findByText('Caja cerrada')
 
@@ -3492,7 +3499,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await screen.findByText('Caja abierta')
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(null) : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(turnoAbiertoFixture({ id: 321 })) : undefined))
@@ -3529,7 +3536,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await screen.findByText('Caja abierta')
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? consultaPendiente : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       unmount()
 
@@ -5516,6 +5523,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
     renderPosDeEscritorio(cajaDeEscritorio)
     await esperarAlConsumidorFinal()
     await screen.findByText('Caja abierta')
+    await botonCerrarCajaHabilitado()
   }
 
   function resumenCierreFixture(sobrescribir: Partial<ResumenDeCierrePorRetiro> = {}): ResumenDeCierrePorRetiro {
@@ -5790,7 +5798,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
@@ -5844,7 +5852,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
       const modalMonto = within(await screen.findByRole('dialog', { name: 'Efectivo a retirar' }))
@@ -5865,7 +5873,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       )
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5892,7 +5900,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5927,7 +5935,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5974,7 +5982,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6015,7 +6023,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6076,7 +6084,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6136,7 +6144,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       let modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6158,7 +6166,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
 
       // Un "Cerrar caja" fresco vuelve a mostrar el campo de monto normal — `cierreIncierto` no
       // quedó pegado en `true` del intento anterior.
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6180,7 +6188,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
      * rechazado por rendición pendiente — el estado en el que el override se revela. */
     async function intentarCierreYRecibirElRechazo(cajaDeEscritorio: CajaDeEscritorio) {
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6219,7 +6227,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       mockearCierreQueRechazaUnaVez(() => Promise.resolve(resumenCierreFixture()))
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6401,7 +6409,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6452,7 +6460,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       await userEvent.click(modalMonto.getByRole('button', { name: 'Cancelar' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6480,7 +6488,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? consultaPendiente : undefined))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       // Con la consulta en vuelo `pasoCierre` sigue en `null`: sin el derivado compartido,
       // `pantallaCobroInerte` por sí solo dejaría "Retirar" habilitado en plena verificación.
@@ -6510,7 +6518,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
 
       // `.click()` nativo sobre los dos nodos dentro de UN solo `act`: no se intercala ningún
       // re-render, así que el `disabled` todavía no llegó al DOM y solo la guarda de `ref` decide.
-      const botonCerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+      const botonCerrar = await botonCerrarCajaHabilitado()
       const botonRetirar = screen.getByRole('button', { name: 'Retirar' })
       await act(async () => {
         botonCerrar.click()
@@ -6545,7 +6553,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       const consultasDelMontaje = consultasDeTurnoAbierto
 
       const botonRetirar = screen.getByRole('button', { name: 'Retirar' })
-      const botonCerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+      const botonCerrar = await botonCerrarCajaHabilitado()
       await act(async () => {
         botonRetirar.click()
         botonCerrar.click()
@@ -8441,7 +8449,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await esperarAlConsumidorFinal()
       await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(/No se puede cerrar la caja: hay 1 venta sin sincronizar/)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
@@ -8471,7 +8479,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       // "1 venta necesita atención" (ver `fraseVentasNecesitanAtencion` en `Pos.tsx`).
       await screen.findByText('1 venta necesita atención')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(/No se puede cerrar la caja: 1 venta necesita atención\./)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
@@ -8622,7 +8630,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await waitFor(() => expect(screen.queryByText('1 venta necesita atención')).not.toBeInTheDocument())
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
     })
 
@@ -8913,13 +8921,13 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await esperarAlConsumidorFinal()
 
       controlDeOutbox.fallarLectura = true
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('No se pudo verificar el turno abierto.')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeEnabled()
 
       controlDeOutbox.fallarLectura = false
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
     })
 
@@ -8936,7 +8944,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await screen.findByRole('button', { name: 'Sincronizar ahora' })
       const rendicionesAntes = llamadasPost('/pos/rendicion-de-cola').length
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
       const indiceRendicion = apiPostMock.mock.calls.findLastIndex((c) => c[0] === '/pos/rendicion-de-cola')
@@ -8970,7 +8978,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
       await waitFor(() => expect(enviosDeVentas).toBe(1))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
       expect(enviosDeVentas).toBe(2)
@@ -12600,7 +12608,7 @@ describe('Pos — cobro con QR de Mercado Pago', () => {
       expect(await leerReservaDeCobro(almacen)).toBeNull()
       expect((await leerCobrosSinVenta(almacen))[0].sincronizadoEn).toBeUndefined()
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(/No se puede cerrar la caja: hay 1 cobro de Mercado Pago apartado sin sincronizar/)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
 
