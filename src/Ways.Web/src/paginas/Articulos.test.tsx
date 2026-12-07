@@ -400,11 +400,11 @@ async function preguntaDeDescarte() {
 }
 
 async function descartarLosCambios() {
-  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar cambios' }))
+  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar' }))
 }
 
 async function seguirEditando() {
-  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Cancelar' }))
+  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Seguir editando' }))
 }
 
 /** Lo que viaja en `datos` del `PUT /articulos/{id}/guardado` de la edición (la llamada `indice` de `apiPutMock`). */
@@ -702,7 +702,7 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
     // `toBeEnabled()` pasaría en el primer tick sin probar nada. La opción concreta es la única
     // señal de que el dato aterrizó (web-test-data-gates): sin esto, `selectOptions` corre contra
     // un select vacío y tira "Value 10 not found in options" en cuanto la máquina está cargada.
-    await screen.findByRole('option', { name: 'IVA 27% (27%)' })
+    await screen.findByRole('option', { name: '27 %' })
 
     // El usuario elige la 27%, no la del default (21%), ANTES de que el área resuelva.
     await userEvent.selectOptions(screen.getByLabelText('IVA'), '10')
@@ -1347,7 +1347,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
     const pregunta = await preguntaDeDescarte()
-    expect(pregunta).toHaveTextContent('¿Descartar los cambios sin guardar del artículo?')
+    expect(pregunta).toHaveTextContent('Hay cambios sin guardar en General.')
     expect(screen.getByRole('dialog', { name: 'Nuevo artículo', hidden: true })).toBeInTheDocument()
   })
 
@@ -1374,11 +1374,11 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('un doble clic sincrónico en Descartar cambios cierra el modal y la confirmación y deja la grilla', async () => {
+  it('un doble clic sincrónico en Descartar cierra el modal y la confirmación y deja la grilla', async () => {
     await abrirFormularioNuevo()
     await userEvent.type(screen.getByLabelText('Nombre'), 'Borrador descartado')
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    const descartar = within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar cambios' })
+    const descartar = within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar' })
 
     await act(async () => {
       descartar.click()
@@ -1767,6 +1767,20 @@ describe('Articulos — filtro de familia de la grilla', () => {
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por familia'), 'Sabores')
 
     await waitFor(() => expect(apiGetMock.mock.calls.at(-1)?.[0]).toContain('idFamilia=7'))
+  })
+
+  it('dar de baja relee las familias: la que queda sin artículos deja de ofrecerse', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    mockearApiGet({ familias: [{ id: 7, nombre: 'Sabores', activo: true, cantidadArticulos: 1 }] })
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    await screen.findByRole('option', { name: 'Sabores' })
+    mockearApiGet({ familias: [{ id: 7, nombre: 'Sabores', activo: true, cantidadArticulos: 0 }] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dar de baja Articulo Uno' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dar de baja' }))
+
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Sabores' })).not.toBeInTheDocument())
   })
 })
 

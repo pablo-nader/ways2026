@@ -170,6 +170,11 @@ describe('motivosDeBloqueo', () => {
     expect(motivosDeBloqueo({ ...porBulto, formulario: { ...porBulto.formulario, unidadesPorBulto: '6' } }, entorno)).toEqual([])
   })
 
+  it('el alta en blanco arranca sin unidades por bulto (sin bulto), disponible a la venta y online', () => {
+    const e = estadoInicial(defaults)
+    expect([e.formulario.unidadesPorBulto, e.disponibleVenta, e.disponibleOnline]).toEqual(['', true, true])
+  })
+
   it('para algunas empresas exige al menos una', () => {
     const e = conNombre(estadoInicial(defaults))
     const algunas = { ...e, formulario: { ...e.formulario, disponibleParaTodas: false } }

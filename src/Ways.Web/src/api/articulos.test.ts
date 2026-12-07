@@ -30,11 +30,11 @@ function filtros(sobrescribir: Partial<FiltrosDeGrillaDeArticulos> = {}): Filtro
 
 describe('construirQueryDeGrillaDeArticulos', () => {
   it('con todos los filtros en "todos", solo manda pagina y tamanio', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }))).toBe('?pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }))).toBe('?pagina=1&tamanio=50')
   })
 
   it('la grilla arranca filtrando activos', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros())).toBe('?activo=true&pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros())).toBe('?activo=true&pagina=1&tamanio=50')
   })
 
   it('manda idFamilia cuando está seteado y sinFamilia es false', () => {
@@ -54,9 +54,9 @@ describe('construirQueryDeGrillaDeArticulos', () => {
 
   it('manda conOfertaVigente con el punto de venta y la lista, antes de la paginación; con null no manda nada', () => {
     expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null, ofertaVigente: { idPuntoVenta: 7, idListaPrecio: 3 } }))).toBe(
-      '?conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=25',
+      '?conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=50',
     )
-    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null, ofertaVigente: null }))).toBe('?pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null, ofertaVigente: null }))).toBe('?pagina=1&tamanio=50')
   })
 
   it('manda codigo recortado, nunca en blanco', () => {
@@ -122,7 +122,7 @@ describe('construirQueryDeGrillaDeArticulos', () => {
 
 describe('construirQueryDeGrillaDeArticulos — orden', () => {
   it('sin orden no manda orden ni direccion', () => {
-    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }), null)).toBe('?pagina=1&tamanio=25')
+    expect(construirQueryDeGrillaDeArticulos(filtros({ activo: null }), null)).toBe('?pagina=1&tamanio=50')
   })
 
   it('con orden manda columna y direccion tal cual las espera el servidor, junto a los filtros y la página', () => {
@@ -159,7 +159,7 @@ describe('construirQueryDeGrillaDeArticulos — orden', () => {
 
     clienteDeArticulos.grilla(filtros(), { columna: 'nombre', direccion: 'ascendente' })
 
-    expect(apiGetMock).toHaveBeenCalledWith('/articulos/grilla?activo=true&orden=nombre&direccion=ascendente&pagina=1&tamanio=25')
+    expect(apiGetMock).toHaveBeenCalledWith('/articulos/grilla?activo=true&orden=nombre&direccion=ascendente&pagina=1&tamanio=50')
   })
 })
 
@@ -196,7 +196,7 @@ describe('filtrosDeGrillaDeArticulosVacios', () => {
       stock: null,
       activo: true,
       pagina: 1,
-      tamanio: 25,
+      tamanio: 50,
     })
   })
 })

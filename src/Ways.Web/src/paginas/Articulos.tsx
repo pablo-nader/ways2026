@@ -18,9 +18,10 @@ import { toast } from '../toasts/toasts'
 
 /** Pregunta de descarte abierta: por un cierre pedido desde el modal, o por una salida que la URL ya
  * commiteó (Atrás/Adelante, un link a otra edición) y que hay que confirmar o deshacer. */
-type Descarte =
+type Descarte = { pestanas: string } & (
   | { origen: 'cierre' }
   | { origen: 'url'; modo: ModoModalDeArticulo | null; idParam: string | null; tipoNavegacion: NavigationType }
+)
 
 type BajaPendiente = { fila: FilaDeGrillaDeArticulos; disparador: HTMLElement }
 
@@ -83,7 +84,7 @@ export function Articulos() {
   const [errorDeExportacion, setErrorDeExportacion] = useState('')
 
   const catalogos = useCatalogosDeArticulo()
-  // Las mismas familias que ofrece el selector del alta alimentan el filtro de la grilla: una sola lectura.
+  // Las familias del filtro de la grilla; se vuelven a leer cuando una escritura puede cambiar cuáles tienen artículos.
   const familias = useFamiliasDelFormulario()
 
   // Identidad del modal ya comprometida (ver `DestinoModal`) — la compuerta de confirmación del
@@ -105,10 +106,12 @@ export function Articulos() {
   // Lo que el editor abierto (alta o edición) informa de sí mismo: sin guardar es un ref porque el cierre lo lee en el mismo tick.
   const editorSinGuardarRef = useRef(false)
   const editorOcupadoRef = useRef(false)
+  const pestanasSinGuardarRef = useRef('')
   const [editorOcupado, setEditorOcupado] = useState(false)
   const alCambiarLaSituacionDelEditor = useCallback((situacion: SituacionDelEditor) => {
     editorSinGuardarRef.current = situacion.sinGuardar
     editorOcupadoRef.current = situacion.ocupado
+    pestanasSinGuardarRef.current = situacion.pestanasSinGuardar
     setEditorOcupado(situacion.ocupado)
   }, [])
   const ocupado = editorOcupado || eliminando || reactivando
@@ -174,7 +177,7 @@ export function Articulos() {
         return
       }
       regresoAlModal.current = document.querySelector<HTMLElement>('[role="dialog"]')
-      setDescarte({ origen: 'url', modo, idParam, tipoNavegacion: navigationType })
+      setDescarte({ origen: 'url', modo, idParam, tipoNavegacion: navigationType, pestanas: pestanasSinGuardarRef.current })
       return
     }
 
@@ -205,7 +208,7 @@ export function Articulos() {
   function cerrarModal() {
     if (ocupado) return
     if (haySinGuardar()) {
-      setDescarte({ origen: 'cierre' })
+      setDescarte({ origen: 'cierre', pestanas: pestanasSinGuardarRef.current })
       return
     }
     descartarModal()
@@ -275,6 +278,7 @@ export function Articulos() {
       // Igual criterio que `guardar()`: la baja ya se confirmó acá, el refresco de la grilla es
       // un pedido aparte que `GrillaDeArticulos` resuelve (y reporta) por su cuenta.
       setPedidoDeRefresco((n) => n + 1)
+      void familias.recargarOpciones()
     } catch (e) {
       setErrorDeBaja(e instanceof ErrorApi ? e.message : 'No se pudo dar de baja.')
     } finally {
@@ -358,7 +362,10 @@ export function Articulos() {
             descartarModal()
             navigate('/articulos', { replace: true })
           }}
-          onGuardado={() => setPedidoDeRefresco((n) => n + 1)}
+          onGuardado={() => {
+            setPedidoDeRefresco((n) => n + 1)
+            void familias.recargarOpciones()
+          }}
           onSituacion={alCambiarLaSituacionDelEditor}
         />
       )}
@@ -378,9 +385,12 @@ export function Articulos() {
       {descarte !== null && (
         <ConfirmacionDeBaja
           titulo="los cambios sin guardar del artículo"
-          pregunta="Descartar"
-          nota="Cancelar vuelve a la edición."
-          etiquetaConfirmar="Descartar cambios"
+          encabezado="Descartar cambios"
+          cuerpo={<p className="mb-0">Hay cambios sin guardar en {descarte.pestanas}.</p>}
+          etiquetaConfirmar="Descartar"
+          etiquetaCancelar="Seguir editando"
+          cancelarPrimero
+          enfocarCancelar
           etiquetaEnCurso="Descartando…"
           ocupado={false}
           regreso={descarte.origen === 'url' ? regresoAlModal : null}

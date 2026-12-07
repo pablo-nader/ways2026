@@ -72,3 +72,10 @@ export function opcionesConValorActual<T extends { id: number; activo: boolean }
 ): T[] {
   return listado.filter((item) => item.activo || item.id === idActual)
 }
+
+/** "21 %", "10,5 %". Las alícuotas en cero que se llaman por su condición ("Exento", "No gravado") conservan el nombre:
+ * como porcentaje serían indistinguibles. */
+export function etiquetaDeAlicuota(alicuota: { nombre: string; porcentaje: number }): string {
+  if (alicuota.porcentaje === 0 && !alicuota.nombre.includes('%')) return alicuota.nombre
+  return `${String(alicuota.porcentaje).replace('.', ',')} %`
+}

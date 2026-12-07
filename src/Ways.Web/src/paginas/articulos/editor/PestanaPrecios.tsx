@@ -9,6 +9,7 @@ import type { Formulario } from '../FormularioArticulo'
 import { ordenarListasParaTabla } from '../ordenDeListas'
 import { descripcionDeLaDerivada, precioDeLaLista, type EstadoDelEditor } from './estadoDelEditor'
 import type { PreciosVigentes } from './edicionDelEditor'
+import { etiquetaDeAlicuota } from '../helpers'
 import { EtiquetaDeCampo, IconoDeFamilia } from './EtiquetaDeCampo'
 import { HistorialDeLista } from './HistorialDeLista'
 import type { SugerenciaCalculada } from './sugerenciaDePrecio'
@@ -20,6 +21,8 @@ type Props = {
   listasPrecio: ListaPrecioListado[]
   /** Los campos compartidos y los precios vienen de la familia elegida. */
   deFamilia: boolean
+  /** Lo compartido lleva el eslabón de la familia, sin que eso lo bloquee. Por defecto, lo bloqueado. */
+  marcaDeFamilia?: boolean
   /** Con el desglose de la familia la composición del costo sigue siendo propia. */
   desglosa: boolean
   costoNominal: number | null
@@ -42,7 +45,7 @@ function textoDelMargen(sugerencia: SugerenciaCalculada): string {
   return `${String(sugerencia.margen).replace('.', ',')} % del ${sugerencia.origenDelMargen === 'grupo' ? 'grupo' : 'proveedor'}`
 }
 
-export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, deFamilia, desglosa, costoNominal, sugerencia, edicion }: Props) {
+export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, deFamilia, marcaDeFamilia = deFamilia, desglosa, costoNominal, sugerencia, edicion }: Props) {
   const [historialAbierto, setHistorialAbierto] = useState<number | null>(null)
   const f = estado.formulario
   const costoBloqueado = deFamilia && !desglosa
@@ -92,7 +95,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
       <fieldset className="ws-ed-grupo">
         <legend>
           Costo
-          {costoBloqueado && <IconoDeFamilia />}
+          {marcaDeFamilia && !desglosa && <IconoDeFamilia />}
         </legend>
         <div className="ws-ed-rejilla ws-ed-rejilla-7">
           <div>
@@ -122,7 +125,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
             />
           </div>
           <div>
-            <EtiquetaDeCampo htmlFor="ed-alicuota-iva" deFamilia={deFamilia}>
+            <EtiquetaDeCampo htmlFor="ed-alicuota-iva" deFamilia={marcaDeFamilia}>
               IVA
             </EtiquetaDeCampo>
             <select
@@ -138,7 +141,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
               </option>
               {alicuotasIva.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.nombre} ({a.porcentaje}%)
+                  {etiquetaDeAlicuota(a)}
                 </option>
               ))}
             </select>
@@ -190,7 +193,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
       <fieldset className="ws-ed-grupo">
         <legend>
           Venta
-          {deFamilia && <IconoDeFamilia />}
+          {marcaDeFamilia && <IconoDeFamilia />}
         </legend>
         {sugerencia !== null && (
           <div className="ws-ed-sugerencia">

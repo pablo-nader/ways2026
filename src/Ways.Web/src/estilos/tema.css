@@ -381,6 +381,27 @@ summary:focus-visible,
     calc(-0.5 * var(--bs-modal-header-padding-y)) auto;
 }
 
+.modal-header-bloque {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.modal-header-fila + .modal-subtitulo {
+  margin-top: 6px;
+}
+
+.modal-header-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-header .modal-header-bloque ~ .boton-cerrar-modal {
+  align-self: flex-start;
+}
+
 .boton-cerrar-modal:hover:not(:disabled) {
   opacity: 1;
 }

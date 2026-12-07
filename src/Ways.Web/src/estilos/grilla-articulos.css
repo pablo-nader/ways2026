@@ -1,0 +1,11 @@
+/* Con el relleno de Bootstrap las columnas de la grilla de artículos no entran en 1280px sin cortar códigos ni filtros. */
+.ws-grilla-articulos > * > tr > * {
+  padding-right: 0.5rem;
+  padding-left: 0.5rem;
+}
+
+.ws-grilla-articulos > thead .form-select {
+  padding-right: 1.75rem;
+  padding-left: 0.5rem;
+  background-position: right 0.5rem center;
+}

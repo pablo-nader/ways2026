@@ -23,6 +23,7 @@ import { formatearImporte } from '../../formato/importes'
 import { etiquetaDeProveedor } from './helpers'
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { pluralizar } from '../../formato/pluralizar'
+import '../../estilos/grilla-articulos.css'
 
 const DEMORA_DEBOUNCE_MS = 300
 const TAMANIOS_DE_PAGINA = [25, 50, 100]
@@ -31,14 +32,14 @@ const TAMANIOS_DE_PAGINA = [25, 50, 100]
 type ColumnaDeGrilla = { clave: string; titulo: string; ancho?: string; numerica?: boolean }
 
 const COLUMNAS: readonly ColumnaDeGrilla[] = [
-  { clave: 'codigo', titulo: 'Código', ancho: '100px' },
+  { clave: 'codigo', titulo: 'Código', ancho: '146px' },
   { clave: 'nombre', titulo: 'Nombre' },
-  { clave: 'familia', titulo: 'Familia', ancho: '180px' },
-  { clave: 'proveedor', titulo: 'Proveedor', ancho: '160px' },
+  { clave: 'familia', titulo: 'Familia', ancho: '13%' },
+  { clave: 'proveedor', titulo: 'Proveedor', ancho: '12%' },
   { clave: 'costo', titulo: 'Costo', ancho: '115px', numerica: true },
-  { clave: 'precio', titulo: 'Precio', ancho: '115px', numerica: true },
-  { clave: 'stock', titulo: 'Stock', ancho: '90px', numerica: true },
-  { clave: 'estado', titulo: 'Estado', ancho: '100px' },
+  { clave: 'precio', titulo: 'Precio', ancho: '120px', numerica: true },
+  { clave: 'stock', titulo: 'Stock', ancho: '120px', numerica: true },
+  { clave: 'estado', titulo: 'Estado', ancho: '115px' },
 ]
 
 const ESTILO_NUMERICO = { fontVariantNumeric: 'tabular-nums' } as const
@@ -82,7 +83,7 @@ type Props = {
   onEliminar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
   /** Reactiva una fila inactiva, sin confirmación. */
   onReactivar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
-  /** Las familias que ofrece el filtro; las carga el padre. Sin ellas el filtro queda con "Todas" y "Sin familia". */
+  /** Las familias vivas; las carga el padre. El filtro ofrece solo las que tienen artículos. Sin ellas el filtro queda con "Todas" y "Sin familia". */
   familias?: readonly FamiliaListado[]
   /** Avisa la ruta de exportación a Excel de lo que la grilla muestra (mismos filtros y orden, sin paginar) cada vez
    * que cambian. Solo la pide quien muestra un botón Exportar. */
@@ -118,8 +119,7 @@ export function GrillaDeArticulos({
   const idListaDeOferta = ofertaVigente?.idListaPrecio ?? null
   const esPrimerRenderDeOfertaRef = useRef(true)
   // El orden es del servidor (esta grilla pagina en el servidor: ordenar solo la página cargada
-  // mentiría); `null` = orden de siempre. Es una preferencia de vista como el tamaño de página:
-  // "Limpiar" no la toca.
+  // mentiría); `null` = orden de siempre (nombre ascendente), al que "Limpiar" vuelve.
   const [orden, setOrden] = useState<OrdenDeGrillaDeArticulos>(null)
   const [borrador, setBorrador] = useState<BorradorDeTexto>(borradorVacio())
   const [pagina, setPagina] = useState<PaginaDeGrillaDeArticulos | null>(null)
@@ -242,6 +242,7 @@ export function GrillaDeArticulos({
     if (debounceRef.current) clearTimeout(debounceRef.current)
     borradorRef.current = borradorVacio()
     setBorrador(borradorVacio())
+    setOrden(null)
     // El tamaño de página es una preferencia de visualización, no un filtro: Limpiar no lo toca.
     setFiltros((prev) => ({ ...filtrosDeGrillaDeArticulosVacios(), tamanio: prev.tamanio, ofertaVigente: prev.ofertaVigente }))
   }
@@ -268,6 +269,8 @@ export function GrillaDeArticulos({
   const valorSelectProveedor = filtros.sinProveedor ? 'sin-proveedor' : (filtros.idProveedor?.toString() ?? '')
   const valorSelectFamilia = filtros.sinFamilia ? 'sin-familia' : (filtros.idFamilia?.toString() ?? '')
   const cantidadDeColumnas = COLUMNAS.length + 1
+  // La elegida se conserva aunque se haya quedado sin artículos: sin su opción el select diría "Todas" con el filtro puesto.
+  const familiasEnUso = familias.filter((f) => f.cantidadArticulos > 0 || f.id === filtros.idFamilia)
 
   return (
     <>
@@ -285,13 +288,13 @@ export function GrillaDeArticulos({
       ) : (
         <>
           <div className="table-responsive">
-            <table className="table table-hover align-middle" style={{ tableLayout: 'fixed', minWidth: 1100 }}>
+            <table className="table table-hover align-middle ws-grilla-articulos" style={{ tableLayout: 'fixed', minWidth: 1180 }}>
               <colgroup>
                 {seleccion && <col style={{ width: '48px' }} />}
                 {COLUMNAS.map((c) => (
                   <col key={c.clave} style={c.ancho ? { width: c.ancho } : undefined} />
                 ))}
-                {!seleccion && <col style={{ width: '120px' }} />}
+                {!seleccion && <col style={{ width: '130px' }} />}
               </colgroup>
               <thead>
                 <tr>
@@ -358,7 +361,7 @@ export function GrillaDeArticulos({
                     >
                       <option value="">Todas</option>
                       <option value="sin-familia">Sin familia</option>
-                      {familias.map((f) => (
+                      {familiasEnUso.map((f) => (
                         <option key={f.id} value={f.id}>
                           {f.nombre}
                         </option>

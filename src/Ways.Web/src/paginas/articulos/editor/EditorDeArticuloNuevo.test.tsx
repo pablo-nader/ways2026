@@ -210,7 +210,7 @@ function mockearApi(entorno: Entorno = {}) {
   })
 }
 
-function renderAlta() {
+function renderAlta({ estricto = false } = {}) {
   return render(
     <MemoryRouter initialEntries={['/articulos/create']}>
       <Routes>
@@ -218,6 +218,7 @@ function renderAlta() {
       </Routes>
       <Toaster />
     </MemoryRouter>,
+    { reactStrictMode: estricto },
   )
 }
 
@@ -321,6 +322,7 @@ describe('Editor de alta — paso de la familia', () => {
     renderAlta()
     await screen.findByRole('dialog', { name: 'Nuevo artículo' })
     await act(async () => entregar(FAMILIAS))
+    expect(within(dialogo()).getByRole('button', { name: 'Nueva familia' }).querySelector('svg')).not.toBeNull()
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Nueva familia' }))
     const crear = within(dialogo()).getByRole('button', { name: 'Crear y seguir' })
     expect(crear).toBeDisabled()
@@ -334,7 +336,9 @@ describe('Editor de alta — paso de la familia', () => {
     await userEvent.type(nombre, 'Gaseosas')
     await userEvent.click(crear)
 
-    expect(await within(dialogo()).findByText('Gaseosas (nueva)')).toBeInTheDocument()
+    const filaDelTitulo = within(dialogo()).getByRole('heading', { name: 'Nuevo artículo' }).parentElement!
+    expect(await within(filaDelTitulo).findByText('Gaseosas (nueva)')).toBeInTheDocument()
+    expect(within(filaDelTitulo).getByRole('button', { name: 'Cambiar familia' })).toBeInTheDocument()
     await esperarDefaults()
     await escribirNombre()
     await userEvent.click(guardar())
@@ -590,11 +594,12 @@ describe('Editor de alta — cambios sin guardar', () => {
 
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cerrar' }))
     const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
-    await userEvent.click(within(pregunta).getByRole('button', { name: 'Cancelar' }))
+    expect(within(pregunta).getByText('Hay cambios sin guardar en General.')).toBeInTheDocument()
+    await userEvent.click(within(pregunta).getByRole('button', { name: 'Seguir editando' }))
     expect(within(dialogo()).getByLabelText('Nombre')).toHaveValue('Coca')
 
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).getByRole('button', { name: 'Descartar cambios' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).getByRole('button', { name: 'Descartar' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo artículo' })).not.toBeInTheDocument())
     expect(apiPostMock).not.toHaveBeenCalled()
   })
@@ -631,7 +636,9 @@ describe('Editor de alta — General', () => {
     expect(d.queryByLabelText('Código del proveedor')).not.toBeInTheDocument()
     expect(d.queryByLabelText('IVA')).not.toBeInTheDocument()
     for (const alta of ['Nueva categoría', 'Nueva marca', 'Nuevo grupo', 'Nuevo proveedor']) {
-      expect(d.getByRole('button', { name: alta })).toBeInTheDocument()
+      const boton = d.getByRole('button', { name: alta })
+      expect(boton.querySelector('svg')).not.toBeNull()
+      expect(boton).toHaveTextContent(/^$/)
     }
     expect(d.queryByRole('button', { name: 'Nueva área' })).not.toBeInTheDocument()
     expect(dialogo().querySelectorAll('.form-text')).toHaveLength(0)
@@ -889,6 +896,20 @@ describe('Editor de alta — costo', () => {
 
     expect(within(dialogo()).getByLabelText('Final')).toHaveAttribute('readonly')
     expect(within(dialogo()).getByLabelText('Final')).toHaveValue('$ 90,00')
+  })
+
+  it('en un alta en blanco las unidades por bulto están vacías y "Por: Bulto" bloquea Guardar', async () => {
+    await abrirAlta()
+    await sinFamilia()
+    await esperarDefaults()
+    await escribirNombre()
+    expect(within(dialogo()).getByLabelText('Unidades por bulto')).toHaveValue('')
+    expect(guardar()).toBeEnabled()
+
+    await irA('Precios')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Por'), 'Bulto')
+
+    expect(guardar()).toBeDisabled()
   })
 
   it('un costo por bulto sin unidades por bulto bloquea Guardar con un aviso junto al costo', async () => {
@@ -1199,5 +1220,35 @@ describe('Editor de alta — la URL', () => {
     await act(async () => resolver())
     expect(await screen.findByText('Ubicación: /articulos')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('Editor de alta — filtro de familia de la grilla', () => {
+  it('guardar relee las familias: la que recibe su primer artículo empieza a ofrecerse en el filtro', async () => {
+    let cantidad = 0
+    await abrirAlta({ familiasImpl: () => Promise.resolve([{ id: 12, nombre: 'Recien usada', activo: true, cantidadArticulos: cantidad }]) })
+    await sinFamilia()
+    await esperarDefaults()
+    await escribirNombre()
+    const ofrecida = () => screen.queryByRole('option', { name: 'Recien usada', hidden: true })
+    expect(ofrecida()).not.toBeInTheDocument()
+    cantidad = 1
+
+    await userEvent.click(guardar())
+
+    await waitFor(() => expect(ofrecida()).toBeInTheDocument())
+  })
+})
+
+describe('Editor de alta — foco y tamaño', () => {
+  // Cubre el comportamiento de desarrollo: StrictMode repite los efectos (en producción no) y la limpieza del modal se
+  // lleva el foco afuera.
+  it('el paso de la familia abre con el foco en "Buscar familia", en el modal de tamaño fijo del editor', async () => {
+    mockearApi()
+    renderAlta({ estricto: true })
+    await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+
+    expect(within(dialogo()).getByRole('searchbox', { name: 'Buscar familia' })).toHaveFocus()
+    expect(dialogo()).toHaveClass('ws-ed-modal')
   })
 })

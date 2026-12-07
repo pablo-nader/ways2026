@@ -141,3 +141,36 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   `ServicioDeFichaDeArticulo` reads (`LeerStockAsync`, `LeerComprasAsync`: confirmed purchases only, NC excluded, `CostoEfectivo`), 404 when the article does not exist.
 - Tests: integration (admin / supervisor / vendedor, other-tenant 404 + no leak, RLS, anuladas/borradores/NC excluded, no purchases -> null) + web header tests.
 - Evidence: `ArticulosResumenTests` (6) + ArticulosCosto/ConectorMcpFicha/SuperficieDeAutorizacion/Estructural/AislamientoDeTenant/RutasDeLaSpa filter 161 passed; `tsc -b` clean; vitest articulos 982 passed. Mutations killed, reverted: `!verCostos` branch, existence check, generation gate of `useResumenDelArticulo`.
+
+### S7-T1 (route: delegated writer, web) — Corrective slice from the prototype audit
+- [x] Edit header on one line next to the title: "Código X · Stock 48 · Centro 40 · Norte 8 · Última compra 28/11 a $ 1.890,00" (no year, no proveedor, formatted stock);
+  the Activo pill and the familia chip sit on the title row (edit and alta). Cost visibility rules unchanged.
+  Evidence: `lineaDeLaCabecera` + `Modal` `juntoAlTitulo`/`bajoElTitulo` (data line under the title row, as in the prototype; the alta has no Activo pill, as before). Tests: `edicionDelEditor`, editor suites.
+- [x] Discard changes (edit and alta): "Hay cambios sin guardar en {tabs}." with Seguir editando / Descartar, no "Cancelar vuelve a la edición." note.
+  Evidence: `SituacionDelEditor.pestanasSinGuardar`, `ConfirmacionDeBaja` `etiquetaCancelar`; names are comma-separated like the prototype.
+- [x] "Crear familia…" and "Sacar de familia" confirmations lose the explanatory text; only the mention that unsaved changes are discarded stays.
+  Evidence: `ArticulosFamilias.test.tsx`; the "como referencia" clause of the create question was removed too. Mutation killed: unconditional note.
+- [x] Familia tab: formatted member stock. "Cambio en la familia" modal: "Solo este" is `btn-sec`.
+  Evidence: `formatearCantidadDeStock`; `btn-outline-secondary` is the app equivalent of the prototype `btn-sec`.
+- [x] Grid: Limpiar also restores nombre asc; default page size 50; Familia filter lists only familias in use, empty option "Todas".
+  Evidence: in use = `cantidadArticulos > 0` (already returned by `GET /familias`, no backend change); families are re-read after alta and baja. Limpiar returns to the server default order (nombre asc, no header arrow). The 50 default also applies to Etiquetas de góndola (same grid). Mutations killed: `setOrden(null)`, the in-use filter, the selected-family exception, both re-reads.
+- [x] "Nueva familia" and the "+" buttons use icons; IVA options read "21 %".
+  Evidence: `Icono` `agregar`; `etiquetaDeAlicuota` ("Exento"/"No gravado" keep their name). Legacy `FormularioArticulo` unchanged.
+- Out of scope (owner asked for them): disabled Duplicar, baja of ofertas and combos, join/create familia when the article has none.
+- [ ] Screenshots in dark and light compared side by side with the prototype board, attached to the PR.
+
+### S7-T2 (route: delegated writer, web + integration test) — Second pass from the app screenshots
+- [x] Initial focus: Seguir editando, Toda la familia, Buscar familia (`Modal` `focoInicial`, opt-in; the X won under StrictMode, which replays effects).
+- [x] Scope question on one row; editor modal 1180px with full fixed height; read-only fields sunken; plus icon on Oferta/Combo buttons; wider grid
+  columns. Layout and colors are CSS only: the modal, the scope question and the read-only fields are pending a new screenshot.
+- [x] Edit of a family member shows the family link on shared fields without locking them (`marcaDeFamilia` apart from `deFamilia`).
+- [x] Alta defaults unchanged: Área (first active one, a tested rule also used by Pagos and the purchase quick create), Disponible online
+  (documented default, doc 10 "Tienda online") and Unidades por bulto empty (empty means "no bulto"; the review reverted the default of 1).
+- [x] Última compra cost: no change. A confirmed purchase writes `costo_nominal` with VAT and impuestos internos
+  (`CalculadorDeCompra.CalcularCostoEfectivoDesdeItem`), the same figure the header shows; pinned by
+  `ArticulosResumenTests` (net 1890 -> 2286.90 in both). The screenshot data had `actualizaCosto: false`.
+- Mutations killed, reverted: `focoInicial` handling, `marcaDeFamilia` in the editor.
+- [x] Review fixes: grid fits 1280px (min width 1180, tighter cell padding in `grilla-articulos.css`), measured in headless Chromium for
+  Artículos and Etiquetas de góndola at 1280, 1263 and 1440 (no horizontal scroll, 13-digit codes and filter selects whole). The edit of a
+  family member recalculates "Final" and the suggestion (`costoNominalDelFormulario`, test seen failing first); the save never sends a nominal
+  cost, the server derives it.

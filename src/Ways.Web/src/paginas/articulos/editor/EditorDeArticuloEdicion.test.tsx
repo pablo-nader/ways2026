@@ -280,7 +280,7 @@ function usuario(rolId: number): UsuarioAutenticado {
   return { id: 1, usuario: 'ana', mail: 'ana@comercio.test', rolId, rol: 'Rol', ultimaConexion: null, idTenant: 1 }
 }
 
-function renderEdicion(rolId: number = ROL.Admin) {
+function renderEdicion(rolId: number = ROL.Admin, { estricto = false } = {}) {
   return render(
     <AuthContext.Provider value={{ usuario: usuario(rolId), cargando: false, iniciarSesion: vi.fn(), cerrarSesion: vi.fn() }}>
       <MemoryRouter initialEntries={['/articulos/edit/31']}>
@@ -290,6 +290,7 @@ function renderEdicion(rolId: number = ROL.Admin) {
         <Toaster />
       </MemoryRouter>
     </AuthContext.Provider>,
+    { reactStrictMode: estricto },
   )
 }
 
@@ -370,8 +371,7 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
     const d = await abrirEdicion()
 
     expect(within(d).getByText('Activo', { selector: '.ws-ed-pildora' })).toBeInTheDocument()
-    expect(within(d).getByText('Código A0031')).toBeInTheDocument()
-    expect(await within(d).findByText('Stock 48')).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Código A0031 · Stock 48 ·'))
   })
 
   it('un artículo inactivo lo dice en la cabecera', async () => {
@@ -390,10 +390,12 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
     expect(within(d).getByRole('tab', { name: /Familia/ })).toHaveTextContent('2')
   })
 
-  it('un miembro muestra el chip de su familia en la cabecera', async () => {
+  it('la píldora de estado y el chip de la familia van en la fila del título', async () => {
     const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
 
-    expect(await within(d).findByText('Gaseosas')).toBeInTheDocument()
+    const fila = within(d).getByRole('heading', { name: 'Coca-Cola 2,25 L' }).parentElement!
+    expect(within(fila).getByText('Activo')).toHaveClass('ws-ed-pildora')
+    expect(await within(fila).findByText('Gaseosas')).toHaveClass('ws-ed-chip-familia')
   })
 
   it('el código interno no se edita y los campos compartidos de un miembro sí', async () => {
@@ -423,33 +425,35 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
 // ---- un solo Guardar ---------------------------------------------------------------------------------------
 
 describe('EditorDeArticuloEdicion — resumen de la cabecera', () => {
-  it('muestra el stock de cada sucursal y la última compra con su fecha, su costo y su proveedor', async () => {
+  it('en una sola línea: código, stock total y por sucursal, y la última compra sin año ni proveedor', async () => {
     const d = await abrirEdicion()
 
-    const stock = await within(d).findByRole('list', { name: 'Stock por sucursal' })
-    expect(within(stock).getAllByRole('listitem').map((fila) => fila.textContent)).toEqual(['Casa Central 30', 'Depósito Norte 18,5'])
-    expect(within(d).getByText('Última compra: 11/10/2026 · $ 1.890,50 · Distribuidora Norte')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe(
+        'Código A0031 · Stock 48 · Casa Central 30 · Depósito Norte 18,5 · Última compra 11/10 a $ 1.890,50',
+      ),
+    )
   })
 
   it('con los costos ocultos muestra el stock y ninguna compra', async () => {
     const d = await abrirEdicion({ resumen: { ...RESUMEN, ultimaCompra: null, costosOcultos: true } }, ROL.Vendedor)
 
-    expect(await within(d).findByRole('list', { name: 'Stock por sucursal' })).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Casa Central 30'))
     expect(d).not.toHaveTextContent('Última compra')
   })
 
-  it('sin compras ni stock la cabecera no agrega nada', async () => {
+  it('sin compras ni stock por sucursal la línea queda con el código y el stock total', async () => {
     const d = await abrirEdicion({ resumen: { stock: [], ultimaCompra: null, costosOcultos: false } })
 
     await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
-    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe('Código A0031 · Stock 48'))
   })
 
   it('si la lectura falla el editor sigue usable y no muestra nada del resumen', async () => {
     const d = await abrirEdicion({ resumen: 'fallo' })
 
     await waitFor(() => expect(lecturasDe('/articulos/31/resumen')).toBe(1))
-    expect(within(d).queryByTestId('resumen-de-cabecera')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera').textContent).toBe('Código A0031 · Stock 48'))
     await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
     expect(botonGuardar()).toBeEnabled()
   })
@@ -474,12 +478,12 @@ describe('EditorDeArticuloEdicion — resumen de la cabecera', () => {
 
     await userEvent.type(within(d).getByLabelText('Descripción'), 'Retornable')
     await userEvent.click(botonGuardar())
-    expect(await within(d).findByText('Sucursal Nueva')).toBeInTheDocument()
+    await waitFor(() => expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Sucursal Nueva 4'))
 
     await act(async () => soltarLaPrimera(RESUMEN))
 
-    expect(within(d).getByText('Sucursal Nueva')).toBeInTheDocument()
-    expect(within(d).queryByText('Casa Central')).not.toBeInTheDocument()
+    expect(within(d).getByTestId('resumen-de-cabecera')).toHaveTextContent('Sucursal Nueva 4')
+    expect(d).not.toHaveTextContent('Casa Central')
   })
 })
 
@@ -582,15 +586,20 @@ describe('EditorDeArticuloEdicion — un solo Guardar', () => {
     expect(await within(d).findByText('La fecha de vigencia no puede estar en el pasado.')).toBeInTheDocument()
   })
 
-  it('cerrar con cambios sin guardar pregunta "Descartar cambios" y descartar cierra', async () => {
+  it('cerrar con cambios sin guardar nombra las pestañas con cambios, y descartar cierra', async () => {
     const d = await abrirEdicion()
 
     await userEvent.type(within(d).getByLabelText('Descripción'), 'x')
+    await irA('Códigos')
+    await userEvent.type(within(d).getAllByLabelText('Código de barra')[2], '7790895001000')
     await userEvent.click(within(d).getByRole('button', { name: 'Cancelar' }))
 
     const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
+    expect(within(pregunta).getByText('Hay cambios sin guardar en General, Códigos.')).toBeInTheDocument()
+    expect(pregunta).not.toHaveTextContent('Cancelar vuelve a la edición')
+    expect(within(pregunta).getAllByRole('button').map((b) => b.textContent).filter(Boolean)).toEqual(['Seguir editando', 'Descartar'])
     expect(apiPutMock).not.toHaveBeenCalled()
-    await userEvent.click(within(pregunta).getByRole('button', { name: 'Descartar cambios' }))
+    await userEvent.click(within(pregunta).getByRole('button', { name: 'Descartar' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
@@ -1168,5 +1177,83 @@ describe('EditorDeArticuloEdicion — ofertas y combos', () => {
 
       expect(await within(puerta).findByText('El combo está en uso.')).toBeInTheDocument()
     })
+  })
+})
+
+describe('EditorDeArticuloEdicion — foco inicial de las preguntas', () => {
+  // Cubre el comportamiento de desarrollo: StrictMode repite los efectos (en producción no) y ahí un `autoFocus` solo se pierde.
+  async function abrirEstricto(entorno: Entorno = {}) {
+    mockearApi(entorno)
+    renderEdicion(ROL.Admin, { estricto: true })
+    const d = await screen.findByRole('dialog', { name: 'Coca-Cola 2,25 L' })
+    await waitFor(() => expect(within(d).getByLabelText('Nombre')).toHaveValue('Coca-Cola 2,25 L'))
+    await waitFor(() => expect(within(d).getByRole('option', { name: 'Bebidas' })).toBeInTheDocument())
+    return d
+  }
+
+  it('el descarte abre con el foco en "Seguir editando"', async () => {
+    const d = await abrirEstricto()
+    await userEvent.type(within(d).getByLabelText('Descripción'), 'x')
+
+    await userEvent.click(within(d).getByRole('button', { name: 'Cancelar' }))
+
+    const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
+    expect(within(pregunta).getByRole('button', { name: 'Seguir editando' })).toHaveFocus()
+  })
+
+  it('"Cambio en la familia" abre con el foco en "Toda la familia", en su modal más ancho', async () => {
+    const d = await abrirEstricto({ detalle: articulo({ idFamilia: 7 }) })
+    const unidades = within(d).getByLabelText(/^Unidades por bulto/)
+    await userEvent.clear(unidades)
+    await userEvent.type(unidades, '24')
+
+    await userEvent.click(botonGuardar())
+
+    const pregunta = await screen.findByRole('dialog', { name: 'Cambio en la familia' })
+    expect(within(pregunta).getByRole('button', { name: 'Toda la familia' })).toHaveFocus()
+    expect(pregunta).toHaveClass('ws-ed-pregunta')
+  })
+
+  it('los botones para crear ofertas y combos llevan el ícono de agregar', async () => {
+    const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
+    await irA('Ofertas')
+
+    for (const nombre of ['Oferta para este artículo', 'Oferta para la familia', 'Combo con este artículo', 'Combo con la familia']) {
+      expect((await within(d).findByRole('button', { name: nombre })).querySelector('svg')).not.toBeNull()
+    }
+  })
+})
+
+describe('EditorDeArticuloEdicion — eslabón de la familia', () => {
+  it('un artículo sin familia no lleva ningún eslabón en General ni en Precios', async () => {
+    const d = await abrirEdicion()
+
+    expect(within(d).queryByTitle('De la familia')).not.toBeInTheDocument()
+    await irA('Precios')
+    expect(within(d).queryByTitle('De la familia')).not.toBeInTheDocument()
+  })
+})
+
+describe('EditorDeArticuloEdicion — costo de un miembro de familia', () => {
+  it('"Final" y el precio sugerido siguen a la composición que se edita, y el guardado no manda ningún costo nominal', async () => {
+    const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
+    await irA('Precios')
+    expect(within(d).getByLabelText('Final')).toHaveValue('$ 1.890,00')
+
+    const descuento = within(d).getByLabelText('Descuento (%)')
+    await userEvent.clear(descuento)
+    await userEvent.type(descuento, '50')
+
+    expect(within(d).getByLabelText('Final')).toHaveValue('$ 1.050,00')
+    // 1050 + 32 % del proveedor = 1386, que sube al múltiplo de 10.
+    await waitFor(() => expect(d.querySelector('.ws-ed-sugerencia')).toHaveTextContent('1.390,00'))
+
+    await userEvent.click(botonGuardar())
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Cambio en la familia' })).getByRole('button', { name: 'Toda la familia' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalled())
+    const enviado = apiPutMock.mock.calls[0][1] as { datos: Record<string, unknown> }
+    expect(enviado.datos).toMatchObject({ costoLista: 2100, descuentoProveedor: 50, alcance: 'Familia' })
+    expect(enviado.datos).not.toHaveProperty('costoNominal')
   })
 })
