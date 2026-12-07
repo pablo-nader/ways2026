@@ -16,12 +16,12 @@ public static class PlanificadorDeOrdenRecurrente
 
     /// <summary>400 <c>lote_sin_dias</c> sin ningún día y 400 <c>lote_dias_invalidos</c> con un número fuera de 1 a 7. Un día
     /// repetido cuenta una sola vez.</summary>
-    public static short CodificarDias(IEnumerable<int> dias)
+    public static short CodificarDias(IEnumerable<int>? dias)
     {
         var mascara = 0;
         var hay = false;
 
-        foreach (var dia in dias)
+        foreach (var dia in dias ?? [])
         {
             if (dia is < 1 or > 7)
             {

@@ -74,6 +74,7 @@ public static class EtiquetasDeTablas
             ["ofertas"] = "ofertas",
             ["ofertas_listas"] = "ofertas",
             ["ordenes_compra"] = "órdenes de compra",
+            ["ordenes_compra_recurrentes"] = "órdenes de compra recurrentes",
             ["pagos"] = "gastos",
             ["cobros"] = "pagos",
             ["parametros"] = "parámetros",

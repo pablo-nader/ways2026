@@ -161,6 +161,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         idsLote.Count == 0
             ? new Dictionary<int, LoteDeListado>()
             : await db.OrdenesCompraRecurrentes.AsNoTracking()
+                .IgnoreQueryFilters(["BajaLogica"])
                 .Where(l => idsLote.Contains(l.Id))
                 .Select(l => new LoteDeListado(l.Id, l.IdProveedor, l.Desde, l.Hasta, l.DiasDeLaSemana))
                 .ToDictionaryAsync(l => l.Id, ct);
@@ -915,9 +916,9 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
 
     // ---- resolución de contexto (fuera de transacción, resolvers PRIVADOS PROPIOS — OD9) ---------
 
-    private static void ExigirItemsPresentes(IReadOnlyList<LineaDeOrdenSolicitada> items)
+    private static void ExigirItemsPresentes(IReadOnlyList<LineaDeOrdenSolicitada>? items)
     {
-        if (items.Count == 0)
+        if (items is null || items.Count == 0)
         {
             throw new ErrorDominio(
                 "orden_compra_sin_items", "La orden de compra necesita al menos una línea.", 400);

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
@@ -356,6 +357,84 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
             Lote(ctx, manana, manana.AddDays(6), [1, 2, 3, 4, 5, 6, 7], idPuntoVenta: int.MaxValue), HttpStatusCode.NotFound, "no_encontrado");
 
         Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
+    }
+
+    [Theory]
+    [InlineData("sin dias", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"items\":[{I}]}", "lote_sin_dias")]
+    [InlineData("dias nulo", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":null,\"items\":[{I}]}", "lote_sin_dias")]
+    [InlineData("sin items", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7]}", "orden_compra_sin_items")]
+    [InlineData("items nulo", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7],\"items\":null}", "orden_compra_sin_items")]
+    public async Task UnCuerpoSinDiasOSinItemsSeRechazaCon400YNoCon500(string caso, string plantilla, string codigo)
+    {
+        var ctx = await PrepararAsync(nameof(UnCuerpoSinDiasOSinItemsSeRechazaCon400YNoCon500) + caso.Replace(" ", ""));
+        var manana = Hoy().AddDays(1);
+        var json = plantilla
+            .Replace("{P}", ctx.IdProveedor.ToString())
+            .Replace("{V}", ctx.IdPuntoVenta.ToString())
+            .Replace("{D}", manana.ToString("yyyy-MM-dd"))
+            .Replace("{H}", manana.AddDays(6).ToString("yyyy-MM-dd"))
+            .Replace("{I}", $"{{\"idArticulo\":{ctx.IdArticulo},\"descripcion\":\"x\",\"cantidadPedida\":1,\"costoUnitarioEstimado\":10}}");
+
+        var respuesta = await ctx.Admin.PostAsync(
+            "/api/ordenes-compra/recurrentes", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        await RechazadaConAsync(respuesta, HttpStatusCode.BadRequest, codigo);
+        Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
+    }
+
+    private sealed class RelojControlable(DateTimeOffset ahora) : IRelojDelSistema
+    {
+        public DateTimeOffset Ahora { get; set; } = ahora;
+    }
+
+    [Fact]
+    public async Task ElDesdeSeComparaConHoyEnLaZonaDelPuntoDeVentaYNoConLaFechaUtc()
+    {
+        var reloj = new RelojControlable(DateTimeOffset.UtcNow);
+        using var host = fixture.WithWebHostBuilder(
+            b => b.ConfigureServices(s => s.AddSingleton<IRelojDelSistema>(reloj)));
+        var ctx = await PrepararAsync(nameof(ElDesdeSeComparaConHoyEnLaZonaDelPuntoDeVentaYNoConLaFechaUtc), host);
+
+        // 02:30 UTC del día U son las 23:30 del día U-1 en Buenos Aires (UTC-3): hoy local = U-1, hoy UTC = U.
+        var utc = DateOnly.FromDateTime(DateTime.UtcNow);
+        reloj.Ahora = new DateTimeOffset(utc.Year, utc.Month, utc.Day, 2, 30, 0, TimeSpan.Zero);
+        var hoyLocal = utc.AddDays(-1);
+        var todos = new[] { 1, 2, 3, 4, 5, 6, 7 };
+
+        await RechazadaConAsync(
+            await ctx.Admin.PostAsJsonAsync("/api/ordenes-compra/recurrentes", Lote(ctx, hoyLocal.AddDays(-1), hoyLocal.AddDays(2), todos)),
+            HttpStatusCode.BadRequest, "lote_desde_en_el_pasado");
+        Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
+
+        // desde = hoy local es aceptado aunque en UTC sea "ayer".
+        var aceptado = await CrearLoteAsync(ctx, Lote(ctx, hoyLocal, hoyLocal.AddDays(2), todos));
+        Assert.Equal(hoyLocal, aceptado.Desde);
+        Assert.Equal(3, aceptado.Ordenes.Count);
+    }
+
+    [Fact]
+    public async Task ElLoteDadoDeBajaLogicaSigueApareciendoEnLaListaDeSusOrdenes()
+    {
+        var ctx = await PrepararAsync(nameof(ElLoteDadoDeBajaLogicaSigueApareciendoEnLaListaDeSusOrdenes));
+        var desde = Hoy().AddDays(1);
+        var lote = await CrearLoteAsync(ctx, Lote(ctx, desde, desde.AddDays(2), [1, 2, 3, 4, 5, 6, 7]));
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var filas = await db.OrdenesCompraRecurrentes.Where(l => l.Id == lote.IdLote)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DeletedAt, DateTimeOffset.UtcNow));
+            Assert.Equal(1, filas);
+        }
+
+        var pagina = await ListarAsync(ctx.Admin, $"?idLoteRecurrente={lote.IdLote}");
+
+        Assert.Equal(3, pagina.Total);
+        Assert.All(pagina.Items, f =>
+        {
+            Assert.Equal(lote.IdLote, f.IdLoteRecurrente);
+            var resumen = Assert.IsType<ResumenDeLoteRecurrente>(f.Lote);
+            Assert.Equal((lote.IdLote, desde), (resumen.Id, resumen.Desde));
+        });
     }
 
     [Fact]
