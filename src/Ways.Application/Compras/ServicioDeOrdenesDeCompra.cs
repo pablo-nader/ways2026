@@ -93,12 +93,13 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             .ToDictionaryAsync(pv => pv.Id, pv => pv.Nombre, ct);
         var zonas = await ResolverZonasAsync(idsPuntoVenta, ct);
         var ahora = reloj.Ahora;
+        var zonaPorDefecto = ZonaPorDefecto();
 
         var filas = cabeceras
             .Select(c =>
             {
                 var metricas = CalcularMetricas(c.Estado, itemsPorOrden[c.Id].ToList(), recibidoPorOrden[c.Id].ToList());
-                var hoy = PeriodoDeConsulta.HoyLocal(ahora, zonas[c.IdPuntoVenta]);
+                var hoy = PeriodoDeConsulta.HoyLocal(ahora, zonas.GetValueOrDefault(c.IdPuntoVenta) ?? zonaPorDefecto);
 
                 return new FilaDeListado(
                     c.Id, c.FechaEmision,
@@ -378,7 +379,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         .ToListAsync(ct);
 
     /// <summary>Calcula una orden contra lo recibido. Las líneas guardadas ya traen su cantidad en unidades, así que entran
-    /// sin bultos. Una orden anulada no espera nada: su faltante es cero, en las líneas y en el total.</summary>
+    /// sin bultos. Una orden anulada no espera nada: su faltante es cero, en las líneas y en el total. El importe faltante del
+    /// total sale del total estimado del encabezado, no de las líneas (<see cref="CalculadorDeOrdenDeCompra.Totalizar"/>).</summary>
     private static MetricasDeOrden CalcularMetricas(
         EstadoOrdenCompra estado, IReadOnlyList<ItemOrdenCompra> items, IReadOnlyList<RecibidoDeOrden> recibido)
     {
@@ -400,7 +402,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 .ToList();
         }
 
-        return new MetricasDeOrden(calculada, cubiertas, CalculadorDeOrdenDeCompra.Totalizar(cubiertas));
+        return new MetricasDeOrden(calculada, cubiertas, CalculadorDeOrdenDeCompra.Totalizar(cubiertas, estado, calculada.Total));
     }
 
     private static OrdenCalculada CalcularDeItems(IReadOnlyList<ItemOrdenCompra> items) =>

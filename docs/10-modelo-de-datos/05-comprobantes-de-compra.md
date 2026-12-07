@@ -893,7 +893,12 @@ importes):
   quedaría completa). Una orden puede mezclar líneas de artículo y de concepto.
 - `ck_items_orden_compra_bultos_no_negativos`. Backstops en `ManejadorDeErrores`: las tres CHECK nuevas → 400 con el mismo código
   que el servicio (`descuento_de_item_invalido`, `cantidad_de_item_invalida`, `concepto_con_bultos`); la FK nueva la cubre el
-  `23503` genérico.
+  `23503` genérico. El servicio valida ANTES de calcular la escala y el rango de cada entrada contra su columna, para que lo
+  calculado sea exactamente lo guardado (la respuesta del `POST`/`PUT` igual a la del `GET`): `cantidad_pedida` (unidades sueltas y
+  cantidad total) hasta 3 decimales y menos de mil millones, `bultos` y `unidades_por_bulto` hasta 2 decimales y menos de cien
+  millones (todos `cantidad_de_item_invalida`), `descuento_porcentaje` de 0 a 100 con hasta 2 decimales (`descuento_de_item_invalido`) y
+  `costo_unitario_estimado` con hasta 4 decimales (`costo_de_item_invalido`); el `22003` queda como último respaldo (400
+  `valor_fuera_de_rango`).
 
 Migración `OrdenesDeCompraLineasDeCompra` (aditiva, determinista, no consulta producción): cada línea existente queda con
 descuento 0, bultos y unidades por bulto nulos (sus unidades sueltas son su cantidad pedida) y la alícuota de IVA de su artículo con
@@ -904,7 +909,10 @@ concepto: perderlas no es reversible.
 **Lecturas derivadas (S12).** Ninguna columna guarda importes ni faltantes; se calculan al leer.
 
 - **Listado** (`GET /api/ordenes-compra`): por fila, `totalEstimado` (con IVA), **`sinRecibir`** (importe con IVA, a costo estimado, de
-  lo pedido y todavía no recibido: toda la orden si está pendiente, el faltante si está parcial, 0 si está recibida o anulada) y
+  lo pedido y todavía no recibido, sobre el MISMO total que `totalEstimado` —IVA redondeado una vez por alícuota—: pendiente = el
+  `totalEstimado` exacto, líneas por concepto incluidas; parcial = `totalEstimado` menos el valor a costo estimado de lo recibido de
+  las líneas de artículo, con los conceptos todavía faltando hasta que la orden queda recibida, sin bajar de 0; recibida o anulada = 0;
+  `null` si ninguna línea está cotizada) y
   `sinRecibirUnidades`, `atrasada`, `cantidadDeCompras` (compras ligadas de cualquier estado, sin baja lógica) y los nombres de
   proveedor y punto de venta. Pie `totales` sobre TODO el conjunto filtrado: suma las mismas filas del listado (las anuladas con su
   total y 0 sin recibir; filtrar por estado las excluye). Orden en el servidor por todas las columnas de datos (`numero`,
@@ -914,7 +922,8 @@ concepto: perderlas no es reversible.
 - **`atrasada`**: la orden está `pendiente` y su `fecha_esperada` es anterior a "hoy" en la zona horaria del punto de venta (parámetro
   `zona_horaria`), no en UTC: vence al terminar el día de la fecha esperada.
 - **Detalle** (`GET /{id}`): `lineas` (pedida, recibida, faltante, costo estimado y costo real SIN IVA, y `desvio` por línea) y `totales`
-  (`totalEstimado`, `recibido` a costo real, `faltante` a costo estimado y `desvio`, todos con el IVA de la alícuota de cada línea).
+  (`totalEstimado`, `recibido` a costo real, `faltante` y `desvio`, todos con el IVA de la alícuota de cada línea). `faltante` sigue la
+  misma regla que `sinRecibir` del listado y el pie (parte de `totalEstimado`, así que no hay diferencias de redondeo entre ambos).
   Lo recibido de un artículo se reparte entre sus líneas en orden de la orden (la cobertura es por artículo; este reparto es la forma
   de mostrarla por línea). `desvio` = (real − estimado) / estimado, a dos decimales, `null` cuando algún lado falta (nunca 0); el del
   total compara lo recibido a costo real contra esas mismas unidades a costo estimado. Una anulada no espera nada: faltante 0.

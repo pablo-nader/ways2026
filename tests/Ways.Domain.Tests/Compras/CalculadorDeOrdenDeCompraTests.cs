@@ -99,6 +99,16 @@ public class CalculadorDeOrdenDeCompraTests
     [InlineData("descuento_de_item_invalido_alto")]
     [InlineData("descuento_de_item_invalido_negativo")]
     [InlineData("costo_de_item_invalido")]
+    [InlineData("bultos_con_mas_decimales")]
+    [InlineData("unidades_por_bulto_con_mas_decimales")]
+    [InlineData("unidades_con_mas_decimales")]
+    [InlineData("bultos_fuera_de_rango")]
+    [InlineData("unidades_por_bulto_fuera_de_rango")]
+    [InlineData("unidades_fuera_de_rango")]
+    [InlineData("cantidad_total_con_mas_decimales")]
+    [InlineData("cantidad_total_fuera_de_rango")]
+    [InlineData("descuento_con_mas_decimales")]
+    [InlineData("costo_con_mas_decimales")]
     public void LasLineasInvalidasSeRechazanConSuCodigo(string caso)
     {
         var (linea, codigo) = caso switch
@@ -109,6 +119,16 @@ public class CalculadorDeOrdenDeCompraTests
             "cantidad_de_item_invalida_bultos" => (Linea(1, 7, 1, 10m, bultos: -1, porBulto: 2m), "cantidad_de_item_invalida"),
             "descuento_de_item_invalido_alto" => (Linea(1, 7, 1, 10m, descuento: 100.01m), "descuento_de_item_invalido"),
             "descuento_de_item_invalido_negativo" => (Linea(1, 7, 1, 10m, descuento: -1m), "descuento_de_item_invalido"),
+            "bultos_con_mas_decimales" => (Linea(1, 7, 1, 10m, bultos: 0.333m, porBulto: 3m), "cantidad_de_item_invalida"),
+            "unidades_por_bulto_con_mas_decimales" => (Linea(1, 7, 1, 10m, bultos: 3m, porBulto: 0.333m), "cantidad_de_item_invalida"),
+            "unidades_con_mas_decimales" => (Linea(1, 7, 1.2345m, 10m), "cantidad_de_item_invalida"),
+            "bultos_fuera_de_rango" => (Linea(1, 7, 1, 10m, bultos: 100_000_000m, porBulto: 1m), "cantidad_de_item_invalida"),
+            "unidades_por_bulto_fuera_de_rango" => (Linea(1, 7, 1, 10m, bultos: 1m, porBulto: 100_000_000m), "cantidad_de_item_invalida"),
+            "unidades_fuera_de_rango" => (Linea(1, 7, 1_000_000_000m, 10m), "cantidad_de_item_invalida"),
+            "cantidad_total_con_mas_decimales" => (Linea(1, 7, 1, 10m, bultos: 0.33m, porBulto: 0.33m), "cantidad_de_item_invalida"),
+            "cantidad_total_fuera_de_rango" => (Linea(1, 7, 999_999_999m, 10m, bultos: 1m, porBulto: 2m), "cantidad_de_item_invalida"),
+            "descuento_con_mas_decimales" => (Linea(1, 7, 1, 10m, descuento: 10.555m), "descuento_de_item_invalido"),
+            "costo_con_mas_decimales" => (Linea(1, 7, 1, 10.12345m), "costo_de_item_invalido"),
             _ => (Linea(1, 7, 1, -1m), "costo_de_item_invalido")
         };
 
@@ -116,6 +136,19 @@ public class CalculadorDeOrdenDeCompraTests
 
         Assert.Equal(codigo, error.Codigo);
         Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Fact]
+    public void LosValoresEnElLimiteDeSuColumnaSeAceptanSinRedondeo()
+    {
+        var calculada = CalculadorDeOrdenDeCompra.Calcular(
+        [
+            Linea(1, 7, 1.125m, 10.1234m, descuento: 12.5m, bultos: 0.5m, porBulto: 3m),
+            Linea(2, 8, 999_999_999.999m, 0m)
+        ]);
+
+        Assert.Equal(2.625m, calculada.Lineas[0].Cantidad); // 1,125 sueltas + 0,5 × 3
+        Assert.Equal(999_999_999.999m, calculada.Lineas[1].Cantidad);
     }
 
     [Fact]
@@ -275,7 +308,7 @@ public class CalculadorDeOrdenDeCompraTests
             [Pedida(1, 7, 10m, 90m), Pedida(2, 8, 10m, 100m)],
             new Dictionary<int, RecepcionDeArticulo> { [7] = new(10m, 99m) });
 
-        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas);
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Parcial, 2299m);
 
         Assert.Equal(1197.9m, totales.Recibido); // 10 × 99 × 1,21
         Assert.Equal(1210m, totales.Faltante); // 10 × 100 × 1,21
@@ -289,7 +322,7 @@ public class CalculadorDeOrdenDeCompraTests
         var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(
             [Pedida(1, 7, 10m, 90m)], new Dictionary<int, RecepcionDeArticulo>());
 
-        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas);
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Pendiente, 1089m);
 
         Assert.Null(totales.Recibido);
         Assert.Null(totales.Desvio);
@@ -302,10 +335,76 @@ public class CalculadorDeOrdenDeCompraTests
         var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(
             [Pedida(1, 7, 4m, null)], new Dictionary<int, RecepcionDeArticulo>());
 
-        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas);
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Pendiente, null);
 
         Assert.Null(totales.Faltante);
         Assert.Equal(4m, totales.FaltanteUnidades);
+    }
+
+    [Fact]
+    public void ElFaltanteDeUnaOrdenPendienteEsElTotalEstimadoDelEncabezadoAunqueLasLineasRedondeenDistinto()
+    {
+        // Dos líneas de neto 0,50 al 21%: el encabezado redondea el IVA una vez (1,21); cada línea sola da 0,61 (1,22 en suma).
+        var calculada = CalculadorDeOrdenDeCompra.Calcular([Linea(1, 7, 1, 0.5m), Linea(2, 8, 1, 0.5m)]);
+        var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(calculada.Lineas, new Dictionary<int, RecepcionDeArticulo>());
+        Assert.Equal(1.22m, cubiertas.Sum(c => c.ImporteFaltante!.Value));
+
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Pendiente, calculada.Total);
+
+        Assert.Equal(1.21m, calculada.Total);
+        Assert.Equal(calculada.Total, totales.Faltante);
+    }
+
+    [Fact]
+    public void UnaOrdenPendienteSoloDeConceptosFaltaPorSuTotalEstimadoCompleto()
+    {
+        var calculada = CalculadorDeOrdenDeCompra.Calcular([Linea(1, null, 1, 100m, descripcion: "Flete")]);
+        var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(calculada.Lineas, new Dictionary<int, RecepcionDeArticulo>());
+
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Pendiente, calculada.Total);
+
+        Assert.Equal(121m, totales.Faltante);
+        Assert.Equal(0m, totales.FaltanteUnidades);
+    }
+
+    [Fact]
+    public void EnUnaOrdenParcialElFaltanteEsElTotalEstimadoMenosLoRecibidoDeLosArticulosYElConceptoSigueFaltando()
+    {
+        var calculada = CalculadorDeOrdenDeCompra.Calcular(
+        [
+            Linea(1, 7, 3, 0.5m), Linea(2, 8, 3, 0.5m), Linea(3, null, 1, 0.5m, descripcion: "Flete")
+        ]);
+        var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(
+            calculada.Lineas, new Dictionary<int, RecepcionDeArticulo> { [7] = new(1m, 1m) });
+
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Parcial, calculada.Total);
+
+        Assert.Equal(4.24m, calculada.Total);
+        Assert.Equal(0.61m, cubiertas[0].ImporteRecibidoEstimado); // 1,82 × 1 / 3
+        Assert.Equal(3.63m, totales.Faltante); // 4,24 − 0,61
+        Assert.Equal(calculada.Total, totales.Faltante + cubiertas[0].ImporteRecibidoEstimado);
+    }
+
+    [Fact]
+    public void ElFaltanteDeUnaOrdenParcialNuncaBajaDeCero()
+    {
+        var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(
+            [Pedida(1, 7, 10m, 90m)], new Dictionary<int, RecepcionDeArticulo> { [7] = new(10m, 90m) });
+
+        var totales = CalculadorDeOrdenDeCompra.Totalizar(cubiertas, EstadoOrdenCompra.Parcial, 1000m);
+
+        Assert.Equal(0m, totales.Faltante);
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Recibida)]
+    [InlineData(EstadoOrdenCompra.Anulada)]
+    public void UnaOrdenRecibidaOAnuladaNoFaltaNada(EstadoOrdenCompra estado)
+    {
+        var cubiertas = CalculadorDeOrdenDeCompra.Cubrir(
+            [Pedida(1, 7, 10m, 90m)], new Dictionary<int, RecepcionDeArticulo>());
+
+        Assert.Equal(0m, CalculadorDeOrdenDeCompra.Totalizar(cubiertas, estado, 1089m).Faltante);
     }
 
     // ---- desvío y atraso -------------------------------------------------------------------------------------------

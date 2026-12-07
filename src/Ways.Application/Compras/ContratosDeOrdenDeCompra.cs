@@ -155,7 +155,9 @@ public sealed record LineaDeOrdenDetalle(
 /// <summary>Totales del detalle, todos CON IVA (el de la alícuota de cada línea de la orden): <see cref="TotalEstimado"/> de lo
 /// pedido, <see cref="Recibido"/> de lo recibido a costo real, <see cref="Faltante"/> de lo pedido y no recibido a costo
 /// estimado, y <see cref="Desvio"/> el porcentaje de lo recibido a costo real sobre esas mismas unidades a costo estimado.
-/// <see cref="Neto"/> e <see cref="Iva"/> abren el total estimado. Cada importe es <c>null</c> cuando ninguna línea lo permite
+/// <see cref="Faltante"/> se arma sobre el mismo <see cref="TotalEstimado"/> (pendiente: igual a él; parcial: él menos lo recibido
+/// de los artículos a costo estimado, con los conceptos todavía faltando; recibida o anulada: 0), así que no hay diferencias de
+/// redondeo entre ambos. <see cref="Neto"/> e <see cref="Iva"/> abren el total estimado. Cada importe es <c>null</c> cuando ninguna línea lo permite
 /// calcular (sin cotizar, o nada recibido), jamás 0; las unidades faltantes no son dinero y las ve todo rol.</summary>
 public sealed record TotalesDeOrden(
     decimal? Neto,
@@ -197,8 +199,9 @@ public sealed record PrecargaDeOrdenFaltante(
 /// <summary>Slice 5 (design decisión 15, task 5.1/5.2) — <c>GET /api/ordenes-compra</c>, una fila
 /// del listado. Nunca lleva <c>Cobertura</c> ni líneas: eso es el detalle. <see cref="TotalEstimado"/> es el total con IVA
 /// de lo pedido (<c>null</c> sin ninguna línea cotizada). <see cref="SinRecibir"/> es el importe con IVA, a costo estimado,
-/// de lo pedido y todavía no recibido — la orden entera mientras está pendiente, el faltante en una parcial, 0 en una recibida
-/// o anulada (nada se espera) — y <see cref="SinRecibirUnidades"/> son esas mismas unidades. <see cref="Atrasada"/>: pendiente
+/// de lo pedido y todavía no recibido, sobre el mismo total que <see cref="TotalEstimado"/>: la orden entera mientras está
+/// pendiente (igual a <see cref="TotalEstimado"/>, líneas por concepto incluidas), en una parcial el total estimado menos lo
+/// recibido de las líneas de artículo a costo estimado (los conceptos siguen faltando), 0 en una recibida o anulada — y <see cref="SinRecibirUnidades"/> son esas mismas unidades. <see cref="Atrasada"/>: pendiente
 /// con fecha esperada anterior al día de hoy en la zona del punto de venta. Los importes van <c>null</c> para quien no ve
 /// costos.</summary>
 public sealed record OrdenDeCompraListada(

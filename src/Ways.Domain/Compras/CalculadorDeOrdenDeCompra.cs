@@ -39,7 +39,8 @@ public sealed record LineaCubierta(
     int Orden, decimal? Recibida, decimal? Faltante, decimal? CostoReal, decimal? Desvio,
     decimal? ImporteRecibido, decimal? ImporteRecibidoEstimado, decimal? ImporteFaltante);
 
-/// <summary>Totales de la recepción sobre la misma base (con IVA) que el total estimado. <see cref="Desvio"/> compara lo
+/// <summary>Totales de la recepción sobre la misma base (con IVA) que el total estimado: <see cref="Faltante"/> cierra al
+/// centavo contra él (ver <see cref="CalculadorDeOrdenDeCompra.Totalizar"/>). <see cref="Desvio"/> compara lo
 /// recibido a costo real contra esas mismas unidades al costo estimado: <c>null</c> cuando no hay nada comparable.</summary>
 public sealed record TotalesDeRecepcion(
     decimal? Recibido, decimal? Faltante, decimal FaltanteUnidades, decimal? Desvio);
@@ -123,6 +124,27 @@ public static class CalculadorDeOrdenDeCompra
                 "cantidad_de_item_invalida", "Las unidades, los bultos y las unidades por bulto no pueden ser negativos.", 400);
         }
 
+        // Lo que se calcula tiene que ser exactamente lo que se guarda: un valor con más decimales que su columna se
+        // redondearía al persistir y la respuesta de escritura difería de las lecturas; uno fuera de rango es un 22003.
+        if (!EntraEnLaColumna(linea.Unidades, DecimalesDeCantidad, LimiteDeCantidad)
+            || !EntraEnLaColumna(linea.Bultos, DecimalesDeBultos, LimiteDeBultos)
+            || !EntraEnLaColumna(linea.UnidadesPorBulto, DecimalesDeBultos, LimiteDeBultos))
+        {
+            throw new ErrorDominio(
+                "cantidad_de_item_invalida",
+                "Las unidades admiten hasta 3 decimales y menos de mil millones; los bultos y las unidades por bulto, hasta 2 decimales y menos de cien millones.",
+                400);
+        }
+
+        var cantidadExacta = linea.Unidades + (linea.Bultos ?? 0m) * (linea.UnidadesPorBulto ?? 0m);
+        if (!EntraEnLaColumna(cantidadExacta, DecimalesDeCantidad, LimiteDeCantidad))
+        {
+            throw new ErrorDominio(
+                "cantidad_de_item_invalida",
+                "La cantidad total de un ítem (unidades más bultos por unidades por bulto) admite hasta 3 decimales y menos de mil millones.",
+                400);
+        }
+
         var cantidad = CalculadorDeCompra.CantidadDeLinea(linea.Unidades, linea.Bultos, linea.UnidadesPorBulto);
         if (cantidad <= 0m)
         {
@@ -130,20 +152,30 @@ public static class CalculadorDeOrdenDeCompra
                 "cantidad_de_item_invalida", "La cantidad pedida de un ítem tiene que ser mayor a cero.", 400);
         }
 
-        if (linea.DescuentoPorcentaje is < 0m or > 100m)
+        if (linea.DescuentoPorcentaje is < 0m or > 100m || !EntraEnLaColumna(linea.DescuentoPorcentaje, 2, 1_000m))
         {
             throw new ErrorDominio(
-                "descuento_de_item_invalido", "El descuento de un ítem tiene que estar entre 0 y 100 por ciento.", 400);
+                "descuento_de_item_invalido",
+                "El descuento de un ítem tiene que estar entre 0 y 100 por ciento, con hasta 2 decimales.", 400);
         }
 
-        if (linea.CostoUnitarioEstimado < 0m)
+        if (linea.CostoUnitarioEstimado < 0m || !EntraEnLaColumna(linea.CostoUnitarioEstimado, 4, 10_000_000_000m))
         {
             throw new ErrorDominio(
-                "costo_de_item_invalido", "El costo estimado de un ítem no puede ser negativo.", 400);
+                "costo_de_item_invalido",
+                "El costo estimado de un ítem no puede ser negativo ni tener más de 4 decimales.", 400);
         }
 
         return cantidad;
     }
+
+    private const int DecimalesDeCantidad = 3;
+    private const decimal LimiteDeCantidad = 1_000_000_000m;
+    private const int DecimalesDeBultos = 2;
+    private const decimal LimiteDeBultos = 100_000_000m;
+
+    private static bool EntraEnLaColumna(decimal? valor, int decimales, decimal limiteExclusivo) =>
+        valor is not { } v || (Math.Round(v, decimales) == v && Math.Abs(v) < limiteExclusivo);
 
     /// <summary>Agrupa las líneas de compra confirmadas de UN artículo. El costo real es sin IVA: un total que ya lo trae
     /// (comprobante que no discrimina IVA, o con precios finales) se divide por <c>1 + alícuota</c>; uno con IVA discriminado
@@ -208,10 +240,16 @@ public static class CalculadorDeOrdenDeCompra
         : parte == cantidad ? total
         : Redondear(total * parte / cantidad, 2);
 
-    public static TotalesDeRecepcion Totalizar(IReadOnlyList<LineaCubierta> lineas)
+    /// <summary>Totales de la recepción. El faltante en importe se arma sobre el MISMO total estimado del encabezado
+    /// (<paramref name="totalEstimado"/>, con el IVA redondeado una vez por alícuota) y no sumando los faltantes de cada línea,
+    /// que redondean su IVA por separado y no cierran al centavo contra ese total. Pendiente: la orden entera, líneas por
+    /// concepto incluidas, igual al total estimado. Parcial: el total estimado menos el valor, a costo estimado, de lo recibido de
+    /// las líneas de artículo (las líneas por concepto siguen faltando hasta que la orden queda recibida), sin bajar de cero.
+    /// Recibida y anulada: 0, nada se espera. Sin total estimado (ninguna línea cotizada) el importe faltante es <c>null</c>.</summary>
+    public static TotalesDeRecepcion Totalizar(
+        IReadOnlyList<LineaCubierta> lineas, EstadoOrdenCompra estado, decimal? totalEstimado)
     {
         var conRecibido = lineas.Where(l => l.ImporteRecibido is not null).ToList();
-        var conFaltante = lineas.Where(l => l.ImporteFaltante is not null).ToList();
         var comparables = conRecibido.Where(l => l.ImporteRecibidoEstimado is not null).ToList();
 
         var estimadoDeLoRecibido = comparables.Sum(l => l.ImporteRecibidoEstimado!.Value);
@@ -221,9 +259,25 @@ public static class CalculadorDeOrdenDeCompra
 
         return new TotalesDeRecepcion(
             conRecibido.Count > 0 ? conRecibido.Sum(l => l.ImporteRecibido!.Value) : null,
-            conFaltante.Count > 0 ? conFaltante.Sum(l => l.ImporteFaltante!.Value) : null,
+            FaltanteEnImporte(lineas, estado, totalEstimado),
             lineas.Sum(l => l.Faltante ?? 0m),
             desvio);
+    }
+
+    private static decimal? FaltanteEnImporte(
+        IReadOnlyList<LineaCubierta> lineas, EstadoOrdenCompra estado, decimal? totalEstimado)
+    {
+        if (totalEstimado is not { } total)
+        {
+            return null;
+        }
+
+        return estado switch
+        {
+            EstadoOrdenCompra.Pendiente => total,
+            EstadoOrdenCompra.Parcial => Math.Max(total - lineas.Sum(l => l.ImporteRecibidoEstimado ?? 0m), 0m),
+            _ => 0m
+        };
     }
 
     /// <summary>Una orden está atrasada cuando sigue pendiente y su fecha esperada ya pasó: vence al terminar el día de esa

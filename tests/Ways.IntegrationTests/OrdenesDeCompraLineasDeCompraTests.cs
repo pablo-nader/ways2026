@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
+using Ways.Application.Listados;
 using Ways.Application.Organizacion;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
@@ -382,7 +383,7 @@ public class OrdenesDeCompraLineasDeCompraTests(WaysApiFixture fixture) : IClass
         var t = detalle.Totales;
         Assert.Equal(1452m, t.TotalEstimado); // neto 1200 + IVA 252
         Assert.Equal(726m, t.Recibido); // 6 × 100 × 1,21
-        Assert.Equal(677.6m, t.Faltante); // 1089 × 4/10 + 242
+        Assert.Equal(798.6m, t.Faltante); // 1452 − 653,40 (6 de las 10 unidades de A a costo estimado)
         Assert.Equal(8m, t.FaltanteUnidades);
         Assert.Equal(11.11m, t.Desvio); // 726 contra 653,40 de las mismas 6 unidades al costo estimado
     }
@@ -657,7 +658,216 @@ public class OrdenesDeCompraLineasDeCompraTests(WaysApiFixture fixture) : IClass
         Assert.Equal(1, pagina.Items.Single(i => i.Id == orden.Id).CantidadDeCompras);
         Assert.Equal(0, pagina.Items.Single(i => i.Id == sinCompras.Id).CantidadDeCompras);
         // La orden parcial muestra lo que falta recibir y no está atrasada aunque su fecha esperada hubiera pasado.
-        Assert.Equal(677.6m, pagina.Items.Single(i => i.Id == orden.Id).SinRecibir);
+        Assert.Equal(798.6m, pagina.Items.Single(i => i.Id == orden.Id).SinRecibir);
         Assert.Equal(EstadoOrdenCompra.Parcial, pagina.Items.Single(i => i.Id == orden.Id).Estado);
+    }
+
+    // ====================================================================================================
+    // 7. Juicio S12: punto de venta sin zona, sin recibir consistente con el total, escala de las entradas
+    // ====================================================================================================
+
+    [Fact]
+    public async Task UnaOrdenConPuntoDeVentaDadoDeBajaNoRompeElListadoYUsaLaZonaPorDefectoParaElAtraso()
+    {
+        var factory = fixture.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+                services.AddSingleton<IRelojDelSistema>(new RelojFijo(new DateTimeOffset(2026, 8, 19, 2, 30, 0, TimeSpan.Zero)))));
+        await using var _ = factory;
+        var ctx = await PrepararAsync(
+            nameof(UnaOrdenConPuntoDeVentaDadoDeBajaNoRompeElListadoYUsaLaZonaPorDefectoParaElAtraso), factory);
+        var normal = await CrearAsync(ctx, Orden(ctx, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 1m, 10m)]));
+        // Esperada 2026-08-18: hoy en Buenos Aires (zona por defecto), ayer en UTC.
+        var deBaja = await CrearAsync(ctx, Orden(ctx,
+            [new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 1m, 10m)], idPuntoVenta: ctx.IdPuntoVenta2, esperada: new DateOnly(2026, 8, 18)));
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            Assert.Equal(1, await db.PuntosVenta.Where(p => p.Id == ctx.IdPuntoVenta2).ExecuteUpdateAsync(p => p.SetProperty(x => x.DeletedAt, ahora)));
+        }
+
+        var pagina = await ListarAsync(ctx, "?tamanio=50");
+
+        Assert.Equal(2, pagina.Total);
+        Assert.False(pagina.Items.Single(i => i.Id == deBaja.Id).Atrasada);
+        Assert.Equal(24.2m, pagina.Totales!.SinRecibir);
+        Assert.Contains(pagina.Items, i => i.Id == normal.Id);
+    }
+
+    [Fact]
+    public async Task ElSinRecibirDeUnaOrdenPendienteEsSuTotalEstimadoExactoConElIvaRedondeadoUnaVezPorAlicuota()
+    {
+        var ctx = await PrepararAsync(nameof(ElSinRecibirDeUnaOrdenPendienteEsSuTotalEstimadoExactoConElIvaRedondeadoUnaVezPorAlicuota));
+        // Dos líneas de neto 0,50: el IVA del encabezado es 0,21 (1,21 en total); línea por línea sumarían 0,61 + 0,61 = 1,22.
+        var orden = await CrearAsync(ctx, Orden(ctx,
+        [
+            new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 1m, 0.5m),
+            new LineaDeOrdenSolicitada(ctx.IdArticulo2, "B", 1m, 0.5m)
+        ]));
+
+        var fila = (await ListarAsync(ctx, "?tamanio=50")).Items.Single(i => i.Id == orden.Id);
+        var detalle = await DetalleAsync(ctx, orden.Id);
+        var pie = (await ListarAsync(ctx, "?tamanio=50")).Totales!;
+
+        Assert.Equal((1.21m, 1.21m), (fila.TotalEstimado, fila.SinRecibir));
+        Assert.Equal((1.21m, 1.21m), (detalle.Totales.TotalEstimado, detalle.Totales.Faltante));
+        Assert.Equal((1.21m, 1.21m), (pie.TotalEstimado, pie.SinRecibir));
+    }
+
+    [Fact]
+    public async Task LaLineaPorConceptoEntraEnElSinRecibirDeUnaOrdenPendienteEnListadoPieYDetalle()
+    {
+        var ctx = await PrepararAsync(nameof(LaLineaPorConceptoEntraEnElSinRecibirDeUnaOrdenPendienteEnListadoPieYDetalle));
+        var orden = await CrearAsync(ctx, Orden(ctx,
+        [
+            new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 10m, 100m),
+            new LineaDeOrdenSolicitada(null, "Flete", 1m, 100m, IdAlicuotaIva: ctx.IdAlicuota21)
+        ]));
+
+        var pagina = await ListarAsync(ctx, "?tamanio=50");
+        var detalle = await DetalleAsync(ctx, orden.Id);
+
+        Assert.Equal((1331m, 1331m), (pagina.Items.Single().TotalEstimado, pagina.Items.Single().SinRecibir));
+        Assert.Equal(1331m, pagina.Totales!.SinRecibir);
+        Assert.Equal((1331m, 1331m), (detalle.Totales.TotalEstimado, detalle.Totales.Faltante));
+    }
+
+    [Fact]
+    public async Task UnaOrdenSoloDeConceptosTieneSinRecibirIgualAlTotalEstimado()
+    {
+        var ctx = await PrepararAsync(nameof(UnaOrdenSoloDeConceptosTieneSinRecibirIgualAlTotalEstimado));
+        var orden = await CrearAsync(ctx, Orden(ctx, [new LineaDeOrdenSolicitada(null, "Flete", 1m, 100m, IdAlicuotaIva: ctx.IdAlicuota21)]));
+
+        var fila = (await ListarAsync(ctx, "?tamanio=50")).Items.Single();
+        var detalle = await DetalleAsync(ctx, orden.Id);
+
+        Assert.Equal((121m, 121m, 0m), (fila.TotalEstimado, fila.SinRecibir, fila.SinRecibirUnidades));
+        Assert.Equal((121m, 121m), (detalle.Totales.TotalEstimado, detalle.Totales.Faltante));
+    }
+
+    [Fact]
+    public async Task EnUnaOrdenParcialElFaltanteEsElTotalEstimadoMenosLoRecibidoDeLosArticulosYLosConceptosSiguenFaltando()
+    {
+        var ctx = await PrepararAsync(nameof(EnUnaOrdenParcialElFaltanteEsElTotalEstimadoMenosLoRecibidoDeLosArticulosYLosConceptosSiguenFaltando));
+        // Neto 3,50: IVA del encabezado 0,74 (total 4,24); cada línea con IVA redondeado sola daría 1,82 + 1,82 + 0,61 = 4,25.
+        var orden = await CrearAsync(ctx, Orden(ctx,
+        [
+            new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 3m, 0.5m),
+            new LineaDeOrdenSolicitada(ctx.IdArticulo2, "B", 3m, 0.5m),
+            new LineaDeOrdenSolicitada(null, "Flete", 1m, 0.5m, IdAlicuotaIva: ctx.IdAlicuota21)
+        ]));
+        await RecibirAsync(ctx, orden.Id, (ctx.IdArticulo, 1m, 1.21m));
+
+        var detalle = await DetalleAsync(ctx, orden.Id);
+        var fila = (await ListarAsync(ctx, "?tamanio=50")).Items.Single();
+        var pie = (await ListarAsync(ctx, "?tamanio=50")).Totales!;
+
+        Assert.Equal(EstadoOrdenCompra.Parcial, detalle.Estado);
+        Assert.Equal(4.24m, detalle.Totales.TotalEstimado);
+        // Recibido a costo estimado: 1 de las 3 unidades de A, 1,82 / 3 = 0,61; el resto, concepto incluido, sigue faltando.
+        Assert.Equal(3.63m, detalle.Totales.Faltante);
+        Assert.Equal((4.24m, 3.63m), (fila.TotalEstimado, fila.SinRecibir));
+        Assert.Equal((4.24m, 3.63m), (pie.TotalEstimado, pie.SinRecibir));
+    }
+
+    [Fact]
+    public async Task EnUnaOrdenRecibidaElSinRecibirEsCeroPeroSuTotalEstimadoSigueEnElPie()
+    {
+        var ctx = await PrepararAsync(nameof(EnUnaOrdenRecibidaElSinRecibirEsCeroPeroSuTotalEstimadoSigueEnElPie));
+        var recibida = await CrearAsync(ctx, Orden(ctx,
+        [
+            new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 10m, 100m),
+            new LineaDeOrdenSolicitada(null, "Flete", 1m, 100m, IdAlicuotaIva: ctx.IdAlicuota21)
+        ]));
+        await RecibirAsync(ctx, recibida.Id, (ctx.IdArticulo, 10m, 121m));
+        var pendiente = await CrearAsync(ctx, Orden(ctx, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "A", 1m, 10m)]));
+
+        var pagina = await ListarAsync(ctx, "?tamanio=50");
+
+        var filaRecibida = pagina.Items.Single(i => i.Id == recibida.Id);
+        Assert.Equal((EstadoOrdenCompra.Recibida, 1331m, 0m, 0m), (filaRecibida.Estado, filaRecibida.TotalEstimado, filaRecibida.SinRecibir, filaRecibida.SinRecibirUnidades));
+        Assert.Equal(12.1m, pagina.Items.Single(i => i.Id == pendiente.Id).SinRecibir);
+        Assert.Equal((1343.1m, 12.1m, 1m), (pagina.Totales!.TotalEstimado, pagina.Totales.SinRecibir, pagina.Totales.SinRecibirUnidades));
+        Assert.Equal(0m, (await DetalleAsync(ctx, recibida.Id)).Totales.Faltante);
+    }
+
+    [Fact]
+    public async Task ElOrdenPorProveedorEstadoYFechaEsperadaRespetaLaDireccionPedida()
+    {
+        var s = await SembrarListadoAsync(nameof(ElOrdenPorProveedorEstadoYFechaEsperadaRespetaLaDireccionPedida));
+        await using var _ = s.Factory;
+
+        async Task<List<OrdenDeCompraListada>> Listar(string clave, string direccion) =>
+            (await ListarAsync(s.Ctx, $"?orden={clave}&direccion={direccion}&tamanio=50")).Items.ToList();
+
+        var proveedorAsc = await Listar("proveedor", "ascendente");
+        var proveedorDesc = await Listar("proveedor", "descendente");
+        Assert.Equal(proveedorAsc.Select(i => i.NombreProveedor).Order(StringComparer.CurrentCulture), proveedorAsc.Select(i => i.NombreProveedor));
+        Assert.Equal(proveedorAsc.Select(i => i.NombreProveedor).Reverse(), proveedorDesc.Select(i => i.NombreProveedor));
+        Assert.NotEqual(proveedorAsc.First().NombreProveedor, proveedorAsc.Last().NombreProveedor);
+
+        var estadoAsc = await Listar("estado", "ascendente");
+        var estadoDesc = await Listar("estado", "descendente");
+        Assert.Equal("Anulada", EtiquetasDeEstadoDeDocumento.OrdenCompra[estadoAsc.First().Estado]);
+        Assert.Equal(EstadoOrdenCompra.Anulada, estadoDesc.Last().Estado);
+        Assert.NotEqual(EstadoOrdenCompra.Anulada, estadoDesc.First().Estado);
+
+        // Sin fecha esperada va al final en las dos direcciones.
+        Assert.Equal(
+            [s.Anulada.Id, s.Atrasada.Id, s.Hoy.Id, s.Descuento.Id], (await Listar("fechaEsperada", "ascendente")).Select(i => i.Id).ToArray());
+        Assert.Equal(
+            [s.Hoy.Id, s.Atrasada.Id, s.Anulada.Id, s.Descuento.Id], (await Listar("fechaEsperada", "descendente")).Select(i => i.Id).ToArray());
+    }
+
+    [Theory]
+    [InlineData("bultos_decimales", "cantidad_de_item_invalida")]
+    [InlineData("unidades_por_bulto_decimales", "cantidad_de_item_invalida")]
+    [InlineData("cantidad_decimales", "cantidad_de_item_invalida")]
+    [InlineData("bultos_fuera_de_rango", "cantidad_de_item_invalida")]
+    [InlineData("unidades_por_bulto_fuera_de_rango", "cantidad_de_item_invalida")]
+    [InlineData("cantidad_fuera_de_rango", "cantidad_de_item_invalida")]
+    [InlineData("total_con_mas_decimales_que_la_columna", "cantidad_de_item_invalida")]
+    [InlineData("descuento_decimales", "descuento_de_item_invalido")]
+    [InlineData("costo_decimales", "costo_de_item_invalido")]
+    public async Task LasEntradasConMasDecimalesOMasRangoQueSuColumnaSeRechazanAlCrearYAlEditar(string caso, string codigo)
+    {
+        var ctx = await PrepararAsync(nameof(LasEntradasConMasDecimalesOMasRangoQueSuColumnaSeRechazanAlCrearYAlEditar) + caso);
+        var linea = caso switch
+        {
+            "bultos_decimales" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, Bultos: 0.333m, UnidadesPorBulto: 3m),
+            "unidades_por_bulto_decimales" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, Bultos: 3m, UnidadesPorBulto: 0.333m),
+            "cantidad_decimales" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1.2345m, 10m),
+            "bultos_fuera_de_rango" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, Bultos: 100_000_000m, UnidadesPorBulto: 1m),
+            "unidades_por_bulto_fuera_de_rango" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, Bultos: 1m, UnidadesPorBulto: 100_000_000m),
+            "cantidad_fuera_de_rango" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1_000_000_000m, 10m),
+            "total_con_mas_decimales_que_la_columna" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, Bultos: 0.33m, UnidadesPorBulto: 0.33m),
+            "descuento_decimales" => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10m, DescuentoPorcentaje: 10.555m),
+            _ => new LineaDeOrdenSolicitada(ctx.IdArticulo, "L", 1m, 10.12345m)
+        };
+        var solicitud = Orden(ctx, [linea]);
+
+        var alCrear = await RechazadaConAsync(await ctx.Admin.PostAsJsonAsync("/api/ordenes-compra", solicitud), HttpStatusCode.BadRequest);
+        Assert.Contains(codigo, alCrear);
+
+        var existente = await CrearAsync(ctx, Orden(ctx, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Ok", 1m, 10m)]));
+        var alEditar = await RechazadaConAsync(
+            await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{existente.Id}", solicitud), HttpStatusCode.BadRequest);
+        Assert.Contains(codigo, alEditar);
+    }
+
+    [Fact]
+    public async Task LaRespuestaDeCrearYDeEditarEsLaMismaQueElDetalleParaUnaLineaConBultos()
+    {
+        var ctx = await PrepararAsync(nameof(LaRespuestaDeCrearYDeEditarEsLaMismaQueElDetalleParaUnaLineaConBultos));
+        var linea = new LineaDeOrdenSolicitada(
+            ctx.IdArticulo, "Bultos fraccionados", 1m, 3.3333m, Bultos: 0.33m, UnidadesPorBulto: 3m, DescuentoPorcentaje: 12.5m);
+
+        var creada = await CrearAsync(ctx, Orden(ctx, [linea]));
+        var alCrear = await DetalleAsync(ctx, creada.Id);
+        Assert.Equal(creada.Items, alCrear.Items);
+        Assert.Equal(1.99m, creada.Items[0].CantidadPedida); // 1 suelta + 0,33 × 3
+
+        var respuesta = await ctx.Admin.PutAsJsonAsync($"/api/ordenes-compra/{creada.Id}", Orden(ctx, [linea with { Descripcion = "Editada" }]));
+        var editada = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(await RechazadaConAsync(respuesta, HttpStatusCode.OK), OpcionesJson)!;
+        Assert.Equal(editada.Items, (await DetalleAsync(ctx, creada.Id)).Items);
     }
 }
