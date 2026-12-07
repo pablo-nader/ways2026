@@ -1154,7 +1154,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         var lineas = items
             .Select((i, indice) => new LineaDeOrden(
                 indice + 1, i.IdArticulo, i.Descripcion, i.CantidadPedida, i.Bultos, i.UnidadesPorBulto,
-                ReglaDeCostoManualDeOrden.Redondear(i.CostoUnitarioEstimado), i.DescuentoPorcentaje ?? 0m, idsAlicuota[indice],
+                i.CostoUnitarioEstimado, i.DescuentoPorcentaje ?? 0m, idsAlicuota[indice],
                 porcentajePorAlicuota[idsAlicuota[indice]]))
             .ToList();
 

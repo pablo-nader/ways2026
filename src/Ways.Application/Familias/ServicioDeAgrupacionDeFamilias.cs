@@ -485,12 +485,17 @@ public class ServicioDeAgrupacionDeFamilias(
             throw;
         }
 
-        foreach (var idConControlDeLote in idsConControlDeLoteActivado)
+        try
         {
-            await servicioDeLotes.ReconciliarAsync(idConControlDeLote, idPuntoVenta: null, ct);
+            foreach (var idConControlDeLote in idsConControlDeLoteActivado)
+            {
+                await servicioDeLotes.ReconciliarAsync(idConControlDeLote, idPuntoVenta: null, ct);
+            }
         }
-
-        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, ahoraDeLaAgrupacion, log, ct);
+        finally
+        {
+            await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, ahoraDeLaAgrupacion, log, ct);
+        }
 
         return resultado!;
     }

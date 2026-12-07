@@ -8,6 +8,7 @@ using Ways.Application.Abstracciones;
 using Ways.Application.Articulos;
 using Ways.Application.Compras;
 using Ways.Application.Familias;
+using Ways.Application.Bajas;
 using Ways.Application.Organizacion;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
@@ -15,6 +16,7 @@ using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
 using Ways.Domain.Organizacion;
 using Ways.Domain.Proveedores;
+using Ways.Domain.Stock;
 using Ways.Domain.Usuarios;
 using Ways.Infrastructure.Multitenancy;
 
@@ -883,28 +885,26 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         }
     }
 
-    /// <summary>F6: el costo del cuerpo se redondea a los 4 decimales de la columna ANTES de compararlo y guardarlo.</summary>
+    /// <summary>F6: un costo con más de 4 decimales se rechaza (<c>costo_de_item_invalido</c>) y no se redondea; un costo con la escala de
+    /// la columna igual al guardado, con su eco de 4 decimales, no cambió ni queda manual.</summary>
     [Fact]
-    public async Task ElCostoDelCuerpoSeRedondeaACuatroDecimalesAntesDeCompararloYGuardarlo()
+    public async Task UnCostoConMasDeCuatroDecimalesSeRechazaYUnoIgualAlGuardadoNoQuedaManual()
     {
-        var ctx = await PrepararAsync(nameof(ElCostoDelCuerpoSeRedondeaACuatroDecimalesAntesDeCompararloYGuardarlo));
+        var ctx = await PrepararAsync(nameof(UnCostoConMasDeCuatroDecimalesSeRechazaYUnoIgualAlGuardadoNoQuedaManual));
         var lote = await CrearLoteAsync(ctx);
         var id = lote.Ordenes[0].Id;
 
-        // 100,00004 redondea a 100: es el costo guardado, así que no cambió ni queda manual, y la respuesta dice lo guardado.
-        var igual = await EditadaOkAsync(await EditarAsync(
-            ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 100.00004m)));
-        Assert.Equal(100m, igual.Items[0].CostoUnitarioEstimado);
-        Assert.False(igual.Items[0].CostoEstimadoManual);
+        await RechazadaConAsync(
+            await EditarAsync(ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 10.12345m)),
+            HttpStatusCode.BadRequest, "costo_de_item_invalido");
         Assert.Equal(100m, (await LineasAsync(id))[0].CostoUnitarioEstimado);
 
-        // 100,00005 redondea (mitad lejos de cero) a 100,0001: cambió, queda manual, y la respuesta coincide con lo guardado.
-        var distinto = await EditadaOkAsync(await EditarAsync(
-            ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, ConCosto(LineasBase(ctx), 0, 100.00005m)));
-        Assert.Equal(100.0001m, distinto.Items[0].CostoUnitarioEstimado);
-        Assert.True(distinto.Items[0].CostoEstimadoManual);
-        Assert.Equal(100.0001m, (await LineasAsync(id))[0].CostoUnitarioEstimado);
+        var igual = ConCostoCargado(ConCosto(LineasBase(ctx), 0, 100.0000m));
+        var respuesta = await EditadaOkAsync(await EditarAsync(ctx, id, AlcanceDeEdicionDeOrden.SoloEsta, igual));
+        Assert.Equal(100m, respuesta.Items[0].CostoUnitarioEstimado);
+        Assert.False(respuesta.Items[0].CostoEstimadoManual);
     }
+
 
     // ---- F1: una propagación que falla después del commit ------------------------------------------------
 
@@ -1116,6 +1116,82 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         var alta = await ctx.Admin.PostAsJsonAsync(
             "/api/familias", new AltaDeFamilia("Fam", idReferencia, [ctx.IdArticuloX]), OpcionesJson);
         Assert.True(alta.StatusCode == HttpStatusCode.Created, await alta.Content.ReadAsStringAsync());
+
+        foreach (var id in ids)
+        {
+            Assert.Equal([200m, 219.0045m, 50m, 500m], Costos(await LineasAsync(id)));
+        }
+    }
+
+    private sealed class ActorAdminDePrueba(int idTenant, int idUsuario) : IContextoDeUsuario
+    {
+        public bool EstaAutenticado => true;
+        public int UsuarioId => idUsuario;
+        public string NombreUsuario => "admin-de-prueba";
+        public RolConocido Rol => RolConocido.Admin;
+        public int? IdTenant => idTenant;
+    }
+
+    /// <summary>Si la reconciliación de lotes falla después del commit de la alineación, la propagación del costo a las líneas de
+    /// lote corre igual, y el error original sigue llegando a quien llamó.</summary>
+    [Fact]
+    public async Task UnaReconciliacionDeLotesQueFallaAlAlinearUnaFamiliaNoImpidePropagarElCostoYElErrorLlegaAlLlamador()
+    {
+        var ctx = await PrepararAsync(nameof(UnaReconciliacionDeLotesQueFallaAlAlinearUnaFamiliaNoImpidePropagarElCostoYElErrorLlegaAlLlamador));
+        var lote = await CrearLoteAsync(ctx);
+        var ids = lote.Ordenes.Select(o => o.Id).ToList();
+
+        int idEmpresa;
+        await using (var dbEmpresa = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
+        {
+            idEmpresa = await dbEmpresa.Empresas.Select(e => e.Id).FirstAsync();
+        }
+
+        var habilitado = await ctx.Admin.PutAsJsonAsync(
+            $"/api/parametros?idEmpresa={idEmpresa}", new Ways.Application.Parametros.ParametroAlta("lotes_habilitado", "true", null));
+        Assert.True(habilitado.StatusCode == HttpStatusCode.OK, await habilitado.Content.ReadAsStringAsync());
+
+        int idReferencia;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            var referencia = new Articulo
+            {
+                IdTenant = ctx.IdTenant, CodigoInterno = $"ref-{Guid.NewGuid():N}", Nombre = "Referencia",
+                IdArea = ctx.IdArea, IdAlicuotaIva = ctx.IdAlicuota21, UnidadVenta = UnidadVenta.Unidad, EsProducto = true,
+                ControlaLote = true, CostoLista = 242m, CostoListaPor = CostoListaPor.Unidad, CostoListaIncluyeIva = true,
+                CostoNominal = 242m, CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.Articulos.Add(referencia);
+            var idSucursal = await SucursalDePrueba.DeAsync(db, ctx.IdPuntoVenta);
+            db.Stock.Add(new Stock { IdArticulo = ctx.IdArticuloX, IdSucursal = idSucursal, IdTenant = ctx.IdTenant, Cantidad = 10m });
+            await db.SaveChangesAsync();
+            idReferencia = referencia.Id;
+        }
+
+        var interceptor = new InterceptorQueRompeLaPrimeraEscritura("stock", "XX000", ClaseDeSentencia.Select);
+        await using var contexto = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant), interceptor);
+        var reloj = new RelojDelSistema();
+        var actor = new ActorAdminDePrueba(ctx.IdTenant, ctx.IdEmpleado);
+        var auditoria = new Ways.Application.Auditoria.ServicioDeAuditoria(contexto, reloj, actor);
+        var servicio = new ServicioDeAgrupacionDeFamilias(
+            contexto, reloj, actor, new Ways.Application.Precios.ServicioDePrecios(contexto, reloj, actor, auditoria),
+            new Ways.Application.Stock.ServicioDeLotes(contexto, reloj, actor),
+            new Ways.Application.Bajas.GuardaDeReferencias(contexto, new InspectorDeUso(contexto)));
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(
+            () => servicio.CrearAsync(new AltaDeFamilia("Fam lotes", idReferencia, [ctx.IdArticuloX])));
+
+        Assert.Equal(1, interceptor.Intentos);
+        for (Exception? actual = error; ; actual = actual.InnerException)
+        {
+            Assert.NotNull(actual);
+            if (actual is PostgresException postgres)
+            {
+                Assert.Equal("XX000", postgres.SqlState);
+                break;
+            }
+        }
 
         foreach (var id in ids)
         {
