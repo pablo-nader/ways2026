@@ -5,6 +5,19 @@ import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
 const nombres = { 1: '21%', 2: 'Exento' }
 
 describe('DesgloseDeIvaDeCompra', () => {
+  it('titula las columnas IVA, Neto gravado e IVA, y no lleva leyenda bajo la tabla', () => {
+    render(
+      <DesgloseDeIvaDeCompra
+        filas={[{ idAlicuotaIva: 1, porcentaje: 21, neto: 1000, iva: 210 }]}
+        nombrePorAlicuota={nombres}
+        onCambiarIva={vi.fn()}
+      />,
+    )
+
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['IVA', 'Neto gravado', 'IVA'])
+    expect(screen.queryByText(/Corregí el IVA/)).not.toBeInTheDocument()
+  })
+
   it('ofrece el IVA editable en una alícuota con porcentaje pero no en una de 0%', () => {
     render(
       <DesgloseDeIvaDeCompra
@@ -77,7 +90,7 @@ describe('DesgloseDeIvaDeCompra — orden por columna', () => {
       />,
     )
 
-    fireEvent.click(within(screen.getByRole('columnheader', { name: /Alícuota/ })).getByRole('button'))
+    fireEvent.click(within(screen.getAllByRole('columnheader', { name: /IVA/ })[0]).getByRole('button'))
 
     expect(alicuotasEnPantalla()).toEqual(['Exento', 'IVA 10,5%', 'IVA 21%'])
   })

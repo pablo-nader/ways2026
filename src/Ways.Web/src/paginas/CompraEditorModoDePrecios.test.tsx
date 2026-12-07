@@ -178,7 +178,7 @@ async function cargarArticulo(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.type(celdaDeItems(0, 'Cantidad'), '1')
 }
 
-const dato = (etiqueta: string) => screen.getByText(etiqueta, { selector: 'div' }).nextElementSibling
+const dato = (etiqueta: string) => screen.getByText(etiqueta, { selector: 'span' }).nextElementSibling
 
 beforeEach(() => {
   apiGetMock.mockReset()
@@ -189,13 +189,13 @@ describe('CompraEditor — cambiar el modo de precios con líneas cargadas', () 
     const usuario = userEvent.setup()
     await montar(usuario, 5)
     await cargarArticulo(usuario)
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,00')
 
     await usuario.click(screen.getByLabelText('Precios con IVA incluido'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,00')
 
     await usuario.click(screen.getByLabelText('Precios con IVA incluido'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,00')
   })
 
   it('una línea con importe tipeado se convierte conservando el costo neto, en las dos direcciones', async () => {
@@ -204,10 +204,10 @@ describe('CompraEditor — cambiar el modo de precios con líneas cargadas', () 
     await cargarFila(usuario, 0, { detalle: 'Flete', cantidad: '1', importe: '100', iva: '3' })
 
     await usuario.click(screen.getByLabelText('Precios con IVA incluido'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,00')
 
     await usuario.click(screen.getByLabelText('Precios con IVA incluido'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,00')
   })
 
   it('los totales, el desglose del IVA y la columna Total siguen el cambio en vivo', async () => {
@@ -233,7 +233,7 @@ describe('CompraEditor — cambiar el modo de precios con líneas cargadas', () 
 
     await usuario.click(screen.getByLabelText('Precios con IVA incluido'))
 
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('242,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('242,00')
   })
 
   it('"Discrimina IVA" en un remito reinterpreta el importe igual: precargado vuelve a precargarse y tipeado se convierte', async () => {
@@ -241,14 +241,14 @@ describe('CompraEditor — cambiar el modo de precios con líneas cargadas', () 
     await montar(usuario, 7)
     await cargarArticulo(usuario)
     await cargarFila(usuario, 1, { detalle: 'Flete', cantidad: '1', importe: '121', iva: '3' })
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,00')
 
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,0000')
-    expect(celdaDeItems(1, 'Importe')).toHaveValue('100,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('100,00')
+    expect(celdaDeItems(1, 'Importe')).toHaveValue('100,00')
 
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,0000')
-    expect(celdaDeItems(1, 'Importe')).toHaveValue('121,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('121,00')
+    expect(celdaDeItems(1, 'Importe')).toHaveValue('121,00')
   })
 })

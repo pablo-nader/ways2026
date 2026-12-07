@@ -1,203 +1,78 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
+import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
-import { saldoResultanteDeAjuste, validarAjusteLocal } from '../api/cuentaCorriente'
+import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
 import {
-  aSolicitudDeAjusteDeProveedor,
+  avisoDeMovimiento,
+  claseDeTipoDeMovimiento,
   clienteDeCuentaCorrienteDeProveedor,
   compraPagableDelMovimiento,
+  destinoDelComprobante,
   esColumnaOrdenableDeCuentaDeProveedor,
-  esSaldoAFavor,
   etiquetaDeTipoDeMovimiento,
   filtrosDeEstadoDeCuentaDeProveedorVacios,
   referenciaDeMovimiento,
+  TIPOS_DE_FILTRO,
+  type ColumnaOrdenableDeCuentaDeProveedor,
   type FiltrosDeEstadoDeCuentaDeProveedor,
   type OrdenDeCuentaDeProveedor,
+  type TipoDeFiltro,
 } from '../api/cuentaCorrienteDeProveedor'
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDeProveedores } from '../api/proveedores'
 import type {
-  MovimientoDeCuentaDeProveedor,
+  CondicionFiscalListado,
   PaginaDeEstadoDeCuentaDeProveedor,
   ProveedorListado,
   PuntoVentaListado,
+  ResultadoDePagoDeCompra,
 } from '../api/tipos'
 import { puedeGestionarCatalogos, puedeSupervisarCuentaDeProveedor } from '../api/tipos'
-import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
 import { useAuth } from '../auth/useAuth'
+import { BotonIcono, Icono } from '../componentes/BotonIcono'
 import { Box } from '../componentes/Box'
-import { CampoImporte } from '../componentes/CampoImporte'
+import { CampoFecha } from '../componentes/CampoFecha'
 import { Cargando } from '../componentes/Cargando'
 import { EncabezadoOrdenable } from '../componentes/grilla'
 import { siguienteOrden } from '../componentes/grilla/ordenamiento'
 import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
-import { formatearImporte } from '../formato/importes'
-import { CampoFecha } from '../componentes/CampoFecha'
 import { fechaHoraATexto } from '../formato/fechas'
-import { pluralizar } from '../formato/pluralizar'
+import { formatearImporte } from '../formato/importes'
 import { toast } from '../toasts/toasts'
+import { motivoDeNoPagar, textoDeSaldo } from './proveedores/grillaDeProveedores'
+import { ModalDeAjusteDeProveedor } from './proveedores/ModalDeAjusteDeProveedor'
+import { PagoAProveedor } from './proveedores/PagoAProveedor'
+
+const COLUMNAS: readonly { clave: ColumnaOrdenableDeCuentaDeProveedor; titulo: string; numerica?: boolean }[] = [
+  { clave: 'fecha', titulo: 'Fecha' },
+  { clave: 'tipo', titulo: 'Tipo' },
+  { clave: 'referencia', titulo: 'Comprobante' },
+  { clave: 'detalle', titulo: 'Detalle' },
+  { clave: 'debe', titulo: 'Debe', numerica: true },
+  { clave: 'haber', titulo: 'Haber', numerica: true },
+  { clave: 'saldoResultante', titulo: 'Saldo', numerica: true },
+]
 
 function formatearMoneda(valor: number): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
-function formatearFechaHora(iso: string): string {
-  return fechaHoraATexto(iso)
+function fechaCorta(iso: string): string {
+  return new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
-/** Saldo con la etiqueta "saldo a favor" cuando es negativo (design: Web Composition — columnas,
- * proposal decisión 5), nunca clampeado a cero — mismo criterio que `ResumenSaldoDeProveedor`.
- * Aplica tanto al saldo del header como a `saldoResultante` de cada fila. */
-function formatearSaldoConEtiqueta(valor: number): string {
-  return esSaldoAFavor(valor) ? `${formatearMoneda(valor)} (saldo a favor)` : formatearMoneda(valor)
+function colorDeSaldo(saldo: number): string {
+  if (saldo > 0) return 'warning'
+  return saldo < 0 ? 'info' : 'success'
 }
 
-type PropsModalAjuste = {
-  idProveedor: number
-  puntosVenta: PuntoVentaListado[]
-  saldoActual: number
-  onCerrar: () => void
-  onAntesDeEscribir: () => void
-  onRegistrado: (movimiento: MovimientoDeCuentaDeProveedor) => void
-}
-
-/**
- * Modal de ajuste manual del ledger de proveedores (Slice 6, design: Web Composition — droppable
- * pre-autorizado si la slice desborda, tasks.md decisión 3: la pantalla de lectura NUNCA se
- * degrada, este modal es lo primero que cae). Mismo shape que `ModalAjusteDeCuenta`
- * (`CuentaCorriente.tsx`, cliente, stage 7) — reusa `ReglaDeAjusteDeCuenta.Validar` server-side
- * (design decisión 13), así que reusa también su mirror local ya probado (`validarAjusteLocal`,
- * `saldoResultanteDeAjuste`, `cuentaCorriente.ts`) en vez de duplicarlo.
- *
- * `react-async-state`: regla 9 (guard de reentrancia de primera línea + deshabilitado de ventana
- * completa mientras `registrando`), regla 3 (el llamador bumpea la generación del ledger ANTES de
- * este POST, vía `onAntesDeEscribir`), regla 6 (el refetch posterior vive en el padre, aislado de
- * este try/catch). Sin turno (design decisión 14 — "provenance, not authority", mismo criterio que
- * el ajuste de clientes): este endpoint nunca llama a `ServicioDeTurnos`, así que no hay ningún
- * `turno_no_abierto` que recuperar acá (rule 10 sweep).
- */
-function ModalAjusteDeProveedor({ idProveedor, puntosVenta, saldoActual, onCerrar, onAntesDeEscribir, onRegistrado }: PropsModalAjuste) {
-  const [idPuntoVenta, setIdPuntoVenta] = useState<number>(puntosVenta[0].id)
-  const [importe, setImporte] = useState<number | null>(null)
-  const [detalle, setDetalle] = useState('')
-
-  const [registrando, setRegistrando] = useState(false)
-  const registrandoRef = useRef(false)
-  const [error, setError] = useState('')
-
-  const importeNumerico = importe ?? Number.NaN
-  const saldoResultante = Number.isFinite(importeNumerico) ? saldoResultanteDeAjuste(saldoActual, importeNumerico) : null
-
-  async function registrarAjuste() {
-    // regla 9: guard de reentrancia de primera línea — dos defensas complementarias contra el
-    // doble click: este ref cubre la ventana same-tick, antes de que React re-renderice con
-    // `disabled`; el atributo `disabled` cubre el resto de la ventana mientras `registrando` es true.
-    if (registrandoRef.current) return
-
-    const rechazo = validarAjusteLocal({ importe: importeNumerico, detalle })
-    if (rechazo) {
-      setError(rechazo.mensaje)
-      return
-    }
-
-    registrandoRef.current = true
-    setRegistrando(true)
-    setError('')
-
-    // regla 3: bumpear la generación del ledger ANTES de la escritura.
-    onAntesDeEscribir()
-
-    try {
-      const solicitud = aSolicitudDeAjusteDeProveedor(idPuntoVenta, importeNumerico, detalle)
-      const movimiento = await clienteDeCuentaCorrienteDeProveedor.registrarAjuste(idProveedor, solicitud)
-      registrandoRef.current = false
-      setRegistrando(false)
-      // regla 6: el refetch del ledger vive en el padre, aislado de este try/catch.
-      onRegistrado(movimiento)
-    } catch (e) {
-      registrandoRef.current = false
-      setRegistrando(false)
-      setError(e instanceof ErrorApi ? e.message : 'No se pudo registrar el ajuste.')
-    }
-  }
-
+function CajaDeImporte({ titulo, texto, clase }: { titulo: string; texto: string; clase: string }) {
   return (
-    <>
-      <div className="modal d-block" tabIndex={-1} role="dialog">
-        <div className="modal-dialog" role="document">
-          <div className="modal-content">
-            <div className="modal-header">
-              <h5 className="modal-title">Ajuste manual de cuenta corriente</h5>
-            </div>
-            <div className="modal-body">
-              {error && <div className="alert alert-danger py-1 px-2 small">{error}</div>}
-
-              <div className="mb-3" style={{ maxWidth: 320 }}>
-                <label className="form-label" htmlFor="ccp-ajuste-punto-venta">
-                  Punto de venta
-                </label>
-                <select
-                  id="ccp-ajuste-punto-venta"
-                  className="form-select"
-                  value={idPuntoVenta}
-                  disabled={registrando}
-                  onChange={(e) => setIdPuntoVenta(Number(e.target.value))}
-                >
-                  {puntosVenta.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nombre}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mb-3">
-                <label className="form-label" htmlFor="ccp-ajuste-importe">
-                  Importe
-                </label>
-                <CampoImporte
-                  id="ccp-ajuste-importe"
-                  className="form-control"
-                  valor={importe}
-                  disabled={registrando}
-                  admiteNegativos
-                  onChange={setImporte}
-                />
-                <div className="form-text">
-                  Positivo aumenta la deuda del proveedor, negativo la reduce. Nunca puede ser cero.
-                </div>
-              </div>
-
-              <div className="mb-3">
-                <label className="form-label" htmlFor="ccp-ajuste-detalle">
-                  Detalle (obligatorio)
-                </label>
-                <input
-                  id="ccp-ajuste-detalle"
-                  type="text"
-                  className="form-control"
-                  value={detalle}
-                  disabled={registrando}
-                  onChange={(e) => setDetalle(e.target.value)}
-                />
-              </div>
-
-              <div className="small text-muted">Saldo actual: {formatearSaldoConEtiqueta(saldoActual)}</div>
-              {saldoResultante !== null && <div className="fs-6">Saldo resultante: {formatearSaldoConEtiqueta(saldoResultante)}</div>}
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-outline-secondary" disabled={registrando} onClick={onCerrar}>
-                Cancelar
-              </button>
-              <button type="button" className="btn btn-primary" disabled={registrando} onClick={registrarAjuste}>
-                {registrando ? 'Registrando…' : 'Registrar ajuste'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="modal-backdrop show" />
-    </>
+    <div className={`ws-cuenta-caja ${clase}`}>
+      <span>{titulo}</span>
+      <span className="ws-cuenta-importe">{texto}</span>
+    </div>
   )
 }
 
@@ -210,8 +85,8 @@ type PropsPantalla = {
   errorPuntosVenta: string
 }
 
-/** Remontada por `key={idProveedor}` (regla 8) — ningún estado de acá (filtros, página, modal de
- * ajuste) sobrevive a un cambio de proveedor. */
+/** Remontada por `key={idProveedor}` (regla 8) — ningún estado de acá (filtros, página, modales) sobrevive a un cambio de
+ * proveedor. */
 function PantallaCuentaCorrienteDeProveedor({
   idProveedor,
   proveedorInfo,
@@ -220,7 +95,7 @@ function PantallaCuentaCorrienteDeProveedor({
   puntosVenta,
   errorPuntosVenta,
 }: PropsPantalla) {
-  const [filtros, setFiltros] = useState<FiltrosDeEstadoDeCuentaDeProveedor>(filtrosDeEstadoDeCuentaDeProveedorVacios())
+  const [filtros, setFiltros] = useState<FiltrosDeEstadoDeCuentaDeProveedor>(filtrosDeEstadoDeCuentaDeProveedorVacios)
 
   // El orden es opt-in: null = el del libro (fecha descendente). Ordenar nunca recalcula nada, cada fila conserva su saldo
   // resultante guardado. Si una consulta falla, la tabla desaparece junto con su encabezado.
@@ -229,9 +104,20 @@ function PantallaCuentaCorrienteDeProveedor({
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const generacionRef = useRef(0)
+  /** El ajuste en curso descartó una lectura en vuelo: si se rechaza, hay que volver a pedirla. */
+  const lecturaDescartadaRef = useRef(false)
+  /** Hubo una escritura y su relectura todavía no llegó: el saldo en pantalla es viejo. */
+  const [refrescando, setRefrescando] = useState(false)
+  /** La misma espera, para el efecto de carga, que no puede descartar esa relectura. */
+  const releyendoRef = useRef(false)
 
   const [modalAjusteAbierto, setModalAjusteAbierto] = useState(false)
+  const [pagoAbierto, setPagoAbierto] = useState(false)
   const [compraAPagar, setCompraAPagar] = useState<{ idCompra: number; saldoPendiente: number } | null>(null)
+  /** El botón que abrió el pago o el ajuste: destino del foco al cerrar. */
+  const disparadorRef = useRef<HTMLElement | null>(null)
+  const huboDialogoRef = useRef(false)
+  const contenedorRef = useRef<HTMLDivElement>(null)
 
   const { usuario } = useAuth()
   const esSupervisorOAdmin = usuario !== null && puedeSupervisarCuentaDeProveedor(usuario.rolId)
@@ -263,6 +149,25 @@ function PantallaCuentaCorrienteDeProveedor({
     }
   }, [idProveedor, puedePagar, versionDelCredito])
 
+  // La condición fiscal es parte del subtítulo: si no se puede leer, se omite.
+  const [condiciones, setCondiciones] = useState<CondicionFiscalListado[]>([])
+  useEffect(() => {
+    let vigente = true
+
+    clienteDeCatalogosFiscales
+      .condicionesFiscales()
+      .then((lista) => {
+        if (vigente) setCondiciones(lista)
+      })
+      .catch(() => {})
+
+    return () => {
+      vigente = false
+    }
+  }, [])
+
+  const sinTipos = filtros.tipos.length === 0
+
   // regla 2: cada cambio de filtro/página dispara una nueva consulta — una respuesta
   // desactualizada nunca puede pisar la más reciente.
   const cargar = useCallback(() => {
@@ -284,12 +189,42 @@ function PantallaCuentaCorrienteDeProveedor({
       .finally(() => {
         if (generacionRef.current !== miGeneracion) return
         setCargando(false)
+        releyendoRef.current = false
+        setRefrescando(false)
       })
   }, [idProveedor, filtros, orden])
 
   useEffect(() => {
+    // Con todas las pastillas apagadas no hay nada que pedir: se descarta lo que estuviera en vuelo, salvo la relectura
+    // posterior a una escritura, que es la única que trae el saldo nuevo.
+    if (filtros.tipos.length === 0) {
+      if (releyendoRef.current) return
+      generacionRef.current += 1
+      setCargando(false)
+      return
+    }
     cargar()
-  }, [cargar])
+  }, [cargar, filtros.tipos])
+
+  // La escritura que cierra un diálogo deja inerte su disparador, así que el foco se puede perder: se lo devuelve acá. Un
+  // disparador `disabled` no lo puede recibir hasta que termina la relectura; si la relectura lo sacó, el foco va a la
+  // pantalla. Solo actúa si quedó en `<body>`.
+  const hayDialogo = pagoAbierto || compraAPagar !== null || modalAjusteAbierto
+  useEffect(() => {
+    if (hayDialogo) {
+      huboDialogoRef.current = true
+      return
+    }
+    if (!huboDialogoRef.current) return
+
+    const disparador = disparadorRef.current
+    if (refrescando && disparador?.matches(':disabled')) return
+    if (!refrescando) huboDialogoRef.current = false
+    if (document.activeElement !== document.body) return
+
+    const destino = disparador?.isConnected && !disparador.matches(':disabled') ? disparador : contenedorRef.current
+    destino?.focus()
+  }, [hayDialogo, refrescando])
 
   // Ascendente → descendente → orden del libro. Cambiar el orden vuelve a la página 1 y conserva el rango; los dos
   // setState se agrupan en un solo render, es decir en una sola consulta.
@@ -306,23 +241,49 @@ function PantallaCuentaCorrienteDeProveedor({
     setFiltros((prev) => ({ ...prev, ...cambios, pagina: 1 }))
   }
 
+  function alternarTipo(tipo: TipoDeFiltro) {
+    setFiltros((prev) => ({
+      ...prev,
+      tipos: TIPOS_DE_FILTRO.map((t) => t.clave).filter((clave) => prev.tipos.includes(clave) !== (clave === tipo)),
+      pagina: 1,
+    }))
+  }
+
   function cambiarPagina(delta: number) {
     setFiltros((prev) => ({ ...prev, pagina: Math.max(1, prev.pagina + delta) }))
   }
 
-  const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
+  /** La relectura va aparte de la escritura (regla 6). También corre con las pastillas apagadas, por el saldo. */
+  function releerTrasEscribir() {
+    releyendoRef.current = true
+    setRefrescando(true)
+    cargar()
+  }
 
-  // El ajuste manual no necesita medios de pago (no mueve plata física), pero sí al menos un punto
-  // de venta — mismo criterio fail-closed que `puedeIngresarPago`/`puedeSupervisarCC` de
-  // `CuentaCorriente.tsx`. El gate es EXCLUSIVAMENTE rol + puntos de venta: el nombre del
-  // proveedor (`proveedorInfo`/`errorProveedor`) es puramente cosmético (fallback "Proveedor
-  // #id" ya cubierto en el título) y NUNCA gobierna la capacidad de operar — el endpoint del
-  // ajuste solo necesita `idProveedor` (de la URL) y `idPuntoVenta`, ninguno de los dos depende
-  // del fetch del nombre. Acoplar `puedeAjustar` a `errorProveedor` dejaba al Supervisor sin poder
-  // ajustar cuando el fetch Admin-only del nombre (`clienteDeProveedores.obtener`) devolvía 403 —
-  // que es exactamente lo que pasaba en TODA navegación real, porque el único punto de entrada real
-  // (`ResumenSaldoDeProveedor`) no pasaba `location.state.proveedor` (judgment-day stage-15 Slice 6,
-  // hallazgo CRITICAL; ver tasks.md desviación #44).
+  function alPagar(resultado: ResultadoDePagoDeCompra) {
+    setPagoAbierto(false)
+    setCompraAPagar(null)
+    toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
+    setVersionDelCredito((v) => v + 1)
+    releerTrasEscribir()
+  }
+
+  const razonSocial = proveedorInfo?.razonSocial ?? `Proveedor #${idProveedor}`
+  const subtitulo = [
+    proveedorInfo?.cuit ? `CUIT ${proveedorInfo.cuit}` : null,
+    condiciones.find((c) => c.id === proveedorInfo?.idCondicionFiscal)?.nombre,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  const movimientos = pagina && !sinTipos ? pagina.items : []
+  const numeroDePagina = pagina && !sinTipos ? pagina.pagina : 1
+  const totalPaginas = pagina && !sinTipos ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
+  const motivoDePago = pagina ? motivoDeNoPagar(pagina.header.saldo) : null
+
+  // El ajuste manual no necesita medios de pago (no mueve plata física), pero sí al menos un punto de venta. El gate es
+  // EXCLUSIVAMENTE rol + puntos de venta: el nombre del proveedor es cosmético y su lectura es de Admin, así que
+  // acoplarlo dejaría al Supervisor sin poder ajustar.
   const puedeAjustar = esSupervisorOAdmin && puntosVenta !== null && errorPuntosVenta === '' && puntosVenta.length > 0
 
   let motivoBloqueoAjuste: string | undefined
@@ -335,226 +296,299 @@ function PantallaCuentaCorrienteDeProveedor({
   }
 
   return (
-    <div className="container-fluid py-4">
-      <Box
-        titulo={
-          cargandoProveedor
-            ? 'Estado de cuenta — cargando proveedor…'
-            : `Estado de cuenta — ${proveedorInfo?.razonSocial ?? `Proveedor #${idProveedor}`}`
-        }
-        herramientas={
-          <Link className="btn btn-sm btn-outline-secondary" to="/proveedores">
-            Volver a proveedores
-          </Link>
-        }
-      >
-        {error && <div className="alert alert-danger">{error}</div>}
-        {errorProveedor && (
-          <div className="alert alert-warning py-1 px-2 small">
-            {errorProveedor} El nombre del proveedor no se pudo confirmar — el estado de cuenta y el ajuste manual
-            funcionan igual.
-          </div>
-        )}
-        {errorPuntosVenta && (
-          <div className="alert alert-warning py-1 px-2 small">
-            {errorPuntosVenta} No se puede registrar un ajuste hasta que esto se resuelva.
-          </div>
-        )}
-
-        {cargando && !pagina && <Cargando />}
-
-        {pagina && (
-          <>
-            <div className="row g-3 mb-3 align-items-end">
-              <div className="col-md-4">
-                <div className="small text-muted">Saldo</div>
-                <div className="fs-5">{formatearSaldoConEtiqueta(pagina.header.saldo)}</div>
-                {!!pagina.header.disponibleEnPagos && pagina.header.disponibleEnPagos > 0 && (
-                  <div className="small text-muted">
-                    Disponible en pagos sin aplicar: {formatearMoneda(pagina.header.disponibleEnPagos)}
-                  </div>
+    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4 ws-gestion">
+      <Box sinRelleno>
+        <div className="ws-cuenta">
+          <div className="ws-cuenta-cabecera">
+            <div>
+              <div className="small text-muted">
+                Cuenta corriente ·{' '}
+                <Link className="text-muted" to="/proveedores">
+                  Volver a proveedores
+                </Link>
+              </div>
+              <h1 className="ws-cuenta-titulo">{cargandoProveedor ? 'Cargando proveedor…' : razonSocial}</h1>
+              {subtitulo && <div className="small text-muted">{subtitulo}</div>}
+            </div>
+            {pagina && (
+              <div className="d-flex flex-wrap align-items-stretch ws-cuenta-resumen">
+                <CajaDeImporte
+                  titulo="Saldo"
+                  texto={textoDeSaldo(pagina.header.saldo)}
+                  clase={`ws-cuenta-saldo bg-${colorDeSaldo(pagina.header.saldo)}-subtle text-${colorDeSaldo(pagina.header.saldo)}-emphasis`}
+                />
+                {(pagina.header.disponibleEnPagos ?? 0) > 0 && (
+                  <CajaDeImporte
+                    titulo="Pagos sin aplicar"
+                    texto={formatearMoneda(pagina.header.disponibleEnPagos!)}
+                    clase="bg-info-subtle text-info-emphasis"
+                  />
                 )}
                 {creditoDeNotas !== null && creditoDeNotas > 0 && (
-                  <div className="small text-muted">
-                    Disponible en notas de crédito sin aplicar: {formatearMoneda(creditoDeNotas)}
-                  </div>
+                  <CajaDeImporte titulo="Notas de crédito sin aplicar" texto={formatearMoneda(creditoDeNotas)} clase="ws-cuenta-caja-extra" />
                 )}
-              </div>
-              {esSupervisorOAdmin && (
-                <div className="col-md-8 text-md-end">
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    disabled={!puedeAjustar}
-                    title={motivoBloqueoAjuste}
-                    onClick={() => setModalAjusteAbierto(true)}
-                  >
-                    Ajuste manual
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="row g-2 align-items-end mb-3">
-              <div className="col-md-3">
-                <label className="form-label" htmlFor="ccp-filtro-desde">
-                  Desde
-                </label>
-                <CampoFecha
-                  id="ccp-filtro-desde"
-                  className="form-control"
-                  value={filtros.desde}
-                  disabled={filtros.historico}
-                  onChange={(valor) => cambiarFiltro({ desde: valor })}
-                />
-              </div>
-              <div className="col-md-3">
-                <label className="form-label" htmlFor="ccp-filtro-hasta">
-                  Hasta
-                </label>
-                <CampoFecha
-                  id="ccp-filtro-hasta"
-                  className="form-control"
-                  value={filtros.hasta}
-                  disabled={filtros.historico}
-                  onChange={(valor) => cambiarFiltro({ hasta: valor })}
-                />
-              </div>
-              <div className="col-md-3">
-                <div className="form-check">
-                  <input
-                    id="ccp-filtro-historico"
-                    type="checkbox"
-                    className="form-check-input"
-                    checked={filtros.historico}
-                    onChange={(e) => cambiarFiltro({ historico: e.target.checked })}
-                  />
-                  <label className="form-check-label" htmlFor="ccp-filtro-historico">
-                    Ver histórico completo
-                  </label>
+                <div className="d-flex align-items-center gap-2">
+                  {esSupervisorOAdmin && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary text-nowrap"
+                      disabled={!puedeAjustar || refrescando}
+                      title={motivoBloqueoAjuste}
+                      onClick={(evento) => {
+                        disparadorRef.current = evento.currentTarget
+                        setModalAjusteAbierto(true)
+                      }}
+                    >
+                      Ajuste manual
+                    </button>
+                  )}
+                  {puedePagar && (
+                    <button
+                      type="button"
+                      className={`btn btn-primary ${motivoDePago || refrescando ? 'disabled pe-auto' : ''}`}
+                      title={motivoDePago ?? undefined}
+                      aria-disabled={motivoDePago !== null || refrescando ? true : undefined}
+                      onClick={(evento) => {
+                        if (motivoDePago !== null || refrescando) return
+                        disparadorRef.current = evento.currentTarget
+                        setPagoAbierto(true)
+                      }}
+                    >
+                      <Icono icono="pagar" />
+                      Pagar
+                    </button>
+                  )}
                 </div>
               </div>
+            )}
+          </div>
+
+          {error && <div className="alert alert-danger m-3">{error}</div>}
+          {errorProveedor && <div className="alert alert-warning py-1 px-2 small mx-3 mt-3">{errorProveedor}</div>}
+          {errorPuntosVenta && (
+            <div className="alert alert-warning py-1 px-2 small mx-3 mt-3">
+              {errorPuntosVenta} No se puede registrar un ajuste hasta que esto se resuelva.
             </div>
+          )}
 
-            {cargando && <p className="text-muted">Actualizando…</p>}
+          {cargando && !pagina && <Cargando />}
 
-            <div className="table-responsive">
-              <table className="table table-sm table-striped table-bordered align-middle">
-                <thead>
-                  <tr>
-                    <EncabezadoOrdenable columna="fecha" orden={orden} onAlternar={alternarOrden}>
-                      Fecha
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="tipo" orden={orden} onAlternar={alternarOrden}>
-                      Tipo
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="referencia" orden={orden} onAlternar={alternarOrden}>
-                      Comprobante/Pago
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="detalle" orden={orden} onAlternar={alternarOrden}>
-                      Detalle
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="importe" orden={orden} onAlternar={alternarOrden} className="text-end">
-                      Importe
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="saldoResultante" orden={orden} onAlternar={alternarOrden} className="text-end">
-                      Saldo resultante
-                    </EncabezadoOrdenable>
-                    {puedePagar && <th />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagina.items.map((m) => (
-                    <tr key={m.idMovimiento}>
-                      <td>{formatearFechaHora(m.fecha)}</td>
-                      <td>{etiquetaDeTipoDeMovimiento(m)}</td>
-                      <td>{referenciaDeMovimiento(m)}</td>
-                      <td>{m.detalle ?? '—'}</td>
-                      <td className="text-end">{formatearMoneda(m.importe)}</td>
-                      <td className="text-end">{formatearSaldoConEtiqueta(m.saldoResultante)}</td>
+          {pagina && (
+            <>
+              <div className="ws-cuenta-filtros">
+                <div role="group" aria-label="Filtrar por tipo" className="d-flex flex-wrap ws-cuenta-pastillas">
+                  {TIPOS_DE_FILTRO.map((t) => {
+                    const encendido = filtros.tipos.includes(t.clave)
+                    return (
+                      <button
+                        key={t.clave}
+                        type="button"
+                        aria-pressed={encendido}
+                        className={`badge rounded-pill ${
+                          encendido
+                            ? `border-0 bg-${t.color}-subtle text-${t.color}-emphasis`
+                            : 'bg-transparent text-muted text-decoration-line-through'
+                        }`}
+                        style={encendido ? undefined : { border: '1px dashed var(--ws-line-control)' }}
+                        onClick={() => alternarTipo(t.clave)}
+                      >
+                        {t.etiqueta}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="d-flex flex-wrap align-items-center gap-2 small text-muted ws-cuenta-fechas">
+                  <div className="d-flex align-items-center gap-2">
+                    <label htmlFor="ccp-filtro-desde">Desde</label>
+                    <CampoFecha
+                      id="ccp-filtro-desde"
+                      className="form-control form-control-sm"
+                      value={filtros.desde}
+                      disabled={filtros.historico}
+                      onChange={(valor) => cambiarFiltro({ desde: valor })}
+                    />
+                  </div>
+                  <div className="d-flex align-items-center gap-2">
+                    <label htmlFor="ccp-filtro-hasta">Hasta</label>
+                    <CampoFecha
+                      id="ccp-filtro-hasta"
+                      className="form-control form-control-sm"
+                      value={filtros.hasta}
+                      disabled={filtros.historico}
+                      onChange={(valor) => cambiarFiltro({ hasta: valor })}
+                    />
+                  </div>
+                  <div className="form-check mb-0">
+                    <input
+                      id="ccp-filtro-historico"
+                      type="checkbox"
+                      className="form-check-input"
+                      checked={filtros.historico}
+                      onChange={(e) => cambiarFiltro({ historico: e.target.checked })}
+                    />
+                    <label className="form-check-label" htmlFor="ccp-filtro-historico">
+                      Ver histórico completo
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {cargando && <p className="text-muted px-3 py-2 mb-0">Actualizando…</p>}
+
+              <div className="table-responsive">
+                <table className="table table-hover align-middle">
+                  <thead>
+                    <tr>
+                      {COLUMNAS.map((c) => (
+                        <EncabezadoOrdenable
+                          key={c.clave}
+                          columna={c.clave}
+                          orden={orden}
+                          onAlternar={alternarOrden}
+                          className={c.numerica ? 'text-end' : undefined}
+                        >
+                          {c.titulo}
+                        </EncabezadoOrdenable>
+                      ))}
                       {puedePagar && (
-                        <td className="text-end">
-                          {compraPagableDelMovimiento(m) !== null && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              onClick={() => setCompraAPagar(compraPagableDelMovimiento(m))}
-                            >
-                              Pagar
-                            </button>
-                          )}
-                        </td>
+                        <th scope="col" className="ws-cuenta-acciones">
+                          <span className="visually-hidden">Acciones</span>
+                        </th>
                       )}
                     </tr>
-                  ))}
-                  {pagina.items.length === 0 && (
-                    <tr>
-                      <td colSpan={puedePagar ? 7 : 6} className="text-center text-muted py-4">
-                        No hay movimientos en el período seleccionado.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {movimientos.map((m) => {
+                      const destino = destinoDelComprobante(m, puedePagar)
+                      const aviso = avisoDeMovimiento(m)
+                      const pagable = compraPagableDelMovimiento(m)
 
-            <div className="d-flex justify-content-between align-items-center">
-              <span className="small text-muted">
-                Página {pagina.pagina} de {totalPaginas} — {pluralizar(pagina.total, 'movimiento')}
-              </span>
-              <div className="d-flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={pagina.pagina <= 1 || cargando}
-                  onClick={() => cambiarPagina(-1)}
-                >
-                  Anterior
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-secondary"
-                  disabled={pagina.pagina >= totalPaginas || cargando}
-                  onClick={() => cambiarPagina(1)}
-                >
-                  Siguiente
-                </button>
+                      return (
+                        <tr key={m.idMovimiento}>
+                          <td className="text-nowrap" title={fechaHoraATexto(m.fecha)}>
+                            {fechaCorta(m.fecha)}
+                          </td>
+                          <td>
+                            <span className={`badge rounded-pill ${claseDeTipoDeMovimiento(m)}`}>{etiquetaDeTipoDeMovimiento(m)}</span>
+                          </td>
+                          <td className="text-nowrap">
+                            <span className="d-inline-flex align-items-center gap-2">
+                              {destino ? (
+                                <Link className="fw-semibold" to={destino} target="_blank" rel="noopener">
+                                  {referenciaDeMovimiento(m)}
+                                </Link>
+                              ) : (
+                                <span className="text-muted">{referenciaDeMovimiento(m)}</span>
+                              )}
+                              {aviso && (
+                                <span role="img" aria-label={aviso.texto} title={aviso.texto} className="d-inline-flex text-warning-emphasis">
+                                  <Icono icono={aviso.icono} />
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="text-muted">{m.detalle ?? '—'}</td>
+                          <td className="text-end text-nowrap">{m.importe > 0 ? formatearMoneda(m.importe) : ''}</td>
+                          <td className="text-end text-nowrap">{m.importe < 0 ? formatearMoneda(-m.importe) : ''}</td>
+                          <td className="text-end text-nowrap fw-semibold">{textoDeSaldo(m.saldoResultante)}</td>
+                          {puedePagar && (
+                            <td className="ws-cuenta-acciones">
+                              {pagable !== null && (
+                                <BotonIcono
+                                  icono="pagar"
+                                  etiqueta={`Pagar ${referenciaDeMovimiento(m)}`}
+                                  disabled={refrescando}
+                                  onClick={(evento) => {
+                                    disparadorRef.current = evento.currentTarget
+                                    setCompraAPagar(pagable)
+                                  }}
+                                />
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                    {movimientos.length === 0 && (
+                      <tr>
+                        <td colSpan={COLUMNAS.length + (puedePagar ? 1 : 0)} className="text-center text-muted py-4">
+                          {sinTipos ? 'No hay movimientos.' : 'No hay movimientos en el período seleccionado.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          </>
-        )}
+
+              <div className="d-flex justify-content-end align-items-center gap-2 border-top ws-pie">
+                <span className="small text-muted">
+                  Página {numeroDePagina} de {totalPaginas}
+                </span>
+                {totalPaginas > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={numeroDePagina <= 1 || cargando}
+                      onClick={() => cambiarPagina(-1)}
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={numeroDePagina >= totalPaginas || cargando}
+                      onClick={() => cambiarPagina(1)}
+                    >
+                      Siguiente
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </Box>
+
+      {pagoAbierto && (
+        <PagoAProveedor
+          proveedor={{ id: idProveedor, razonSocial }}
+          focoDeReserva={disparadorRef}
+          onCerrar={() => setPagoAbierto(false)}
+          onPagado={alPagar}
+        />
+      )}
 
       {compraAPagar && (
         <ModalDePagoDeCompra
           idCompra={compraAPagar.idCompra}
           etiquetaDeLaCompra={`#${compraAPagar.idCompra}`}
           saldoPendiente={compraAPagar.saldoPendiente}
+          focoDeReserva={disparadorRef}
           onCerrar={() => setCompraAPagar(null)}
-          onPagado={(resultado) => {
-            setCompraAPagar(null)
-            toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
-            setVersionDelCredito((v) => v + 1)
-            cargar()
-          }}
+          onPagado={alPagar}
         />
       )}
 
       {modalAjusteAbierto && pagina && puntosVenta && (
-        <ModalAjusteDeProveedor
+        <ModalDeAjusteDeProveedor
           idProveedor={idProveedor}
+          razonSocial={razonSocial}
           puntosVenta={puntosVenta}
           saldoActual={pagina.header.saldo}
           onCerrar={() => setModalAjusteAbierto(false)}
           onAntesDeEscribir={() => {
+            // regla 3: la escritura deja sin efecto la lectura en vuelo.
+            lecturaDescartadaRef.current = cargando
             generacionRef.current += 1
+          }}
+          onRechazado={() => {
+            if (lecturaDescartadaRef.current) cargar()
           }}
           onRegistrado={(movimiento) => {
             setModalAjusteAbierto(false)
             toast.exito(`Ajuste registrado: ${formatearMoneda(movimiento.importe)}.`)
-            // regla 6: el refetch queda aislado del try/catch de la escritura del modal — si
-            // falla, no pisa el toast de éxito de arriba.
-            cargar()
+            releerTrasEscribir()
           }}
         />
       )}
@@ -564,9 +598,7 @@ function PantallaCuentaCorrienteDeProveedor({
 
 /**
  * Pantalla de estado de cuenta del proveedor (stage-15-cc-proveedores-ledger, Slice 6, design: Web
- * Composition): header (saldo) + ledger paginado con filtros desde/hasta/histórico y el modal de
- * ajuste manual (droppable pre-autorizado, tasks.md decisión 3 — el endpoint sigue sirviendo la
- * operación aunque el modal no se entregue). Entrada desde la grilla de `Proveedores.tsx` (enlace a
+ * Composition): encabezado (saldo, ajuste y pago) + libro paginado con filtros por tipo, desde/hasta e histórico. Entrada desde la grilla de `Proveedores.tsx` (enlace a
  * una pestaña nueva, sin `location.state`) y desde `ResumenSaldoDeProveedor` (header filtrado de
  * `Compras.tsx`) — `Politicas.OperacionDePos` del lado del servidor (todo rol opera), a diferencia de
  * `/proveedores` que es admin-only: un Vendedor llega acá desde `Compras.tsx`, nunca desde
@@ -667,7 +699,8 @@ export function CuentaCorrienteDeProveedor() {
     <PantallaCuentaCorrienteDeProveedor
       key={idProveedor}
       idProveedor={idProveedor}
-      proveedorInfo={proveedorInfo}
+      // Al cambiar de ruta, el estado todavía trae al proveedor anterior hasta que corre el efecto.
+      proveedorInfo={proveedorInfo?.id === idProveedor ? proveedorInfo : null}
       cargandoProveedor={cargandoProveedor}
       errorProveedor={errorProveedor}
       puntosVenta={puntosVenta}

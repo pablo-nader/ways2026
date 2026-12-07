@@ -33,6 +33,7 @@ import { Combos } from './paginas/Combos'
 import { OrdenDeCompra } from './paginas/OrdenDeCompra'
 import { OrdenesDeCompra } from './paginas/OrdenesDeCompra'
 import { PaginaCatalogo } from './paginas/PaginaCatalogo'
+import { PedidosYEntregas } from './paginas/PedidosYEntregas'
 import { Parametros } from './paginas/Parametros'
 import { Pos } from './paginas/Pos'
 import { Presupuesto } from './paginas/Presupuesto'
@@ -498,6 +499,15 @@ export function App() {
               element={
                 <RutaProtegida rolesPermitidos={[ROL.Vendedor, ROL.Supervisor, ROL.Admin]}>
                   <OrdenesDeCompra />
+                </RutaProtegida>
+              }
+            />
+            {/* Calendario de pedidos y entregas: mismo gate de lectura que /ordenes-compra; cuelga de ella y se entra desde la barra. */}
+            <Route
+              path="/ordenes-compra/calendario"
+              element={
+                <RutaProtegida rolesPermitidos={[ROL.Vendedor, ROL.Supervisor, ROL.Admin]}>
+                  <PedidosYEntregas />
                 </RutaProtegida>
               }
             />

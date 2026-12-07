@@ -15,6 +15,7 @@ import { AltaRapidaDeArticuloDeCompra } from './AltaRapidaDeArticuloDeCompra'
 import { FilaDeGrilla, type VarianteDeGrilla } from './FilaDeGrilla'
 import { precargaDeArticuloDesdeLinea } from './precargaDeArticuloDesdeLinea'
 import { useConsultaDeCodigos } from './useConsultaDeCodigos'
+import '../../estilos/compra-editor.css'
 
 type Props = {
   /** `orden`: el importe es el costo estimado sin IVA y no hay lote ni impuestos internos. Por defecto, una compra. */
@@ -184,20 +185,20 @@ export function GrillaDeItemsDeCompra({
     })
   }
 
+  // El costo del alta rápida es por unidad. Con una cantidad ya tipeada la fila sigue en Unidad (pasarla a Bulto la
+  // multiplicaría) y solo queda habilitado el bulto; sin cantidad entra por bulto, con el costo del bulto.
+  function cambiosDeAltaRapida(fila: LineaDeCompraFormulario, articulo: ArticuloListado): Partial<LineaDeCompraFormulario> {
+    const base = articulo.costoLista === null ? fila : { ...fila, importe: null }
+    if (fila.cantidad.trim() === '') return cambiosAlElegirArticulo(base, articulo, alicuotas, 'alta', modoDePrecios)
+    const porUnidad = cambiosAlElegirArticulo(base, { ...articulo, unidadesPorBulto: null }, alicuotas, 'alta', modoDePrecios)
+    return { ...porUnidad, unidadesPorBulto: articulo.unidadesPorBulto || null }
+  }
+
   function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null, modo: AltaEnCurso['modo']) {
     const fila = lineasRef.current.find((l) => l.clave === clave)
     if (!fila) return
-    // El alta rápida no tiene bultos: su costo es por unidad y la fila nunca pasa a Bulto.
     const cambiosDeLaFila =
-      modo === 'rapida'
-        ? cambiosAlElegirArticulo(
-            articulo.costoLista === null ? fila : { ...fila, importe: null },
-            { ...articulo, unidadesPorBulto: null },
-            alicuotas,
-            'alta',
-            modoDePrecios,
-          )
-        : cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios)
+      modo === 'rapida' ? cambiosDeAltaRapida(fila, articulo) : cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios)
     cambiar(fila.clave, {
       // En el alta rápida el costo que el alta guardó es el que queda en la fila, aunque el operador lo haya corregido en el alta.
       ...cambiosDeLaFila,
@@ -218,10 +219,10 @@ export function GrillaDeItemsDeCompra({
 
   return (
     <>
-      <div className="table-responsive">
+      <div className="table-responsive compra-grilla">
         <table
           ref={tablaRef}
-          className="table table-sm table-bordered align-middle mb-2"
+          className="table table-sm align-middle mb-0"
           aria-label={esOrden ? 'Items de la orden de compra' : 'Items de la compra'}
           onKeyDown={alTeclear}
         >
@@ -230,14 +231,14 @@ export function GrillaDeItemsDeCompra({
               <th scope="col">Código</th>
               <th scope="col">Detalle</th>
               <th scope="col">UM</th>
-              <th scope="col">Cantidad</th>
-              <th scope="col">{esOrden ? 'Costo estimado' : 'Importe'}</th>
-              <th scope="col" title="Porcentaje sobre el bruto de la línea">
-                {esOrden ? 'Desc. %' : 'Descuento'}
+              <th scope="col" className="text-end">Cantidad</th>
+              <th scope="col" className="text-end">{esOrden ? 'Costo estimado' : 'Importe'}</th>
+              <th scope="col" className="text-end" title="Porcentaje sobre el bruto de la línea">
+                {esOrden ? 'Desc. %' : 'Desc.'}
               </th>
               <th scope="col">IVA</th>
               {!esOrden && (
-                <th scope="col" title="Importe impreso para toda la línea, fuera de la base del IVA">
+                <th scope="col" className="text-end" title="Importe impreso para toda la línea, fuera de la base del IVA">
                   Imp. internos
                 </th>
               )}
@@ -285,8 +286,11 @@ export function GrillaDeItemsDeCompra({
           onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor, 'rapida')}
           onCancelar={() => setCreando(null)}
           onFormularioCompleto={(precargaDelModal) => {
+            const fila = `tr[data-fila="${filaEnAlta.clave}"]`
             botonDeCrearRef.current =
-              tablaRef.current?.querySelector<HTMLElement>(`tr[data-fila="${filaEnAlta.clave}"] button[aria-label^="Crear artículo"]`) ?? null
+              tablaRef.current?.querySelector<HTMLElement>(`${fila} button[aria-label^="Crear artículo"]`) ??
+              tablaRef.current?.querySelector<HTMLElement>(`${fila} [data-celda="detalle"]`) ??
+              null
             setCreando({ clave: filaEnAlta.clave, modo: 'completa', precarga: precargaDelModal })
           }}
         />

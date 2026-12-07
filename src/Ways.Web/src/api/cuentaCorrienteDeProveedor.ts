@@ -8,7 +8,8 @@
  * `./cuentaCorriente` en vez de duplicarlo: es la misma regla, no una prima de forma parecida.
  */
 import { api } from './cliente'
-import { rangoUltimoMes } from './cuentaCorriente'
+import { LONGITUD_MINIMA_DETALLE_AJUSTE, rangoUltimoMes } from './cuentaCorriente'
+import { formatearImporte } from '../formato/importes'
 import { agregarOrdenAlQuery, type OrdenDeServidor } from './reportes'
 import type {
   EtiquetaDeAjuste,
@@ -37,14 +38,15 @@ function fechaIsoConOffset(fechaIso: string, horaLimite: string): string {
   return `${fechaIso}T${horaLimite}${desplazamientoUtcLocal(anio, mes, dia)}`
 }
 
-/** Claves de `orden` que usa la pantalla en `GET …/cuenta-corriente`: una por cada columna de datos del libro. El servidor
- * acepta además `debe` y `haber`. */
+/** Claves de `orden` que usa la pantalla en `GET …/cuenta-corriente`: una por cada columna de datos de la tabla. El
+ * servidor acepta además `importe`. */
 export const COLUMNAS_ORDENABLES_DE_CUENTA_DE_PROVEEDOR = [
   'fecha',
   'tipo',
   'referencia',
   'detalle',
-  'importe',
+  'debe',
+  'haber',
   'saldoResultante',
 ] as const
 
@@ -56,10 +58,23 @@ export function esColumnaOrdenableDeCuentaDeProveedor(columna: string): columna 
   return (COLUMNAS_ORDENABLES_DE_CUENTA_DE_PROVEEDOR as readonly string[]).includes(columna)
 }
 
+/** Las pastillas de tipo, con las claves que acepta `tipos`. La apertura no tiene pastilla: el servidor la devuelve siempre. */
+export const TIPOS_DE_FILTRO = [
+  { clave: 'compra', etiqueta: 'Compra', color: 'warning' },
+  { clave: 'pago', etiqueta: 'Pago', color: 'success' },
+  { clave: 'notaDeCredito', etiqueta: 'Nota de crédito', color: 'info' },
+  { clave: 'ajuste', etiqueta: 'Ajuste', color: 'secondary' },
+  { clave: 'redondeo', etiqueta: 'Redondeo', color: 'secondary' },
+] as const
+
+export type TipoDeFiltro = (typeof TIPOS_DE_FILTRO)[number]['clave']
+
 export type FiltrosDeEstadoDeCuentaDeProveedor = {
   desde: string
   hasta: string
   historico: boolean
+  /** Pastillas encendidas. Sin ninguna no hay movimientos que pedir: lo resuelve la pantalla. */
+  tipos: readonly TipoDeFiltro[]
   pagina: number
   tamanio: number
 }
@@ -69,7 +84,8 @@ export type FiltrosDeEstadoDeCuentaDeProveedor = {
  * cuando no llega ningún filtro, precargado acá para que los inputs nunca queden vacíos. */
 export function filtrosDeEstadoDeCuentaDeProveedorVacios(): FiltrosDeEstadoDeCuentaDeProveedor {
   const rango = rangoUltimoMes()
-  return { desde: rango.desde, hasta: rango.hasta, historico: false, pagina: 1, tamanio: 25 }
+  const tipos = TIPOS_DE_FILTRO.map((t) => t.clave)
+  return { desde: rango.desde, hasta: rango.hasta, historico: false, tipos, pagina: 1, tamanio: 25 }
 }
 
 /** Arma el query string de `GET …/cuenta-corriente` — `historico` gana sobre `desde`/`hasta`
@@ -85,6 +101,10 @@ export function construirQueryEstadoDeCuentaDeProveedor(
   } else {
     if (filtros.desde) parametros.set('desde', fechaIsoConOffset(filtros.desde, '00:00:00'))
     if (filtros.hasta) parametros.set('hasta', fechaIsoConOffset(filtros.hasta, '23:59:59.999'))
+  }
+  // Todos encendidos es lo mismo que omitir `tipos`.
+  if (filtros.tipos.length < TIPOS_DE_FILTRO.length) {
+    for (const tipo of filtros.tipos) parametros.append('tipos', tipo)
   }
   agregarOrdenAlQuery(parametros, orden)
   parametros.set('pagina', String(filtros.pagina))
@@ -135,7 +155,57 @@ export function etiquetaDeTipoDeMovimiento(
   }
 }
 
-/** Columna "Comprobante/Pago": el texto que arma el servidor, que es también por el que ordena. */
+/** Colores de la insignia de la columna "Tipo", los mismos que su pastilla. */
+export function claseDeTipoDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor, 'tipo' | 'esNotaDeCredito'>): string {
+  let color = 'secondary'
+  if (m.tipo === 'Compra') color = m.esNotaDeCredito ? 'info' : 'warning'
+  if (m.tipo === 'Pago') color = 'success'
+  return `bg-${color}-subtle text-${color}-emphasis`
+}
+
+/** A dónde lleva el comprobante de una fila: al pago si el movimiento tiene uno (la pantalla de pagos es de Admin), si no
+ * a la compra. `null` = sin enlace. */
+export function destinoDelComprobante(
+  m: Pick<MovimientoDeCuentaDeProveedor, 'comprobante' | 'idGasto' | 'idComprobanteCompra'>,
+  puedeAbrirPagos: boolean,
+): string | null {
+  if (m.comprobante === null) return null
+  if (m.idGasto !== null) return puedeAbrirPagos ? `/pagos?id=${m.idGasto}` : null
+  return m.idComprobanteCompra === null ? null : `/compras/${m.idComprobanteCompra}`
+}
+
+export type AvisoDeMovimiento = { icono: 'reloj' | 'sinAplicar'; texto: string }
+
+/** Lo que queda abierto de una fila: una compra con saldo pendiente o un pago con saldo sin aplicar. */
+export function avisoDeMovimiento(
+  m: Pick<MovimientoDeCuentaDeProveedor, 'saldoPendienteDeLaCompra' | 'pagoParcialDeLaCompra' | 'disponibleDelPago'>,
+): AvisoDeMovimiento | null {
+  const moneda = (valor: number) => formatearImporte(valor, { simbolo: true })
+  const pendiente = m.saldoPendienteDeLaCompra ?? 0
+  if (pendiente > 0) {
+    return { icono: 'reloj', texto: m.pagoParcialDeLaCompra ? `Pago parcial · falta ${moneda(pendiente)}` : 'Sin pagar' }
+  }
+  const disponible = m.disponibleDelPago ?? 0
+  return disponible > 0 ? { icono: 'sinAplicar', texto: `Sin aplicar · ${moneda(disponible)}` } : null
+}
+
+/** Saldo dicho con su sentido en lugar del signo. */
+export function textoDeSaldoConSentido(saldo: number): string {
+  if (saldo === 0) return 'En cero'
+  return `${formatearImporte(Math.abs(saldo), { simbolo: true })} ${saldo > 0 ? 'a pagar' : 'a favor'}`
+}
+
+/** Primer motivo por el que el ajuste no se puede enviar, o `null`. El servidor vuelve a validar. */
+export function errorDeAjusteDeProveedor(importe: number | null, detalle: string, fecha: string): string | null {
+  if (importe === null || !Number.isFinite(importe) || importe === 0) return 'Ingresá un importe.'
+  if (fecha === '') return 'Elegí una fecha de hoy o anterior.'
+  if (detalle.trim().length < LONGITUD_MINIMA_DETALLE_AJUSTE) {
+    return `Contá el motivo del ajuste (al menos ${LONGITUD_MINIMA_DETALLE_AJUSTE} caracteres).`
+  }
+  return null
+}
+
+/** Columna "Comprobante": el texto que arma el servidor, que es también por el que ordena. */
 export function referenciaDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor, 'comprobante'>): string {
   return m.comprobante ?? '—'
 }
@@ -150,8 +220,13 @@ export function esSaldoAFavor(valor: number): boolean {
 /** Importe/detalle → `SolicitudDeAjusteDeProveedor` — recorta el detalle (mismo criterio que
  * `aSolicitudDeAjuste`, `cuentaCorriente.ts`; el servidor también lo recorta, esto es solo para
  * que el `POST` viaje ya prolijo). */
-export function aSolicitudDeAjusteDeProveedor(idPuntoVenta: number, importe: number, detalle: string): SolicitudDeAjusteDeProveedor {
-  return { idPuntoVenta, importe, detalle: detalle.trim() }
+export function aSolicitudDeAjusteDeProveedor(
+  idPuntoVenta: number,
+  importe: number,
+  detalle: string,
+  fecha?: string,
+): SolicitudDeAjusteDeProveedor {
+  return { idPuntoVenta, importe, detalle: detalle.trim(), ...(fecha ? { fecha } : {}) }
 }
 
 /** La compra que se puede pagar desde una fila del ledger: solo una fila de tipo `compra` cuya

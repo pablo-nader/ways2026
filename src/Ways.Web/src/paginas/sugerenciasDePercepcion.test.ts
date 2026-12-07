@@ -336,10 +336,10 @@ describe('resolverPercepciones', () => {
     expect(resuelta.importe).toBeNull()
   })
 
-  it('no toca una fila a mano: manda el importe que se tipeó', () => {
+  it('una fila a mano conserva el importe tipeado pero su base sigue a la vigente de su impuesto', () => {
     const manual = fila({ automatica: false, baseImponible: 100, alicuota: 3, importe: 7 })
 
-    expect(resolverPercepciones([manual], { iibb: 9999, iva: 9999 })).toEqual([manual])
+    expect(resolverPercepciones([manual], { iibb: 9999, iva: 5 })).toEqual([{ ...manual, baseImponible: 9999 }])
   })
 })
 
@@ -356,14 +356,6 @@ describe('editarPercepcion', () => {
     })
   })
 
-  it('tocar la base congela la fila y re-propone el importe con la alícuota vigente', () => {
-    expect(editarPercepcion(resuelta, { baseImponible: 2000 })).toMatchObject({
-      baseImponible: 2000,
-      importe: 60,
-      automatica: false,
-    })
-  })
-
   it('tocar solo la alícuota de una fila automática la mantiene automática y marca la alícuota como propia', () => {
     expect(editarPercepcion(resuelta, { alicuota: 2 })).toEqual({
       tipo: 'iibb',
@@ -375,7 +367,7 @@ describe('editarPercepcion', () => {
     })
   })
 
-  it('tocar la alícuota de una fila a mano re-propone el importe con la base congelada y sigue a mano', () => {
+  it('tocar la alícuota de una fila a mano re-propone el importe con la base de la fila resuelta y sigue a mano', () => {
     const aMano = fila({ automatica: false, baseImponible: 1000, importe: 31 })
 
     expect(editarPercepcion(aMano, { alicuota: 2 })).toMatchObject({ alicuota: 2, importe: 20, automatica: false })
@@ -383,16 +375,13 @@ describe('editarPercepcion', () => {
 
   it('un cambio que repite lo que ya se ve no es un cambio: devuelve la misma fila, sin congelarla', () => {
     expect(editarPercepcion(resuelta, { importe: 30 })).toBe(resuelta)
-    expect(editarPercepcion(resuelta, { baseImponible: 1000 })).toBe(resuelta)
     expect(editarPercepcion(resuelta, { alicuota: 3 })).toBe(resuelta)
   })
 
-  it('vaciar la base no inventa un importe: conserva el que había', () => {
-    expect(editarPercepcion(resuelta, { baseImponible: null })).toMatchObject({
-      baseImponible: null,
-      importe: 30,
-      automatica: false,
-    })
+  it('vaciar la alícuota de una fila a mano no inventa un importe: conserva el que había', () => {
+    const aMano = fila({ automatica: false, baseImponible: 1000, importe: 31 })
+
+    expect(editarPercepcion(aMano, { alicuota: null })).toMatchObject({ alicuota: null, importe: 31, automatica: false })
   })
 })
 

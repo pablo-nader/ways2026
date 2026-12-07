@@ -1,6 +1,7 @@
 import { CampoImporte } from '../componentes/CampoImporte'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { formatearImporte } from '../formato/importes'
+import '../estilos/compra-editor.css'
 
 export type FilaDeDesgloseDeIva = {
   idAlicuotaIva: number
@@ -45,16 +46,16 @@ export function DesgloseDeIvaDeCompra({ filas, nombrePorAlicuota, onCambiarIva, 
 
   return (
     <div className="table-responsive mb-3">
-      <table className="table table-sm table-bordered align-middle w-auto mb-1" aria-label="Desglose de IVA">
+      <table className="table table-sm align-middle mb-0" aria-label="Desglose de IVA">
         <thead>
           <tr>
             {ordenable ? (
               <>
                 <EncabezadoOrdenable columna="alicuota" orden={orden} onAlternar={alternar}>
-                  Alícuota
+                  IVA
                 </EncabezadoOrdenable>
                 <EncabezadoOrdenable columna="neto" orden={orden} onAlternar={alternar} className="text-end">
-                  Neto
+                  Neto gravado
                 </EncabezadoOrdenable>
                 <EncabezadoOrdenable columna="iva" orden={orden} onAlternar={alternar} className="text-end">
                   IVA
@@ -62,8 +63,8 @@ export function DesgloseDeIvaDeCompra({ filas, nombrePorAlicuota, onCambiarIva, 
               </>
             ) : (
               <>
-                <th>Alícuota</th>
-                <th className="text-end">Neto</th>
+                <th>IVA</th>
+                <th className="text-end">Neto gravado</th>
                 <th className="text-end">IVA</th>
               </>
             )}
@@ -81,7 +82,7 @@ export function DesgloseDeIvaDeCompra({ filas, nombrePorAlicuota, onCambiarIva, 
                     <>
                       <CampoImporte
                         aria-label={`IVA impreso ${nombre}`}
-                        className={`form-control form-control-sm text-end${fila.fueraDeTolerancia ? ' is-invalid' : ''}`}
+                        className={`form-control form-control-sm text-end ms-auto compra-celda-importe${fila.fueraDeTolerancia ? ' is-invalid' : ''}`}
                         valor={fila.iva}
                         disabled={disabled}
                         onChange={(valor) => onCambiarIva(fila.idAlicuotaIva, valor)}
@@ -104,9 +105,6 @@ export function DesgloseDeIvaDeCompra({ filas, nombrePorAlicuota, onCambiarIva, 
           })}
         </tbody>
       </table>
-      {onCambiarIva && (
-        <div className="small text-muted">Corregí el IVA si el comprobante del proveedor redondea distinto.</div>
-      )}
     </div>
   )
 }

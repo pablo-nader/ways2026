@@ -143,3 +143,42 @@ describe('App — ruta vieja /gastos', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/admin/pagos'))
   })
 })
+
+describe('App — ruta /ordenes-compra/calendario', () => {
+  const RUTA = '/admin/ordenes-compra/calendario'
+
+  function conSesion(rolId: number) {
+    apiGetMock.mockReset()
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/auth/me') {
+        return Promise.resolve({ id: 1, usuario: 'u', mail: 'u@ejemplo.com', rolId, rol: 'Rol', ultimaConexion: null, idTenant: 1 })
+      }
+      if (ruta === '/puntos-venta') return Promise.resolve([PUNTO_DE_VENTA])
+      return Promise.reject(new ErrorApi(404, 'no_encontrado', 'No existe.'))
+    })
+    window.history.pushState({}, '', RUTA)
+  }
+
+  it.each([
+    ['Admin', ROL.Admin],
+    ['Supervisor', ROL.Supervisor],
+    ['Vendedor', ROL.Vendedor],
+  ])('un %s ve el calendario y no el editor de una orden', async (_nombre, rolId) => {
+    conSesion(rolId)
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pedidos y entregas' })).toBeInTheDocument()
+    expect(screen.queryByText(/Orden de compra/)).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe(RUTA)
+  })
+
+  it('Root no entra: lo manda al inicio', async () => {
+    conSesion(ROL.Root)
+
+    render(<App />)
+
+    await waitFor(() => expect(window.location.pathname).not.toBe(RUTA))
+    expect(screen.queryByRole('heading', { name: 'Pedidos y entregas' })).not.toBeInTheDocument()
+  })
+})

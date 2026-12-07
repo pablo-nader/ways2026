@@ -4,6 +4,7 @@ import { UNIDADES_VENTA } from '../../api/tipos'
 import type { ArticuloListado } from '../../api/tipos'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { Modal } from '../../componentes/Modal'
+import { atributosDeCampoDecimal } from '../../formato/numeros'
 import { toast } from '../../toasts/toasts'
 import { mensajeDeAlta } from '../articulos/familia'
 import { porcentajeDeAlicuota } from '../articulos/costoNominal'
@@ -13,6 +14,7 @@ import { useCatalogosDeArticulo } from '../articulos/useCatalogosDeArticulo'
 import {
   aAltaRapida,
   erroresDeAltaRapida,
+  etiquetaDeAlicuota,
   formularioInicialDeAltaRapida,
   LARGO_MAXIMO_CODIGO_BARRA,
   LARGO_MAXIMO_NOMBRE,
@@ -24,6 +26,7 @@ import {
   type UnidadDeAltaRapida,
 } from './altaRapidaDeArticulo'
 import { aplicarCifraDePrecio, recalcularPorCambioDeBase, type CampoDePrecio } from './margenYPrecio'
+import '../../estilos/compra-editor.css'
 
 // Al cerrar, `Modal` devuelve el foco a quien lo abrió; no hay un destino de reserva que sumar.
 const sinReserva = { current: null }
@@ -64,7 +67,13 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
   const guardandoRef = useRef(false)
   const vigenteRef = useRef(false)
   const formularioRef = useRef<HTMLFormElement>(null)
+  const codigoBarraRef = useRef<HTMLInputElement>(null)
   const id = useId()
+
+  // Efecto pasivo y no `autoFocus`: tiene que correr después del foco inicial de `Modal`, también en StrictMode.
+  useEffect(() => {
+    codigoBarraRef.current?.focus()
+  }, [])
 
   useEffect(() => {
     vigenteRef.current = true
@@ -113,7 +122,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
     if (guardandoRef.current) return
     setMostrarErrores(true)
     if (Object.keys(errores).length > 0) {
-      const primero = (['nombre', 'codigoBarra', 'idArea', 'idAlicuotaIva', 'costo', 'precio'] as const).find((c) => errores[c])
+      const primero = (['nombre', 'codigoBarra', 'idArea', 'idAlicuotaIva', 'unidadesPorBulto', 'costo', 'precio'] as const).find((c) => errores[c])
       if (primero) (formularioRef.current?.elements.namedItem(primero) as HTMLElement | null)?.focus()
       return
     }
@@ -181,7 +190,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
   )
 
   return (
-    <Modal titulo="Crear artículo" tamano="lg" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
+    <Modal titulo="Nuevo artículo" tamano="lg" centrado clase="compra-modal-articulo" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
       {bloqueadoPorCatalogos && (
         <div className="alert alert-warning" role="alert">
           {catalogos.erroresCatalogosRequeridos.join(' ')} Cerrá y volvé a abrir para reintentar.
@@ -205,7 +214,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
         <fieldset disabled={guardando} className="row g-3 border-0 p-0 m-0">
           <div className="col-md-8">
             <label className="form-label" htmlFor={`${id}-nombre`}>
-              Descripción
+              Nombre
             </label>
             <input
               id={`${id}-nombre`}
@@ -225,6 +234,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
             </label>
             <input
               id={`${id}-codigo-barra`}
+              ref={codigoBarraRef}
               name="codigoBarra"
               className={`form-control${invalido('codigoBarra') ? ' is-invalid' : ''}`}
               maxLength={LARGO_MAXIMO_CODIGO_BARRA}
@@ -316,7 +326,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
             </select>
           </div>
 
-          <div className="col-md-6">
+          <div className="col-md-4">
             <label className="form-label" htmlFor={`${id}-unidad`}>
               Unidad de venta
             </label>
@@ -334,7 +344,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
             </select>
           </div>
 
-          <div className="col-md-6">
+          <div className="col-md-4">
             <label className="form-label" htmlFor={`${id}-iva`}>
               IVA
             </label>
@@ -351,7 +361,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
               </option>
               {catalogos.alicuotasIva.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.nombre} ({a.porcentaje}%)
+                  {etiquetaDeAlicuota(a)}
                 </option>
               ))}
             </select>
@@ -359,48 +369,73 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
           </div>
 
           <div className="col-md-4">
-            <label className="form-label" htmlFor={`${id}-costo`}>
-              {costoIncluyeIva ? 'Costo con IVA' : 'Costo sin IVA'}
+            <label className="form-label" htmlFor={`${id}-unidades-por-bulto`}>
+              Unidades por bulto
             </label>
-            <CampoImporte
-              id={`${id}-costo`}
-              name="costo"
-              className={`form-control${invalido('costo') ? ' is-invalid' : ''}`}
-              valor={valor.costo}
-              onChange={(n) => cambiarCifra('costo', n)}
-              {...atributosDeError('costo')}
+            <input
+              id={`${id}-unidades-por-bulto`}
+              name="unidadesPorBulto"
+              {...atributosDeCampoDecimal({ decimales: 2 })}
+              className={`form-control text-end${invalido('unidadesPorBulto') ? ' is-invalid' : ''}`}
+              placeholder="Opcional"
+              value={valor.unidadesPorBulto}
+              onChange={(e) => cambiar({ unidadesPorBulto: e.target.value })}
+              {...atributosDeError('unidadesPorBulto')}
             />
-            {mensajeDe('costo')}
+            {mensajeDe('unidadesPorBulto')}
           </div>
 
-          <div className="col-md-4">
-            <label className="form-label" htmlFor={`${id}-margen`}>
-              Margen (%)
-            </label>
-            <CampoImporte
-              id={`${id}-margen`}
-              name="margen"
-              className="form-control"
-              admiteNegativos
-              valor={valor.margen}
-              onChange={(n) => cambiarCifra('margen', n)}
-            />
-          </div>
+          <fieldset className="col-12 row g-3 border rounded-3 mx-0 mt-3 px-1 pb-3">
+            <legend className="float-none w-auto fs-6 fw-semibold px-2 mb-0">Costo y precio de venta</legend>
+            <div className="col-md-4">
+              <label className="form-label" htmlFor={`${id}-costo`}>
+                {costoIncluyeIva ? 'Costo con IVA' : 'Costo sin IVA'}
+              </label>
+              <CampoImporte
+                id={`${id}-costo`}
+                name="costo"
+                className={`form-control${invalido('costo') ? ' is-invalid' : ''}`}
+                valor={valor.costo}
+                onChange={(n) => cambiarCifra('costo', n)}
+                {...atributosDeError('costo')}
+              />
+              {mensajeDe('costo')}
+            </div>
 
-          <div className="col-md-4">
-            <label className="form-label" htmlFor={`${id}-precio`}>
-              Precio de venta
-            </label>
-            <CampoImporte
-              id={`${id}-precio`}
-              name="precio"
-              className={`form-control${invalido('precio') ? ' is-invalid' : ''}`}
-              valor={valor.precio}
-              onChange={(n) => cambiarCifra('precio', n)}
-              {...atributosDeError('precio')}
-            />
-            {mensajeDe('precio')}
-          </div>
+            <div className="col-md-4">
+              <label className="form-label" htmlFor={`${id}-margen`}>
+                Margen
+              </label>
+              <div className="input-group flex-nowrap">
+                <CampoImporte
+                  id={`${id}-margen`}
+                  name="margen"
+                  className="form-control"
+                  admiteNegativos
+                  valor={valor.margen}
+                  onChange={(n) => cambiarCifra('margen', n)}
+                />
+                <span className="input-group-text" aria-hidden="true">
+                  %
+                </span>
+              </div>
+            </div>
+
+            <div className="col-md-4">
+              <label className="form-label" htmlFor={`${id}-precio`}>
+                Precio de venta
+              </label>
+              <CampoImporte
+                id={`${id}-precio`}
+                name="precio"
+                className={`form-control${invalido('precio') ? ' is-invalid' : ''}`}
+                valor={valor.precio}
+                onChange={(n) => cambiarCifra('precio', n)}
+                {...atributosDeError('precio')}
+              />
+              {mensajeDe('precio')}
+            </div>
+          </fieldset>
         </fieldset>
       </form>
     </Modal>

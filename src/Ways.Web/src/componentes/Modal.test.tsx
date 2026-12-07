@@ -604,3 +604,16 @@ describe('Modal — opt-in a diálogo centrado y clase propia', () => {
     expect(screen.getByRole('dialog')).toHaveClass('modal', 'ws-gestion')
   })
 })
+
+describe('Modal — subtítulo', () => {
+  it('va en la cabecera, sin entrar en el nombre accesible del diálogo', () => {
+    render(
+      <Modal titulo="Ajuste manual" subtitulo="Distribuidora Norte SRL" onCerrar={() => {}}>
+        <p>contenido</p>
+      </Modal>,
+    )
+
+    const dialogo = screen.getByRole('dialog', { name: 'Ajuste manual' })
+    expect(within(dialogo.querySelector<HTMLElement>('.modal-header')!).getByText('Distribuidora Norte SRL')).toBeInTheDocument()
+  })
+})
