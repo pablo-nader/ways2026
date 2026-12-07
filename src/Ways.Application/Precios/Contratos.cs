@@ -64,6 +64,12 @@ public enum AlcanceDeFamilia
 /// todavía en esa lista, o lista derivada cuya base tampoco tiene precio a esa fecha).</summary>
 public record PrecioVigente(int IdArticulo, int IdListaPrecio, decimal? Precio, DateTimeOffset Fecha);
 
+/// <summary>El precio de un artículo en una lista, con lo que hace falta para resolver ofertas sobre la lista base de una
+/// derivada: <see cref="Monto"/> es el precio de la lista pedida (<c>null</c> sin precio vigente), <see cref="MontoBase"/>
+/// el de su lista base si es derivada (en una fija, el mismo <see cref="Monto"/>) y <see cref="Porcentaje"/> el de la
+/// derivada (<c>null</c> en una fija).</summary>
+public readonly record struct PrecioDeLista(decimal? Monto, decimal? MontoBase, decimal? Porcentaje);
+
 /// <summary>Una fila de historial (spec: Price History Never Overwrites) — solo existe para
 /// listas <c>fija</c>; una lista <c>derivada</c> nunca tiene filas propias en <c>precios</c>.
 /// <see cref="VigenteHasta"/> <c>null</c> ⇒ es la fila actualmente abierta (vigente o

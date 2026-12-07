@@ -1010,13 +1010,13 @@ public class ServicioDePrecios(
     /// <see cref="ResolverPrecioAsync"/> (profundidad 1, guarda de precio negativo incluida).
     /// </para>
     /// </summary>
-    public async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?>> PreciosVigentesEnLoteAsync(
+    public async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), PrecioDeLista>> PreciosDeListaEnLoteAsync(
         IReadOnlyList<int> idsArticulo, IReadOnlyList<int> idsListaPrecio, DateTimeOffset fecha,
         CancellationToken ct = default)
     {
         if (idsArticulo.Count == 0 || idsListaPrecio.Count == 0)
         {
-            return new Dictionary<(int, int), decimal?>();
+            return new Dictionary<(int, int), PrecioDeLista>();
         }
 
         // (1) Listas pedidas por id — sin filtro de Activo.
@@ -1091,7 +1091,7 @@ public class ServicioDePrecios(
             .GroupBy(p => (p.IdArticulo, p.IdListaPrecio))
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.VigenteDesde).First().Monto);
 
-        var resultado = new Dictionary<(int, int), decimal?>(idsArticulo.Count * idsListaPrecio.Count);
+        var resultado = new Dictionary<(int, int), PrecioDeLista>(idsArticulo.Count * idsListaPrecio.Count);
 
         foreach (var idArticulo in idsArticulo)
         {
@@ -1101,10 +1101,10 @@ public class ServicioDePrecios(
 
                 if (lista.Modo == ModoLista.Fija)
                 {
-                    resultado[(idArticulo, idListaPrecio)] =
-                        montoFijaPorPar.TryGetValue((idArticulo, idListaPrecio), out var montoFija)
-                            ? montoFija
-                            : null;
+                    decimal? monto = montoFijaPorPar.TryGetValue((idArticulo, idListaPrecio), out var montoFija)
+                        ? montoFija
+                        : null;
+                    resultado[(idArticulo, idListaPrecio)] = new PrecioDeLista(monto, monto, null);
                     continue;
                 }
 
@@ -1115,7 +1115,7 @@ public class ServicioDePrecios(
 
                 if (montoBase is null)
                 {
-                    resultado[(idArticulo, idListaPrecio)] = null;
+                    resultado[(idArticulo, idListaPrecio)] = new PrecioDeLista(null, null, lista.Porcentaje);
                     continue;
                 }
 
@@ -1125,11 +1125,23 @@ public class ServicioDePrecios(
                         $"La lista derivada {lista.Id} no tiene porcentaje configurado.",
                         422);
 
-                resultado[(idArticulo, idListaPrecio)] = ResolvedorDePrecios.ResolverPrecioDerivado(montoBase.Value, porcentaje);
+                resultado[(idArticulo, idListaPrecio)] = new PrecioDeLista(
+                    ResolvedorDePrecios.ResolverPrecioDerivado(montoBase.Value, porcentaje), montoBase.Value, porcentaje);
             }
         }
 
         return resultado;
+    }
+
+    /// <summary>Los precios vigentes en lote de <see cref="PreciosDeListaEnLoteAsync"/> sin el detalle de la lista base: el
+    /// monto de cada par (artículo, lista), ya derivado si la lista lo es.</summary>
+    public async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?>> PreciosVigentesEnLoteAsync(
+        IReadOnlyList<int> idsArticulo, IReadOnlyList<int> idsListaPrecio, DateTimeOffset fecha,
+        CancellationToken ct = default)
+    {
+        var enLote = await PreciosDeListaEnLoteAsync(idsArticulo, idsListaPrecio, fecha, ct);
+
+        return enLote.ToDictionary(p => p.Key, p => p.Value.Monto);
     }
 
     /// <summary>Historial completo (spec: Price History Never Overwrites, "Historical prices
