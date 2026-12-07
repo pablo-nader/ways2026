@@ -2135,12 +2135,13 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await usuario.type(campo(0, 'Detalle'), 'Yerba nueva')
       await guardarAlta(usuario, await abrirAlta(usuario))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      const antes = busquedasConProveedor().length
 
       await proveedor(usuario, '2')
       await act(async () => {})
 
-      expect(busquedasConProveedor()).toHaveLength(antes)
+      // Solo las consultas del código: la caja de Detalle conserva lo tipeado y su búsqueda por texto, con espera de
+      // tipeo, puede salir antes o después de este punto.
+      expect(busquedasConProveedor().filter((b) => b.startsWith('AB-1&'))).toEqual(['AB-1&idProveedor=1'])
       expect(campo(0, 'Detalle')).toHaveValue('Yerba nueva')
       expect(campo(0, 'Código')).toHaveValue('AB-1')
     })
