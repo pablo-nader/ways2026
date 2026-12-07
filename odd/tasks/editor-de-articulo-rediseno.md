@@ -141,3 +141,14 @@ stacked-to-main, three slices. Forecast ~2.5k authored lines (backend ~700, web 
   `ServicioDeFichaDeArticulo` reads (`LeerStockAsync`, `LeerComprasAsync`: confirmed purchases only, NC excluded, `CostoEfectivo`), 404 when the article does not exist.
 - Tests: integration (admin / supervisor / vendedor, other-tenant 404 + no leak, RLS, anuladas/borradores/NC excluded, no purchases -> null) + web header tests.
 - Evidence: `ArticulosResumenTests` (6) + ArticulosCosto/ConectorMcpFicha/SuperficieDeAutorizacion/Estructural/AislamientoDeTenant/RutasDeLaSpa filter 161 passed; `tsc -b` clean; vitest articulos 982 passed. Mutations killed, reverted: `!verCostos` branch, existence check, generation gate of `useResumenDelArticulo`.
+
+### S7-T1 (route: delegated writer, web) — Corrective slice from the prototype audit
+- [ ] Edit header on one line next to the title: "Código X · Stock 48 · Centro 40 · Norte 8 · Última compra 28/11 a $ 1.890,00" (no year, no proveedor, formatted stock);
+  the Activo pill and the familia chip sit on the title row (edit and alta). Cost visibility rules unchanged.
+- [ ] Discard changes (edit and alta): "Hay cambios sin guardar en {tabs}." with Seguir editando / Descartar, no "Cancelar vuelve a la edición." note.
+- [ ] "Crear familia…" and "Sacar de familia" confirmations lose the explanatory text; only the mention that unsaved changes are discarded stays.
+- [ ] Familia tab: formatted member stock. "Cambio en la familia" modal: "Solo este" is `btn-sec`.
+- [ ] Grid: Limpiar also restores nombre asc; default page size 50; Familia filter lists only familias in use, empty option "Todas".
+- [ ] "Nueva familia" and the "+" buttons use icons; IVA options read "21 %".
+- Out of scope (owner asked for them): disabled Duplicar, baja of ofertas and combos, join/create familia when the article has none.
+- [ ] Screenshots in dark and light compared side by side with the prototype board, attached to the PR.
