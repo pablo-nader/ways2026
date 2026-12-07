@@ -401,10 +401,6 @@
   color: var(--ws-brand-ink);
 }
 
-.ws-cal-boton.active {
-  box-shadow: inset 0 -2px 0 var(--ws-brand);
-}
-
 .ws-cal-boton-insignia {
   position: absolute;
   top: -4px;
@@ -426,6 +422,9 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--ws-space-4);
+  padding: 20px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .ws-cal-semana,
@@ -436,7 +435,7 @@
 }
 
 .ws-cal-semana {
-  flex: 999 1 900px;
+  flex: 999 1 902px;
   min-width: 0;
 }
 
@@ -446,8 +445,22 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ws-space-3);
-  padding: var(--ws-space-3) var(--ws-space-4);
+  padding: 14px var(--ws-space-4);
   border-bottom: 1px solid var(--ws-line);
+}
+
+.ws-cal-titulo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ws-cal-barra .btn {
+  height: 34px;
+  min-width: 30px;
+  padding: 0 var(--ws-space-3);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .ws-cal-barra h1 {
@@ -471,7 +484,7 @@
 .ws-cal-dia {
   display: flex;
   flex-direction: column;
-  min-height: 420px;
+  min-height: 520px;
   min-width: 0;
 }
 
@@ -495,7 +508,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: var(--ws-space-3) var(--ws-space-2) var(--ws-space-2);
+  padding: 10px 10px 6px;
   border: 0;
   background: transparent;
   color: var(--ws-ink);
@@ -505,40 +518,45 @@
   color: var(--ws-ink-muted);
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .ws-cal-numero {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
   font-family: var(--ws-font-display);
   font-size: 18px;
   font-weight: 700;
 }
 
 .ws-cal-dia-hoy .ws-cal-numero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   background-color: var(--ws-brand);
   color: var(--ws-on-brand);
+  font-family: var(--ws-font-body);
+  font-size: 14px;
 }
 
 .ws-cal-chips {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--ws-space-2);
-  padding: 0 var(--ws-space-2) var(--ws-space-2);
+  gap: 6px;
+  padding: 0 var(--ws-space-2) 10px;
 }
 
 .ws-chip {
   display: flex;
   flex-direction: column;
-  padding: var(--ws-space-2);
+  gap: 1px;
+  padding: 6px var(--ws-space-2);
   border-radius: var(--ws-radius-md);
   font-size: 12px;
+  font-weight: 500;
   line-height: 16px;
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -547,7 +565,7 @@
 .ws-chip-titulo {
   display: flex;
   align-items: center;
-  gap: var(--ws-space-1);
+  gap: 6px;
   font-weight: 600;
 }
 
@@ -558,6 +576,7 @@
 }
 
 .ws-chip-detalle {
+  opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 
@@ -565,11 +584,6 @@
 .ws-chip-parcial {
   background-color: var(--ws-surface-sunken);
   color: var(--ws-ink-muted);
-}
-
-.ws-cal-dia-hoy .ws-chip-hecho,
-.ws-cal-dia-hoy .ws-chip-parcial {
-  background-color: var(--ws-surface);
 }
 
 .ws-chip-porhacer {
@@ -589,7 +603,7 @@
 }
 
 a.ws-chip:hover {
-  text-decoration: underline;
+  filter: brightness(1.12);
 }
 
 .ws-cal-apagar {
@@ -597,8 +611,8 @@ a.ws-chip:hover {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--ws-space-1);
-  padding: var(--ws-space-2);
+  gap: 6px;
+  padding: var(--ws-space-2) 10px;
   border-top: 1px solid var(--ws-line);
 }
 
@@ -621,7 +635,7 @@ a.ws-chip:hover {
   display: flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: var(--ws-space-3);
+  gap: 10px;
   padding: var(--ws-space-3) var(--ws-space-4);
   border-top: 2px solid var(--ws-line-control);
   background-color: var(--ws-surface-sunken);
@@ -637,16 +651,16 @@ a.ws-chip:hover {
 
 .ws-cal-panel {
   display: flex;
-  flex: 1 1 240px;
+  flex: 1 1 274px;
   flex-direction: column;
-  gap: var(--ws-space-3);
-  padding: var(--ws-space-3) var(--ws-space-4);
+  gap: 10px;
+  padding: 14px var(--ws-space-4);
 }
 
 .ws-cal-panel h2 {
   margin: 0;
   font-family: var(--ws-font-display);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 22px;
 }
@@ -655,10 +669,19 @@ a.ws-chip:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ws-space-3);
-  padding: var(--ws-space-2) var(--ws-space-3);
+  gap: 10px;
+  padding: var(--ws-space-2) 10px;
   border-radius: var(--ws-radius-lg);
   background-color: var(--ws-surface-sunken);
+}
+
+.ws-cal-sugerido .btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ws-control-sm);
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .ws-cal-sugerido-datos {

@@ -207,7 +207,7 @@ export function PedidosYEntregas() {
     <div className="ws-cal">
       <section className="ws-cal-semana" aria-labelledby="ws-cal-titulo">
         <div className="ws-cal-barra">
-          <div className="d-flex align-items-baseline gap-2">
+          <div className="ws-cal-titulo">
             <h1 id="ws-cal-titulo">Pedidos y entregas</h1>
             {desde && <span className="text-muted">{textoDeRango(desde, sumarDias(desde, 6))}</span>}
           </div>
