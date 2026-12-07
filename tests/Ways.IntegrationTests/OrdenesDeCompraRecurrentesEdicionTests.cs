@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Ways.Application.Abstracciones;
 using Ways.Application.Articulos;
+using Ways.Application.Bajas;
 using Ways.Application.Compras;
 using Ways.Application.Familias;
-using Ways.Application.Bajas;
 using Ways.Application.Organizacion;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
@@ -904,7 +904,6 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         Assert.Equal(100m, respuesta.Items[0].CostoUnitarioEstimado);
         Assert.False(respuesta.Items[0].CostoEstimadoManual);
     }
-
 
     // ---- F1: una propagación que falla después del commit ------------------------------------------------
 
