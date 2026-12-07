@@ -55,7 +55,8 @@ public static class ProveedoresEndpoints
             "los proveedores a los que se les puede pedir ese día: los de cualquier día y los que lo tienen cargado. " +
             "hoy se resuelve en la zona horaria de la empresa: idPuntoVenta (que fija su empresa), si no idEmpresa, " +
             "si no la zona por defecto. Cada proveedor trae pedidos { cualquierDia, demoraDias, dias[{ diaPedido, " +
-            "diaEntrega }] }. La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
+            "diaEntrega }] } y enUso (true cuando algo lo referencia y su baja respondería proveedor_en_uso). " +
+            "La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
             "orden (razonSocial, cuit, telefono, email, margen, estado, saldo, pedido) y direccion " +
             "(ascendente, descendente) ordenan todo el resultado antes de paginar; un valor desconocido responde " +
             "400 orden_invalido o direccion_invalida. El orden pedido va primero los de cualquier día y después por el " +

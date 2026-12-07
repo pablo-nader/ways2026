@@ -545,7 +545,8 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
 
         return new ServicioDeProveedores(
             db, reloj, new GuardaDeReferencias(db, new InspectorDeUso(db)),
-            new ServicioDeParametros(db, reloj, new ServicioDeLotes(db, reloj, new ContextoFijo(e.IdTenant))));
+            new ServicioDeParametros(db, reloj, new ServicioDeLotes(db, reloj, new ContextoFijo(e.IdTenant))),
+            new GuardaDeReferencias(db, new InspectorDeUso(db)));
     }
 
     /// <summary>ef-retry-safe-writes, forma (b): la edición con pedidos no se reintenta ante un fallo transitorio. El
