@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Ways.Application.Compras;
 using Ways.Application.Usuarios;
 using Ways.Domain.Compras;
 using Ways.Domain.Usuarios;
@@ -113,6 +114,39 @@ public class ArticulosResumenTests(WaysApiFixture fixture) : IClassFixture<WaysA
         Assert.DoesNotContain("Mayorista", cuerpo);
         Assert.DoesNotContain("102.85", cuerpo);
         Assert.DoesNotContain("2026-10-11", cuerpo);
+    }
+
+    /// <summary>Confirma la compra por la API, que es quien escribe <c>costo_nominal</c>: la cabecera y la columna Costo de
+    /// la grilla tienen que decir el mismo importe, con IVA, aunque la línea se haya cargado neta.</summary>
+    [Fact]
+    public async Task ElCostoDeLaUltimaCompraEsElMismoQueLaGrillaMuestraTrasConfirmarla()
+    {
+        var e = await SembrarAsync(nameof(ElCostoDeLaUltimaCompraEsElMismoQueLaGrillaMuestraTrasConfirmarla));
+        int idAlicuota21;
+        int idTipoFacturaA;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            idAlicuota21 = await db.AlicuotasIva.Where(a => a.Porcentaje == 21m).Select(a => a.Id).FirstAsync();
+            idTipoFacturaA = await db.TiposComprobante.Where(t => t.Codigo == "C-FA").Select(t => t.Id).SingleAsync();
+            Assert.Equal(1, await db.Proveedores.IgnoreQueryFilters().Where(p => p.Id == e.IdProveedorNorte)
+                .ExecuteUpdateAsync(p => p.SetProperty(x => x.Cuit, CuitsDePrueba.Siguiente())));
+        }
+
+        using var cliente = await ClienteAsync(e.Tenant, RolConocido.Admin);
+        var creada = await cliente.PostAsJsonAsync("/api/compras", new SolicitudDeCompra(
+            e.IdProveedorNorte, idTipoFacturaA, e.Tenant.IdPuntoVenta, "0001-00000123", new DateOnly(2026, 10, 11), null,
+            [new LineaDeCompraSolicitada(e.IdArticulo, "Cola 2L", 40m, null, null, 1890m, 0m, idAlicuota21, true)]));
+        Assert.True(creada.StatusCode == HttpStatusCode.Created, await creada.Content.ReadAsStringAsync());
+        using var compra = JsonDocument.Parse(await creada.Content.ReadAsStringAsync());
+        var confirmada = await cliente.PostAsync($"/api/compras/{compra.RootElement.GetProperty("id").GetInt32()}/confirmar", null);
+        Assert.True(confirmada.StatusCode == HttpStatusCode.OK, await confirmada.Content.ReadAsStringAsync());
+
+        using var resumen = JsonDocument.Parse(await cliente.GetStringAsync($"/api/articulos/{e.IdArticulo}/resumen"));
+        using var grilla = JsonDocument.Parse(await cliente.GetStringAsync("/api/articulos/grilla?codigo=COLA-2L"));
+
+        var costoDeLaGrilla = Assert.Single(grilla.RootElement.GetProperty("items").EnumerateArray()).GetProperty("costoNominal").GetDecimal();
+        Assert.Equal(2286.90m, costoDeLaGrilla);
+        Assert.Equal(costoDeLaGrilla, resumen.RootElement.GetProperty("ultimaCompra").GetProperty("costo").GetDecimal());
     }
 
     [Fact]

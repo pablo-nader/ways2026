@@ -112,6 +112,41 @@
   color: var(--ws-brand-ink);
 }
 
+/* ----- Compras de un pago ----- */
+
+.ws-gestion .modal-lg:has(.ws-compras-del-pago) {
+  --bs-modal-width: min(620px, calc(100vw - 2 * var(--ws-space-6)));
+}
+
+.ws-gestion .ws-compras-del-pago:focus {
+  outline: none;
+}
+
+/* Con 620 px los cinco campos entran solo si el encabezado largo puede partirse y la columna editable se angosta. */
+.ws-gestion .ws-compras-del-pago thead button {
+  white-space: normal !important;
+  text-align: inherit;
+}
+
+.ws-gestion .ws-compras-del-pago .ws-pago__compras > :not(caption) > * > .ws-pago__aplicar {
+  width: 130px;
+  padding-right: var(--ws-space-2);
+}
+
+.ws-gestion .ws-compras-del-pago__acciones .btn-icono {
+  margin-left: var(--ws-space-1);
+}
+
+.ws-gestion .ws-compras-del-pago__resumen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ws-space-3);
+  padding: 0.625rem var(--ws-space-3);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface-sunken);
+}
+
 @media (max-width: 575.98px) {
   .ws-gestion .ws-pago__fila,
   .ws-gestion .ws-pago__fila--concepto {
@@ -130,5 +165,57 @@
   .ws-gestion .ws-pago__linea > :nth-child(4) {
     grid-column: 3;
     grid-row: 1;
+  }
+}
+
+/* En pantallas angostas cada compra ocupa dos líneas (encabezados incluidos): el importe y las acciones quedan a la vista. */
+@media (max-width: 575.98px) {
+  .ws-gestion .ws-compras-del-pago table,
+  .ws-gestion .ws-compras-del-pago thead,
+  .ws-gestion .ws-compras-del-pago tbody {
+    display: block;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--ws-space-2);
+    border-bottom: 1px solid var(--ws-line);
+  }
+
+  .ws-gestion .ws-compras-del-pago .ws-pago__compras > :not(caption) > tr > * {
+    display: block;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: var(--ws-space-1);
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr > :nth-child(2) {
+    grid-column: 2 / 4;
+    justify-self: end;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr > :nth-child(4) {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr > :nth-child(5) {
+    grid-row: 2;
+    grid-column: 3;
+  }
+
+  .ws-gestion .ws-compras-del-pago tr > td[colspan] {
+    grid-column: 1 / -1;
   }
 }

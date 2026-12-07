@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
+import { COPIA_RESULTADO_INCIERTO } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
@@ -40,9 +41,11 @@ import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
 import { fechaHoraATexto } from '../formato/fechas'
 import { formatearImporte } from '../formato/importes'
 import { toast } from '../toasts/toasts'
+import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
+import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { motivoDeNoPagar, textoDeSaldo } from './proveedores/grillaDeProveedores'
 import { ModalDeAjusteDeProveedor } from './proveedores/ModalDeAjusteDeProveedor'
-import { PagoAProveedor } from './proveedores/PagoAProveedor'
 
 const COLUMNAS: readonly { clave: ColumnaOrdenableDeCuentaDeProveedor; titulo: string; numerica?: boolean }[] = [
   { clave: 'fecha', titulo: 'Fecha' },
@@ -113,6 +116,7 @@ function PantallaCuentaCorrienteDeProveedor({
 
   const [modalAjusteAbierto, setModalAjusteAbierto] = useState(false)
   const [pagoAbierto, setPagoAbierto] = useState(false)
+  const [avisoIncierto, setAvisoIncierto] = useState('')
   const [compraAPagar, setCompraAPagar] = useState<{ idCompra: number; saldoPendiente: number } | null>(null)
   /** El botón que abrió el pago o el ajuste: destino del foco al cerrar. */
   const disparadorRef = useRef<HTMLElement | null>(null)
@@ -260,8 +264,15 @@ function PantallaCuentaCorrienteDeProveedor({
     cargar()
   }
 
-  function alPagar(resultado: ResultadoDePagoDeCompra) {
+  /** El alta del encabezado avisa su propio éxito: acá se cierra y se relee. */
+  function alTerminarElAlta({ incierto }: ResultadoDelAlta) {
     setPagoAbierto(false)
+    if (incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    setVersionDelCredito((v) => v + 1)
+    releerTrasEscribir()
+  }
+
+  function alPagarLaCompra(resultado: ResultadoDePagoDeCompra) {
     setCompraAPagar(null)
     toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
     setVersionDelCredito((v) => v + 1)
@@ -364,6 +375,9 @@ function PantallaCuentaCorrienteDeProveedor({
           </div>
 
           {error && <div className="alert alert-danger m-3">{error}</div>}
+          {avisoIncierto && (
+            <AvisoDePagoIncierto mensaje={avisoIncierto} onRevisado={() => setAvisoIncierto('')} clase="mx-3 mt-3" />
+          )}
           {errorProveedor && <div className="alert alert-warning py-1 px-2 small mx-3 mt-3">{errorProveedor}</div>}
           {errorPuntosVenta && (
             <div className="alert alert-warning py-1 px-2 small mx-3 mt-3">
@@ -551,11 +565,11 @@ function PantallaCuentaCorrienteDeProveedor({
       </Box>
 
       {pagoAbierto && (
-        <PagoAProveedor
-          proveedor={{ id: idProveedor, razonSocial }}
+        <AltaDePagoAProveedor
+          proveedor={{ id: idProveedor, razonSocial, nombreFantasia: proveedorInfo?.nombreFantasia ?? null }}
           focoDeReserva={disparadorRef}
           onCerrar={() => setPagoAbierto(false)}
-          onPagado={alPagar}
+          onTerminado={alTerminarElAlta}
         />
       )}
 
@@ -566,7 +580,7 @@ function PantallaCuentaCorrienteDeProveedor({
           saldoPendiente={compraAPagar.saldoPendiente}
           focoDeReserva={disparadorRef}
           onCerrar={() => setCompraAPagar(null)}
-          onPagado={alPagar}
+          onPagado={alPagarLaCompra}
         />
       )}
 

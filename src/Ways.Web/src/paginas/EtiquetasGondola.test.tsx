@@ -46,7 +46,7 @@ vi.mock('../puntoVenta/usePuntoVenta', () => ({
   usePuntoVenta: () => estadoDePuntoVenta,
 }))
 
-const TOTAL_DE_ARTICULOS = 30
+const TOTAL_DE_ARTICULOS = 60
 const listas: ListaPrecioAsignable[] = [
   { id: 4, nombre: 'Mayorista', esDefault: false },
   { id: 3, nombre: 'General', esDefault: true },
@@ -153,7 +153,7 @@ describe('EtiquetasGondola', () => {
     expect(screen.queryByRole('button', { name: /Duplicar/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Exportar' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Seleccionar Artículo 1')).toBeInTheDocument()
-    expect(rutasDeGrilla()[0]).toBe('/articulos/grilla?activo=true&pagina=1&tamanio=25')
+    expect(rutasDeGrilla()[0]).toBe('/articulos/grilla?activo=true&pagina=1&tamanio=50')
   })
 
   it('el filtro de familia ofrece las familias que cargó la pantalla y manda idFamilia', async () => {
@@ -208,13 +208,13 @@ describe('EtiquetasGondola', () => {
 
     await userEvent.click(screen.getByLabelText('Seleccionar Artículo 1'))
     await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
-    await userEvent.click(await screen.findByLabelText('Seleccionar Artículo 26'))
+    await userEvent.click(await screen.findByLabelText('Seleccionar Artículo 51'))
     expect(screen.getByText('2 seleccionados')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
     expect(await screen.findByLabelText('Seleccionar Artículo 1')).toBeChecked()
 
-    await waitFor(() => expect(solicitudes().some((s) => s.idsArticulo?.join(',') === '1,26')).toBe(true))
+    await waitFor(() => expect(solicitudes().some((s) => s.idsArticulo?.join(',') === '1,51')).toBe(true))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Vista previa' })).toBeEnabled())
     await userEvent.click(screen.getByRole('button', { name: 'Vista previa' }))
     const dialogo = await screen.findByRole('dialog')
@@ -255,10 +255,10 @@ describe('EtiquetasGondola', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('seleccionar la página elige las 25 filas y limpiar vacía la selección', async () => {
+  it('seleccionar la página elige las 50 filas y limpiar vacía la selección', async () => {
     await renderYEsperarGrilla()
     await userEvent.click(screen.getByLabelText('Seleccionar la página'))
-    expect(screen.getByText('25 seleccionados')).toBeInTheDocument()
+    expect(screen.getByText('50 seleccionados')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar selección' }))
     expect(screen.getByText('0 seleccionados')).toBeInTheDocument()
   })
@@ -268,7 +268,7 @@ describe('EtiquetasGondola', () => {
     await userEvent.click(screen.getByLabelText('Ofertas'))
 
     await waitFor(() => expect(screen.queryByText('Artículo 1')).not.toBeInTheDocument())
-    expect(rutasDeGrilla().at(-1)).toBe('/articulos/grilla?activo=true&conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=25')
+    expect(rutasDeGrilla().at(-1)).toBe('/articulos/grilla?activo=true&conOfertaVigente=true&idPuntoVenta=7&idListaPrecio=3&pagina=1&tamanio=50')
     expect(screen.getByText('Artículo 10')).toBeInTheDocument()
     expect(screen.getByText('Artículo 20')).toBeInTheDocument()
     expect(screen.getByText('Artículo 30')).toBeInTheDocument()

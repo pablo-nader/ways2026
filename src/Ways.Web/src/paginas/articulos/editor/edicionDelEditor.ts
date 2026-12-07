@@ -15,8 +15,11 @@ import type {
   MiembroDeFamilia,
   PrecioDelGuardado,
   PrecioVigente,
+  ResumenDeArticulo,
 } from '../../../api/tipos'
 import { ErrorApi } from '../../../api/cliente'
+import { isoATexto } from '../../../formato/fechas'
+import { formatearImporte } from '../../../formato/importes'
 import { camposCompartidosModificados } from '../familia'
 import { aEdicion, aFormulario } from '../FormularioArticulo'
 import {
@@ -199,11 +202,20 @@ export function formatearCantidadDeStock(cantidad: number): string {
   return FORMATO_DE_CANTIDAD.format(cantidad)
 }
 
-/** Los datos de la línea bajo el nombre: el código y, si se conoce, el stock total. */
-export function datosDeLaCabecera(codigoInterno: string, stock: number | null): string[] {
-  const datos = [`Código ${codigoInterno}`]
-  if (stock !== null) datos.push(`Stock ${formatearCantidadDeStock(stock)}`)
-  return datos
+/** La línea bajo el nombre: el código, el stock total, el de cada sucursal y la última compra (día y mes, y su costo), solo
+ * con lo que se conoce. El servidor manda la última compra en `null` a quien no ve costos. */
+export function lineaDeLaCabecera(codigoInterno: string, stockTotal: number | null, resumen: ResumenDeArticulo | null): string {
+  const partes = [`Código ${codigoInterno}`]
+  if (stockTotal !== null) partes.push(`Stock ${formatearCantidadDeStock(stockTotal)}`)
+  for (const fila of resumen?.stock ?? []) partes.push(`${fila.sucursal} ${formatearCantidadDeStock(fila.cantidad)}`)
+
+  const compra = resumen?.ultimaCompra ?? null
+  if (compra !== null) {
+    const diaYMes = isoATexto(compra.fecha).slice(0, 5)
+    const costo = compra.costo === null ? '' : `a ${formatearImporte(compra.costo, { simbolo: true })}`
+    partes.push(['Última compra', diaYMes, costo].filter(Boolean).join(' '))
+  }
+  return partes.join(' · ')
 }
 
 export type FilaDeMiembro = {

@@ -571,8 +571,12 @@ public partial class ServicioDePagos
     /// Los pagos existentes aplicados pueden pasarse del saldo solo con <c>CerrarEnCero</c> y dentro de la tolerancia: el exceso
     /// se absorbe como redondeo del lado de esos pagos, del último id al primero, y a la compra se le aplica solo hasta el
     /// saldo; pasada la tolerancia es <c>409 aplicacion_excede_saldo</c>. Un pago sin proveedor que cede todo no se adopta.
+    /// Un pago existente de periodo conciliado no recibe ese redondeo: <c>409 periodo_conciliado</c> sin escribir nada. Aplicarlo
+    /// sin redondearlo (también cuando se perdona saldo de la compra) sigue permitido, a propósito: no altera el movimiento
+    /// conciliado.
     ///
-    /// Orden de locks: 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 2.b) notas de
+    /// Orden de locks: 0) marca de conciliación compartida (con líneas nuevas, o con <c>CerrarEnCero</c> y pagos existentes) →
+    /// 1) compra <c>FOR UPDATE</c> → 2) pagos existentes <c>FOR UPDATE</c> en id ascendente → 2.b) notas de
     /// crédito pedidas <c>FOR UPDATE</c> en id ascendente (<c>notasDeCredito</c>: su crédito baja el saldo de la compra
     /// ANTES de cualquier escritura de pagos, y por eso sus locks van antes que el del proveedor) → 3) por cada
     /// pago existente que se adopta (sin proveedor), la fila del proveedor, adentro de ese mismo paso y ANTES del insert
@@ -669,11 +673,16 @@ public partial class ServicioDePagos
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
-        // Solo el pago nuevo entra al libro: aplicar pagos existentes no cambia lo que el libro lee. La marca de conciliación es el
-        // primer lock (ver GuardaDeConciliacion).
+        // La marca de conciliación es el primer lock (ver GuardaDeConciliacion). Dos casos la necesitan: el pago nuevo, que entra
+        // al libro, y cerrar en cero con pagos existentes, que puede redondear uno (se decide abajo, con los pagos leídos). Los
+        // pagos existentes son de la empresa de la compra, así que el lock es el mismo.
         if (plan is not null)
         {
             await GuardaDeConciliacion.ExigirNoConciliadoAsync(db, idTenant, puntoVenta.IdEmpresa, fechaDeNegocio, ct);
+        }
+        else if (toleranciaDeRedondeo is not null && existentes.Count > 0)
+        {
+            await GuardaDeConciliacion.TomarCompartidoAsync(db, idTenant, puntoVenta.IdEmpresa, ct);
         }
 
         var compra = await BloquearCompraAsync(idCompra, idTenant, ct);
@@ -783,6 +792,12 @@ public partial class ServicioDePagos
                 // Un pago sin proveedor que cede todo no aplica nada: adoptarlo escribiría su movimiento completo sin
                 // aplicación y absorber su cesión sumaría deuda a un proveedor que no es suyo. Queda intacto.
                 continue;
+            }
+
+            // Absorber la cesión es el mismo redondeo del ajuste explícito. Si salta, la transacción deshace todo lo anterior.
+            if (cedido > 0m)
+            {
+                await ExigirPagoNoConciliadoBajoLockAsync(pago, ct);
             }
 
             var existente = delPago.FirstOrDefault(a => a.IdComprobanteCompra == idCompra);

@@ -26,7 +26,6 @@ import { rechazoDeTeclaTomada } from '../teclaAtajo'
 import {
   cambiosQueAfectanALaFamilia,
   construirGuardadoDeEdicion,
-  datosDeLaCabecera,
   estadoDeEdicion,
   filasDeMiembros,
   mensajeDeEdicionRechazada,
@@ -40,7 +39,8 @@ import {
   type PreciosVigentes,
 } from './edicionDelEditor'
 import type { CatalogosDeArticulo, SituacionDelEditor } from './EditorDeArticuloNuevo'
-import { costoNominalDelEditor, type EstadoDelEditor } from './estadoDelEditor'
+import { costoNominalDelFormulario } from '../costoNominal'
+import type { EstadoDelEditor } from './estadoDelEditor'
 import { ModalDeUnionAFamilia } from './ModalDeUnionAFamilia'
 import { ResumenDeLaCabecera } from './ResumenDeLaCabecera'
 import { PestanaCodigos } from './PestanaCodigos'
@@ -126,6 +126,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [membresiaSinRelectura, setMembresiaSinRelectura] = useState(false)
   const ocupadoRef = useRef(false)
   const tokenRef = useRef(0)
+  const todaLaFamiliaRef = useRef<HTMLButtonElement>(null)
 
   const listas = catalogos.listasPrecio
   const idDeLaFamilia = detalle?.idFamilia ?? null
@@ -250,9 +251,13 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     if (puedeUnirse) void recargarLista()
   }, [puedeUnirse, recargarLista])
 
+  const pestanasSinGuardar = pestanasOfrecidas(puedeOfertas)
+    .filter((p) => sucias.has(p.clave))
+    .map((p) => p.etiqueta)
+    .join(', ')
   useEffect(() => {
-    onSituacion({ sinGuardar, ocupado })
-  }, [sinGuardar, ocupado, onSituacion])
+    onSituacion({ sinGuardar, ocupado, pestanasSinGuardar })
+  }, [sinGuardar, ocupado, pestanasSinGuardar, onSituacion])
 
   // Recarga o cierre de la pestaña del navegador: el aviso solo mientras haya cambios.
   useEffect(() => {
@@ -268,7 +273,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const formulario = estado?.formulario ?? null
   const margenDelGrupo = catalogos.grupos.find((g) => g.id === formulario?.idGrupo)?.margen ?? null
   const margenDelProveedor = catalogos.proveedores.find((p) => p.id === formulario?.idProveedorHabitual)?.margen ?? null
-  const costoNominal = formulario === null ? null : costoNominalDelEditor(formulario, catalogos.alicuotasIva, null)
+  // Al editar, la familia no bloquea la composición: el costo sale de lo que hay cargado, como lo recalcula el servidor.
+  const costoNominal = formulario === null ? null : costoNominalDelFormulario(formulario, catalogos.alicuotasIva, false)
   const multiplo = useMultiploDeRedondeo(catalogos.empresas[0]?.id ?? null)
   const sugerencia = multiplo === null ? null : calcularSugerenciaDePrecio({ costoNominal, margenDelGrupo, margenDelProveedor, multiplo })
 
@@ -539,7 +545,6 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     familia: familia === null ? undefined : familia.articulos.length,
   }
   const pestanas = pestanasOfrecidas(puedeOfertas).map((p) => ({ ...p, conCambios: sucias.has(p.clave), cuenta: cuentas[p.clave] }))
-  const datosDeCabecera = detalle === null ? [] : datosDeLaCabecera(detalle.codigoInterno, stockDelArticulo(grilla, detalle.id))
 
   const pie = cargado ? (
     <>
@@ -554,7 +559,34 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
   return (
     <>
-      <Modal titulo={detalle?.nombre ?? 'Artículo'} tamano="xl" desplazable ocupado={ocupado} focoDeReserva={focoDeReserva} onCerrar={onCerrar} pie={pie}>
+      <Modal
+        titulo={detalle?.nombre ?? 'Artículo'}
+        tamano="xl"
+        clase="ws-ed-modal"
+        desplazable
+        ocupado={ocupado}
+        focoDeReserva={focoDeReserva}
+        onCerrar={onCerrar}
+        pie={pie}
+        juntoAlTitulo={
+          cargado && detalle !== null ? (
+            <>
+              <span className={`ws-ed-pildora ${detalle.activo ? 'ws-ed-pildora-ok' : 'ws-ed-pildora-neutra'}`}>{detalle.activo ? 'Activo' : 'Inactivo'}</span>
+              {detalle.idFamilia !== null && (
+                <span className="ws-ed-chip-familia">
+                  <IconoDeEnlace />
+                  {nombreDeLaFamilia ?? 'Familia'}
+                </span>
+              )}
+            </>
+          ) : undefined
+        }
+        subtitulo={
+          cargado && detalle !== null ? (
+            <ResumenDeLaCabecera codigoInterno={detalle.codigoInterno} stockTotal={stockDelArticulo(grilla, detalle.id)} resumen={resumen} />
+          ) : undefined
+        }
+      >
         {errorDeDetalle ? (
           <>
             <div className="alert alert-danger" role="alert">
@@ -569,21 +601,6 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         ) : (
           <>
             <div className="ws-ed-cabecera">
-              <div className="ws-ed-fila-familia">
-                <span className={`ws-ed-pildora ${detalle.activo ? 'ws-ed-pildora-ok' : 'ws-ed-pildora-neutra'}`}>{detalle.activo ? 'Activo' : 'Inactivo'}</span>
-                {detalle.idFamilia !== null && (
-                  <span className="ws-ed-chip-familia">
-                    <IconoDeEnlace />
-                    {nombreDeLaFamilia ?? 'Familia'}
-                  </span>
-                )}
-              </div>
-              <div className="ws-ed-datos">
-                {datosDeCabecera.map((dato) => (
-                  <span key={dato}>{dato}</span>
-                ))}
-              </div>
-              <ResumenDeLaCabecera resumen={resumen} />
               <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDeEdicion)} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 
@@ -617,6 +634,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     proveedoresTruncados={catalogos.proveedoresTruncados}
                     empresas={catalogos.empresas}
                     deFamilia={false}
+                    marcaDeFamilia={detalle.idFamilia !== null}
                     errorDeTecla={errorDeTecla}
                     errorDeImagen={errorDeImagen}
                     onElegirImagen={elegirImagen}
@@ -631,6 +649,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     alicuotasIva={catalogos.alicuotasIva}
                     listasPrecio={catalogos.listasPrecio}
                     deFamilia={false}
+                    marcaDeFamilia={detalle.idFamilia !== null}
                     desglosa={desglosa}
                     costoNominal={costoNominal}
                     sugerencia={sugerencia}
@@ -690,6 +709,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       {pregunta !== null && (
         <Modal
           titulo="Cambio en la familia"
+          clase="ws-ed-pregunta"
+          focoInicial={todaLaFamiliaRef}
           ocupado={guardando}
           onCerrar={() => setPregunta(null)}
           pie={
@@ -697,10 +718,10 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
               <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={() => setPregunta(null)}>
                 Cancelar
               </button>
-              <button type="button" className="btn btn-outline-warning" disabled={guardando} onClick={() => void guardar({ alcance: 'SoloEste' })}>
+              <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={() => void guardar({ alcance: 'SoloEste' })}>
                 Solo este (sale de la familia)
               </button>
-              <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void guardar({ alcance: 'Familia' })}>
+              <button type="button" ref={todaLaFamiliaRef} className="btn btn-primary" disabled={guardando} onClick={() => void guardar({ alcance: 'Familia' })}>
                 Toda la familia
               </button>
             </>
@@ -744,7 +765,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
       {creacion !== null && (
         <ConfirmacionDeBaja
-          titulo={`la familia "${creacion.nombre}" con "${detalle?.nombre ?? 'el artículo'}" como referencia`}
+          titulo={`la familia "${creacion.nombre}"`}
           pregunta="Crear"
           nota="Se descartan los cambios sin guardar."
           etiquetaConfirmar="Crear familia"
@@ -762,11 +783,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         <ConfirmacionDeBaja
           titulo={`"${detalle?.nombre ?? 'el artículo'}" de ${nombreDeLaFamilia === null ? 'su familia' : `la familia "${nombreDeLaFamilia}"`}`}
           pregunta="Sacar"
-          nota={
-            sinGuardar
-              ? 'El artículo queda sin familia y conserva sus valores y sus precios. Se descartan los cambios sin guardar.'
-              : 'El artículo queda sin familia y conserva sus valores y sus precios.'
-          }
+          nota={sinGuardar ? 'Se descartan los cambios sin guardar.' : null}
           etiquetaConfirmar="Confirmar salida"
           etiquetaEnCurso="Sacando…"
           ocupado={saliendo}

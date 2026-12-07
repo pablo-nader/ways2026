@@ -1,48 +1,33 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { RefObject } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Proveedores } from './Proveedores'
+import { ErrorApi } from '../api/cliente'
 import type { PaginaDeProveedores, ProveedorDeGrilla } from '../api/proveedores'
-import type { CompraListada, ResultadoDePagoDeCompra } from '../api/tipos'
+import type { CompraListada } from '../api/tipos'
 import { Toaster } from '../toasts/Toaster'
 
 const apiGetMock = vi.fn()
+const apiPostMock = vi.fn()
 
 vi.mock('../api/cliente', () => ({
   api: {
     get: (...args: unknown[]) => apiGetMock(...(args as [string])),
-    post: vi.fn(),
+    post: (...args: unknown[]) => apiPostMock(...(args as [string, unknown?])),
     put: vi.fn(),
     delete: vi.fn(),
   },
-  ErrorApi: class ErrorApiMock extends Error {},
+  ErrorApi: class ErrorApiMock extends Error {
+    estado: number
+    codigo: string
+    constructor(estado: number, codigo: string, mensaje: string) {
+      super(mensaje)
+      this.estado = estado
+      this.codigo = codigo
+    }
+  },
 }))
-
-// El modal de pago tiene sus propias pruebas: acá importa con qué compra se abre y qué hace la grilla al pagar. El
-// doble se monta sobre el `Modal` real, que es quien restaura el foco al cerrar.
-vi.mock('../componentes/ModalDePagoDeCompra', async () => {
-  const { Modal } = await import('../componentes/Modal')
-
-  return {
-    ModalDePagoDeCompra: (props: {
-      idCompra: number
-      etiquetaDeLaCompra: string
-      saldoPendiente: number
-      focoDeReserva?: RefObject<HTMLElement | null>
-      onCerrar: () => void
-      onPagado: (resultado: ResultadoDePagoDeCompra) => void
-    }) => (
-      <Modal titulo="pago de compra" focoDeReserva={props.focoDeReserva} onCerrar={props.onCerrar}>
-        {`${props.idCompra} · ${props.etiquetaDeLaCompra} · ${props.saldoPendiente}`}
-        <button type="button" onClick={() => props.onPagado({ pago: null } as unknown as ResultadoDePagoDeCompra)}>
-          Registrar pago
-        </button>
-      </Modal>
-    ),
-  }
-})
 
 function proveedor(sobrescribir: Partial<ProveedorDeGrilla> = {}): ProveedorDeGrilla {
   return {
@@ -99,14 +84,34 @@ function compra(sobrescribir: Partial<CompraListada> = {}): CompraListada {
   } as CompraListada
 }
 
-function responder(compras: CompraListada[] = [], items = [proveedor(), AFAVOR, EN_CERO]) {
+const EMPRESA = { id: 1, razonSocial: 'Empresa Demo SA' }
+
+/** Catálogos del modal de pago. `opciones` imita al servidor, que solo ofrece proveedores activos. */
+function catalogoDelPago(ruta: string, opciones: ProveedorDeGrilla[] = [proveedor()]): Promise<unknown> | null {
+  if (ruta === '/empresas') return Promise.resolve([EMPRESA])
+  if (ruta === '/puntos-venta') return Promise.resolve([{ id: 7, idEmpresa: 1, nombre: 'Local Centro' }])
+  if (ruta === '/catalogos/medios-pago') {
+    return Promise.resolve([{ id: 1, nombre: 'Efectivo', activo: true, comportamiento: 'Efectivo', requiereReferencia: false }])
+  }
+  if (ruta === '/catalogos/areas') return Promise.resolve([{ id: 3, nombre: 'General', activo: true, orden: 1 }])
+  if (ruta === '/proveedores/opciones') return Promise.resolve(opciones)
+  if (ruta.startsWith('/personal')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
+
+  return null
+}
+
+function responder(compras: CompraListada[] = [], items = [proveedor(), AFAVOR, EN_CERO], opciones?: ProveedorDeGrilla[]) {
   apiGetMock.mockImplementation((ruta: string) => {
     if (ruta.startsWith('/compras?')) return Promise.resolve({ items: compras, total: compras.length, pagina: 1, tamanio: 200 })
+    const catalogo = catalogoDelPago(ruta, opciones)
+    if (catalogo) return catalogo
     if (ruta.startsWith('/proveedores')) return Promise.resolve(pagina(items))
 
     return Promise.resolve([])
   })
 }
+
+const listados = () => rutas('/proveedores?')
 
 function rutas(prefijo: string) {
   return apiGetMock.mock.calls.map(([ruta]) => String(ruta)).filter((r) => r.startsWith(prefijo))
@@ -128,6 +133,8 @@ function fila(razonSocial: string) {
 
 beforeEach(() => {
   apiGetMock.mockReset()
+  apiPostMock.mockReset()
+  apiPostMock.mockResolvedValue({ id: 9 })
 })
 
 describe('Proveedores — filas y totales', () => {
@@ -147,6 +154,15 @@ describe('Proveedores — filas y totales', () => {
     expect(fila('Distribuidora').getByRole('cell', { name: '$ 262.380,50' })).toHaveClass('text-warning-emphasis')
     expect(screen.queryByText('0230 444-1290')).toBeNull()
     expect(screen.queryByText('ventas@norte.test')).toBeNull()
+  })
+
+  it('sin saldos a favor, la fila de totales no muestra un cero con signo menos', async () => {
+    apiGetMock.mockImplementation((ruta: string) =>
+      Promise.resolve(ruta.startsWith('/proveedores?') ? { ...pagina([proveedor()]), totalAFavor: 0 } : []),
+    )
+    await renderGrilla()
+
+    expect(screen.getByRole('row', { name: /^Totales/ })).not.toHaveTextContent('−')
   })
 
   it('la fila de totales muestra lo que se debe y lo a favor que manda el servidor', async () => {
@@ -203,99 +219,178 @@ describe('Proveedores — acciones de fila', () => {
   })
 })
 
+const PAGAR = 'Pagar a Distribuidora Norte SRL'
+
+/** Abre el pago y espera a los datos del modal: el modal se ve antes de que lleguen sus catálogos. */
+async function abrirPago(usuario: ReturnType<typeof userEvent.setup>) {
+  await usuario.click(screen.getByRole('button', { name: PAGAR }))
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
+  await within(dialogo).findByRole('option', { name: 'Efectivo' })
+
+  return dialogo
+}
+
+async function registrar(usuario: ReturnType<typeof userEvent.setup>, dialogo: HTMLElement) {
+  await usuario.selectOptions(within(dialogo).getByLabelText('Medio de la línea 1'), 'Efectivo')
+  await usuario.type(within(dialogo).getByLabelText('Importe de la línea 1'), '100')
+  await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+}
+
 describe('Proveedores — pagar desde la grilla', () => {
-  const PAGAR = 'Pagar a Distribuidora Norte SRL'
-
-  it('pide las compras confirmadas pendientes de ese proveedor y con una sola abre directo su pago', async () => {
-    const usuario = userEvent.setup()
-    responder([compra()])
-    await renderGrilla()
-
-    await usuario.click(screen.getByRole('button', { name: PAGAR }))
-
-    expect(await screen.findByRole('dialog', { name: 'pago de compra' })).toHaveTextContent('40 · 0003-00000040 · 1500')
-    const consulta = new URLSearchParams(rutas('/compras')[0].split('?')[1])
-    expect(consulta.get('idProveedor')).toBe('1')
-    expect(consulta.get('estado')).toBe('Confirmada')
-    expect(consulta.get('estadoPago')).toBe('pendiente')
-  })
-
-  it('con varias compras pendientes deja elegir cuál pagar, en una grilla ordenable', async () => {
+  it('abre el alta de pago con la categoría Proveedor, ese proveedor y sus compras pendientes', async () => {
     const usuario = userEvent.setup()
     responder([compra(), compra({ id: 41, numeroExterno: '0003-00000041', saldoPendiente: 900 })])
     await renderGrilla()
 
-    await usuario.click(screen.getByRole('button', { name: PAGAR }))
-    const dialogo = within(await screen.findByRole('dialog', { name: 'Pagar a Distribuidora Norte SRL' }))
-    await dialogo.findByRole('table')
-    for (const th of dialogo.getAllByRole('columnheader').slice(0, -1)) {
-      expect(within(th).getByRole('button')).toBeInTheDocument()
-    }
-    const comprobantes = () => dialogo.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent)
-    const pendiente = () => dialogo.getByRole('columnheader', { name: 'Pendiente' })
-    expect(comprobantes()).toEqual(['0003-00000040', '0003-00000041'])
+    const dialogo = await abrirPago(usuario)
 
-    await usuario.click(within(pendiente()).getByRole('button'))
-    expect(pendiente()).toHaveAttribute('aria-sort', 'ascending')
-    expect(comprobantes()).toEqual(['0003-00000041', '0003-00000040'])
-
-    await usuario.click(within(pendiente()).getByRole('button'))
-    expect(pendiente()).toHaveAttribute('aria-sort', 'descending')
-    expect(comprobantes()).toEqual(['0003-00000040', '0003-00000041'])
-    await usuario.click(dialogo.getByRole('button', { name: 'Pagar la compra 0003-00000041' }))
-
-    expect(screen.getByRole('dialog', { name: 'pago de compra' })).toHaveTextContent('41 · 0003-00000041 · 900')
+    expect(within(dialogo).getByLabelText('Categoría')).toHaveValue('Proveedor')
+    expect(within(dialogo).getByLabelText('Proveedor')).toHaveValue('1')
+    expect(within(dialogo).getByLabelText('Empresa')).toHaveValue('1')
+    expect(await within(dialogo).findByRole('checkbox', { name: 'Aplicar a la compra 0003-00000040' })).toBeInTheDocument()
+    expect(within(dialogo).getByRole('checkbox', { name: 'Aplicar a la compra 0003-00000041' })).toBeInTheDocument()
+    const consulta = new URLSearchParams(rutas('/compras')[0].split('?')[1])
+    expect(consulta.get('idProveedor')).toBe('1')
+    expect(consulta.get('estadoPago')).toBe('pendiente')
   })
 
-  it('con deuda pero sin compras pendientes lo avisa en vez de abrir un pago', async () => {
+  it('el modal vive fuera del contenedor de la pantalla y trae su propia clase de estilos', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    await renderGrilla()
+    const pantalla = screen.getByRole('table').closest('.ws-gestion')
+
+    const dialogo = await abrirPago(usuario)
+
+    expect(pantalla).not.toBeNull()
+    expect(pantalla).not.toContainElement(dialogo)
+    expect(dialogo).toHaveClass('ws-gestion')
+  })
+
+  it('una deuda sin compras pendientes se paga: viaja el proveedor sin aplicaciones y se relee el listado', async () => {
     const usuario = userEvent.setup()
     responder([])
     await renderGrilla()
+    const dialogo = await abrirPago(usuario)
+    const antes = listados().length
 
-    await usuario.click(screen.getByRole('button', { name: PAGAR }))
+    await registrar(usuario, dialogo)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No tiene compras pendientes de pago.')
-    expect(screen.queryByRole('dialog', { name: 'pago de compra' })).toBeNull()
+    expect(await screen.findByText('Pago registrado.')).toBeInTheDocument()
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    expect(apiPostMock).toHaveBeenCalledWith(
+      '/pagos/administracion',
+      expect.objectContaining({
+        categoria: 'Proveedor',
+        idProveedor: 1,
+        idEmpresa: 1,
+        idPuntoVenta: 7,
+        idArea: 3,
+        concepto: 'Pago a Norte',
+      }),
+    )
+    expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('aplicaciones')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(listados()).toHaveLength(antes + 1))
   })
 
-  it('un pago registrado cierra el modal, avisa y vuelve a pedir el listado para releer el saldo', async () => {
+  it('a un proveedor inactivo, que el selector del servidor no ofrece, igual se lo puede pagar', async () => {
     const usuario = userEvent.setup()
-    responder([compra()])
+    responder([], [proveedor({ activo: false })], [])
     await renderGrilla()
-    await usuario.click(screen.getByRole('button', { name: PAGAR }))
-    await screen.findByRole('dialog', { name: 'pago de compra' })
-    const antes = rutas('/proveedores').length
+    const dialogo = await abrirPago(usuario)
 
-    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    expect(within(dialogo).getByLabelText('Proveedor')).toHaveValue('1')
+    await registrar(usuario, dialogo)
 
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith(
+        '/pagos/administracion',
+        expect.objectContaining({ idProveedor: 1, concepto: 'Pago a Norte' }),
+      ),
+    )
+  })
+
+  it('un rechazo del servidor se ve en el modal, que sigue abierto, sin releer el listado', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    await renderGrilla()
+    const dialogo = await abrirPago(usuario)
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'gasto_fecha_futura', 'La fecha del pago no puede ser futura.'))
+    const antes = listados().length
+
+    await registrar(usuario, dialogo)
+
+    expect(await within(dialogo).findByText('La fecha del pago no puede ser futura.')).toBeInTheDocument()
+    expect(listados()).toHaveLength(antes)
+  })
+
+  it('un pago a proveedor con resultado incierto cierra el modal, avisa, relee y no deja reenviarlo', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    await renderGrilla()
+    const dialogo = await abrirPago(usuario)
+    apiPostMock.mockRejectedValue(new Error('caído'))
+    const antes = listados().length
+
+    await registrar(usuario, dialogo)
+
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(await screen.findByRole('status')).not.toBeEmptyDOMElement()
-    await waitFor(() => expect(rutas('/proveedores')).toHaveLength(antes + 1))
+    await waitFor(() => expect(listados()).toHaveLength(antes + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: PAGAR })).not.toHaveAttribute('aria-disabled'))
+    const reabierto = await abrirPago(usuario)
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('si los catálogos no cargan, el motivo se ve dentro del modal', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    await renderGrilla()
+    apiGetMock.mockImplementation(() => Promise.reject(new Error('caído')))
+
+    await usuario.click(screen.getByRole('button', { name: PAGAR }))
+
+    const dialogo = await screen.findByRole('dialog')
+    expect(await within(dialogo).findByText('No se pudieron cargar los catálogos.')).toBeInTheDocument()
+  })
+
+  it('un pago de sueldo con resultado incierto cierra el modal, avisa hasta que se revisa y relee', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    const base = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta.startsWith('/personal')
+        ? Promise.resolve({ items: [{ id: 5, nombre: 'Ana' }], total: 1, pagina: 1, tamanio: 200 })
+        : base(ruta),
+    )
+    await renderGrilla()
+    const dialogo = await abrirPago(usuario)
+    await usuario.selectOptions(within(dialogo).getByLabelText('Categoría'), 'Sueldos')
+    await within(dialogo).findByRole('option', { name: 'Ana' })
+    await usuario.selectOptions(within(dialogo).getByLabelText('Empleado'), '5')
+    apiPostMock.mockRejectedValue(new Error('caído'))
+    const antes = listados().length
+
+    await registrar(usuario, dialogo)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(listados()).toHaveLength(antes + 1))
+    await usuario.click(screen.getByRole('button', { name: 'Ya lo revisé' }))
+    expect(screen.queryByRole('button', { name: 'Ya lo revisé' })).toBeNull()
   })
 })
 
 describe('Proveedores — foco y pantalla inerte del pago', () => {
-  const PAGAR = 'Pagar a Distribuidora Norte SRL'
-  const dos = () => [compra(), compra({ id: 41, numeroExterno: '0003-00000041', saldoPendiente: 900 })]
-
-  async function abrirPago(usuario: ReturnType<typeof userEvent.setup>) {
-    await usuario.click(screen.getByRole('button', { name: PAGAR }))
-  }
-
-  it.each([
-    ['el selector con la ×', dos, 'Pagar a Distribuidora Norte SRL', 'cerrar'],
-    ['el selector con Escape', dos, 'Pagar a Distribuidora Norte SRL', 'escape'],
-    ['el pago con la ×', () => [compra()], 'pago de compra', 'cerrar'],
-    ['el pago con Escape', () => [compra()], 'pago de compra', 'escape'],
-  ])('cerrar %s devuelve el foco al botón Pagar', async (_caso, compras, titulo, forma) => {
+  it.each(['Cancelar', 'Cerrar', 'Escape'])('cerrar el pago con %s devuelve el foco al botón Pagar', async (forma) => {
     const usuario = userEvent.setup()
-    responder(compras())
+    responder()
     await renderGrilla()
-    await abrirPago(usuario)
-    const dialogo = await screen.findByRole('dialog', { name: titulo })
+    const dialogo = await abrirPago(usuario)
 
-    if (forma === 'escape') await usuario.keyboard('{Escape}')
-    else await usuario.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+    if (forma === 'Escape') await usuario.keyboard('{Escape}')
+    else await usuario.click(within(dialogo).getByRole('button', { name: forma }))
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: PAGAR })).toHaveFocus()
@@ -303,15 +398,15 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
 
   it('tras pagar, la pantalla queda inerte hasta que llega el saldo releído y el foco no se pierde', async () => {
     const usuario = userEvent.setup()
-    responder([compra()])
+    responder()
     await renderGrilla()
-    await abrirPago(usuario)
-    await screen.findByRole('dialog', { name: 'pago de compra' })
+    const dialogo = await abrirPago(usuario)
     let liberar!: (p: PaginaDeProveedores) => void
     apiGetMock.mockImplementation(() => new Promise<PaginaDeProveedores>((resolver) => (liberar = resolver)))
-    const antes = rutas('/proveedores').length
+    const antes = listados().length
 
-    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    await registrar(usuario, dialogo)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     const pagar = screen.getByRole('button', { name: PAGAR })
     expect(pagar).toHaveFocus()
@@ -321,7 +416,7 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
     expect(screen.getByLabelText('Filtrar por saldo')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Editar Distribuidora Norte SRL' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Margen' }))
-    expect(rutas('/proveedores')).toHaveLength(antes + 1)
+    expect(listados()).toHaveLength(antes + 1)
 
     await act(async () => liberar(pagina([proveedor()])))
 
@@ -332,13 +427,12 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
 
   it('si la relectura tras pagar falla, lo avisa y libera la pantalla', async () => {
     const usuario = userEvent.setup()
-    responder([compra()])
+    responder()
     await renderGrilla()
-    await abrirPago(usuario)
-    await screen.findByRole('dialog', { name: 'pago de compra' })
+    const dialogo = await abrirPago(usuario)
     apiGetMock.mockImplementation(() => Promise.reject(new Error('caído')))
 
-    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    await registrar(usuario, dialogo)
 
     expect(
       await screen.findByText('El pago se registró, pero no se pudo actualizar la vista. Recargá la pantalla.'),
@@ -348,13 +442,12 @@ describe('Proveedores — foco y pantalla inerte del pago', () => {
 
   it('si el pago saca la fila de la grilla, el foco queda en la pantalla y no en <body>', async () => {
     const usuario = userEvent.setup()
-    responder([compra()])
+    responder()
     await renderGrilla()
-    await abrirPago(usuario)
-    await screen.findByRole('dialog', { name: 'pago de compra' })
+    const dialogo = await abrirPago(usuario)
     responder([], [EN_CERO])
 
-    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    await registrar(usuario, dialogo)
 
     await waitFor(() => expect(screen.queryByText('Distribuidora Norte SRL')).toBeNull())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled())
@@ -369,7 +462,9 @@ describe('Proveedores — pago que vacía la última página', () => {
     let pagado = false
     let liberar!: (p: PaginaDeProveedores) => void
     apiGetMock.mockImplementation((ruta: string) => {
-      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: [compra()], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
+      const catalogo = catalogoDelPago(ruta)
+      if (catalogo) return catalogo
       if (!ruta.startsWith('/proveedores')) return Promise.resolve([])
       const numero = Number(new URLSearchParams(ruta.split('?')[1]).get('pagina') ?? 1)
       if (pagado && numero === 1) return new Promise<PaginaDeProveedores>((resolver) => (liberar = resolver))
@@ -386,16 +481,15 @@ describe('Proveedores — pago que vacía la última página', () => {
     await screen.findByText('Proveedor De La Página Uno')
     await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
     await screen.findByText('Distribuidora Norte SRL')
-    await usuario.click(screen.getByRole('button', { name: 'Pagar a Distribuidora Norte SRL' }))
-    await screen.findByRole('dialog', { name: 'pago de compra' })
+    const dialogo = await abrirPago(usuario)
     pagado = true
 
-    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+    await registrar(usuario, dialogo)
     await waitFor(() => expect(liberar).toBeDefined())
     await act(async () => {})
 
     expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Pagar a Distribuidora Norte SRL' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: PAGAR })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Editar Distribuidora Norte SRL' })).toBeDisabled()
 
     await act(async () => liberar({ ...pagina([otro]), total: 25 }))

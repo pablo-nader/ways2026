@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { copiaDeFalloDeBaja } from '../api/bajas'
+import { COPIA_RESULTADO_INCIERTO, copiaDeFalloDeBaja } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
-import { textoDePagoRegistrado } from '../api/compras'
 import { ultimaPaginaDePadron } from '../api/padron'
 import {
   clienteDeProveedores,
@@ -14,7 +13,7 @@ import {
   type PaginaDeProveedores,
   type ProveedorDeGrilla,
 } from '../api/proveedores'
-import type { CondicionFiscalListado, ResultadoDePagoDeCompra } from '../api/tipos'
+import type { CondicionFiscalListado } from '../api/tipos'
 import { BotonIcono, EnlaceIcono, Icono } from '../componentes/BotonIcono'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
@@ -43,8 +42,10 @@ import {
   textoDeMargen,
   textoDeSaldo,
 } from './proveedores/grillaDeProveedores'
+import { AltaDePagoAProveedor } from './pagos/AltaDePagoAProveedor'
+import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
+import type { ResultadoDelAlta } from './pagos/useAltaDePago'
 import { ModalDeProveedor } from './proveedores/ModalDeProveedor'
-import { PagoAProveedor } from './proveedores/PagoAProveedor'
 
 const AVISO_REFRESCO_FALLIDO = 'Se guardó, pero no se pudo actualizar la vista. Recargá la pantalla.'
 const AVISO_REFRESCO_FALLIDO_BAJA = 'Se eliminó, pero no se pudo actualizar la vista. Recargá la pantalla.'
@@ -120,9 +121,10 @@ export function Proveedores() {
   const [formulario, setFormulario] = useState<Formulario | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [aPagar, setAPagar] = useState<ProveedorDeGrilla | null>(null)
+  const [avisoIncierto, setAvisoIncierto] = useState('')
   const disparadorDePagoRef = useRef<HTMLElement | null>(null)
   const huboPagoAbiertoRef = useRef(false)
-  /** El pago ya se registró y su relectura está en vuelo. */
+  /** El alta del pago terminó y su relectura está en vuelo. */
   const [refrescandoPago, setRefrescandoPago] = useState(false)
   /** La misma espera, para `cargar`: es quien la termina, recién cuando hay una página que mostrar. */
   const esperandoSaldoRef = useRef(false)
@@ -216,10 +218,10 @@ export function Proveedores() {
 
   /** El refresco post-escritura va fuera del try/catch de la escritura: una escritura que ya
    * commiteó nunca se reporta como fallida (`react-async-state` regla 6). */
-  async function refrescarTrasEscribir(token: number, mensajeOk: string, avisoDeFallo: string) {
+  async function refrescarTrasEscribir(token: number, mensajeOk: string | null, avisoDeFallo: string) {
     if (generacion.current !== token) return
 
-    toast.exito(mensajeOk)
+    if (mensajeOk !== null) toast.exito(mensajeOk)
     try {
       await cargar(token, padron.consultaRef.current, true)
     } catch {
@@ -339,18 +341,15 @@ export function Proveedores() {
     }
   }
 
-  /** El pago lo escribe su propio modal: acá se cierra, se avisa y se relee el saldo, con la pantalla inerte hasta
+  /** El pago lo escribe y lo avisa su propio modal: acá se cierra y se relee el saldo, con la pantalla inerte hasta
    * que llega una página con el saldo releído (o la lectura falla). */
-  function alPagar(resultado: ResultadoDePagoDeCompra) {
+  function alPagar({ incierto }: ResultadoDelAlta) {
     ocupadoRef.current = true
     esperandoSaldoRef.current = true
     setRefrescandoPago(true)
     setAPagar(null)
-    void refrescarTrasEscribir(
-      ++generacion.current,
-      textoDePagoRegistrado(resultado, formatearMoneda),
-      AVISO_REFRESCO_FALLIDO_PAGO,
-    )
+    if (incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    void refrescarTrasEscribir(++generacion.current, null, incierto ? AVISO_RELECTURA_FALLIDA : AVISO_REFRESCO_FALLIDO_PAGO)
   }
 
   // `Modal` restaura el foco antes de que el botón Pagar deje de estar `aria-disabled`, y lo descarta: se lo devuelve
@@ -400,6 +399,9 @@ export function Proveedores() {
     <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4 ws-gestion">
       <Box titulo="Proveedores" herramientas={herramientas} sinRelleno>
         {error && !baja && <div className="alert alert-danger m-3">{error}</div>}
+        {avisoIncierto && (
+          <AvisoDePagoIncierto mensaje={avisoIncierto} onRevisado={() => setAvisoIncierto('')} clase="m-3" />
+        )}
 
         {baja && (
           <ConfirmacionDeBaja
@@ -438,11 +440,11 @@ export function Proveedores() {
         )}
 
         {aPagar && (
-          <PagoAProveedor
+          <AltaDePagoAProveedor
             proveedor={aPagar}
             focoDeReserva={disparadorDePagoRef}
             onCerrar={() => setAPagar(null)}
-            onPagado={alPagar}
+            onTerminado={alPagar}
           />
         )}
 
@@ -620,7 +622,9 @@ export function Proveedores() {
                       </th>
                       <td className="text-end text-nowrap">
                         <div className="text-warning-emphasis">{formatearMoneda(pagina.totalDebo)}</div>
-                        <div className="small text-info-emphasis">−{formatearMoneda(pagina.totalAFavor)}</div>
+                        {pagina.totalAFavor > 0 && (
+                          <div className="small text-info-emphasis">−{formatearMoneda(pagina.totalAFavor)}</div>
+                        )}
                       </td>
                       <td colSpan={2} />
                     </tr>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  etiquetaDeAlicuota,
   elegirAlicuotaPorDefecto,
   etiquetaDeProveedor,
   insertarOrdenadoPor,
@@ -216,5 +217,17 @@ describe('opcionesConValorActual', () => {
     // pero eso no dice nada sobre si el valor es válido — eso lo decide el servidor al guardar.
     expect(opcionesConValorActual(listado, 999)).toEqual(opcionesConValorActual(listado, ''))
     expect(opcionesConValorActual(listado, 999).map((m) => m.id)).toEqual([1])
+  })
+})
+
+describe('etiquetaDeAlicuota', () => {
+  it.each([
+    ['21%', 21, '21 %'],
+    ['10.5%', 10.5, '10,5 %'],
+    ['0%', 0, '0 %'],
+    ['Exento', 0, 'Exento'],
+    ['No gravado', 0, 'No gravado'],
+  ])('%s con %s se muestra "%s"', (nombre, porcentaje, esperado) => {
+    expect(etiquetaDeAlicuota({ nombre, porcentaje })).toBe(esperado)
   })
 })

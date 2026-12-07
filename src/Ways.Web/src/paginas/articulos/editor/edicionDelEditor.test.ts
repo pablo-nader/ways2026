@@ -4,7 +4,7 @@ import type { ArticuloListado, FilaDeGrillaDeArticulos, ListaPrecioListado, Marc
 import {
   cambiosQueAfectanALaFamilia,
   construirGuardadoDeEdicion,
-  datosDeLaCabecera,
+  lineaDeLaCabecera,
   estadoDeEdicion,
   filasDeMiembros,
   mensajeDeEdicionRechazada,
@@ -449,21 +449,33 @@ describe('textoDeCambioEnLaFamilia', () => {
   })
 })
 
-describe('datosDeLaCabecera', () => {
-  it('el código y el stock total', () => {
-    expect(datosDeLaCabecera('7790895000997', 48)).toEqual(['Código 7790895000997', 'Stock 48'])
+describe('lineaDeLaCabecera', () => {
+  const resumen = {
+    stock: [
+      { idSucursal: 1, sucursal: 'Centro', cantidad: 40 },
+      { idSucursal: 2, sucursal: 'Norte', cantidad: 1234.5 },
+    ],
+    ultimaCompra: { fecha: '2026-11-28', proveedor: 'Distribuidora Norte', costo: 1890 },
+    costosOcultos: false,
+  }
+
+  it('junta código, stock total, stock por sucursal y última compra, sin año ni proveedor', () => {
+    expect(lineaDeLaCabecera('A1', 48, resumen)).toBe('Código A1 · Stock 48 · Centro 40 · Norte 1.234,5 · Última compra 28/11 a $ 1.890,00')
   })
 
-  it('el stock con decimales y miles sale con el formato local', () => {
-    expect(datosDeLaCabecera('A1', 1234.5)).toEqual(['Código A1', 'Stock 1.234,5'])
+  it('sin stock total ni resumen queda el código', () => {
+    expect(lineaDeLaCabecera('A1', null, null)).toBe('Código A1')
   })
 
-  it('un stock desconocido no se muestra', () => {
-    expect(datosDeLaCabecera('A1', null)).toEqual(['Código A1'])
+  it('un stock en cero se dice', () => {
+    expect(lineaDeLaCabecera('A1', 0, null)).toBe('Código A1 · Stock 0')
   })
 
-  it('un stock en cero se muestra: es un dato', () => {
-    expect(datosDeLaCabecera('A1', 0)).toEqual(['Código A1', 'Stock 0'])
+  it('sin compra no la nombra, y una compra sin costo muestra solo su día', () => {
+    expect(lineaDeLaCabecera('A1', null, { stock: [], ultimaCompra: null, costosOcultos: true })).toBe('Código A1')
+    expect(lineaDeLaCabecera('A1', null, { stock: [], ultimaCompra: { ...resumen.ultimaCompra, costo: null }, costosOcultos: false })).toBe(
+      'Código A1 · Última compra 28/11',
+    )
   })
 })
 

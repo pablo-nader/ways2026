@@ -35,7 +35,7 @@ export function filtrosDeGrillaDeArticulosVacios(): FiltrosDeGrillaDeArticulos {
     // La grilla arranca en Activos; "Todos" es un filtro explícito (`activo: null`).
     activo: true,
     pagina: 1,
-    tamanio: 25,
+    tamanio: 50,
   }
 }
 

@@ -204,7 +204,16 @@ function mockearRutas(opciones: {
       const items = opciones.personal ?? []
       return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 200 })
     }
+    const uno = /^\/pagos\/administracion\/(\d+)$/.exec(ruta)
+    const pago = uno && (opciones.pagina ?? paginaFixture()).items.find((p) => p.id === Number(uno[1]))
+    if (pago) return Promise.resolve(pago)
     if (ruta.startsWith('/pagos/administracion')) return Promise.resolve(opciones.pagina ?? paginaFixture())
+    // Modal «Compras de este pago»: cada compra aplicada y la tolerancia de redondeo.
+    const compra = /^\/compras\/(\d+)$/.exec(ruta)
+    if (compra) {
+      return Promise.resolve({ id: Number(compra[1]), idPuntoVenta: 7, fechaComprobante: '2026-11-28', saldoPendiente: 0 })
+    }
+    if (ruta.startsWith('/parametros/')) return Promise.resolve({ clave: 'tolerancia_redondeo_pago_proveedor', valor: '500' })
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
@@ -569,6 +578,30 @@ describe('Pagos (administración) — alta', () => {
 
     await screen.findByText('La fecha del pago no puede ser futura.')
     expect(screen.getByLabelText('Concepto')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['una respuesta perdida', () => new Error('red')],
+    ['un 500', () => new ErrorApi(500, 'error_interno', 'Falló el servidor.')],
+    ['un 503 resultado_incierto', () => new ErrorApi(503, 'resultado_incierto', 'No se pudo confirmar.')],
+    ['un 4xx sin cuerpo de la API', () => new ErrorApi(400, 'error', 'Error 400.')],
+  ])('%s en un pago que no es de personal cierra el alta, avisa, relee y no deja reenviarlo', async (_caso, fallo) => {
+    mockearRutas({})
+    apiPostMock.mockRejectedValue(fallo())
+    renderPagos()
+    await abrirYCompletarFormulario()
+    const lecturas = () => apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/pagos/administracion')).length
+    const antes = lecturas()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(lecturas()).toBe(antes + 1))
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo pago' }))
+    const reabierto = await screen.findByRole('dialog', { name: 'Nuevo pago' })
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
   })
 
   it('el botón "Nuevo pago" abre el formulario en un modal y no en la página', async () => {
@@ -2183,7 +2216,7 @@ describe('Pagos (administración) — compras de un pago', () => {
       ],
     })
 
-  it('Ver compras lista cada aplicación en solo lectura, con enlace a la compra y lo que queda sin aplicar', async () => {
+  it('Ver compras lista cada aplicación con su importe editable, el enlace a la compra y lo que queda sin aplicar', async () => {
     mockearRutas({ pagina: paginaFixture([conCompras()]) })
     renderPagos()
 
@@ -2191,9 +2224,8 @@ describe('Pagos (administración) — compras de un pago', () => {
     const dialogo = await screen.findByRole('dialog', { name: 'Compras de este pago' })
 
     const fila = within(dialogo).getByText('0001-00004388').closest('tr')!
-    expect(within(fila).getByText(/\$\s87\.120,00/)).toBeInTheDocument()
+    expect(within(fila).getByLabelText('Importe aplicado a 0001-00004388')).toHaveValue('87.120,00')
     expect(within(dialogo).getByText('#12')).toBeInTheDocument()
-    expect(within(dialogo).queryByRole('textbox')).not.toBeInTheDocument()
     const enlace = within(fila).getByRole('link', { name: 'Ver compra 0001-00004388 en una pestaña nueva' })
     expect(enlace).toHaveAttribute('href', '/compras/11')
     expect(enlace).toHaveAttribute('target', '_blank')
@@ -2211,6 +2243,33 @@ describe('Pagos (administración) — compras de un pago', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' }))
 
     expect(within(await screen.findByRole('dialog')).getByText('Sin diferencia')).toBeInTheDocument()
+  })
+
+  it('cerrar sin haber guardado no vuelve a pedir el listado; después de guardar, sí', async () => {
+    mockearRutas({ pagina: paginaFixture([conCompras()]) })
+    apiPutMock.mockResolvedValue({})
+    renderPagos()
+    const pedidosDelListado = () => apiGetMock.mock.calls.filter(([ruta]) => String(ruta).startsWith('/pagos/administracion?')).length
+    const abrir = () => userEvent.click(screen.getByRole('button', { name: 'Ver compras del pago Pago facturas' }))
+
+    await screen.findByRole('button', { name: 'Ver compras del pago Pago facturas' })
+    await abrir()
+    const antes = pedidosDelListado()
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cerrar' }))
+    expect(pedidosDelListado()).toBe(antes)
+
+    await abrir()
+    const dialogo = within(screen.getByRole('dialog'))
+    const campo = dialogo.getByLabelText('Importe aplicado a 0001-00004388')
+    await waitFor(() => expect(campo).toBeEnabled())
+    await userEvent.clear(campo)
+    await userEvent.type(campo, '100')
+    await userEvent.click(dialogo.getByRole('button', { name: 'Guardar cambios' }))
+
+    await toastDeExito('Aplicaciones actualizadas.')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(pedidosDelListado()).toBe(antes + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ver compras del pago Pago facturas' })).toHaveFocus())
   })
 
   it('"Aplicado a" bajo el concepto: la compra única o la cantidad', async () => {

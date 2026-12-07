@@ -29,6 +29,8 @@ type Props = {
   cuerpo?: ReactNode
   /** Etiqueta del botón que confirma. */
   etiquetaConfirmar?: string
+  /** Etiqueta del botón que no hace nada y cierra la puerta. */
+  etiquetaCancelar?: string
   /** Título y nombre accesible de la puerta; sin él, la etiqueta del botón. */
   encabezado?: string
   /** Etiqueta de ese mismo botón mientras la escritura está en vuelo. */
@@ -51,6 +53,8 @@ type Props = {
    * de la `Box`.
    */
   regreso?: RefObject<HTMLElement | null> | null
+  /** Asegura el foco inicial en Cancelar (ver `focoInicial` de `Modal`). */
+  enfocarCancelar?: boolean
   /** Pone Cancelar antes del botón que confirma; sin él, el que confirma va primero. */
   cancelarPrimero?: boolean
   /** Ver `Modal`. */
@@ -82,6 +86,7 @@ export function ConfirmacionDeBaja({
   nota = NOTA_DE_BAJA_LOGICA,
   cuerpo,
   etiquetaConfirmar = 'Confirmar baja',
+  etiquetaCancelar = 'Cancelar',
   encabezado,
   etiquetaEnCurso = 'Dando de baja…',
   ocupado,
@@ -89,6 +94,7 @@ export function ConfirmacionDeBaja({
   regreso: regresoExplicito = null,
   error = null,
   cancelarPrimero = false,
+  enfocarCancelar = false,
   centrado = false,
   clase,
   onConfirmar,
@@ -103,6 +109,7 @@ export function ConfirmacionDeBaja({
     () => disparador?.closest('.box')?.querySelector<HTMLElement>('header h5, table') ?? null,
   )
   const confirmandoRef = useRef(false)
+  const cancelarRef = useRef<HTMLButtonElement>(null)
   const idDescripcion = useId()
 
   useEffect(() => {
@@ -141,8 +148,8 @@ export function ConfirmacionDeBaja({
     </button>
   )
   const botonCancelar = (
-    <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
-      Cancelar
+    <button type="button" ref={cancelarRef} className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
+      {etiquetaCancelar}
     </button>
   )
 
@@ -156,6 +163,7 @@ export function ConfirmacionDeBaja({
       idDescripcion={idDescripcion}
       ocupado={ocupado}
       restaurarFoco={false}
+      focoInicial={enfocarCancelar ? cancelarRef : null}
       onCerrar={onCancelar}
       pie={
         cancelarPrimero ? (
