@@ -292,6 +292,33 @@ describe('CompraEditor — encabezado de una compra nueva', () => {
     expect(document.querySelector<HTMLInputElement>('input[type="date"]')).toHaveAttribute('max', hoy)
   })
 
+  it('una pantalla abierta de un día para el otro acepta la fecha del día nuevo: hoy no queda fijo al montar', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 6, 12, 0, 0))
+      mockearReferencia()
+      apiPostMock.mockResolvedValue(compraDetalle({ id: 99 }))
+      const usuario = userEvent.setup()
+
+      renderEditor('/compras/nueva')
+      await esperarReferencia()
+      await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+      await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+      vi.setSystemTime(new Date(2026, 11, 7, 12, 0, 0))
+      await cargarFila(usuario, 0, { detalle: 'Flete', cantidad: '1', importe: '100', iva: '3' })
+      const fecha = screen.getByLabelText('Fecha del comprobante')
+      await usuario.clear(fecha)
+      await usuario.type(fecha, '07/12/2026')
+      await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+
+      await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+      const [, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
+      expect(cuerpo.fechaComprobante).toBe('2026-12-07')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('una compra nueva con la fecha de hoy y nada más cargado se cancela sin preguntar', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
@@ -436,6 +463,54 @@ describe('CompraEditor — proveedores y empresa del punto de venta', () => {
     await screen.findByRole('option', { name: 'Proveedor Dos' })
 
     expect(screen.getByLabelText('Proveedor')).toHaveValue('1')
+  })
+
+  it('al pasar a otra empresa que ofrece el mismo proveedor las líneas resueltas por código no se vuelven a consultar', async () => {
+    puntosVenta = [puntoVenta(2, 'Casa Central', 1), puntoVenta(3, 'Sucursal Norte', 2)]
+    let busquedasPorCodigo = 0
+    const articulo = {
+      id: 20,
+      codigoInterno: 'ART-20',
+      nombre: 'Del uno',
+      codigoProveedor: 'AB-1',
+      idAlicuotaIva: 3,
+      unidadVenta: 'Unidad',
+      unidadesPorBulto: null,
+      costoLista: 242,
+      costoListaPor: 'Unidad',
+      costoListaIncluyeIva: true,
+      descuentoProveedor: null,
+      costoNominal: null,
+      controlaLote: false,
+      activo: true,
+    }
+    rutasPropias = (ruta) => {
+      if (ruta.startsWith('/articulos?busqueda=')) {
+        busquedasPorCodigo += 1
+        return Promise.resolve({ items: [articulo], total: 1, pagina: 1, tamanio: 25 })
+      }
+      return ruta === '/proveedores/opciones-de-compra?idEmpresa=2'
+        ? Promise.resolve({ items: [opcion(), opcion({ id: 2, etiqueta: 'Proveedor Dos' })], alicuotaPercepcionIvaDeLaEmpresa: null, alicuotaPercepcionIibbDeLaEmpresa: null })
+        : porEmpresa(ruta)
+    }
+    mockearReferencia()
+    const usuario = userEvent.setup()
+
+    renderEditor('/compras/nueva', 2)
+    await esperarReferencia()
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '1')
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+    await usuario.type(celdaDeItems(0, 'Código'), 'AB-1')
+    await usuario.tab()
+    await waitFor(() => expect(celdaDeItems(0, 'Detalle')).toHaveValue('Del uno'))
+    expect(busquedasPorCodigo).toBe(1)
+
+    await usuario.selectOptions(screen.getByLabelText('Punto de venta'), '3')
+    await screen.findByRole('option', { name: 'Proveedor Dos' })
+
+    expect(screen.getByLabelText('Proveedor')).toHaveValue('1')
+    expect(busquedasPorCodigo).toBe(1)
+    expect(celdaDeItems(0, 'Detalle')).toHaveValue('Del uno')
   })
 
   it('con varias empresas y sin punto de venta el selector dice qué falta', async () => {
@@ -767,6 +842,35 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     expect(within(tabla).queryByRole('columnheader', { name: 'Vencimiento' })).not.toBeInTheDocument()
     expect(within(tabla).queryByRole('textbox')).not.toBeInTheDocument()
     expect(within(tabla).getByText('Lote L-9 · Vence 31/03/2027')).toBeInTheDocument()
+  })
+
+  it('al cambiar lo pagado la cantidad de pagos vieja se descarta hasta que llega la nueva lectura', async () => {
+    const usuario = userEvent.setup()
+    let lecturasDePagos = 0
+    const detalle = confirmada({ pagado: 0, saldoPendiente: 1210 })
+    rutasPropias = (ruta) => {
+      if (ruta === '/compras/1') return Promise.resolve(detalle)
+      if (ruta === '/compras/1/pagos') {
+        lecturasDePagos += 1
+        return lecturasDePagos === 1
+          ? Promise.resolve({ total: 1210, pagado: 0, saldoPendiente: 1210, pagos: [] })
+          : new Promise(() => undefined)
+      }
+      if (ruta === '/compras/1/pagos-aplicables') return Promise.resolve({ pagos: [] })
+      return undefined
+    }
+    mockearReferencia()
+    renderEditor('/compras/1')
+    await screen.findByDisplayValue('00012345')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Ver pagos de la compra (Todavía no tiene pagos)' })).toHaveAttribute('aria-disabled', 'true'),
+    )
+
+    await usuario.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Pagar compra' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pago simulado' }))
+
+    await waitFor(() => expect(lecturasDePagos).toBe(2))
+    expect(screen.getByRole('button', { name: 'Ver pagos de la compra' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('un pago hecho desde Ver pagos > Pagar saldo no deja ese saldo viejo para el próximo Pagar de la cabecera', async () => {

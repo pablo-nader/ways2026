@@ -212,6 +212,7 @@ describe('camposInvalidosDeLinea / lineaCompletaParaEnvio', () => {
   it.each<[string, Partial<LineaDeCompraFormulario>, string]>([
     ['sin cantidad', { cantidad: '' }, 'cantidad'],
     ['con cantidad cero', { cantidad: '0' }, 'cantidad'],
+    ['con importe negativo (el servidor lo rechaza)', { importe: -3 }, 'importe'],
     ['con texto en la cantidad', { cantidad: 'abc' }, 'cantidad'],
     ['sin importe', { importe: null }, 'importe'],
     ['sin IVA', { idAlicuotaIva: '' }, 'iva'],

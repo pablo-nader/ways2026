@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lineaDeCompraVacia, type EncabezadoDeCompraFormulario, type LineaDeCompraFormulario } from '../../api/compras'
+import { lineaDeCompraVacia, type EncabezadoDeCompraFormulario, type LineaDeCompraFormulario, type PercepcionFormulario } from '../../api/compras'
 import {
   hayCambiosSinGuardar,
   huellaDeFormulario,
@@ -7,6 +7,7 @@ import {
   mensajeDeLoQueImpideGuardar,
   MENSAJE_FECHA_FUTURA,
   MENSAJE_NUMERO_INCOMPLETO,
+  MENSAJE_PERCEPCION_NEGATIVA,
 } from './validacionDeCompra'
 import { MENSAJE_DE_TOTAL_NO_POSITIVO } from './erroresDeCompra'
 import { MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES } from './proveedorDeCompra'
@@ -24,7 +25,6 @@ function encabezado(sobrescribir: Partial<EncabezadoDeCompraFormulario> = {}): E
     ivaImpreso: {},
     preciosIncluyenIva: false,
     percepciones: [],
-    percepcionesDescartadas: [],
     ...sobrescribir,
   }
 }
@@ -36,6 +36,30 @@ function completa(clave = 1): LineaDeCompraFormulario {
 function incompleta(clave = 2): LineaDeCompraFormulario {
   return { ...lineaDeCompraVacia(clave), descripcion: 'Flete', cantidad: '1' }
 }
+
+describe('percepciones a mano negativas', () => {
+  const manual = (sobrescribir: Partial<PercepcionFormulario>): PercepcionFormulario => ({
+    tipo: 'iibb',
+    baseImponible: 1000,
+    alicuota: 3,
+    importe: 30,
+    automatica: false,
+    ...sobrescribir,
+  })
+
+  it('una fila a mano con importe o base negativos bloquea el borrador y la confirmación', () => {
+    for (const fila of [manual({ importe: -1 }), manual({ baseImponible: -1 })]) {
+      const e = encabezado({ percepciones: [fila] })
+      expect(mensajeDeLoQueImpideGuardar(e, [completa()], false)).toBe(MENSAJE_PERCEPCION_NEGATIVA)
+      expect(mensajeDeLoQueImpideGuardar(e, [completa()], true)).toBe(MENSAJE_PERCEPCION_NEGATIVA)
+    }
+  })
+
+  it('una fila a mano en cero o positiva, o una automática, no bloquea', () => {
+    const e = encabezado({ percepciones: [manual({ importe: 0 }), manual({ tipo: 'iva' }), { ...manual({ importe: -1 }), automatica: true }] })
+    expect(mensajeDeLoQueImpideGuardar(e, [completa()], false)).toBeNull()
+  })
+})
 
 describe('lineasIncompletas', () => {
   it('devuelve las filas con algún dato al que le falta algo, y no las vacías ni las completas', () => {
@@ -189,5 +213,42 @@ describe('mensajeDeLoQueImpideGuardar — fecha, total y datos fiscales', () => 
     expect(hayCambiosSinGuardar(nueva)).toBe(false)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '2026-12-01' } })).toBe(true)
     expect(hayCambiosSinGuardar({ ...nueva, encabezado: { ...base, fechaComprobante: '' } })).toBe(true)
+  })
+})
+
+describe('huellaDeFormulario con percepciones', () => {
+  const guardada = { tipo: 'iibb' as const, baseImponible: 1000, alicuota: 3, importe: 30, automatica: false }
+
+  it('una fila automática resuelta con los mismos valores que lo guardado no cambia la huella', () => {
+    const resuelta = { ...guardada, automatica: true }
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [resuelta] }), [])).toBe(
+      huellaDeFormulario(encabezado({ percepciones: [guardada] }), []),
+    )
+  })
+
+  it('las filas sin importe o automáticas en cero no son percepciones de la factura: no cambian la huella', () => {
+    const sinPercepciones = huellaDeFormulario(encabezado(), [])
+    const inertes = [
+      { tipo: 'iibb' as const, baseImponible: 1000, alicuota: null, importe: null, automatica: true },
+      { tipo: 'iva' as const, baseImponible: 1000, alicuota: 0, importe: 0, automatica: true },
+    ]
+
+    expect(huellaDeFormulario(encabezado({ percepciones: inertes }), [])).toBe(sinPercepciones)
+  })
+
+  it('un importe distinto, una fila a mano en cero o una fila nueva sí cambian la huella', () => {
+    const base = huellaDeFormulario(encabezado({ percepciones: [guardada] }), [])
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [{ ...guardada, importe: 31 }] }), [])).not.toBe(base)
+    expect(huellaDeFormulario(encabezado({ percepciones: [guardada, { ...guardada, tipo: 'iva', importe: 0 }] }), [])).not.toBe(base)
+  })
+
+  it('el orden de las filas no importa', () => {
+    const iva = { ...guardada, tipo: 'iva' as const }
+
+    expect(huellaDeFormulario(encabezado({ percepciones: [guardada, iva] }), [])).toBe(
+      huellaDeFormulario(encabezado({ percepciones: [iva, guardada] }), []),
+    )
   })
 })

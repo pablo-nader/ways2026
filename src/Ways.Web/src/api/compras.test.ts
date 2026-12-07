@@ -77,7 +77,6 @@ describe('aSolicitudDeCompra', () => {
         ivaImpreso: {},
         preciosIncluyenIva: false,
         percepciones: [],
-        percepcionesDescartadas: [],
       },
       [],
     )
@@ -100,7 +99,6 @@ describe('aSolicitudDeCompra', () => {
         ivaImpreso: {},
         preciosIncluyenIva: false,
         percepciones: [],
-        percepcionesDescartadas: [],
       },
       [],
     )
@@ -121,7 +119,6 @@ describe('aSolicitudDeCompra', () => {
         ivaImpreso: {},
         preciosIncluyenIva: false,
         percepciones: [],
-        percepcionesDescartadas: [],
       },
       [lineaFixture({ clave: 1 }), lineaFixture({ clave: 2, importe: null }), lineaDeCompraVacia(3)],
     )
@@ -132,7 +129,7 @@ describe('aSolicitudDeCompra', () => {
   // recortado ni defaulteado a 0/undefined, campo posicional final de SolicitudDeCompra.
   it('idOrdenCompra viaja tal cual desde el encabezado (mutation-proof-tests regla 12b)', () => {
     const solicitud = aSolicitudDeCompra(
-      { idProveedor: 1, idTipoComprobante: 5, idPuntoVenta: 2, numeroExterno: '', fechaComprobante: '', observaciones: '', idOrdenCompra: 42, discriminaIva: null, ivaImpreso: {}, preciosIncluyenIva: false, percepciones: [], percepcionesDescartadas: [] },
+      { idProveedor: 1, idTipoComprobante: 5, idPuntoVenta: 2, numeroExterno: '', fechaComprobante: '', observaciones: '', idOrdenCompra: 42, discriminaIva: null, ivaImpreso: {}, preciosIncluyenIva: false, percepciones: [] },
       [],
     )
     expect(solicitud.idOrdenCompra).toBe(42)
@@ -140,7 +137,7 @@ describe('aSolicitudDeCompra', () => {
 
   it('idOrdenCompra ausente viaja como null, nunca 0', () => {
     const solicitud = aSolicitudDeCompra(
-      { idProveedor: 1, idTipoComprobante: 5, idPuntoVenta: 2, numeroExterno: '', fechaComprobante: '', observaciones: '', idOrdenCompra: null, discriminaIva: null, ivaImpreso: {}, preciosIncluyenIva: false, percepciones: [], percepcionesDescartadas: [] },
+      { idProveedor: 1, idTipoComprobante: 5, idPuntoVenta: 2, numeroExterno: '', fechaComprobante: '', observaciones: '', idOrdenCompra: null, discriminaIva: null, ivaImpreso: {}, preciosIncluyenIva: false, percepciones: [] },
       [],
     )
     expect(solicitud.idOrdenCompra).toBeNull()

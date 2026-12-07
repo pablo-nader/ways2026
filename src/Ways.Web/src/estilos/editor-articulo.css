@@ -1,0 +1,338 @@
+/* Editor de artículos (alta): solo lo que Bootstrap no resuelve, sobre los tokens --ws-* del tema. */
+
+.ws-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--ws-line);
+}
+
+.ws-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ws-ink-muted);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-tab:hover {
+  color: var(--ws-ink);
+}
+
+.ws-tab[aria-selected='true'] {
+  color: var(--ws-ink);
+  border-bottom-color: var(--ws-brand);
+}
+
+.ws-tab:focus-visible {
+  outline: 2px solid var(--ws-focus);
+  outline-offset: -2px;
+}
+
+.ws-tab-punto {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ws-brand);
+}
+
+.ws-ed-cabecera {
+  position: sticky;
+  top: calc(-1 * var(--bs-modal-padding, 1rem));
+  z-index: 2;
+  margin: calc(-1 * var(--bs-modal-padding, 1rem)) calc(-1 * var(--bs-modal-padding, 1rem)) 1rem;
+  padding: 0.5rem var(--bs-modal-padding, 1rem) 0;
+  background: var(--bs-modal-bg, var(--ws-surface-raised));
+}
+
+.ws-ed-fila-familia {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+
+.ws-ed-chip-familia {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--ws-radius-pill);
+  background: var(--ws-info-soft);
+  color: var(--ws-info);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-ed-vinculo {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--ws-info);
+  vertical-align: middle;
+}
+
+.ws-ed-contenido {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ws-ed-columna {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ws-ed-dos-columnas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ws-ed-alinear-arriba {
+  align-items: start;
+}
+
+.ws-ed-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-lg);
+}
+
+.ws-ed-grupo > legend {
+  float: none;
+  width: auto;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ws-ed-rejilla {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+
+.ws-ed-rejilla-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ws-ed-rejilla-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ws-ed-rejilla-7 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.ws-ed-span-2 {
+  grid-column: span 2;
+}
+
+.ws-ed-span-3 {
+  grid-column: 1 / -1;
+}
+
+.ws-ed-alinear-con-campo {
+  padding-bottom: 8px;
+}
+
+.ws-ed-pila {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-ed-disponibilidad {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 260px;
+  gap: 16px 24px;
+  align-items: start;
+}
+
+.ws-ed-tecla {
+  max-width: 220px;
+}
+
+.ws-ed-imagen-campo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ws-ed-imagen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  overflow: hidden;
+  border: 1px dashed var(--ws-line-control);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface-sunken);
+  color: var(--ws-ink-muted);
+}
+
+.ws-ed-imagen img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ws-ed-empresas {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  padding: 12px 14px;
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface-sunken);
+}
+
+.ws-ed-sugerencia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 10px 14px;
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface-sunken);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-ed-sugerencia > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-ed-sugerencia-rotulo {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-ink-muted);
+}
+
+.ws-ed-sugerencia-principal {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.ws-ed-tabla-listas .ws-ed-col-precio {
+  width: 170px;
+}
+
+.ws-ed-insignia {
+  background: var(--ws-brand-soft);
+  color: var(--ws-brand-ink);
+}
+
+.ws-ed-col-quitar {
+  width: 40px;
+}
+
+.ws-ed-icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ws-radius-md);
+  background: transparent;
+  color: var(--ws-ink-muted);
+  cursor: pointer;
+}
+
+.ws-ed-icono:hover {
+  background: var(--ws-brand-soft);
+  color: var(--ws-brand-ink);
+}
+
+.ws-ed-paso-familia {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px 0;
+}
+
+.ws-ed-titulo-paso {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ws-ed-tarjeta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-ed-tarjeta:hover:not(:disabled) {
+  border-color: var(--ws-brand);
+  background: var(--ws-brand-soft);
+}
+
+.ws-ed-tarjeta:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ws-ed-tarjeta-nombre {
+  font-weight: 600;
+}
+
+.ws-ed-tarjeta-dato {
+  font-size: 13px;
+  color: var(--ws-ink-muted);
+}
+
+.ws-ed-tarjeta-nombre + .ws-ed-tarjeta-dato {
+  text-align: right;
+}
+
+.ws-ed-tarjeta-precio {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 991px) {
+  .ws-ed-dos-columnas,
+  .ws-ed-disponibilidad {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-ed-rejilla-7 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
