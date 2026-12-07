@@ -13,8 +13,9 @@ import {
   type OrdenDeOrdenesDeCompra,
 } from '../api/ordenesDeCompra'
 import { ROL } from '../api/tipos'
-import type { EstadoOc, OrdenDeCompraListada, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
+import type { EstadoOc, LoteRecurrenteCreado, OrdenDeCompraListada, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
+import { toast } from '../toasts/toasts'
 import { Box } from '../componentes/Box'
 import { Icono } from '../componentes/BotonIcono'
 import { Cargando } from '../componentes/Cargando'
@@ -29,6 +30,8 @@ import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { AccionesDeOrdenDeCompra } from './ordenesDeCompra/AccionesDeOrdenDeCompra'
 import { ModalDeAnulacionDeOrden } from './ordenesDeCompra/ModalDeAnulacionDeOrden'
 import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
+import { ModalDeOrdenRecurrente } from './ordenesDeCompra/ModalDeOrdenRecurrente'
+import { textoDeRecurrencia } from './ordenesDeCompra/loteRecurrente'
 import {
   accionesDeOrden,
   etiquetaDeOrden,
@@ -185,6 +188,7 @@ export function OrdenesDeCompra() {
   const [aviso, setAviso] = useState('')
   const [errorDeAccion, setErrorDeAccion] = useState('')
   const [proveedorNuevoAbierto, setProveedorNuevoAbierto] = useState(false)
+  const [recurrenteAbierta, setRecurrenteAbierta] = useState(false)
   const [verCompras, setVerCompras] = useState<OrdenDeCompraListada | null>(null)
   const [anulacion, setAnulacion] = useState<OrdenDeCompraListada | null>(null)
   const [anulando, setAnulando] = useState(false)
@@ -273,6 +277,13 @@ export function OrdenesDeCompra() {
     }
   }
 
+  function alCrearLote(lote: LoteRecurrenteCreado) {
+    setRecurrenteAbierta(false)
+    setAviso('')
+    toast.exito(lote.ordenes.length === 1 ? 'Se creó 1 orden' : `Se crearon ${lote.ordenes.length} órdenes`)
+    void cargar()
+  }
+
   function alCrearProveedor(creado: ProveedorListado) {
     proveedoresCreadosRef.current = [...proveedoresCreadosRef.current.filter((c) => c.id !== creado.id), creado]
     setProveedores((previos) => ordenarProveedoresPorEtiqueta([...(previos ?? []).filter((p) => p.id !== creado.id), creado]))
@@ -297,6 +308,9 @@ export function OrdenesDeCompra() {
         }}
       >
         Nuevo proveedor
+      </button>
+      <button type="button" className="btn btn-sm btn-outline-secondary text-nowrap" disabled={bloqueado} onClick={() => setRecurrenteAbierta(true)}>
+        Orden recurrente
       </button>
       <button type="button" className="btn btn-sm btn-success text-nowrap" onClick={() => navigate('/ordenes-compra/nueva')}>
         Nueva orden de compra
@@ -444,7 +458,19 @@ export function OrdenesDeCompra() {
                     const atrasada = mostrarComoAtrasada(o)
                     return (
                       <tr key={o.id}>
-                        <td className="text-nowrap">{etiquetaDeOrden(o)}</td>
+                        <td className="text-nowrap">
+                          {etiquetaDeOrden(o)}
+                          {o.idLoteRecurrente != null && (
+                            <span
+                              role="img"
+                              aria-label={o.lote ? textoDeRecurrencia(o.lote) : 'Recurrente'}
+                              title={o.lote ? textoDeRecurrencia(o.lote) : 'Recurrente'}
+                              className="ms-2 text-secondary"
+                            >
+                              <Icono icono="recurrente" />
+                            </span>
+                          )}
+                        </td>
                         <td>{o.nombreProveedor ?? `Proveedor #${o.idProveedor}`}</td>
                         <td>{o.nombrePuntoVenta ?? puntoVentaPorId[o.idPuntoVenta]?.nombre ?? `PV #${o.idPuntoVenta}`}</td>
                         <td>
@@ -541,6 +567,8 @@ export function OrdenesDeCompra() {
       {proveedorNuevoAbierto && (
         <AltaRapidaProveedor variante="completa" onCreado={alCrearProveedor} onCancelar={() => setProveedorNuevoAbierto(false)} />
       )}
+
+      {recurrenteAbierta && <ModalDeOrdenRecurrente onCerrar={() => setRecurrenteAbierta(false)} onCreado={alCrearLote} />}
 
       {verCompras && (
         <ModalDeComprasDeLaOrden

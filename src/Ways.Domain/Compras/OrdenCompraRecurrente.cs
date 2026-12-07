@@ -30,4 +30,12 @@ public class OrdenCompraRecurrente : EntidadTenant
     public short DiasDeLaSemana { get; set; }
 
     public string? Observaciones { get; set; }
+
+    /// <summary>Clave que el cliente generó para esta creación (S19). Única por tenant: reenviar la misma clave con la misma
+    /// solicitud devuelve este lote en vez de crear otro. <c>NULL</c> solo en los lotes anteriores a la clave.</summary>
+    public Guid? ClaveDeIdempotencia { get; set; }
+
+    /// <summary>SHA-256 en hexadecimal de la solicitud normalizada que creó el lote; con la misma clave y otra huella, el
+    /// servidor rechaza la reutilización. <c>NULL</c> exactamente cuando la clave lo es.</summary>
+    public string? HuellaDeSolicitud { get; set; }
 }

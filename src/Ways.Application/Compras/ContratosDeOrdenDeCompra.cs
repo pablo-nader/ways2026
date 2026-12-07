@@ -303,7 +303,11 @@ public sealed record ResumenDeLoteRecurrente(
 /// <summary>Cuerpo de <c>POST /api/ordenes-compra/recurrentes</c>. Crea una orden por cada día elegido dentro de
 /// <see cref="Desde"/>..<see cref="Hasta"/> (extremos incluidos), todas pendientes, con su propio número y la misma lista de
 /// <see cref="Items"/>. <see cref="Dias"/> son números ISO de 1 (lunes) a 7 (domingo); un día repetido cuenta una vez.
-/// <see cref="Desde"/> no puede ser anterior a hoy en la zona del punto de venta. La fecha esperada de cada orden es su día.</summary>
+/// <see cref="Desde"/> no puede ser anterior a hoy en la zona del punto de venta. La fecha esperada de cada orden es su día.
+/// <see cref="ClaveDeIdempotencia"/> es obligatoria: un GUID que genera el cliente por cada intento de crear; reenviarla con la
+/// misma solicitud (tras un corte de red, por ejemplo) devuelve el lote ya creado en vez de crear otro, y con otra solicitud es
+/// 409 <c>clave_de_idempotencia_reutilizada</c>. Ausente o en blanco es 400 <c>clave_de_idempotencia_requerida</c>; con otro
+/// formato, 400 <c>clave_de_idempotencia_invalida</c>.</summary>
 public sealed record SolicitudDeLoteRecurrente(
     int IdProveedor,
     int IdPuntoVenta,
@@ -311,14 +315,16 @@ public sealed record SolicitudDeLoteRecurrente(
     DateOnly Hasta,
     IReadOnlyList<int> Dias,
     string? Observaciones,
-    IReadOnlyList<LineaDeOrdenSolicitada> Items);
+    IReadOnlyList<LineaDeOrdenSolicitada> Items,
+    string? ClaveDeIdempotencia = null);
 
 /// <summary>Una orden generada por el lote. <see cref="TotalEstimado"/> es el total con IVA de sus líneas, <c>null</c> si
 /// ninguna está cotizada.</summary>
 public sealed record OrdenDeLoteCreada(int Id, long? Numero, DateOnly FechaEsperada, decimal? TotalEstimado);
 
 /// <summary>Respuesta de <c>POST /api/ordenes-compra/recurrentes</c>: el lote y sus órdenes en orden cronológico (número
-/// ascendente).</summary>
+/// ascendente). <see cref="Repetido"/> es <c>true</c> cuando la solicitud repetía una clave de idempotencia ya usada: el lote
+/// es el que ya existía (HTTP 200, no 201) y sus órdenes y totales se leen de los datos de ahora, no de los del primer intento.</summary>
 public sealed record LoteRecurrenteCreado(
     int IdLote,
     int IdProveedor,
@@ -327,4 +333,5 @@ public sealed record LoteRecurrenteCreado(
     DateOnly Hasta,
     IReadOnlyList<int> Dias,
     string? Observaciones,
-    IReadOnlyList<OrdenDeLoteCreada> Ordenes);
+    IReadOnlyList<OrdenDeLoteCreada> Ordenes,
+    bool Repetido = false);

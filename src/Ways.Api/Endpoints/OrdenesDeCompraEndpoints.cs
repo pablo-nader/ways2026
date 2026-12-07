@@ -68,12 +68,16 @@ public static class OrdenesDeCompraEndpoints
             ServicioDeOrdenesDeCompra servicio, SolicitudDeLoteRecurrente solicitud, CancellationToken ct) =>
         {
             var creado = await servicio.CrearLoteRecurrenteAsync(solicitud, ct);
-            return Results.Created($"/api/ordenes-compra?idLoteRecurrente={creado.IdLote}", creado);
+            return creado.Repetido
+                ? Results.Ok(creado)
+                : Results.Created($"/api/ordenes-compra?idLoteRecurrente={creado.IdLote}", creado);
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary(
             "Crea un lote de órdenes recurrentes: una orden de compra pendiente y numerada por cada día de la semana elegido " +
-            "(dias: 1 lunes a 7 domingo) entre desde y hasta, con la misma lista de líneas; todas o ninguna. Máximo 120 órdenes.");
+            "(dias: 1 lunes a 7 domingo) entre desde y hasta, con la misma lista de líneas; todas o ninguna. Máximo 120 órdenes. " +
+            "Idempotente: claveDeIdempotencia (GUID del cliente, obligatoria) repetida con la misma solicitud devuelve el lote ya " +
+            "creado con 200 y repetido = true; con otra solicitud, 409 clave_de_idempotencia_reutilizada.");
 
         grupo.MapPut("/{id:int}", async (
             ServicioDeOrdenesDeCompra servicio, int id, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct) =>

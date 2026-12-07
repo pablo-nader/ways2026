@@ -137,7 +137,7 @@ public class OrdenesDeCompraRecurrentesEdicionTests(WaysApiFixture fixture) : IC
         var desde = Hoy().AddDays(1);
         var solicitud = new SolicitudDeLoteRecurrente(
             ctx.IdProveedor, ctx.IdPuntoVenta, desde, desde.AddDays(cantidad - 1), [1, 2, 3, 4, 5, 6, 7], "Obs original",
-            items ?? LineasBase(ctx));
+            items ?? LineasBase(ctx), Guid.NewGuid().ToString());
         var respuesta = await ctx.Admin.PostAsJsonAsync("/api/ordenes-compra/recurrentes", solicitud);
         var cuerpo = await respuesta.Content.ReadAsStringAsync();
         Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);

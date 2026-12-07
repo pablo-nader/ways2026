@@ -860,9 +860,24 @@ ordenes_compra_recurrentes (   -- [operativa] el LOTE de una orden recurrente (S
     desde                  date     NOT NULL,   -- primer día del rango, inclusive (fecha local del PV)
     hasta                  date     NOT NULL,   -- último día, inclusive
     dias_semana            smallint NOT NULL,   -- máscara de bits: bit (n - 1) = día ISO n (1 lunes ... 7 domingo)
-    observaciones          text     NULL
+    observaciones          text     NULL,
+    clave_de_idempotencia  uuid     NULL,       -- GUID que genera el cliente por intento de crear (S19); NULL en los lotes anteriores
+    huella_de_solicitud    varchar(64) NULL     -- SHA-256 hex de la solicitud normalizada que creó el lote (S19)
+    -- UNIQUE (id_tenant, clave_de_idempotencia): ux_ordenes_compra_recurrentes_clave
 );
 ```
+
+**Idempotencia de la creación del lote (S19).** `POST /api/ordenes-compra/recurrentes` exige `claveDeIdempotencia` en el cuerpo (un
+GUID que genera el cliente; 400 `clave_de_idempotencia_requerida` si falta o está en blanco, 400 `clave_de_idempotencia_invalida` si
+no es un GUID). Se guarda en `clave_de_idempotencia` con la `huella_de_solicitud` (SHA-256 de proveedor, punto de venta, desde, hasta,
+máscara de días, observaciones normalizadas y las líneas en orden). La unicidad es por tenant (`ux_ordenes_compra_recurrentes_clave`,
+23505 → 409 `clave_de_idempotencia_reutilizada`). Misma clave y misma huella con el lote ya comprometido: 200 con el MISMO lote y
+`repetido: true`, sin reservar bloque de numeración ni escribir nada (se busca antes de reservar); sus órdenes y totales se leen de
+los datos de ahora. Misma clave y otra huella: 409 `clave_de_idempotencia_reutilizada`. Dos pedidos simultáneos con la misma clave:
+el índice único es el árbitro; el perdedor recibe 23505 al insertar el lote, deshace su transacción, relee el lote del ganador y lo
+devuelve igual (había reservado su bloque, que queda como hueco). Un primer intento que falla no deja fila, así que reintentar con la
+misma clave crea normalmente. Migración `OrdenesDeCompraRecurrentesIdempotencia`: aditiva y sin backfill (los lotes existentes quedan
+con NULL; los NULL no chocan en el índice único).
 
 **Orden recurrente (S16).** `POST /api/ordenes-compra/recurrentes` genera POR ADELANTADO, sin tarea en segundo plano, una orden
 `pendiente` y numerada (serie `'OC'` del punto de venta) por cada día de la semana elegido dentro de `desde`..`hasta` (extremos
@@ -874,7 +889,7 @@ antes, en un bloque consecutivo comprometido aparte (como una orden común), as�
 bloque queda como hueco de la serie. FK compuesta `(id_orden_compra_recurrente, id_tenant)` nullable, sin cascada
 (`fk_ordenes_compra_orden_compra_recurrente`, RESTRICT); el lote tiene baja lógica (`deleted_at`), nunca física. CHECKs
 `ck_ordenes_compra_recurrentes_dias` (`dias_semana BETWEEN 1 AND 127`) y `ck_ordenes_compra_recurrentes_rango` (`desde <= hasta`),
-backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo. Migración `OrdenesDeCompraRecurrentes`: aditiva, sin
+backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo (el de la clave de idempotencia llegó en S19). Migración `OrdenesDeCompraRecurrentes`: aditiva, sin
 backfill (las órdenes existentes quedan con lote NULL), RLS de tenant.
 
 **Edición con alcance y costos automáticos (S17).** `PUT /api/ordenes-compra/{id}` de una orden de un lote exige `alcance` en el
