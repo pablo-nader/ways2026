@@ -6,7 +6,7 @@ import { useAuth } from './useAuth'
 import { ErrorApi } from '../api/cliente'
 import { ROL } from '../api/tipos'
 import type { UsuarioAutenticado } from '../api/tipos'
-import { CLAVE_PUNTO_VENTA_DE_SESION } from '../puntoVenta/almacenDePuntoVenta'
+import { guardarPuntoVentaDeSesion, leerPuntoVentaDeSesion } from '../puntoVenta/almacenDePuntoVenta'
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -72,10 +72,6 @@ function montar() {
   )
 }
 
-function guardarPuntoVentaAjeno() {
-  localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 100 }))
-}
-
 beforeEach(() => {
   localStorage.clear()
   apiGetMock.mockReset()
@@ -104,56 +100,33 @@ describe('AuthProvider — datos de perfil', () => {
   })
 })
 
-describe('AuthProvider — ciclo de vida del punto de venta de sesión', () => {
-  it('iniciar sesión olvida el punto de venta guardado y publica al usuario', async () => {
+describe('AuthProvider — el punto de venta de sesión sobrevive a la sesión', () => {
+  it('iniciar sesión conserva el punto de venta que el usuario había elegido', async () => {
     apiGetMock.mockRejectedValue(new ErrorApi(401, 'no_autenticado', 'Tu sesión expiró.'))
     apiPostMock.mockResolvedValue(ana)
-    guardarPuntoVentaAjeno()
+    guardarPuntoVentaDeSesion(ana.id, 100)
     montar()
     await screen.findByText('Usuario: nadie')
 
     await userEvent.click(screen.getByRole('button', { name: 'Ingresar' }))
 
     expect(await screen.findByText('Usuario: ana')).toBeInTheDocument()
-    expect(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)).toBeNull()
+    expect(leerPuntoVentaDeSesion(ana.id)).toBe(100)
   })
 
-  it('un inicio de sesión rechazado no toca lo guardado', async () => {
-    apiGetMock.mockRejectedValue(new ErrorApi(401, 'no_autenticado', 'Tu sesión expiró.'))
-    apiPostMock.mockRejectedValue(new ErrorApi(401, 'credenciales_invalidas', 'Credenciales inválidas.'))
-    guardarPuntoVentaAjeno()
-    montar()
-    await screen.findByText('Usuario: nadie')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Ingresar' }))
-
-    expect(screen.getByText('Usuario: nadie')).toBeInTheDocument()
-    expect(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)).not.toBeNull()
-  })
-
-  it('cerrar sesión olvida el punto de venta guardado', async () => {
+  it.each([
+    ['responde bien', () => apiPostMock.mockResolvedValue(undefined)],
+    ['falla', () => apiPostMock.mockRejectedValue(new ErrorApi(500, 'error', 'Falló el logout'))],
+  ])('cerrar sesión lo conserva cuando el logout %s', async (_caso, prepararLogout) => {
     apiGetMock.mockResolvedValue(ana)
-    apiPostMock.mockResolvedValue(undefined)
+    prepararLogout()
+    guardarPuntoVentaDeSesion(ana.id, 100)
     montar()
     await screen.findByText('Usuario: ana')
-    guardarPuntoVentaAjeno()
 
     await userEvent.click(screen.getByRole('button', { name: 'Salir' }))
 
     expect(await screen.findByText('Usuario: nadie')).toBeInTheDocument()
-    expect(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)).toBeNull()
-  })
-
-  it('cerrar sesión lo olvida aunque el logout falle', async () => {
-    apiGetMock.mockResolvedValue(ana)
-    apiPostMock.mockRejectedValue(new ErrorApi(500, 'error', 'Falló el logout'))
-    montar()
-    await screen.findByText('Usuario: ana')
-    guardarPuntoVentaAjeno()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Salir' }))
-
-    expect(await screen.findByText('Usuario: nadie')).toBeInTheDocument()
-    expect(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)).toBeNull()
+    expect(leerPuntoVentaDeSesion(ana.id)).toBe(100)
   })
 })

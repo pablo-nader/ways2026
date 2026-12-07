@@ -125,7 +125,7 @@ function ProveedorDePuntoVenta({ usuario, children }: Props & { usuario: Usuario
     if (estado.fase !== 'listo') return
 
     if (estado.puntoVenta) guardarPuntoVentaDeSesion(idUsuario, estado.puntoVenta.id)
-    else olvidarPuntoVentaDeSesion()
+    else olvidarPuntoVentaDeSesion(idUsuario)
   }, [estado, idUsuario])
 
   const elegir = useCallback((id: number) => {
