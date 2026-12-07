@@ -9,6 +9,7 @@ import {
   esComboInexistente,
   esResultadoIncierto,
   hayErrores,
+  mensajeDeFalloDeBajaDeCombo,
   MENSAJE_COMBO_INEXISTENTE,
   validarCombo,
   type ErrorDeServidorDeCombo,
@@ -24,6 +25,7 @@ import {
 } from '../../../api/ofertas'
 import type { ComboListado, OfertaListado, UnidadVenta } from '../../../api/tipos'
 import { BotonIcono } from '../../../componentes/BotonIcono'
+import { ConfirmacionDeBaja } from '../../../componentes/ConfirmacionDeBaja'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../../componentes/grilla'
 import { formatearImporte } from '../../../formato/importes'
 import { toast } from '../../../toasts/toasts'
@@ -43,6 +45,8 @@ import {
   type FilaDeCombo,
   type FilaDeOferta,
 } from './ofertasYCombos'
+
+type BajaPendiente = { tipo: 'oferta' | 'combo'; id: number; nombre: string; disparador: HTMLElement }
 
 const AVISO_ALTA_CONFIRMADA_POR_LECTURA = 'El combo se creó. No se pudo confirmar la respuesta del servidor.'
 
@@ -120,6 +124,9 @@ export function PestanaOfertas({
   const [mostrarErroresDeCombo, setMostrarErroresDeCombo] = useState(false)
   const [errorDeServidorDeCombo_, setErrorDeServidorDeCombo] = useState<ErrorDeServidorDeCombo | null>(null)
   const [rechazos, setRechazos] = useState(0)
+  const [baja, setBaja] = useState<BajaPendiente | null>(null)
+  const [errorDeBaja, setErrorDeBaja] = useState('')
+  const [eliminando, setEliminando] = useState(false)
   const ocupadoRef = useRef(false)
   const aperturasRef = useRef(0)
   const elevadaRef = useRef(false)
@@ -135,7 +142,7 @@ export function PestanaOfertas({
   const ordenDeCombos = useOrdenamiento(filasDeCombos, COLUMNAS_DE_COMBOS)
 
   const superficieAbierta = formulario !== null || combo !== null
-  const bloqueado = bloqueadoPorPadre || abriendo || superficieAbierta
+  const bloqueado = bloqueadoPorPadre || abriendo || superficieAbierta || baja !== null
   const nombreDeLaFamilia = familia === null ? null : (familia.nombre ?? `#${familia.id}`)
 
   function levantar() {
@@ -210,6 +217,63 @@ export function PestanaOfertas({
     setFormulario(null)
     setCombo(null)
     soltar()
+  }
+
+  function pedirBaja(pendiente: BajaPendiente) {
+    if (ocupadoRef.current || bloqueado) return
+    setErrorDeBaja('')
+    setBaja(pendiente)
+    levantar()
+  }
+
+  function cancelarBaja() {
+    if (ocupadoRef.current) return
+    setErrorDeBaja('')
+    setBaja(null)
+    soltar()
+  }
+
+  async function confirmarBaja() {
+    if (baja === null || ocupadoRef.current) return
+    const pendiente = baja
+    ocupadoRef.current = true
+    setEliminando(true)
+    setErrorDeBaja('')
+    let cerrada = false
+    try {
+      try {
+        if (pendiente.tipo === 'oferta') await clienteDeOfertas.eliminar(pendiente.id)
+        else await clienteDeCombosAbm.eliminar(pendiente.id)
+      } catch (e) {
+        if (pendiente.tipo === 'combo') {
+          // El combo ya no existe: no hay nada que confirmar, así que se cierra la puerta y se vuelve a leer el listado.
+          if (esComboInexistente(e)) {
+            cerrada = true
+            setBaja(null)
+            toast.error(mensajeDeFalloDeBajaDeCombo(e))
+            await recargarCombos()
+            return
+          }
+          setErrorDeBaja(mensajeDeFalloDeBajaDeCombo(e))
+        } else {
+          setErrorDeBaja(e instanceof ErrorApi ? e.message : 'No se pudo dar de baja la oferta.')
+        }
+        return
+      }
+      cerrada = true
+      setBaja(null)
+      if (pendiente.tipo === 'oferta') {
+        toast.exito(`Oferta "${pendiente.nombre}" dada de baja.`)
+        await recargarOfertas()
+      } else {
+        toast.exito(`Combo "${pendiente.nombre}" dado de baja.`)
+        await recargarCombos()
+      }
+    } finally {
+      ocupadoRef.current = false
+      setEliminando(false)
+      if (cerrada) soltar()
+    }
   }
 
   async function guardarOferta() {
@@ -369,6 +433,13 @@ export function PestanaOfertas({
                 </td>
                 <td className="text-end">
                   <BotonIcono icono="detalle" etiqueta={`Abrir oferta ${f.oferta.nombre}`} disabled={bloqueado} onClick={() => editarOferta(f.oferta)} />
+                  <BotonIcono
+                    icono="eliminar"
+                    etiqueta={`Dar de baja ${f.oferta.nombre}`}
+                    className="ms-1"
+                    disabled={bloqueado}
+                    onClick={(evento) => pedirBaja({ tipo: 'oferta', id: f.oferta.id, nombre: f.oferta.nombre, disparador: evento.currentTarget })}
+                  />
                 </td>
               </tr>
             ))}
@@ -445,6 +516,13 @@ export function PestanaOfertas({
                     disabled={bloqueado}
                     onClick={() => abrirCombo(aValoresCombo(f.combo))}
                   />
+                  <BotonIcono
+                    icono="eliminar"
+                    etiqueta={`Dar de baja ${f.combo.nombre}`}
+                    className="ms-1"
+                    disabled={bloqueado}
+                    onClick={(evento) => pedirBaja({ tipo: 'combo', id: f.combo.id, nombre: f.combo.nombre, disparador: evento.currentTarget })}
+                  />
                 </td>
               </tr>
             ))}
@@ -500,6 +578,18 @@ export function PestanaOfertas({
           }}
           onGuardar={() => void guardarCombo()}
           onCancelar={cancelar}
+        />
+      )}
+
+      {baja !== null && (
+        <ConfirmacionDeBaja
+          titulo={`${baja.tipo === 'oferta' ? 'la oferta' : 'el combo'} "${baja.nombre}"`}
+          ocupado={eliminando}
+          disparador={baja.disparador}
+          regreso={contenedorRef}
+          error={errorDeBaja || null}
+          onConfirmar={() => void confirmarBaja()}
+          onCancelar={cancelarBaja}
         />
       )}
     </div>

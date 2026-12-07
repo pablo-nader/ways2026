@@ -22,7 +22,8 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 - [x] S1 backend: saldo en listado, orden por saldo, filtros saldo/estado, totales (debo/a favor), validador de CUIT con dígito verificador en alta/edición (400 cuit_invalido).
 - [x] S2 backend: pedidos y entregas (migración + tabla hija + flag/demora), DTO de listado con resumen, filtro por día de pedido y "se pide hoy", orden por pedido.
 - [x] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
-- [ ] S4 web: grilla + modal + validador de CUIT + pedidos y entregas + Pagar/Eliminar.
+- [x] S4a web: grilla con filtros por columna, totales y Pagar/Eliminar (#705).
+- [x] S4b web: modal + validador de CUIT + pedidos y entregas.
 - [ ] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
 
 ## Calendario de pedidos y entregas (alcance posterior, encolado tras S5)
@@ -65,3 +66,14 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Judgment-day: ronda 1 (orden de la pantalla vigente distinto de lo mostrado, desempate por fecha, borde `fecha >` sin test, comentario), un arreglo, re-juicio limpio: APPROVED.
 - Abierto (sugerencia de ambos jueces): un ajuste puede fecharse antes del renglón de apertura.
 - Verificación: Domain 2841, Application 1869, integración del ledger 95, web 11702 (verdes).
+
+### S4a (web, grilla)
+- `enUso` por fila en el listado, con el mismo criterio que el DELETE. Pagar elige la compra pendiente cuando hay varias (el modal de pago existente paga una compra); una deuda sin compras pendientes no se paga desde la grilla.
+- Judgment-day: dos rondas de arreglo (foco y pantalla inerte del pago, copy de la baja, página recortada), re-juicio final limpio: APPROVED.
+- Abierto: una baja o un guardado que vacía la última página libera la pantalla antes de que llegue la anterior (previo a la slice).
+
+### S4b (web, modal)
+- Sin leyendas explicativas: el CUIT solo muestra errores. La edición omite `pedidos` si no cambiaron.
+- Judgment-day: un arreglo (días pisados desde una fila vieja, foco, anuncio de errores), re-juicio limpio: APPROVED.
+- Verificación: web 12094 tests verdes, `tsc -b` y oxlint limpios.
+- Comparación visual con el prototipo (oscuro y claro): `estilos/gestion.css` acotado a `.ws-gestion`; dos arreglos juzgados, re-juicio final limpio.

@@ -73,12 +73,14 @@ type PropsModalBase = {
   children: React.ReactNode
   pie?: React.ReactNode
   tamano?: TamanoDeModal
-  /** Clases extra del `modal-dialog` (centrado, estilos propios de un modal). */
-  claseExtra?: string
   /** Opt-in a `modal-dialog-scrollable` de Bootstrap: header (y footer, si hay) quedan fijos y
    * solo el `modal-body` scrollea — pensado para contenidos largos (p. ej. el formulario completo
    * de artículo) donde fijar el título y la × es preferible a que todo el diálogo se desplace. */
   desplazable?: boolean
+  /** Centra el diálogo en la pantalla (`modal-dialog-centered`); sin él queda pegado arriba. */
+  centrado?: boolean
+  /** Clase extra de la raíz del modal: vive en un portal, así que no hereda las de la pantalla. */
+  clase?: string
   /** `true` mientras una escritura está en vuelo: el botón de cerrar queda deshabilitado y
    * Escape/click en el fondo se ignoran — mismo criterio de "compuerta inerte mientras ocupado"
    * que el resto de las pantallas (react-async-state regla 13). */
@@ -130,8 +132,9 @@ export function Modal({
   children,
   pie,
   tamano,
-  claseExtra = '',
   desplazable = false,
+  centrado = false,
+  clase,
   ocupado = false,
   focoDeReserva = null,
   restaurarFoco = true,
@@ -263,14 +266,19 @@ export function Modal({
   }
 
   const claseTamano = tamano ? CLASE_POR_TAMANO[tamano] : ''
-  const claseDialogo = ['modal-dialog', claseTamano, desplazable ? 'modal-dialog-scrollable' : '', claseExtra]
+  const claseDialogo = [
+    'modal-dialog',
+    claseTamano,
+    desplazable ? 'modal-dialog-scrollable' : '',
+    centrado ? 'modal-dialog-centered' : '',
+  ]
     .filter(Boolean)
     .join(' ')
 
   return createPortal(
     <>
       <div
-        className="modal d-block"
+        className={clase ? `modal d-block ${clase}` : 'modal d-block'}
         style={{ zIndex: Z_INDEX_BASE_MODAL + nivel * Z_INDEX_PASO }}
         tabIndex={-1}
         role={rol}

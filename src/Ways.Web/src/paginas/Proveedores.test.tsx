@@ -111,6 +111,9 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
       'Vas a eliminar a Proveedor Uno SA. No tiene compras ni pagos.',
     )
     expect(screen.getByRole('alertdialog')).not.toHaveTextContent('no se pierde nada')
+    const botones = within(screen.getByRole('alertdialog')).getAllByRole('button')
+    expect(botones.map((b) => b.textContent)).toEqual(['', 'Cancelar', 'Eliminar'])
+    expect(botones[1]).toHaveFocus()
 
     await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')
@@ -607,6 +610,61 @@ describe('Proveedores — impuestos de la compra', () => {
       percibeIva: true,
       preciosIncluyenIva: true,
     })
+  })
+})
+
+describe('Proveedores — pedidos y entregas de la modal', () => {
+  const pedidos = { cualquierDia: false, demoraDias: 2, dias: [{ diaPedido: 3, diaEntrega: 5 }] }
+
+  it('editar carga los pedidos de la fila y, sin cambios, no los manda', async () => {
+    mockearConCondicion([proveedorFixture({ pedidos })])
+    apiPutMock.mockResolvedValue(proveedorFixture())
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await screen.findByText('Proveedor Uno SA')
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
+    await screen.findByRole('option', { name: 'Responsable Inscripto' })
+
+    expect(screen.getByLabelText('Día de pedido 1')).toHaveDisplayValue('Miércoles')
+    expect(screen.getByLabelText('Día de entrega 1')).toHaveDisplayValue('Viernes')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).not.toHaveProperty('pedidos')
+  })
+
+  it('editar manda los pedidos cuando se cambiaron', async () => {
+    mockearConCondicion([proveedorFixture({ pedidos })])
+    apiPutMock.mockResolvedValue(proveedorFixture())
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await screen.findByText('Proveedor Uno SA')
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
+    await screen.findByRole('option', { name: 'Responsable Inscripto' })
+    await usuario.selectOptions(screen.getByLabelText('Día de entrega 1'), '6')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({
+      pedidos: { ...pedidos, dias: [{ diaPedido: 3, diaEntrega: 6 }] },
+    })
+  })
+
+  it('un cuit_invalido del servidor se muestra junto al CUIT', async () => {
+    mockearConCondicion()
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'cuit_invalido', 'El CUIT no es válido.'))
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await abrirAlta(usuario)
+    await usuario.type(screen.getByLabelText('Razón social'), 'Nuevo SA')
+    await usuario.selectOptions(screen.getByLabelText('Condición fiscal'), '1')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    const seccion = screen.getByRole('group', { name: 'Datos fiscales' })
+    expect(await within(seccion).findByRole('alert')).toHaveTextContent('El CUIT no es válido.')
   })
 })
 

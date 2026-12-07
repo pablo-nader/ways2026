@@ -580,3 +580,27 @@ describe('Modal — clase modal-open en <body>', () => {
     expect(document.body).not.toHaveClass('modal-open')
   })
 })
+
+describe('Modal — opt-in a diálogo centrado y clase propia', () => {
+  it('sin las props, no se centra ni agrega clases', () => {
+    render(
+      <Modal titulo="Nueva marca" onCerrar={() => {}}>
+        <p>contenido</p>
+      </Modal>,
+    )
+
+    expect(screen.getByRole('document')).not.toHaveClass('modal-dialog-centered')
+    expect(screen.getByRole('dialog').className).toBe('modal d-block')
+  })
+
+  it('con centrado y clase, los agrega', () => {
+    render(
+      <Modal titulo="Nueva marca" centrado clase="ws-gestion" onCerrar={() => {}}>
+        <p>contenido</p>
+      </Modal>,
+    )
+
+    expect(screen.getByRole('document')).toHaveClass('modal-dialog-centered')
+    expect(screen.getByRole('dialog')).toHaveClass('modal', 'ws-gestion')
+  })
+})

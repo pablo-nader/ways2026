@@ -3,56 +3,81 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Configuracion - Ways POS</title>
+    <meta name="color-scheme" content="dark light" />
+    <title>Configuración - Ways POS</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main class="tarjeta">
-      <h1>Configuracion de Ways POS</h1>
-      <p class="subtitulo">
-        Complete estos datos una sola vez para conectar esta caja con su
-        empresa.
-      </p>
-
-      <form id="formulario-configuracion" novalidate>
-        <label for="url-servidor">URL del servidor</label>
-        <input
-          type="text"
-          id="url-servidor"
-          name="url-servidor"
-          placeholder="https://empresa.aipos.site"
-          autocomplete="off"
-          required
-        />
-        <p class="ayuda">
-          Por ejemplo: <code>https://empresa.aipos.site</code>
-        </p>
-
-        <label for="impresora">Impresora de tickets</label>
-        <select id="impresora" name="impresora">
-          <option value="">Impresora predeterminada de Windows</option>
-        </select>
-
-        <div class="acciones">
-          <button type="button" id="boton-imprimir-prueba" class="secundario">
-            Imprimir prueba
-          </button>
-          <button type="submit" id="boton-guardar">Guardar y continuar</button>
-        </div>
-      </form>
-
+    <header id="cabecera" class="cabecera" hidden>
+      <span class="ways-brand logo" role="img" aria-label="Ways">Ways</span>
+      <div class="separador"></div>
       <button
         type="button"
-        id="boton-volver-pos"
-        class="secundario"
-        hidden
+        class="icono-cabecera"
+        aria-label="Configuración"
+        aria-current="page"
+        title="Configuración"
       >
-        Volver al POS
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"></path></svg>
       </button>
+    </header>
 
-      <p id="mensaje" class="mensaje" role="status" aria-live="polite"></p>
+    <main id="principal" class="principal">
+      <section class="caja" aria-labelledby="titulo-configuracion">
+        <header class="caja-cabecera">
+          <span id="logo-primera-vez" class="ways-brand logo logo-grande" role="img" aria-label="Ways" hidden>Ways</span>
+          <h1 id="titulo-configuracion">Configuración del equipo</h1>
+          <small id="pie-version" class="version"></small>
+        </header>
 
-      <footer id="pie-version" class="pie"></footer>
+        <form id="formulario-configuracion" novalidate>
+          <div class="caja-cuerpo">
+            <fieldset>
+              <legend>Servidor</legend>
+              <div class="campo">
+                <label for="url-servidor">URL del servidor</label>
+                <input
+                  type="text"
+                  id="url-servidor"
+                  name="url-servidor"
+                  class="control"
+                  placeholder="https://empresa.aipos.site"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="error-url"
+                  required
+                />
+                <span id="error-url" class="error-campo" role="alert"></span>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Impresión</legend>
+              <div class="fila-impresion">
+                <div class="campo">
+                  <label for="impresora">Impresora de tickets</label>
+                  <select id="impresora" name="impresora" class="control">
+                    <option value="">Predeterminada de Windows</option>
+                  </select>
+                </div>
+                <button type="button" id="boton-imprimir-prueba" class="boton boton-contorno">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"></path><rect x="3" y="9" width="18" height="8" rx="2"></rect><path d="M6 14h12v7H6Z"></path></svg>
+                  Imprimir prueba
+                </button>
+              </div>
+            </fieldset>
+
+            <div id="mensaje" class="mensaje" role="status" aria-live="polite"></div>
+          </div>
+
+          <footer class="caja-pie">
+            <button type="button" id="boton-volver-pos" class="boton boton-contorno" hidden>
+              Volver al POS
+            </button>
+            <button type="submit" id="boton-guardar" class="boton boton-primario">Guardar</button>
+          </footer>
+        </form>
+      </section>
     </main>
 
     <script src="setup.js"></script>

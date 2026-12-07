@@ -190,7 +190,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
   )
 
   return (
-    <Modal titulo="Nuevo artículo" tamano="lg" claseExtra="modal-dialog-centered compra-modal-articulo" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
+    <Modal titulo="Nuevo artículo" tamano="lg" centrado clase="compra-modal-articulo" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
       {bloqueadoPorCatalogos && (
         <div className="alert alert-warning" role="alert">
           {catalogos.erroresCatalogosRequeridos.join(' ')} Cerrá y volvé a abrir para reintentar.

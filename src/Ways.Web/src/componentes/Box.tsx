@@ -10,6 +10,8 @@ type Props = {
   encabezado?: ReactNode
   etiqueta?: string
   variante?: Variante
+  /** El cuerpo va de borde a borde, para una grilla que ocupa todo el panel. */
+  sinRelleno?: boolean
   children: ReactNode
 }
 
@@ -17,7 +19,7 @@ type Props = {
  * Caja del template actual de Ways (metisAdmin). Mantiene las mismas clases CSS
  * que el sistema viejo para que la interfaz se vea igual.
  */
-export function Box({ titulo, iconos, herramientas, encabezado, etiqueta, variante = 'default', children }: Props) {
+export function Box({ titulo, iconos, herramientas, encabezado, etiqueta, variante = 'default', sinRelleno = false, children }: Props) {
   const clase = variante === 'default' ? 'box' : `box ${variante}`
 
   return (
@@ -30,7 +32,7 @@ export function Box({ titulo, iconos, herramientas, encabezado, etiqueta, varian
           {herramientas && <div className="toolbar">{herramientas}</div>}
         </header>
       )}
-      <div className="body p-3">{children}</div>
+      <div className={sinRelleno ? 'body' : 'body p-3'}>{children}</div>
     </div>
   )
 }
