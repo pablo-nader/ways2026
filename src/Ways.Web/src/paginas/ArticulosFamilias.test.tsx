@@ -255,6 +255,7 @@ function mockearApi(escenario: Escenario = {}) {
       return Promise.resolve((escenario.articulos ?? {})[id] ?? articuloFixture({ id }))
     }
     if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+    if (/^\/articulos\/\d+\/resumen$/.test(ruta)) return Promise.resolve({ stock: [], ultimaCompra: null, costosOcultos: false })
     if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
     if (/^\/articulos\/\d+\/precios$/.test(ruta)) {
       const id = Number(ruta.split('/')[2])

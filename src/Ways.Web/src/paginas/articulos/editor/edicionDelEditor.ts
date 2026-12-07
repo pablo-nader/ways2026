@@ -194,10 +194,15 @@ export function textoDeCambioEnLaFamilia(campos: readonly string[], cantidadDeLa
 
 const FORMATO_DE_CANTIDAD = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 })
 
+/** Cantidad de stock con separador de miles y hasta 3 decimales. */
+export function formatearCantidadDeStock(cantidad: number): string {
+  return FORMATO_DE_CANTIDAD.format(cantidad)
+}
+
 /** Los datos de la línea bajo el nombre: el código y, si se conoce, el stock total. */
 export function datosDeLaCabecera(codigoInterno: string, stock: number | null): string[] {
   const datos = [`Código ${codigoInterno}`]
-  if (stock !== null) datos.push(`Stock ${FORMATO_DE_CANTIDAD.format(stock)}`)
+  if (stock !== null) datos.push(`Stock ${formatearCantidadDeStock(stock)}`)
   return datos
 }
 

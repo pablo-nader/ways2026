@@ -288,6 +288,7 @@ function mockearApiGet(catalogos: CatalogosDeTest = {}) {
       return Promise.resolve(articulos.find((a) => a.id === id) ?? articulos[0])
     }
     if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+    if (/^\/articulos\/\d+\/resumen$/.test(ruta)) return Promise.resolve({ stock: [], ultimaCompra: null, costosOcultos: false })
     if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
     if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
     if (/^\/articulos\/\d+\/sugerencia-precio$/.test(ruta)) return Promise.resolve({ precioSugerido: 55.5 })
@@ -1418,6 +1419,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
       if (ruta === '/articulos/1')
         return Promise.resolve(articuloFixture({ id: 1, disponibleParaTodas: false, idsEmpresas: [1, 2] }))
       if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+      if (/^\/articulos\/\d+\/resumen$/.test(ruta)) return Promise.resolve({ stock: [], ultimaCompra: null, costosOcultos: false })
       if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
       if (ruta === '/catalogos/areas') return Promise.resolve([{ id: 1, nombre: 'Almacén', activo: true }])
@@ -2763,6 +2765,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
         return Promise.resolve(articulos.find((a) => a.id === id) ?? articulos[0])
       }
       if (/^\/articulos\/\d+\/codigos-barra$/.test(ruta)) return Promise.resolve([])
+      if (/^\/articulos\/\d+\/resumen$/.test(ruta)) return Promise.resolve({ stock: [], ultimaCompra: null, costosOcultos: false })
       if (/^\/articulos\/\d+\/codigos-proveedor$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/precios$/.test(ruta)) return Promise.resolve([])
       if (/^\/articulos\/\d+\/sugerencia-precio$/.test(ruta)) return Promise.resolve({ precioSugerido: 55.5 })

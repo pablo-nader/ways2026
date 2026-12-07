@@ -138,6 +138,12 @@ public static class ArticulosEndpoints
             servicio.ObtenerAsync(id, ct))
         .WithSummary("Obtiene un artículo.");
 
+        grupo.MapGet("/{id:int}/resumen", (ServicioDeResumenDeArticulo servicio, int id, int? idEmpresa, CancellationToken ct) =>
+            servicio.ObtenerAsync(id, idEmpresa, ct))
+        .WithSummary(
+            "Resumen del artículo para la cabecera del editor: stock por sucursal y última compra confirmada (fecha, proveedor y "
+                + "costo efectivo); con idEmpresa se acota a esa empresa. La última compra solo la ven admin y supervisor: para el vendedor viene null y costosOcultos true.");
+
         grupo.MapPost("/", async (
             ServicioDeArticulos servicio, AltaArticulo datos, CancellationToken ct) =>
         {
