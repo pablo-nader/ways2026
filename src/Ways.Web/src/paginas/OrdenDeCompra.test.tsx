@@ -1094,3 +1094,214 @@ describe('OrdenDeCompra — ciclo de vida anterior', () => {
     expect(screen.getByText('No se especificó una orden de compra válida.')).toBeInTheDocument()
   })
 })
+
+describe('OrdenDeCompra — orden de un lote recurrente', () => {
+  function mockearDetalle(detalle: OrdenDeCompraDetalle) {
+    rutasPropias = (ruta) => (ruta === `/ordenes-compra/${detalle.id}` ? Promise.resolve(detalle) : undefined)
+    mockearReferencia()
+  }
+
+  const detalleDeLote = (sobrescribir: Partial<OrdenDeCompraDetalle> = {}) => detalleFixture({ idLoteRecurrente: 5, ...sobrescribir })
+
+  async function abrirOrdenDeLote(usuario: Usuario, detalle: OrdenDeCompraDetalle = detalleDeLote()) {
+    mockearDetalle(detalle)
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    return usuario
+  }
+
+  it('una orden común guarda directo, sin pregunta y sin alcance ni costo cargado en el cuerpo', async () => {
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+    mockearDetalle(detalleFixture())
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(apiPutMock.mock.calls[0][1]).not.toHaveProperty('alcance')
+    expect((apiPutMock.mock.calls[0][1] as { items: object[] }).items[0]).not.toHaveProperty('costoEstimadoCargado')
+  })
+
+  it('guardar una orden de un lote pregunta el alcance y no escribe hasta que se elige', async () => {
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    const dialogo = await screen.findByRole('alertdialog', { name: '¿Aplicar los cambios a…?' })
+    expect(within(dialogo).getByRole('button', { name: 'Solo esta orden' })).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Todas las pendientes del lote' })).toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+  })
+
+  it('cancelar la pregunta no escribe y devuelve el foco a Guardar', async () => {
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+    const guardar = screen.getByRole('button', { name: 'Guardar' })
+    guardar.focus()
+
+    await usuario.click(guardar)
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(guardar).toHaveFocus()
+  })
+
+  it('una orden de un lote con líneas incompletas dice qué falta y no pregunta nada', async () => {
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+    await usuario.clear(celda(0, 'Cantidad'))
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    expect(await screen.findByText(/línea incompleta/)).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('"Solo esta orden" manda alcance SoloEsta y el costo cargado de cada línea', async () => {
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Solo esta orden' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][0]).toBe('/ordenes-compra/30')
+    expect(apiPutMock.mock.calls[0][1]).toEqual({
+      idProveedor: 4,
+      idPuntoVenta: 9,
+      fechaEsperada: '2099-09-01',
+      observaciones: 'Entrega por la mañana',
+      alcance: 'SoloEsta',
+      items: [
+        {
+          idArticulo: 10,
+          descripcion: 'Yerba 1kg',
+          cantidadPedida: 0,
+          costoUnitarioEstimado: 100,
+          costoEstimadoCargado: 100,
+          bultos: 3,
+          unidadesPorBulto: 12,
+          descuentoPorcentaje: 10,
+          idAlicuotaIva: 3,
+        },
+      ],
+    })
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(await screen.findByText('Cambios guardados.')).toBeInTheDocument()
+  })
+
+  it('"Todas las pendientes del lote" manda alcance TodasLasPendientesDelLote y avisa a cuántas llegó', async () => {
+    apiPutMock.mockResolvedValue(escritaFixture({ propagacion: { actualizadas: [30, 31, 32], omitidas: [] } }))
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Todas las pendientes del lote' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({ alcance: 'TodasLasPendientesDelLote' })
+    expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
+    expect(await screen.findByText('Cambios aplicados a 3 órdenes.')).toBeInTheDocument()
+  })
+
+  it('si se omitieron órdenes la pantalla se queda, dice cuáles y vuelve a leer la orden', async () => {
+    apiPutMock.mockResolvedValue(
+      escritaFixture({
+        propagacion: {
+          actualizadas: [30, 31],
+          omitidas: [
+            { id: 32, numero: 56, estadoOc: 'Recibida' },
+            { id: 33, numero: null, estadoOc: 'Anulada' },
+          ],
+        },
+      }),
+    )
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+    const lecturasAntes = apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30').length
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Todas las pendientes del lote' }))
+
+    expect(await screen.findByText('Cambios aplicados a 2 órdenes. No se tocaron: 56 (Recibida), #33 (Anulada).')).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Listado de órdenes')).not.toBeInTheDocument()
+    await waitFor(() => expect(apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30').length).toBe(lecturasAntes + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled())
+  })
+
+  it('el costo que cambió viaja con el cargado, y una línea nueva no manda costo cargado', async () => {
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+    await usuario.clear(celda(0, 'Costo estimado'))
+    await usuario.type(celda(0, 'Costo estimado'), '1500')
+    await cargarFilaDeConcepto(usuario, 1, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Solo esta orden' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    const items = (apiPutMock.mock.calls[0][1] as { items: Record<string, unknown>[] }).items
+    expect(items[0]).toMatchObject({ idArticulo: 10, costoUnitarioEstimado: 125, costoEstimadoCargado: 100 })
+    expect(items[1]).toMatchObject({ idArticulo: null, descripcion: 'Flete', costoUnitarioEstimado: 500 })
+    expect(items[1]).not.toHaveProperty('costoEstimadoCargado')
+  })
+
+  it('una línea de costo manual lo indica con la marca corta y su tooltip; una común, no', async () => {
+    await abrirOrdenDeLote(
+      userEvent.setup(),
+      detalleDeLote({ items: [itemFixture({ costoEstimadoManual: true }), itemFixture({ orden: 2, idArticulo: 11, descripcion: 'Azúcar 1kg' })] }),
+    )
+
+    const marcas = within(tablaDeItems()).getAllByText('Manual')
+    expect(marcas).toHaveLength(1)
+    expect(marcas[0]).toHaveAttribute('title', 'Ya no sigue el costo del artículo')
+    expect(within(filasDeItems()[0]).getByText('Manual')).toBeInTheDocument()
+  })
+
+  it('el proveedor de una orden de un lote no se cambia, el de una común sí', async () => {
+    await abrirOrdenDeLote(userEvent.setup())
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    expect(screen.getByLabelText('Proveedor')).toBeDisabled()
+  })
+
+  it('el proveedor de una orden común sigue habilitado', async () => {
+    mockearDetalle(detalleFixture())
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+    await screen.findByRole('option', { name: 'Proveedor Cinco' })
+
+    expect(screen.getByLabelText('Proveedor')).toBeEnabled()
+  })
+
+  it.each([
+    ['orden_lote_proveedor_inmutable', 'El proveedor de una orden recurrente no se puede cambiar.'],
+    ['alcance_requerido', 'Elegí si el cambio es para esta orden o para todas las pendientes del lote.'],
+    ['alcance_invalido', 'El alcance del cambio no es válido.'],
+    ['alcance_no_aplica', 'Esta orden no pertenece a un lote recurrente: el cambio es solo para ella.'],
+  ])('el rechazo %s se explica en castellano y deja reintentar', async (codigo, mensaje) => {
+    apiPutMock.mockRejectedValue(new ErrorApi(codigo === 'orden_lote_proveedor_inmutable' ? 409 : 400, codigo, 'texto crudo'))
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Solo esta orden' }))
+
+    expect(await screen.findByText(mensaje)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
+  })
+
+  it('dos activaciones de una opción en el mismo tick escriben una sola vez', async () => {
+    const escritura = deferida<OrdenDeCompraBorrador>()
+    apiPutMock.mockReturnValue(escritura.promesa)
+    const usuario = await abrirOrdenDeLote(userEvent.setup())
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+    const opcion = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Todas las pendientes del lote' })
+    act(() => {
+      opcion.click()
+      opcion.click()
+    })
+
+    expect(apiPutMock).toHaveBeenCalledTimes(1)
+    await act(async () => escritura.resolver(escritaFixture({ propagacion: { actualizadas: [30], omitidas: [] } })))
+  })
+})

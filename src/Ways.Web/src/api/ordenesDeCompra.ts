@@ -19,15 +19,18 @@ import {
   type ModoDePreciosDeCompra,
 } from './lineaDeCompra'
 import type {
+  AlcanceDeEdicionDeOrden,
   CompraLigadaAOrden,
   EstadoOc,
   ItemDeOrden,
   LineaDeOrdenFaltante,
   LineaDeOrdenSolicitada,
+  LoteRecurrenteCreado,
   OrdenDeCompraBorrador,
   OrdenDeCompraDetalle,
   PaginaDeOrdenesDeCompra,
   PrecargaDeOrdenFaltante,
+  SolicitudDeLoteRecurrente,
   SolicitudDeOrdenDeCompra,
 } from './tipos'
 
@@ -107,6 +110,7 @@ export const clienteDeOrdenesDeCompra = {
     api.get<PaginaDeOrdenesDeCompra>(`/ordenes-compra${construirQueryDeOrdenesDeCompra(filtros, orden)}`),
   obtener: (id: number) => api.get<OrdenDeCompraDetalle>(`/ordenes-compra/${id}`),
   crear: (solicitud: SolicitudDeOrdenDeCompra) => api.post<OrdenDeCompraBorrador>('/ordenes-compra', solicitud),
+  crearLote: (solicitud: SolicitudDeLoteRecurrente) => api.post<LoteRecurrenteCreado>('/ordenes-compra/recurrentes', solicitud),
   actualizar: (id: number, solicitud: SolicitudDeOrdenDeCompra) => api.put<OrdenDeCompraBorrador>(`/ordenes-compra/${id}`, solicitud),
   anular: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/anular`),
   compras: (id: number) => api.get<CompraLigadaAOrden[]>(`/ordenes-compra/${id}/compras`),
@@ -197,11 +201,14 @@ export function lineasDeOrdenIncompletas(lineas: LineaDeCompraFormulario[]): Lin
 }
 
 /** Fila de formulario → línea de la solicitud: `cantidadPedida` son las unidades sueltas (0 con UM Bulto), el costo es por unidad
- * y sin IVA, y un concepto viaja sin artículo ni bultos. Una fila sin costo viaja sin cotizar. */
-export function aLineaDeOrdenSolicitada(l: LineaDeCompraFormulario): LineaDeOrdenSolicitada {
+ * y sin IVA, y un concepto viaja sin artículo ni bultos. Una fila sin costo viaja sin cotizar. Con `reenviaCostoCargado` (edición de
+ * una orden de un lote) la línea que vino del servidor devuelve su costo cargado; una creada en la edición no manda nada. */
+export function aLineaDeOrdenSolicitada(l: LineaDeCompraFormulario, reenviaCostoCargado = false): LineaDeOrdenSolicitada {
   const v = valoresParaApi(l)
   const esConcepto = tipoDeLinea(l) === 'concepto'
+  const cargado = reenviaCostoCargado ? l.costoEstimadoCargado : undefined
   return {
+    ...(cargado === undefined || cargado === null ? {} : { costoEstimadoCargado: cargado }),
     idArticulo: esConcepto ? null : Number(l.idArticulo),
     descripcion: l.descripcion.trim(),
     cantidadPedida: v.unidades,
@@ -230,6 +237,8 @@ export function itemDeOrdenAFormulario(clave: number, item: ItemDeOrden): LineaD
     descuentoPorcentaje: item.descuentoPorcentaje !== null && item.descuentoPorcentaje > 0 ? item.descuentoPorcentaje : null,
     idAlicuotaIva: item.idAlicuotaIva > 0 ? item.idAlicuotaIva : '',
     unidadesPorBulto: porBulto,
+    costoEstimadoCargado: costo,
+    costoEstimadoManual: item.costoEstimadoManual === true,
   }
 }
 
@@ -270,17 +279,20 @@ export function encabezadoDeOrdenVacio(): EncabezadoDeOrdenFormulario {
   return { idProveedor: '', idPuntoVenta: '', fechaEsperada: '', observaciones: '' }
 }
 
-/** `fechaEsperada` es `date` (`DateOnly`): viaja tal cual la entrega el campo de fecha, sin offset horario. Solo viajan las filas completas. */
+/** `fechaEsperada` es `date` (`DateOnly`): viaja tal cual la entrega el campo de fecha, sin offset horario. Solo viajan las filas completas.
+ * `alcance` solo se pasa al editar una orden de un lote: con él viaja también el costo cargado de cada línea; sin él, ninguno de los dos. */
 export function aSolicitudDeOrdenDeCompra(
   encabezado: EncabezadoDeOrdenFormulario,
   lineas: LineaDeCompraFormulario[],
+  alcance?: AlcanceDeEdicionDeOrden,
 ): SolicitudDeOrdenDeCompra {
   return {
     idProveedor: encabezado.idProveedor === '' ? 0 : encabezado.idProveedor,
     idPuntoVenta: encabezado.idPuntoVenta === '' ? 0 : encabezado.idPuntoVenta,
     fechaEsperada: encabezado.fechaEsperada === '' ? null : encabezado.fechaEsperada,
     observaciones: encabezado.observaciones.trim() === '' ? null : encabezado.observaciones.trim(),
-    items: lineas.filter(lineaDeOrdenCompleta).map(aLineaDeOrdenSolicitada),
+    items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l, alcance !== undefined)),
+    ...(alcance === undefined ? {} : { alcance }),
   }
 }
 

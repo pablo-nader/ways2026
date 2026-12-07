@@ -4,9 +4,12 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OrdenesDeCompra } from './OrdenesDeCompra'
 import { RutaProtegida } from '../auth/RutaProtegida'
+import { Toaster } from '../toasts/Toaster'
+import { reiniciarToasts } from '../toasts/toasts'
 import { ROL } from '../api/tipos'
 import type {
   CompraLigadaAOrden,
+  LoteRecurrenteCreado,
   OrdenDeCompraListada,
   PaginaDeOrdenesDeCompra,
   PrecargaDeOrdenFaltante,
@@ -44,6 +47,36 @@ vi.mock('./articulos/AltaRapidaProveedor', () => ({
       </button>
       <button type="button" onClick={onCancelar}>
         Cancelar alta
+      </button>
+    </div>
+  ),
+}))
+
+vi.mock('./ordenesDeCompra/ModalDeOrdenRecurrente', () => ({
+  ModalDeOrdenRecurrente: ({ onCerrar, onCreado }: { onCerrar: () => void; onCreado: (lote: LoteRecurrenteCreado) => void }) => (
+    <div role="dialog" aria-label="Orden recurrente (prueba)">
+      <button
+        type="button"
+        onClick={() =>
+          onCreado({
+            idLote: 5,
+            idProveedor: 1,
+            idPuntoVenta: 7,
+            desde: '2026-12-07',
+            hasta: '2026-12-20',
+            dias: [1, 3],
+            observaciones: null,
+            ordenes: [
+              { id: 21, numero: 31, fechaEsperada: '2026-12-07', totalEstimado: null },
+              { id: 22, numero: 32, fechaEsperada: '2026-12-09', totalEstimado: null },
+            ],
+          })
+        }
+      >
+        Crear lote de prueba
+      </button>
+      <button type="button" onClick={onCerrar}>
+        Cerrar lote de prueba
       </button>
     </div>
   ),
@@ -253,6 +286,7 @@ const llamadasAlListado = () =>
 beforeEach(() => {
   apiGetMock.mockReset()
   apiPostMock.mockReset()
+  reiniciarToasts()
   usuarioActual = usuarioFixture()
 })
 
@@ -1129,5 +1163,94 @@ describe('OrdenesDeCompra — role gating (mismo gate que /compras: Politicas.Op
 
     await screen.findByText('12')
     expect(screen.queryByText('Inicio (redirigido)')).not.toBeInTheDocument()
+  })
+})
+
+describe('OrdenesDeCompra — orden recurrente', () => {
+  const lote = { id: 5, desde: '2026-12-07', hasta: '2026-12-31', dias: [3, 1], nombreProveedor: 'Proveedor Uno SA' }
+
+  it('el Admin ve "Orden recurrente" antes de "Nueva orden de compra" y un Vendedor no la ve', async () => {
+    mockearRutasBase()
+    renderPantalla()
+    await screen.findByText('12')
+
+    const botones = within(screen.getByRole('navigation')).getAllByRole('button').map((b) => b.textContent)
+    expect(botones.indexOf('Orden recurrente')).toBeGreaterThanOrEqual(0)
+    expect(botones.indexOf('Orden recurrente')).toBeLessThan(botones.indexOf('Nueva orden de compra'))
+  })
+
+  it('un Vendedor no ve "Orden recurrente"', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
+    mockearRutasBase()
+    renderPantalla()
+    await screen.findByText('12')
+
+    expect(screen.queryByRole('button', { name: 'Orden recurrente' })).not.toBeInTheDocument()
+  })
+
+  it('abre el modal y, al crearse el lote, lo cierra, avisa con la cantidad y vuelve a pedir el listado', async () => {
+    mockearRutasBase()
+    const usuario = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/ordenes-compra']}>
+        <OrdenesDeCompra />
+        <Toaster />
+      </MemoryRouter>,
+    )
+    await screen.findByText('12')
+    const antes = llamadasAlListado().length
+
+    await usuario.click(screen.getByRole('button', { name: 'Orden recurrente' }))
+    await usuario.click(screen.getByRole('button', { name: 'Crear lote de prueba' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Orden recurrente (prueba)' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Se crearon 2 órdenes')).toBeInTheDocument()
+    await waitFor(() => expect(llamadasAlListado().length).toBeGreaterThan(antes))
+  })
+
+  it('cancelar el modal no refresca ni avisa', async () => {
+    mockearRutasBase()
+    const usuario = userEvent.setup()
+    renderPantalla()
+    await screen.findByText('12')
+    const antes = llamadasAlListado().length
+
+    await usuario.click(screen.getByRole('button', { name: 'Orden recurrente' }))
+    await usuario.click(screen.getByRole('button', { name: 'Cerrar lote de prueba' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Orden recurrente (prueba)' })).not.toBeInTheDocument()
+    expect(llamadasAlListado()).toHaveLength(antes)
+  })
+
+  it('una orden de un lote lleva el ícono con proveedor, días en orden y fecha final', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/ordenes-compra?') ? Promise.resolve(paginaFixture({ items: [ordenFixture({ idLoteRecurrente: 5, lote })] })) : undefined,
+    )
+    renderPantalla()
+    await screen.findByText('12')
+
+    const icono = within(fila('12')).getByRole('img', { name: 'Recurrente · Proveedor Uno SA, lun, mié hasta 31/12/2026' })
+    expect(icono).toHaveAttribute('title', 'Recurrente · Proveedor Uno SA, lun, mié hasta 31/12/2026')
+    expect(icono.getAttribute('title')).not.toMatch(/pestaña nueva/i)
+  })
+
+  it('sin nombre de proveedor el tooltip lo omite', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/ordenes-compra?')
+        ? Promise.resolve(paginaFixture({ items: [ordenFixture({ idLoteRecurrente: 5, lote: { ...lote, nombreProveedor: null } })] }))
+        : undefined,
+    )
+    renderPantalla()
+    await screen.findByText('12')
+
+    expect(within(fila('12')).getByRole('img', { name: 'Recurrente · lun, mié hasta 31/12/2026' })).toBeInTheDocument()
+  })
+
+  it('una orden común no lleva el ícono', async () => {
+    mockearRutasBase()
+    renderPantalla()
+    await screen.findByText('12')
+
+    expect(within(fila('12')).queryByRole('img', { name: /Recurrente/ })).not.toBeInTheDocument()
   })
 })

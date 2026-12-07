@@ -370,3 +370,51 @@ describe('estadoDePrecargaDeFaltantes', () => {
     ).toEqual({ idProveedor: 3, idPuntoVenta: 7, idOrdenOrigen: 9, numeroOrdenOrigen: 31, items })
   })
 })
+
+describe('edición de una orden de un lote: costo cargado, manual y alcance', () => {
+  const encabezado = { ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }
+
+  it('una línea reabierta guarda el costo unitario del servidor y su marca de manual', () => {
+    const l = itemDeOrdenAFormulario(1, itemFixture({ costoUnitarioEstimado: 80, costoEstimadoManual: true, unidadesPorBulto: 12, bultos: 3, unidades: 0 }))
+
+    expect(l.costoEstimadoCargado).toBe(80)
+    expect(l.costoEstimadoManual).toBe(true)
+    expect(l.importe).toBe(960)
+  })
+
+  it('una línea sin marca del servidor no es manual', () => {
+    expect(itemDeOrdenAFormulario(1, itemFixture()).costoEstimadoManual).toBe(false)
+  })
+
+  it('sin alcance ninguna línea manda costo cargado y el cuerpo no lleva alcance', () => {
+    const solicitud = aSolicitudDeOrdenDeCompra(encabezado, [linea({ costoEstimadoCargado: 100 })])
+
+    expect(solicitud).not.toHaveProperty('alcance')
+    expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
+  })
+
+  it.each(['SoloEsta', 'TodasLasPendientesDelLote'] as const)('con alcance %s viaja el alcance y cada línea reenvía su costo cargado', (alcance) => {
+    const solicitud = aSolicitudDeOrdenDeCompra(
+      encabezado,
+      [linea({ clave: 1, importe: 120, costoEstimadoCargado: 100 }), linea({ clave: 2, idArticulo: 11, costoEstimadoCargado: 7.5 })],
+      alcance,
+    )
+
+    expect(solicitud.alcance).toBe(alcance)
+    expect(solicitud.items.map((i) => [i.costoUnitarioEstimado, i.costoEstimadoCargado])).toEqual([
+      [120, 100],
+      [100, 7.5],
+    ])
+  })
+
+  it('una línea creada en la edición, o sin costo cargado, no manda nada', () => {
+    const solicitud = aSolicitudDeOrdenDeCompra(
+      encabezado,
+      [linea({ clave: 1 }), linea({ clave: 2, idArticulo: 11, costoEstimadoCargado: null })],
+      'SoloEsta',
+    )
+
+    expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
+    expect(solicitud.items[1]).not.toHaveProperty('costoEstimadoCargado')
+  })
+})

@@ -21,6 +21,10 @@ describe('textoDeErrorDeGuardadoDeOrden', () => {
     [400, 'orden_compra_punto_venta_inmutable', 'El punto de venta de una orden no se puede cambiar.'],
     [400, 'orden_compra_sin_items', 'La orden necesita al menos una línea.'],
     [400, 'concepto_sin_alicuota_iva', 'Una línea por concepto necesita su alícuota de IVA.'],
+    [409, 'orden_lote_proveedor_inmutable', 'El proveedor de una orden recurrente no se puede cambiar.'],
+    [400, 'alcance_requerido', 'Elegí si el cambio es para esta orden o para todas las pendientes del lote.'],
+    [400, 'alcance_invalido', 'El alcance del cambio no es válido.'],
+    [400, 'alcance_no_aplica', 'Esta orden no pertenece a un lote recurrente: el cambio es solo para ella.'],
   ])('%i %s se explica en castellano y sin el mensaje crudo', (estado, codigo, esperado) => {
     expect(textoDeErrorDeGuardadoDeOrden(new ErrorApi(estado, codigo, 'mensaje crudo del servidor'))).toBe(esperado)
   })
