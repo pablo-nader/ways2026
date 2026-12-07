@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from 'react'
-import { ErrorApi } from '../../api/cliente'
 import { clienteDeCuentaDePersonal } from '../../api/cuentaDePersonal'
 import { errorDeLineasDePago } from '../../api/lineasDePago'
 import {
@@ -51,7 +50,7 @@ type Opciones = {
   idProveedorInicial?: number
 }
 
-/** `incierto`: un pago de personal que pudo haber quedado registrado. */
+/** `incierto`: un pago que pudo haber quedado registrado. */
 export type ResultadoDelAlta = { incierto: boolean }
 
 /**
@@ -147,18 +146,12 @@ export function useAltaDePago({ puntosVenta, areas, proveedores, idProveedorInic
       toast.exito('Pago registrado.')
       return { incierto: false }
     } catch (e) {
-      if (aPersonal && !esRechazoCierto(e)) {
-        // Un pago de personal no lleva clave de idempotencia: ante un fallo incierto no se deja reintentar a ciegas.
+      if (!esRechazoCierto(e)) {
+        // Ningún alta de pago lleva clave de idempotencia: ante un fallo incierto no se deja reintentar a ciegas.
         limpiarFormulario()
         return { incierto: true }
       }
-      setError(
-        aPersonal && esRechazoCierto(e)
-          ? errorDeEscritura(e, 'pago', 'Tesoreria').mensaje
-          : e instanceof ErrorApi
-            ? e.message
-            : 'No se pudo registrar el pago.',
-      )
+      setError(aPersonal ? errorDeEscritura(e, 'pago', 'Tesoreria').mensaje : e.message)
       setDisparoDeError((n) => n + 1)
       setRevisionDePendientes((n) => n + 1)
       return null

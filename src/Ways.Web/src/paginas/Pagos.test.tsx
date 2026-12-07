@@ -571,6 +571,30 @@ describe('Pagos (administración) — alta', () => {
     expect(screen.getByLabelText('Concepto')).toBeInTheDocument()
   })
 
+  it.each([
+    ['una respuesta perdida', () => new Error('red')],
+    ['un 500', () => new ErrorApi(500, 'error_interno', 'Falló el servidor.')],
+    ['un 503 resultado_incierto', () => new ErrorApi(503, 'resultado_incierto', 'No se pudo confirmar.')],
+    ['un 4xx sin cuerpo de la API', () => new ErrorApi(400, 'error', 'Error 400.')],
+  ])('%s en un pago que no es de personal cierra el alta, avisa, relee y no deja reenviarlo', async (_caso, fallo) => {
+    mockearRutas({})
+    apiPostMock.mockRejectedValue(fallo())
+    renderPagos()
+    await abrirYCompletarFormulario()
+    const lecturas = () => apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/pagos/administracion')).length
+    const antes = lecturas()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(lecturas()).toBe(antes + 1))
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo pago' }))
+    const reabierto = await screen.findByRole('dialog', { name: 'Nuevo pago' })
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+  })
+
   it('el botón "Nuevo pago" abre el formulario en un modal y no en la página', async () => {
     mockearRutas({})
     renderPagos()

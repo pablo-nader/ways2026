@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Proveedores } from './Proveedores'
+import { ErrorApi } from '../api/cliente'
 import type { PaginaDeProveedores, ProveedorDeGrilla } from '../api/proveedores'
 import type { CompraListada } from '../api/tipos'
 import { Toaster } from '../toasts/Toaster'
@@ -17,7 +18,15 @@ vi.mock('../api/cliente', () => ({
     put: vi.fn(),
     delete: vi.fn(),
   },
-  ErrorApi: class ErrorApiMock extends Error {},
+  ErrorApi: class ErrorApiMock extends Error {
+    estado: number
+    codigo: string
+    constructor(estado: number, codigo: string, mensaje: string) {
+      super(mensaje)
+      this.estado = estado
+      this.codigo = codigo
+    }
+  },
 }))
 
 function proveedor(sobrescribir: Partial<ProveedorDeGrilla> = {}): ProveedorDeGrilla {
@@ -298,13 +307,32 @@ describe('Proveedores — pagar desde la grilla', () => {
     responder()
     await renderGrilla()
     const dialogo = await abrirPago(usuario)
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'gasto_fecha_futura', 'La fecha del pago no puede ser futura.'))
+    const antes = listados().length
+
+    await registrar(usuario, dialogo)
+
+    expect(await within(dialogo).findByText('La fecha del pago no puede ser futura.')).toBeInTheDocument()
+    expect(listados()).toHaveLength(antes)
+  })
+
+  it('un pago a proveedor con resultado incierto cierra el modal, avisa, relee y no deja reenviarlo', async () => {
+    const usuario = userEvent.setup()
+    responder()
+    await renderGrilla()
+    const dialogo = await abrirPago(usuario)
     apiPostMock.mockRejectedValue(new Error('caído'))
     const antes = listados().length
 
     await registrar(usuario, dialogo)
 
-    expect(await within(dialogo).findByText('No se pudo registrar el pago.')).toBeInTheDocument()
-    expect(listados()).toHaveLength(antes)
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(listados()).toHaveLength(antes + 1))
+    await waitFor(() => expect(screen.getByRole('button', { name: PAGAR })).not.toHaveAttribute('aria-disabled'))
+    const reabierto = await abrirPago(usuario)
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
   })
 
   it('si los catálogos no cargan, el motivo se ve dentro del modal', async () => {

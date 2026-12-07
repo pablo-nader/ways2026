@@ -1227,6 +1227,23 @@ describe('CuentaCorrienteDeProveedor — Pagar desde el encabezado', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pagar' })).toHaveFocus())
   })
 
+  it('un pago con resultado incierto cierra el modal, avisa, relee el libro y no deja reenviarlo', async () => {
+    mockearPago(undefined, [])
+    apiPostMock.mockRejectedValue(new Error('caído'))
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await pagar(usuario)
+
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(llamadasAlLibro()).toHaveLength(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pagar' })).not.toHaveAttribute('aria-disabled'))
+    const reabierto = await abrir(usuario)
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+  })
+
   it('mientras se relee el saldo no se puede volver a pagar ni ajustar', async () => {
     let lecturas = 0
     let resolver: (v: PaginaDeEstadoDeCuentaDeProveedor) => void = () => {}
