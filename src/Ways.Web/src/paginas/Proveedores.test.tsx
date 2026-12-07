@@ -610,6 +610,43 @@ describe('Proveedores — impuestos de la compra', () => {
   })
 })
 
+describe('Proveedores — pedidos y entregas de la modal', () => {
+  const pedidos = { cualquierDia: false, demoraDias: 2, dias: [{ diaPedido: 3, diaEntrega: 5 }] }
+
+  it('editar carga los pedidos de la fila y los manda de vuelta sin cambios', async () => {
+    mockearConCondicion([proveedorFixture({ pedidos })])
+    apiPutMock.mockResolvedValue(proveedorFixture())
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await screen.findByText('Proveedor Uno SA')
+    await usuario.click(screen.getByRole('button', { name: 'Editar Proveedor Uno SA' }))
+    await screen.findByRole('option', { name: 'Responsable Inscripto' })
+
+    expect(screen.getByLabelText('Día de pedido 1')).toHaveDisplayValue('Miércoles')
+    expect(screen.getByLabelText('Día de entrega 1')).toHaveDisplayValue('Viernes')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({ pedidos })
+  })
+
+  it('un cuit_invalido del servidor se muestra junto al CUIT', async () => {
+    mockearConCondicion()
+    apiPostMock.mockRejectedValue(new ErrorApi(400, 'cuit_invalido', 'El CUIT no es válido.'))
+    const usuario = userEvent.setup()
+    renderProveedores()
+
+    await abrirAlta(usuario)
+    await usuario.type(screen.getByLabelText('Razón social'), 'Nuevo SA')
+    await usuario.selectOptions(screen.getByLabelText('Condición fiscal'), '1')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    const seccion = screen.getByRole('group', { name: 'Datos fiscales' })
+    expect(await within(seccion).findByRole('alert')).toHaveTextContent('El CUIT no es válido.')
+  })
+})
+
 describe('Proveedores — error y foco de la modal', () => {
   it('un guardado rechazado expone el error como alerta adentro del diálogo', async () => {
     mockearConCondicion()

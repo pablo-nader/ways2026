@@ -24,7 +24,14 @@ import { usePadronEnServidor } from '../componentes/padron/usePadronEnServidor'
 import { formatearImporte } from '../formato/importes'
 import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../toasts/toasts'
-import { aAlta, aFormulario, formularioVacio, type Formulario } from './proveedorFormulario'
+import {
+  aAlta,
+  aFormulario,
+  errorAlGuardarProveedor,
+  formularioVacio,
+  type ErrorDeProveedor,
+  type Formulario,
+} from './proveedorFormulario'
 import {
   claseDeSaldo,
   MOTIVO_EN_USO,
@@ -106,7 +113,7 @@ export function Proveedores() {
   /** Hasta la primera respuesta la pantalla es un "Cargando…"; después la tabla y sus filtros no se desmontan. */
   const [iniciando, setIniciando] = useState(true)
   const [error, setError] = useState('')
-  const [errorFormulario, setErrorFormulario] = useState('')
+  const [errorFormulario, setErrorFormulario] = useState<ErrorDeProveedor | null>(null)
   const [formulario, setFormulario] = useState<Formulario | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [aPagar, setAPagar] = useState<ProveedorDeGrilla | null>(null)
@@ -224,7 +231,7 @@ export function Proveedores() {
     ocupadoRef.current = true
     setGuardando(true)
     setError('')
-    setErrorFormulario('')
+    setErrorFormulario(null)
     try {
       try {
         const alta = aAlta(datos)
@@ -235,7 +242,7 @@ export function Proveedores() {
         }
       } catch (e) {
         if (generacion.current === token) {
-          setErrorFormulario(e instanceof ErrorApi ? e.message : 'No se pudo guardar.')
+          setErrorFormulario(errorAlGuardarProveedor(e))
           if (habiaLecturaEnVuelo) void cargar(++generacion.current, padron.consultaRef.current)
         }
 
@@ -261,7 +268,7 @@ export function Proveedores() {
   function abrirFormulario(valor: Formulario) {
     setFormulario(valor)
     setError('')
-    setErrorFormulario('')
+    setErrorFormulario(null)
   }
 
   /** La modal no ofrece cancelar con una escritura en vuelo (`ocupado`), así que cerrar no supersede

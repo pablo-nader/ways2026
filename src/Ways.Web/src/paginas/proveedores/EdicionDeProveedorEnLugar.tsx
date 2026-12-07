@@ -8,7 +8,13 @@ import { Cargando } from '../../componentes/Cargando'
 import { ErrorDeFormulario } from '../../componentes/ErrorDeFormulario'
 import { Modal } from '../../componentes/Modal'
 import { useMontado } from '../familias/useMontado'
-import { aAlta, aFormulario, type Formulario } from '../proveedorFormulario'
+import {
+  aAlta,
+  aFormulario,
+  errorAlGuardarProveedor,
+  type ErrorDeProveedor,
+  type Formulario,
+} from '../proveedorFormulario'
 import { ModalDeProveedor } from './ModalDeProveedor'
 
 type Props = {
@@ -30,7 +36,7 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
   const [formulario, setFormulario] = useState<Formulario | null>(null)
   const [condiciones, setCondiciones] = useState<CondicionFiscalListado[]>([])
   const [errorDeLectura, setErrorDeLectura] = useState('')
-  const [errorAlGuardar, setErrorAlGuardar] = useState('')
+  const [errorAlGuardar, setErrorAlGuardar] = useState<ErrorDeProveedor | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [intentoDeLectura, setIntentoDeLectura] = useState(0)
   const guardandoRef = useRef(false)
@@ -67,13 +73,13 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
     if (formulario === null || guardandoRef.current) return
     guardandoRef.current = true
     setGuardando(true)
-    setErrorAlGuardar('')
+    setErrorAlGuardar(null)
 
     try {
       await clienteDeProveedores.actualizar(idProveedor, aAlta(formulario))
       if (montado.current) onGuardado()
     } catch (e) {
-      if (montado.current) setErrorAlGuardar(e instanceof ErrorApi ? e.message : 'No se pudo guardar.')
+      if (montado.current) setErrorAlGuardar(errorAlGuardarProveedor(e))
     } finally {
       guardandoRef.current = false
       if (montado.current) setGuardando(false)
