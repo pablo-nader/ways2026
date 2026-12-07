@@ -336,8 +336,9 @@ public class PagoDePersonalIdempotenciaTests(WaysApiFixture fixture) : IClassFix
         Assert.Equal((1, 0, 300m), (despues.Asientos, despues.Pagos, despues.SaldoDeClientes));
     }
 
-    /// <summary>Cada cambio de estado hace que la misma solicitud, enviada por primera vez, se rechace. Con el medio dado de baja o
-    /// el turno cerrado el rechazo sale antes de la transacción, así que ese 200 solo puede venir de la búsqueda previa.</summary>
+    /// <summary>Cada cambio de estado hace que la misma solicitud, enviada por primera vez, se rechace, y el reintento no abre
+    /// ninguna transacción. La búsqueda que sigue a un rechazo responde lo mismo: con el período conciliado, que se chequea dentro
+    /// de la transacción, ese conteo es lo que exige la búsqueda previa.</summary>
     [Theory]
     [InlineData("medio_dado_de_baja")]
     [InlineData("turno_cerrado")]
@@ -358,8 +359,11 @@ public class PagoDePersonalIdempotenciaTests(WaysApiFixture fixture) : IClassFix
         });
 
         var antes = await ContarAsync(ctx);
-        var repetido = await CuerpoAsync(await PagarAsync(ctx.Admin, idPersonal, cuerpo), HttpStatusCode.OK);
+        var transacciones = new InterceptorQueCompiteAntesDeLaTransaccion(() => Task.CompletedTask);
+        var repetido = await CuerpoAsync(
+            await ConCompetidorAsync(transacciones, () => PagarAsync(ctx.Admin, idPersonal, cuerpo)), HttpStatusCode.OK);
 
+        Assert.Equal(0, transacciones.Transacciones);
         Assert.Equal(Id(creado), Id(repetido));
         Assert.True(Repetido(repetido));
         Assert.Equal(antes, await ContarAsync(ctx));
@@ -748,6 +752,121 @@ public class PagoDePersonalIdempotenciaTests(WaysApiFixture fixture) : IClassFix
 
         await RechazadaAsync(respuesta, HttpStatusCode.Conflict, "periodo_conciliado");
         Assert.Equal(0, (await ContarAsync(ctx)).Asientos);
+    }
+
+    /// <summary>Ejecuta <paramref name="competidor"/> apenas el pedido en curso corrió su primera búsqueda de la clave, antes de sus
+    /// chequeos previos a la transacción. <see cref="Busquedas"/> cuenta las de todos los pedidos del host, la del competidor
+    /// incluida.</summary>
+    private sealed class InterceptorQueCompiteTrasLaBusqueda(Func<Task> competidor) : DbCommandInterceptor
+    {
+        private int busquedas;
+
+        public int Busquedas => Volatile.Read(ref busquedas);
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM movimientos_personal", StringComparison.Ordinal)
+                && command.CommandText.Contains(".clave_de_idempotencia = ", StringComparison.Ordinal)
+                && Interlocked.Increment(ref busquedas) == 1)
+            {
+                await competidor();
+            }
+
+            return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private Task CambiarAntesDelChequeoPrevioAsync(Contexto ctx, string cambio, int idTurno) =>
+        cambio == "turno_cerrado" ? CerrarTurnoAsync(ctx, idTurno) : DarDeBajaElMedioAsync(ctx, ctx.IdMedioEfectivo);
+
+    [Theory]
+    [InlineData("turno_cerrado")]
+    [InlineData("medio_dado_de_baja")]
+    public async Task ElPerdedorRechazadoPorUnChequeoPrevioRecibeElPagoDelGanador(string cambio)
+    {
+        var ctx = await PrepararAsync($"IdemPersPrevio{cambio.Replace("_", "")}");
+        var idPersonal = await CrearPersonalAsync(ctx);
+        var idTurno = await AbrirTurnoAsync(ctx);
+        var cuerpo = DelCajon(ctx, NuevaClave());
+        JsonElement? ganador = null;
+        Escrituras? tras = null;
+        var interceptor = new InterceptorQueCompiteTrasLaBusqueda(async () =>
+        {
+            ganador = await CuerpoAsync(await PagarAsync(ctx.Admin, idPersonal, cuerpo), HttpStatusCode.Created);
+            await CambiarAntesDelChequeoPrevioAsync(ctx, cambio, idTurno);
+            tras = await ContarAsync(ctx);
+        });
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await PagarAsync(ctx.Admin, idPersonal, cuerpo);
+        }
+
+        var perdedor = await CuerpoAsync(respuesta, HttpStatusCode.OK);
+        Assert.True(Repetido(perdedor));
+        Assert.Equal(Id(ganador!.Value), Id(perdedor));
+        Assert.Equal(3, interceptor.Busquedas);
+        Assert.Equal(tras, await ContarAsync(ctx));
+        Assert.Equal(1, tras!.Asientos);
+    }
+
+    [Fact]
+    public async Task ElPerdedorDeUnChequeoPrevioRecibe409SiElPagoDeLaClaveSeAnulo()
+    {
+        var ctx = await PrepararAsync("IdemPersPrevioAnulado");
+        var idPersonal = await CrearPersonalAsync(ctx);
+        var idTurno = await AbrirTurnoAsync(ctx);
+        var cuerpo = DelCajon(ctx, NuevaClave());
+        var interceptor = new InterceptorQueCompiteTrasLaBusqueda(async () =>
+        {
+            var ganador = await CuerpoAsync(await PagarAsync(ctx.Admin, idPersonal, cuerpo), HttpStatusCode.Created);
+            await AnularAsync(ctx, idPersonal, Id(ganador));
+            await CerrarTurnoAsync(ctx, idTurno);
+        });
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await PagarAsync(ctx.Admin, idPersonal, cuerpo);
+        }
+
+        Assert.Contains("anulado", await respuesta.Content.ReadAsStringAsync());
+        await ReutilizadaAsync(respuesta);
+    }
+
+    /// <summary>El control: sin pago con esa clave, el rechazo del chequeo previo es el mismo que recibe el pedido sin clave.</summary>
+    [Theory]
+    [InlineData("turno_cerrado")]
+    [InlineData("medio_dado_de_baja")]
+    public async Task SinPagoConEsaClaveElRechazoDelChequeoPrevioSaleSinCambios(string cambio)
+    {
+        var ctx = await PrepararAsync($"IdemPersPrevioSinGanador{cambio.Replace("_", "")}");
+        var idPersonal = await CrearPersonalAsync(ctx);
+        var idTurno = await AbrirTurnoAsync(ctx);
+        var cuerpo = DelCajon(ctx, NuevaClave());
+        var interceptor = new InterceptorQueCompiteTrasLaBusqueda(
+            () => CambiarAntesDelChequeoPrevioAsync(ctx, cambio, idTurno));
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await PagarAsync(ctx.Admin, idPersonal, cuerpo);
+        }
+
+        var sinClave = await PagarAsync(ctx.Admin, idPersonal, cuerpo with { ClaveDeIdempotencia = null });
+        Assert.False(sinClave.IsSuccessStatusCode);
+        Assert.Equal(sinClave.StatusCode, respuesta.StatusCode);
+        Assert.Equal(await ErrorAsync(sinClave), await ErrorAsync(respuesta));
+        Assert.Equal(2, interceptor.Busquedas);
+        Assert.Equal(0, (await ContarAsync(ctx)).Asientos);
+
+        // El cuerpo entero salvo el traceId, que es propio de cada pedido.
+        static async Task<string> ErrorAsync(HttpResponseMessage r) =>
+            string.Join('|', JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.EnumerateObject()
+                .Where(p => p.Name != "traceId").Select(p => $"{p.Name}={p.Value}"));
     }
 
     /// <summary>Humo de la carrera libre: no garantiza el intercalado; el camino del perdedor lo fuerzan los tests de arriba.</summary>

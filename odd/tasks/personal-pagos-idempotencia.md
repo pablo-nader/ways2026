@@ -51,8 +51,16 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   de `ManejadorDeErrores` 2; ruta fuera de la huella 2 de integración y 1 unitario; cada campo y subcampo fuera de la huella,
   su caso y el valor literal.
 - `PagoDePersonalDelPosTests` pasa a esperar `repetido` en el recibo.
-- La judgment-day queda pendiente antes del PR.
-- Límite: un chequeo previo a la transacción (turno, medio) no vuelve a buscar la clave, igual que en el alta administrativa.
+- Judgment-day, ronda de corrección 1 (un hallazgo): un `ErrorDominio` de los chequeos previos a la transacción (turno, medio)
+  salía sin volver a buscar la clave. La preparación pasa a estar dentro del `try` que la relee. La re-judgment queda pendiente.
+  - RED sobre el código anterior: 5 casos nuevos fallando de 41; con la corrección, 41 correctas.
+  - Ways.Application.Tests 1952 correctas; integración filtrada (`PagoDePersonal`, `CuentaDePersonal`, `PagosIdempotenciaTests`)
+    186 correctas.
+  - Mutaciones (revertidas): preparación fuera del `try`, 5 casos; sin la búsqueda previa, 1 (`periodo_conciliado` de
+    `ElReintentoRespondeAunqueElEstadoActualYaRechazariaLaSolicitud`, que ahora exige cero transacciones: la búsqueda posterior
+    responde lo mismo, así que ese conteo es lo que la distingue). Reemplaza el "sin la búsqueda previa 2" de arriba.
+- Límite: el alta administrativa (`ServicioDePagos`) sigue sin releer la clave tras un rechazo previo a su transacción; queda
+  fuera de este slice.
 
 ## Contrato para la web
 - Pedido (las dos rutas): `claveDeIdempotencia?: string` (GUID).

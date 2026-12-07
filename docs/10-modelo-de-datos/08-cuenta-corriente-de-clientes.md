@@ -336,9 +336,10 @@ movimientos_personal (                    -- [operativa — libro append-only]
 > a pagar) o si se reasignó a otro empleado. Las dos rutas comparten el espacio de claves de `ux_movimientos_personal_clave` y,
 > como la ruta entra en la huella, la clave de una usada en la otra es 409 y nunca devuelve el pago. El espacio es
 > independiente del de `pagos`. Dos pedidos simultáneos: el índice deja entrar uno; el otro, tanto si choca con él como si un
-> chequeo de su transacción lo rechaza antes (conciliación, turno cerrado, deuda ya descontada), vuelve a buscar la clave y
-> responde como un reintento; sin asiento con esa clave sale el error original (respaldo 23505 → 409
-> `clave_de_idempotencia_reutilizada`). Migración `PersonalPagosIdempotencia`: aditiva y sin backfill.
+> chequeo lo rechaza antes, previo a su transacción (turno no abierto, medio dado de baja) o dentro de ella (conciliación, turno
+> cerrado, deuda ya descontada), vuelve a buscar la clave y responde como un reintento; sin asiento con esa clave sale el error
+> original (respaldo 23505 → 409 `clave_de_idempotencia_reutilizada`). Migración `PersonalPagosIdempotencia`: aditiva y sin
+> backfill.
 >
 > **Anulación de un pago** (`POST /api/personal/{id}/pagos/{idMovimiento}/anular`, Admin). El libro sigue siendo
 > append-only: la anulación es un asiento `ajuste` por `+total` (el opuesto del importe del pago), con la fecha del

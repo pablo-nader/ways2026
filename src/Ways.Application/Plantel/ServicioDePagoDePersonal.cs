@@ -26,7 +26,9 @@ namespace Ways.Application.Plantel;
 ///
 /// Con <c>claveDeIdempotencia</c>, la clave y la huella de la solicitud quedan en el asiento del personal. Se busca
 /// después del 404, de los 403 de la ruta y de la forma del cuerpo, y antes de los chequeos de estado. Las dos rutas
-/// comparten el espacio de claves y la ruta entra en la huella, así que una nunca repite el pago de la otra.
+/// comparten el espacio de claves y la ruta entra en la huella, así que una nunca repite el pago de la otra. Un
+/// <c>ErrorDominio</c> posterior a esa búsqueda, antes de la transacción o dentro de ella, la repite: con asiento responde
+/// como un reintento y sin él sale el error original.
 ///
 /// Orden de locks, en este orden y sin excepciones:
 /// 1) turno <c>FOR SHARE</c> (solo origen cajón; mismo primer statement que el alta de pago del POS) →
@@ -121,23 +123,23 @@ public sealed class ServicioDePagoDePersonal(
             }
         }
 
-        var entorno = await servicioDePagos.PrepararPagosDeSueldoAsync(
-            plan.OrigenFondos, solicitud.IdEmpresa, solicitud.IdPuntoVenta, solicitud.Fecha, exigirHoy: delPos,
-            plan.Lineas.Select(l => l.IdMedioPago).ToList(), ct);
-
-        var idEmpleado = contexto.UsuarioId;
-        var momento = reloj.Ahora;
-
-        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         try
         {
+            var entorno = await servicioDePagos.PrepararPagosDeSueldoAsync(
+                plan.OrigenFondos, solicitud.IdEmpresa, solicitud.IdPuntoVenta, solicitud.Fecha, exigirHoy: delPos,
+                plan.Lineas.Select(l => l.IdMedioPago).ToList(), ct);
+
+            var idEmpleado = contexto.UsuarioId;
+            var momento = reloj.Ahora;
+
+            var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
             return new PagoDePersonalRegistrado(await estrategia.ExecuteAsync(async () =>
                 await EjecutarAsync(idTenant, idPersonal, nombre, plan, entorno, idempotencia, idEmpleado, momento, ct)));
         }
         catch (Exception ex) when (idempotencia is not null && (ex is ErrorDominio || ex is DbException { SqlState: "23505" }))
         {
-            // El perdedor de una carrera: lo rechazó un chequeo de su transacción o el índice de la clave. Sin asiento con esa
-            // clave sale el error original.
+            // El perdedor de una carrera: lo rechazó un chequeo, previo a su transacción o dentro de ella, o el índice de la
+            // clave. Sin asiento con esa clave sale el error original.
             db.ChangeTracker.Clear();
             var ganador = await LeerAsientoDeLaClaveAsync(idTenant, idempotencia.Clave, ct);
             if (ganador is null)
