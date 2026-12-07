@@ -25,6 +25,7 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 - [x] S4a web: grilla con filtros por columna, totales y Pagar/Eliminar (#705).
 - [x] S4b web: modal + validador de CUIT + pedidos y entregas.
 - [x] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
+- [x] S6 web: Pagar (grilla y encabezado de la cuenta) abre el alta de pago de Pagos con el proveedor elegido. Decisión del dueño; reemplaza el flujo de una compra por vez.
 
 ## Calendario de pedidos y entregas (alcance posterior, encolado tras S5)
 Prototipo: artifact CFo79tvWoZxqvW46EeYdeD, `project/Calendario.dc.html`. Consume los datos de S2.
@@ -83,3 +84,13 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Se conservan capacidades que el prototipo no muestra: pago por renglón (Admin), caja "Notas de crédito sin aplicar", "Ver histórico completo", "Volver a proveedores".
 - Diferencias: badge "Ajuste manual" (el servidor ordena por esa etiqueta), punto de venta del comprobante con 5 dígitos, el link al pago solo para Admin.
 - Judgment-day: arreglo de seis hallazgos más ajuste visual, re-juicios hasta quedar limpio: APPROVED.
+
+### S6 (web, Pagar abre el alta de pago)
+- Lógica del alta extraída de `Pagos.tsx` a `paginas/pagos/` (`useCatalogosDePago`, `useAltaDePago`, `AltaDePagoAProveedor`, `AvisoDePagoIncierto`); `ModalDeAltaDePago` sin cambios, `PagoAProveedor.tsx` eliminado. Sin cambios de CSS: el modal vive en un portal y trae su propia clase.
+- El pago por renglón de la cuenta sigue con `ModalDePagoDeCompra`. Pagar sigue deshabilitado con saldo <= 0 (alcance aprobado).
+- Roles sin cambios: ambos botones ya eran solo Admin, igual que `POST /api/pagos/administracion`; todas las lecturas del modal admiten Admin.
+- Diferencias con el flujo anterior: una deuda sin compras pendientes ya se paga; varias compras en un solo pago; el alta no aplica pagos a cuenta ni notas de crédito existentes ni ofrece "cerrar en cero"; con varias empresas hay que elegirla para ver las compras pendientes.
+- Un proveedor inactivo no viene en `/proveedores/opciones`: se agrega al selector para no perder la posibilidad de pagarle.
+- Commit de la extracción: 0c703644; el cambio de las pantallas de proveedor va en el commit siguiente.
+- Verificación: `tsc -b` y `npm run lint` con salida 0; `vitest run --maxWorkers=4` 414 archivos y 12453 pruebas verdes. Mutación (no agregar el proveedor ausente al selector): falla la prueba del inactivo; revertida. Pendiente: judgment-day y comparación visual.
+- RED observado: 17 pruebas nuevas o reescritas fallando antes de la implementación. Las pruebas de `Pagos.test.tsx` pasan sin cambios.
