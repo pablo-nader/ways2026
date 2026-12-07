@@ -308,7 +308,7 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
           <label className="form-label" htmlFor="oc-recurrente-desde">
             Desde
           </label>
-          <CampoFecha id="oc-recurrente-desde" className="form-control" value={desde} min={piso}disabled={guardando} onChange={setDesde} />
+          <CampoFecha id="oc-recurrente-desde" className="form-control" value={desde} min={piso} disabled={guardando} onChange={setDesde} />
         </div>
         <div className="col-md-2">
           <label className="form-label" htmlFor="oc-recurrente-hasta">

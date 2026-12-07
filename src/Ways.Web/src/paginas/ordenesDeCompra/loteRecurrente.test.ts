@@ -202,7 +202,7 @@ describe('mensajeDeLoQueImpideCrearLote', () => {
     [{ desde: '' }, 'Elegí desde cuándo.'],
     [{ hasta: '' }, 'Elegí hasta cuándo.'],
     [{ desde: '2026-12-05' }, 'La fecha desde no puede ser anterior a hoy.'],
-    [{ hasta: '2026-12-06' },'La fecha hasta no puede ser anterior a la fecha desde.'],
+    [{ hasta: '2026-12-06' }, 'La fecha hasta no puede ser anterior a la fecha desde.'],
     [{ dias: [] }, 'Elegí al menos un día.'],
     [{ dias: [2], hasta: '2026-12-07' }, 'Ninguna fecha del rango cae en los días elegidos.'],
     [{ lineas: [] }, 'La orden necesita al menos una línea.'],
