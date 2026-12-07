@@ -41,6 +41,23 @@ public static class OrdenesDeCompraEndpoints
             "conjunto filtrado antes de paginar; 400 si no son válidos, o si el rol no ve costos y pide un importe. idLoteRecurrente " +
             "filtra las órdenes de un lote recurrente; cada fila trae idLoteRecurrente y el resumen del lote (lote).");
 
+        grupo.MapGet("/calendario", (
+            ServicioDeOrdenesDeCompra servicio, DateOnly? fecha, int? idPuntoVenta, CancellationToken ct) =>
+            servicio.ObtenerCalendarioAsync(fecha, idPuntoVenta, ct))
+        .WithSummary(
+            "Semana (lunes a domingo) de pedidos y entregas de fecha (yyyy-MM-dd, omitida: hoy). Por día: pedidos de los " +
+            "proveedores activos de días fijos (hechos si hay una orden no anulada del proveedor con esa fecha de entrega), " +
+            "órdenes pendientes o parciales esperadas y lo que hay que pagar por las pendientes; además los proveedores " +
+            "activos de cualquier día. idPuntoVenta limita las órdenes, fija la zona de hoy y la empresa de los proveedores " +
+            "(404 si no existe). Los importes son null para quien no ve costos; 400 fecha_invalida fuera de 2000..2100.");
+
+        grupo.MapGet("/calendario/por-hacer-hoy", (
+            ServicioDeOrdenesDeCompra servicio, int? idPuntoVenta, CancellationToken ct) =>
+            servicio.ContarPedidosPorHacerHoyAsync(idPuntoVenta, ct))
+        .WithSummary(
+            "Cantidad de pedidos de días fijos que tocan hoy y no tienen orden (los de cualquier día no cuentan), con el " +
+            "mismo alcance que /calendario.");
+
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))
         .WithSummary("Detalle de una orden de compra: header + items + cobertura por artículo + desvío de precio.");

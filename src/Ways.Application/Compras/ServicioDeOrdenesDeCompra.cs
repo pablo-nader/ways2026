@@ -435,8 +435,17 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
 
         var puntosVenta = await db.PuntosVenta.AsNoTracking()
             .Where(pv => idsPuntoVenta.Contains(pv.Id))
-            .Select(pv => new { pv.Id, pv.IdEmpresa, pv.IdSucursal })
+            .Select(pv => new UbicacionDePuntoVenta(pv.Id, pv.IdEmpresa, pv.IdSucursal))
             .ToListAsync(ct);
+
+        return await ResolverZonasDeAsync(puntosVenta, ct);
+    }
+
+    private sealed record UbicacionDePuntoVenta(int Id, int IdEmpresa, int IdSucursal);
+
+    private async Task<IReadOnlyDictionary<int, TimeZoneInfo>> ResolverZonasDeAsync(
+        IReadOnlyList<UbicacionDePuntoVenta> puntosVenta, CancellationToken ct)
+    {
         var idsEmpresa = puntosVenta.Select(pv => pv.IdEmpresa).Distinct().ToList();
         var parametros = await db.Parametros.AsNoTracking()
             .Where(p => p.Clave == ParametroConocido.ZonaHoraria.Clave && idsEmpresa.Contains(p.IdEmpresa)
