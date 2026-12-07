@@ -70,3 +70,9 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   `clave_de_idempotencia_reutilizada`.
 - La clave se reenvía mientras el resultado sea desconocido, aunque cambie el contenido; tras un 409 de clave reutilizada hay
   que mandar al usuario a revisar la cuenta del empleado antes de usar una nueva.
+
+## Judgment-day del backend
+- JUDGMENT: APPROVED (ronda 1: un hallazgo confirmado y corregido; re-juicio sin hallazgos).
+- Sospechas de un solo juez, sin cambiar:
+  - Doc 10 y el resumen del endpoint del POS dicen que la clave de una ruta da 409 en la otra; si los permisos de la ruta rechazan antes, responde 403.
+  - La guarda de campos de la huella no recorre `LineaDeSolicitudDePago`.
