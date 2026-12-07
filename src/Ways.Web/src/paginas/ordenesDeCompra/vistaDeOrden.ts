@@ -1,5 +1,5 @@
 import type { ItemDeOrden, LineaDeOrdenDetalle, OrdenDeCompraDetalle } from '../../api/tipos'
-import { textoDeBultos } from '../../api/lineaDeCompra'
+import { importeConIvaDesdeNeto, textoDeBultos } from '../../api/lineaDeCompra'
 
 /** Una fila de la tabla de solo lectura: lo pedido y su recepción, ya unidas por el orden de la línea. */
 export type FilaDeOrden = {
@@ -11,11 +11,14 @@ export type FilaDeOrden = {
   textoDeBultos: string | null
   recibida: number | null
   faltante: number | null
+  /** Final (con IVA) por unidad: el servidor guarda y devuelve el neto. */
   costoEstimado: number | null
+  /** Final (con IVA) por unidad, como el costo estimado. */
   costoReal: number | null
   desvio: number | null
   descuentoPorcentaje: number | null
   porcentajeIva: number
+  /** Total de la línea con IVA. */
   total: number | null
 }
 
@@ -30,6 +33,8 @@ export function filasDeOrden(detalle: Pick<OrdenDeCompraDetalle, 'lineas' | 'ite
   const itemPorOrden = new Map(detalle.items.map((i) => [i.orden, i]))
   return detalle.lineas.map((l: LineaDeOrdenDetalle) => {
     const item = itemPorOrden.get(l.orden)
+    const porcentajeIva = item?.porcentajeIva ?? 0
+    const conIva = (neto: number | null) => (neto === null ? null : importeConIvaDesdeNeto(neto, porcentajeIva))
     return {
       orden: l.orden,
       esConcepto: l.idArticulo === null,
@@ -38,12 +43,12 @@ export function filasDeOrden(detalle: Pick<OrdenDeCompraDetalle, 'lineas' | 'ite
       textoDeBultos: textoDeBultosDeItem(item),
       recibida: l.recibida,
       faltante: l.faltante,
-      costoEstimado: l.costoEstimado,
-      costoReal: l.costoReal,
+      costoEstimado: conIva(l.costoEstimado),
+      costoReal: conIva(l.costoReal),
       desvio: l.desvio,
       descuentoPorcentaje: item?.descuentoPorcentaje ?? null,
-      porcentajeIva: item?.porcentajeIva ?? 0,
-      total: item?.total ?? null,
+      porcentajeIva,
+      total: item?.totalConIva ?? null,
     }
   })
 }

@@ -17,11 +17,15 @@ import {
   itemDeOrdenAFormulario,
   lineaDeOrdenCompleta,
   lineaDeOrdenDesdePrecarga,
+  lineaDePrecargaAFinal,
+  MODO_DE_PRECIOS_DE_ORDEN,
   lineasDeOrdenIncompletas,
   totalesDeOrdenEnPantalla,
 } from './ordenesDeCompra'
 import { lineaDeCompraVacia, type LineaDeCompraFormulario } from './lineaDeCompra'
 import type { ItemDeOrden } from './tipos'
+
+const PORCENTAJES = { 3: 21, 2: 10.5, 4: 27, 5: 0 }
 
 function linea(sobrescribir: Partial<LineaDeCompraFormulario> = {}): LineaDeCompraFormulario {
   return { ...lineaDeCompraVacia(1), idArticulo: 10, descripcion: 'Yerba', cantidad: '5', importe: 100, idAlicuotaIva: 3, ...sobrescribir }
@@ -137,9 +141,10 @@ function itemFixture(sobrescribir: Partial<ItemDeOrden> = {}): ItemDeOrden {
 }
 
 describe('itemDeOrdenAFormulario', () => {
-  it('un item persistido se vuelca por unidad, con su costo sin IVA y su alícuota', () => {
+  it('un item persistido se vuelca por unidad, con su costo final (IVA incluido) y su alícuota', () => {
     const l = itemDeOrdenAFormulario(1, itemFixture())
-    expect(l).toMatchObject({ idArticulo: 10, descripcion: 'Yerba mate 1kg', unidadDeMedida: 'Unidad', cantidad: '5', importe: 120.5, idAlicuotaIva: 3 })
+    expect(l).toMatchObject({ idArticulo: 10, descripcion: 'Yerba mate 1kg', unidadDeMedida: 'Unidad', cantidad: '5', importe: 145.805, idAlicuotaIva: 3 })
+    expect(l.costoEstimadoCargado).toBe(120.5)
     expect(l.descuentoPorcentaje).toBeNull()
   })
 
@@ -152,7 +157,7 @@ describe('itemDeOrdenAFormulario', () => {
       3,
       itemFixture({ cantidadPedida: 36, unidades: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10 }),
     )
-    expect(l).toMatchObject({ unidadDeMedida: 'Bulto', cantidad: '3', importe: 120, unidadesPorBulto: 12 })
+    expect(l).toMatchObject({ unidadDeMedida: 'Bulto', cantidad: '3', importe: 145.2, unidadesPorBulto: 12 })
   })
 
   it('bultos más unidades sueltas se reabre por la cantidad total en UM Unidad', () => {
@@ -174,7 +179,7 @@ describe('itemDeOrdenAFormulario', () => {
 })
 
 describe('lineaDeOrdenDesdePrecarga', () => {
-  it('toma cantidad, costo sin IVA, descuento y alícuota de la precarga', () => {
+  it('toma cantidad, costo (todavía sin IVA), descuento y alícuota de la precarga', () => {
     const l = lineaDeOrdenDesdePrecarga(1, { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 4, costoUnitarioEstimado: 10, descuentoPorcentaje: 5, idAlicuotaIva: 2 })
     expect(l).toMatchObject({ idArticulo: 5, descripcion: 'Yerba', unidadDeMedida: 'Unidad', cantidad: '4', importe: 10, descuentoPorcentaje: 5, idAlicuotaIva: 2 })
   })
@@ -182,6 +187,28 @@ describe('lineaDeOrdenDesdePrecarga', () => {
   it('una línea por concepto no lleva artículo, y sin descuento ni alícuota (Reposición) quedan vacíos', () => {
     const l = lineaDeOrdenDesdePrecarga(2, { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: null })
     expect(l).toMatchObject({ idArticulo: '', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '' })
+  })
+})
+
+describe('lineaDePrecargaAFinal', () => {
+  it('lleva el costo neto de la precarga a final con la alícuota de la fila', () => {
+    const l = lineaDeOrdenDesdePrecarga(1, { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 4, costoUnitarioEstimado: 10, idAlicuotaIva: 3 })
+    expect(lineaDePrecargaAFinal(l, PORCENTAJES).importe).toBe(12.1)
+  })
+
+  it('sin costo, sin alícuota o con una alícuota desconocida no toca la fila', () => {
+    const sinCosto = lineaDeOrdenDesdePrecarga(1, { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: null, idAlicuotaIva: 3 })
+    const sinAlicuota = lineaDeOrdenDesdePrecarga(2, { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 1, costoUnitarioEstimado: 10 })
+    const desconocida = lineaDeOrdenDesdePrecarga(3, { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 1, costoUnitarioEstimado: 10, idAlicuotaIva: 99 })
+    expect(lineaDePrecargaAFinal(sinCosto, PORCENTAJES)).toBe(sinCosto)
+    expect(lineaDePrecargaAFinal(sinAlicuota, PORCENTAJES)).toBe(sinAlicuota)
+    expect(lineaDePrecargaAFinal(desconocida, PORCENTAJES)).toBe(desconocida)
+  })
+})
+
+describe('modo de precios de la orden', () => {
+  it('el costo se carga y se muestra con IVA incluido', () => {
+    expect(MODO_DE_PRECIOS_DE_ORDEN).toEqual({ discriminaIva: true, preciosIncluyenIva: true })
   })
 })
 
@@ -219,12 +246,12 @@ describe('camposInvalidosDeLineaDeOrden / lineaDeOrdenCompleta', () => {
 })
 
 describe('aLineaDeOrdenSolicitada', () => {
-  it('un artículo por unidad viaja con cantidad en unidades, costo sin IVA, descuento y alícuota', () => {
-    expect(aLineaDeOrdenSolicitada(linea({ descripcion: '  Yerba  ', cantidad: '7', importe: 99.9, descuentoPorcentaje: 10 }))).toEqual({
+  it('un artículo por unidad viaja con cantidad en unidades, costo sin IVA (neto del final tipeado), descuento y alícuota', () => {
+    expect(aLineaDeOrdenSolicitada(linea({ descripcion: '  Yerba  ', cantidad: '7', importe: 121, descuentoPorcentaje: 10 }), false, PORCENTAJES)).toEqual({
       idArticulo: 10,
       descripcion: 'Yerba',
       cantidadPedida: 7,
-      costoUnitarioEstimado: 99.9,
+      costoUnitarioEstimado: 100,
       bultos: null,
       unidadesPorBulto: null,
       descuentoPorcentaje: 10,
@@ -232,13 +259,17 @@ describe('aLineaDeOrdenSolicitada', () => {
     })
   })
 
-  it('con UM Bulto viaja bultos y unidades por bulto, cantidad suelta 0 y el costo por unidad', () => {
-    const enviada = aLineaDeOrdenSolicitada(linea({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, cantidad: '3', importe: 120 }))
+  it('con UM Bulto viaja bultos y unidades por bulto, cantidad suelta 0 y el costo neto por unidad', () => {
+    const enviada = aLineaDeOrdenSolicitada(linea({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, cantidad: '3', importe: 145.2 }), false, PORCENTAJES)
     expect(enviada).toMatchObject({ cantidadPedida: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10 })
   })
 
-  it('un concepto viaja sin artículo, bultos ni unidades por bulto, con su alícuota', () => {
-    const enviada = aLineaDeOrdenSolicitada(linea({ idArticulo: '', descripcion: 'Flete', unidadesPorBulto: 12, cantidad: '1', importe: 500 }))
+  it('un concepto viaja sin artículo, bultos ni unidades por bulto, con su costo neto y su alícuota', () => {
+    const enviada = aLineaDeOrdenSolicitada(
+      linea({ idArticulo: '', descripcion: 'Flete', unidadesPorBulto: 12, cantidad: '1', importe: 605 }),
+      false,
+      PORCENTAJES,
+    )
     expect(enviada).toEqual({
       idArticulo: null,
       descripcion: 'Flete',
@@ -252,16 +283,16 @@ describe('aLineaDeOrdenSolicitada', () => {
   })
 
   it('una fila sin costo viaja sin cotizar: null, nunca 0', () => {
-    expect(aLineaDeOrdenSolicitada(linea({ importe: null })).costoUnitarioEstimado).toBeNull()
+    expect(aLineaDeOrdenSolicitada(linea({ importe: null }), false, PORCENTAJES).costoUnitarioEstimado).toBeNull()
   })
 
   it('la cantidad con coma se lee igual que con punto', () => {
-    expect(aLineaDeOrdenSolicitada(linea({ cantidad: '0,25', unidadVenta: 'Peso' })).cantidadPedida).toBe(0.25)
+    expect(aLineaDeOrdenSolicitada(linea({ cantidad: '0,25', unidadVenta: 'Peso' }), false, PORCENTAJES).cantidadPedida).toBe(0.25)
   })
 
   it('reabrir un item y volver a enviarlo no cambia lo pedido', () => {
     const item = itemFixture({ cantidadPedida: 36, unidades: 0, bultos: 3, unidadesPorBulto: 12, costoUnitarioEstimado: 10, descuentoPorcentaje: 5 })
-    expect(aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item))).toEqual({
+    expect(aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item), false, PORCENTAJES)).toEqual({
       idArticulo: 10,
       descripcion: 'Yerba mate 1kg',
       cantidadPedida: 0,
@@ -274,19 +305,56 @@ describe('aLineaDeOrdenSolicitada', () => {
   })
 })
 
+describe('costo neto guardado: reabrir sin tocar el costo lo reenvía idéntico', () => {
+  const casos: [string, number, number, number][] = [
+    ['21%', 3, 21, 82.6446],
+    ['21% con el neto de un centavo', 3, 21, 0.01],
+    ['21% con 4 decimales que no son un final redondo', 3, 21, 82.6445],
+    ['10,5%', 2, 10.5, 33.3333],
+    ['27%', 4, 27, 7.7777],
+    ['exento (0%)', 5, 0, 123.4567],
+    ['21% con neto grande', 3, 21, 99999.9999],
+  ]
+
+  it.each(casos)('por unidad, %s', (_nombre, idAlicuotaIva, porcentajeIva, neto) => {
+    const item = itemFixture({ idAlicuotaIva, porcentajeIva, costoUnitarioEstimado: neto })
+    const enviada = aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item), false, PORCENTAJES)
+    expect(enviada.costoUnitarioEstimado).toBe(neto)
+  })
+
+  it.each(casos)('por bulto de 12 unidades, %s', (_nombre, idAlicuotaIva, porcentajeIva, neto) => {
+    const item = itemFixture({ idAlicuotaIva, porcentajeIva, costoUnitarioEstimado: neto, cantidadPedida: 36, unidades: 0, bultos: 3, unidadesPorBulto: 12 })
+    const enviada = aLineaDeOrdenSolicitada(itemDeOrdenAFormulario(1, item), true, PORCENTAJES)
+    expect(enviada).toMatchObject({ costoUnitarioEstimado: neto, costoEstimadoCargado: neto, bultos: 3, unidadesPorBulto: 12 })
+  })
+
+  it('tocar el costo manda el neto del final nuevo, aunque el costo cargado siga siendo el viejo', () => {
+    const item = itemFixture({ costoUnitarioEstimado: 100 })
+    const fila = { ...itemDeOrdenAFormulario(1, item), importe: 150 }
+    const enviada = aLineaDeOrdenSolicitada(fila, true, PORCENTAJES)
+    expect(enviada.costoUnitarioEstimado).toBe(123.9669)
+    expect(enviada.costoEstimadoCargado).toBe(100)
+  })
+
+  it('un final tipeado se convierte a neto con 4 decimales', () => {
+    expect(aLineaDeOrdenSolicitada(linea({ importe: 100 }), false, PORCENTAJES).costoUnitarioEstimado).toBe(82.6446)
+    expect(aLineaDeOrdenSolicitada(linea({ importe: 100, idAlicuotaIva: 5 }), false, PORCENTAJES).costoUnitarioEstimado).toBe(100)
+  })
+})
+
 describe('aSolicitudDeOrdenDeCompra', () => {
   it('la fracción de un artículo por unidad no llega a los items de la solicitud', () => {
     const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }, [
       linea({ clave: 1, idArticulo: 10, cantidad: '2.5', unidadVenta: 'Unidad' }),
       linea({ clave: 2, idArticulo: 11, cantidad: '2.5', unidadVenta: 'Peso' }),
       linea({ clave: 3, idArticulo: 12, cantidad: '3', unidadVenta: 'Unidad' }),
-    ])
+    ], PORCENTAJES)
 
     expect(solicitud.items.map((i) => i.idArticulo)).toEqual([11, 12])
   })
 
   it('recorta observaciones vacías a null y fechaEsperada vacía a null', () => {
-    const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2, observaciones: '  ' }, [])
+    const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2, observaciones: '  ' }, [], PORCENTAJES)
     expect(solicitud.observaciones).toBeNull()
     expect(solicitud.fechaEsperada).toBeNull()
   })
@@ -295,6 +363,7 @@ describe('aSolicitudDeOrdenDeCompra', () => {
     const solicitud = aSolicitudDeOrdenDeCompra(
       { ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2, fechaEsperada: '2026-09-15' },
       [],
+      PORCENTAJES,
     )
     expect(solicitud.fechaEsperada).toBe('2026-09-15')
   })
@@ -304,7 +373,7 @@ describe('aSolicitudDeOrdenDeCompra', () => {
       linea({ clave: 1 }),
       linea({ clave: 2, cantidad: '' }),
       lineaDeCompraVacia(3),
-    ])
+    ], PORCENTAJES)
     expect(solicitud.items).toHaveLength(1)
   })
 })
@@ -312,12 +381,13 @@ describe('aSolicitudDeOrdenDeCompra', () => {
 describe('totalesDeOrdenEnPantalla', () => {
   const porcentajes = { 3: 21 }
 
-  it('suma el neto, el descuento y el IVA de las filas completas y cotizadas', () => {
+  it('con costos finales: el total es lo tipeado menos el descuento y el IVA sale de adentro', () => {
     const totales = totalesDeOrdenEnPantalla(
-      [linea({ cantidad: '10', importe: 100, descuentoPorcentaje: 10 }), linea({ clave: 2, importe: null }), linea({ clave: 3, cantidad: '' })],
+      [linea({ cantidad: '10', importe: 121, descuentoPorcentaje: 10 }), linea({ clave: 2, importe: null }), linea({ clave: 3, cantidad: '' })],
       porcentajes,
     )
-    expect(totales).toMatchObject({ subtotal: 1000, descuentoTotal: 100, ivaTotal: 189, total: 1089 })
+    expect(totales).toMatchObject({ subtotal: 1210, descuentoTotal: 121, ivaTotal: 189, total: 1089 })
+    expect(totales.alicuotas[0]).toMatchObject({ neto: 900 })
     expect(totales.alicuotas).toHaveLength(1)
   })
 
@@ -379,7 +449,7 @@ describe('edición de una orden de un lote: costo cargado, manual y alcance', ()
 
     expect(l.costoEstimadoCargado).toBe(80)
     expect(l.costoEstimadoManual).toBe(true)
-    expect(l.importe).toBe(960)
+    expect(l.importe).toBe(1161.6)
   })
 
   it('una línea sin marca del servidor no es manual', () => {
@@ -387,7 +457,7 @@ describe('edición de una orden de un lote: costo cargado, manual y alcance', ()
   })
 
   it('sin alcance ninguna línea manda costo cargado y el cuerpo no lleva alcance', () => {
-    const solicitud = aSolicitudDeOrdenDeCompra(encabezado, [linea({ costoEstimadoCargado: 100 })])
+    const solicitud = aSolicitudDeOrdenDeCompra(encabezado, [linea({ costoEstimadoCargado: 100 })], PORCENTAJES)
 
     expect(solicitud).not.toHaveProperty('alcance')
     expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
@@ -396,14 +466,15 @@ describe('edición de una orden de un lote: costo cargado, manual y alcance', ()
   it.each(['SoloEsta', 'TodasLasPendientesDelLote'] as const)('con alcance %s viaja el alcance y cada línea reenvía su costo cargado', (alcance) => {
     const solicitud = aSolicitudDeOrdenDeCompra(
       encabezado,
-      [linea({ clave: 1, importe: 120, costoEstimadoCargado: 100 }), linea({ clave: 2, idArticulo: 11, costoEstimadoCargado: 7.5 })],
+      [linea({ clave: 1, importe: 121, costoEstimadoCargado: 80 }), linea({ clave: 2, idArticulo: 11, importe: 100, costoEstimadoCargado: 82.6446 })],
+      PORCENTAJES,
       alcance,
     )
 
     expect(solicitud.alcance).toBe(alcance)
     expect(solicitud.items.map((i) => [i.costoUnitarioEstimado, i.costoEstimadoCargado])).toEqual([
-      [120, 100],
-      [100, 7.5],
+      [100, 80],
+      [82.6446, 82.6446],
     ])
   })
 
@@ -411,6 +482,7 @@ describe('edición de una orden de un lote: costo cargado, manual y alcance', ()
     const solicitud = aSolicitudDeOrdenDeCompra(
       encabezado,
       [linea({ clave: 1 }), linea({ clave: 2, idArticulo: 11, costoEstimadoCargado: null })],
+      PORCENTAJES,
       'SoloEsta',
     )
 

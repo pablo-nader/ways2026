@@ -145,6 +145,7 @@ describe('aSolicitudDeLoteRecurrente', () => {
       entrada,
       [linea(), linea({ clave: 2, idArticulo: '', descripcion: '', cantidad: '', importe: null, idAlicuotaIva: '' })],
       'clave-1',
+      { 3: 21 },
     )
 
     expect(solicitud).toEqual({
@@ -160,7 +161,7 @@ describe('aSolicitudDeLoteRecurrente', () => {
           idArticulo: 10,
           descripcion: 'Yerba 1kg',
           cantidadPedida: 5,
-          costoUnitarioEstimado: 100,
+          costoUnitarioEstimado: 82.6446,
           bultos: null,
           unidadesPorBulto: null,
           descuentoPorcentaje: null,
@@ -171,16 +172,24 @@ describe('aSolicitudDeLoteRecurrente', () => {
   })
 
   it('un día repetido viaja una vez y sin observaciones va null', () => {
-    const solicitud = aSolicitudDeLoteRecurrente({ ...entrada, dias: [3, 3, 1], observaciones: '  ' }, [linea()], 'clave-1')
+    const solicitud = aSolicitudDeLoteRecurrente({ ...entrada, dias: [3, 3, 1], observaciones: '  ' }, [linea()], 'clave-1', { 3: 21 })
 
     expect(solicitud.dias).toEqual([1, 3])
     expect(solicitud.observaciones).toBeNull()
   })
 
   it('una línea de lote nunca reenvía un costo cargado', () => {
-    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea({ costoEstimadoCargado: 80 })], 'clave-1')
+    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea({ costoEstimadoCargado: 80 })], 'clave-1', { 3: 21 })
 
     expect(solicitud.items[0]).not.toHaveProperty('costoEstimadoCargado')
+  })
+})
+
+describe('aSolicitudDeLoteRecurrente — costo final tipeado', () => {
+  it('el costo viaja neto: el final de la fila sin su IVA', () => {
+    const entrada = { idProveedor: 4, idPuntoVenta: 9, desde: '2026-12-07', hasta: '2026-12-20', dias: [1], observaciones: '' }
+    const solicitud = aSolicitudDeLoteRecurrente(entrada, [linea({ importe: 121 })], 'clave-1', { 3: 21 })
+    expect(solicitud.items[0].costoUnitarioEstimado).toBe(100)
   })
 })
 

@@ -124,6 +124,7 @@ export function aSolicitudDeLoteRecurrente(
   entrada: EntradaDeLote,
   lineas: LineaDeCompraFormulario[],
   claveDeIdempotencia: string,
+  porcentajePorAlicuota: Record<number, number>,
 ): SolicitudDeLoteRecurrente {
   return {
     claveDeIdempotencia,
@@ -133,7 +134,7 @@ export function aSolicitudDeLoteRecurrente(
     hasta: entrada.hasta,
     dias: diasUnicosOrdenados(entrada.dias),
     observaciones: entrada.observaciones.trim() === '' ? null : entrada.observaciones.trim(),
-    items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l)),
+    items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l, false, porcentajePorAlicuota)),
   }
 }
 

@@ -1,7 +1,7 @@
 /**
  * Cliente HTTP + mappers puros de órdenes de compra: listado, detalle, alta y edición de una orden pendiente, anulación,
  * compras ligadas y faltantes — espejo del contrato de `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`OrdenesDeCompraEndpoints`.
- * La línea del editor es la misma del editor de compras (`LineaDeCompraFormulario`): el costo estimado es el importe SIN IVA.
+ * La línea del editor es la misma del editor de compras (`LineaDeCompraFormulario`): el importe es el costo estimado CON IVA (el servidor guarda el neto).
  */
 import { api } from './cliente'
 import { agregarOrdenAlQuery, type OrdenDeServidor } from './reportes'
@@ -10,6 +10,8 @@ import { parsearNumeroDecimal } from '../formato/numeros'
 import { calcularTotalesDeCompra, lineaFormularioACalculo, type TotalesDeCompra } from './compras'
 import {
   camposInvalidosDeLinea,
+  importeConIvaDesdeNeto,
+  importeSegunModoDePrecios,
   lineaDeCompraVacia,
   lineaTieneDatos,
   tipoDeLinea,
@@ -179,8 +181,21 @@ export function formatearMonedaNullable(valor: number | null): string {
 
 // ---- Formulario del editor: una línea por fila de la grilla de compras -----------------------------------------
 
-/** El costo estimado de una orden va sin IVA y antes del descuento: el modo de precios de un comprobante que discrimina IVA con precios netos. */
-export const MODO_DE_PRECIOS_DE_ORDEN: ModoDePreciosDeCompra = { discriminaIva: true, preciosIncluyenIva: false }
+/** El costo estimado de una orden se carga y se muestra final (con IVA, antes del descuento): el modo de un comprobante que discrimina IVA
+ * con precios finales. El servidor guarda siempre el costo NETO por unidad; la conversión se hace acá, al abrir y al guardar. */
+export const MODO_DE_PRECIOS_DE_ORDEN: ModoDePreciosDeCompra = { discriminaIva: true, preciosIncluyenIva: true }
+
+const MODO_DE_COSTO_GUARDADO: ModoDePreciosDeCompra = { discriminaIva: true, preciosIncluyenIva: false }
+
+function porcentajeDeLinea(l: Pick<LineaDeCompraFormulario, 'idAlicuotaIva'>, porcentajePorAlicuota: Record<number, number>): number {
+  return l.idAlicuotaIva === '' ? 0 : (porcentajePorAlicuota[l.idAlicuotaIva] ?? 0)
+}
+
+/** Costo neto por unidad (lo que guarda el servidor) → importe final de la fila: por unidad, o por bulto si la fila cuenta por bulto. */
+function importeFinalDeFila(costoNeto: number, porBulto: number | null, porcentajeIva: number): number {
+  const porUnidad = importeConIvaDesdeNeto(costoNeto, porcentajeIva)
+  return porBulto === null ? porUnidad : productoRedondeado([porUnidad, porBulto], 4)
+}
 
 /** Qué le falta o tiene mal una fila de la orden. Como en una compra salvo tres cosas: el costo puede quedar vacío (no cotizado),
  * una orden no pide cantidades negativas y no hay lote. Una fila sin datos no devuelve nada. */
@@ -200,10 +215,24 @@ export function lineasDeOrdenIncompletas(lineas: LineaDeCompraFormulario[]): Lin
   return lineas.filter((l) => lineaTieneDatos(l) && !lineaDeOrdenCompleta(l))
 }
 
+/** Costo neto por unidad que viaja: el final tipeado sin su IVA, a los 4 decimales de la columna. Una fila que conserva el costo que
+ * vino del servidor (su final es el que se derivó de él al abrirla) lo devuelve tal cual: reconvertir podría moverlo una diezmilésima y
+ * el servidor lo tomaría por un costo tocado a mano. */
+function costoNetoDeLinea(l: LineaDeCompraFormulario, finalPorUnidad: number, porcentajePorAlicuota: Record<number, number>): number {
+  const porcentaje = porcentajeDeLinea(l, porcentajePorAlicuota)
+  const cargado = l.costoEstimadoCargado
+  if (cargado != null && importeConIvaDesdeNeto(cargado, porcentaje) === finalPorUnidad) return cargado
+  return importeSegunModoDePrecios(finalPorUnidad, porcentaje, MODO_DE_COSTO_GUARDADO)
+}
+
 /** Fila de formulario → línea de la solicitud: `cantidadPedida` son las unidades sueltas (0 con UM Bulto), el costo es por unidad
- * y sin IVA, y un concepto viaja sin artículo ni bultos. Una fila sin costo viaja sin cotizar. Con `reenviaCostoCargado` (edición de
+ * y sin IVA (la fila lo muestra con IVA), y un concepto viaja sin artículo ni bultos. Una fila sin costo viaja sin cotizar. Con `reenviaCostoCargado` (edición de
  * una orden de un lote) la línea que vino del servidor devuelve su costo cargado; una creada en la edición no manda nada. */
-export function aLineaDeOrdenSolicitada(l: LineaDeCompraFormulario, reenviaCostoCargado = false): LineaDeOrdenSolicitada {
+export function aLineaDeOrdenSolicitada(
+  l: LineaDeCompraFormulario,
+  reenviaCostoCargado: boolean,
+  porcentajePorAlicuota: Record<number, number>,
+): LineaDeOrdenSolicitada {
   const v = valoresParaApi(l)
   const esConcepto = tipoDeLinea(l) === 'concepto'
   const cargado = reenviaCostoCargado ? l.costoEstimadoCargado : undefined
@@ -212,7 +241,7 @@ export function aLineaDeOrdenSolicitada(l: LineaDeCompraFormulario, reenviaCosto
     idArticulo: esConcepto ? null : Number(l.idArticulo),
     descripcion: l.descripcion.trim(),
     cantidadPedida: v.unidades,
-    costoUnitarioEstimado: l.importe === null ? null : v.costoUnitario,
+    costoUnitarioEstimado: l.importe === null ? null : costoNetoDeLinea(l, v.costoUnitario, porcentajePorAlicuota),
     bultos: esConcepto ? null : v.bultos,
     unidadesPorBulto: esConcepto ? null : v.unidadesPorBulto,
     descuentoPorcentaje: l.descuentoPorcentaje,
@@ -233,7 +262,7 @@ export function itemDeOrdenAFormulario(clave: number, item: ItemDeOrden): LineaD
     descripcion: item.descripcion,
     unidadDeMedida: soloBultos ? 'Bulto' : 'Unidad',
     cantidad: String(soloBultos ? item.bultos : item.cantidadPedida),
-    importe: costo === null ? null : soloBultos ? productoRedondeado([costo, porBulto], 4) : costo,
+    importe: costo === null ? null : importeFinalDeFila(costo, soloBultos ? porBulto : null, item.porcentajeIva),
     descuentoPorcentaje: item.descuentoPorcentaje !== null && item.descuentoPorcentaje > 0 ? item.descuentoPorcentaje : null,
     idAlicuotaIva: item.idAlicuotaIva > 0 ? item.idAlicuotaIva : '',
     unidadesPorBulto: porBulto,
@@ -246,7 +275,8 @@ export function itemDeOrdenAFormulario(clave: number, item: ItemDeOrden): LineaD
 export type LineaDePrecargaDeOrden = Pick<LineaDeOrdenFaltante, 'idArticulo' | 'descripcion' | 'cantidadPedida' | 'costoUnitarioEstimado'> &
   { descuentoPorcentaje?: number | null; idAlicuotaIva?: number | null }
 
-/** Una línea precargada → fila de la grilla. Sin alícuota (Reposición) la completa el artículo al leerlo. */
+/** Una línea precargada → fila de la grilla, con el costo todavía neto: la alícuota se resuelve contra el catálogo, que puede no haber
+ * llegado (`lineaDePrecargaAFinal`). Sin alícuota (Reposición) la completa el artículo al leerlo. */
 export function lineaDeOrdenDesdePrecarga(clave: number, l: LineaDePrecargaDeOrden): LineaDeCompraFormulario {
   return {
     ...lineaDeCompraVacia(clave),
@@ -259,12 +289,21 @@ export function lineaDeOrdenDesdePrecarga(clave: number, l: LineaDePrecargaDeOrd
   }
 }
 
+/** La fila precargada con su costo neto → la misma con el costo final. Sin costo, sin alícuota o con una que el catálogo no conoce no cambia. */
+export function lineaDePrecargaAFinal(l: LineaDeCompraFormulario, porcentajePorAlicuota: Record<number, number>): LineaDeCompraFormulario {
+  const porcentaje = l.idAlicuotaIva === '' ? undefined : porcentajePorAlicuota[l.idAlicuotaIva]
+  if (l.importe === null || porcentaje === undefined) return l
+  return { ...l, importe: importeConIvaDesdeNeto(l.importe, porcentaje) }
+}
+
 /** Totales en pantalla de las filas completas y cotizadas (una sin costo no suma: no se sabe lo que cuesta). */
 export function totalesDeOrdenEnPantalla(lineas: LineaDeCompraFormulario[], porcentajePorAlicuota: Record<number, number>): TotalesDeCompra {
   const cotizadas = lineas.filter((l) => lineaDeOrdenCompleta(l) && l.importe !== null)
   return calcularTotalesDeCompra(
     cotizadas.map((l) => lineaFormularioACalculo(l, porcentajePorAlicuota)),
-    true,
+    MODO_DE_PRECIOS_DE_ORDEN.discriminaIva,
+    {},
+    MODO_DE_PRECIOS_DE_ORDEN.preciosIncluyenIva,
   )
 }
 
@@ -284,6 +323,7 @@ export function encabezadoDeOrdenVacio(): EncabezadoDeOrdenFormulario {
 export function aSolicitudDeOrdenDeCompra(
   encabezado: EncabezadoDeOrdenFormulario,
   lineas: LineaDeCompraFormulario[],
+  porcentajePorAlicuota: Record<number, number>,
   alcance?: AlcanceDeEdicionDeOrden,
 ): SolicitudDeOrdenDeCompra {
   return {
@@ -291,7 +331,7 @@ export function aSolicitudDeOrdenDeCompra(
     idPuntoVenta: encabezado.idPuntoVenta === '' ? 0 : encabezado.idPuntoVenta,
     fechaEsperada: encabezado.fechaEsperada === '' ? null : encabezado.fechaEsperada,
     observaciones: encabezado.observaciones.trim() === '' ? null : encabezado.observaciones.trim(),
-    items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l, alcance !== undefined)),
+    items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l, alcance !== undefined, porcentajePorAlicuota)),
     ...(alcance === undefined ? {} : { alcance }),
   }
 }
