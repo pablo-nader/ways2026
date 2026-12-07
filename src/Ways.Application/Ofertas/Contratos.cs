@@ -130,7 +130,8 @@ public sealed record LineaDeResolucion(
 public sealed record SolicitudDeResolucion(
     IReadOnlyList<LineaDeResolucion>? Lineas,
     DateTimeOffset? Momento = null,
-    AgregacionDeResolucion Agregacion = AgregacionDeResolucion.Documento);
+    AgregacionDeResolucion Agregacion = AgregacionDeResolucion.Documento,
+    int? IdPuntoVenta = null);
 
 /// <summary>Cómo se interpreta el lote de <see cref="SolicitudDeResolucion"/>. El valor por omisión
 /// es <see cref="Documento"/> porque los POS ya instalados envían su carrito sin este campo.</summary>
@@ -176,7 +177,11 @@ public sealed record OfertaAplicadaDto(
 ///
 /// <para><see cref="PorcentajeDeLista"/> es el porcentaje con el que una lista derivada llevó la línea (las ofertas se
 /// resolvieron sobre el precio de la lista base y el resultado ya está en la lista derivada); <c>null</c> con una lista
-/// fija. Es dato interno para quien detecta combos y nunca viaja en el JSON.</para></summary>
+/// fija. Es dato interno para quien detecta combos y nunca viaja en el JSON.</para>
+///
+/// <para><see cref="PrecioMinimoUnitario"/> es el piso de venta por unidad (costo del artículo más el margen mínimo, ver
+/// <c>ReglaDePisoDeCosto</c>) que solo completa <c>/resolver-con-combos</c> para la vista previa del carrito; ausente sin
+/// costo y en los demás caminos. El cliente lo usa para no previsualizar una línea por debajo y nunca lo muestra.</para></summary>
 public sealed record ResultadoDeResolucion(
     int IdArticulo,
     int IdListaPrecio,
@@ -189,7 +194,9 @@ public sealed record ResultadoDeResolucion(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     decimal? DescuentoDeLinea = null,
     [property: JsonIgnore]
-    decimal? PorcentajeDeLista = null);
+    decimal? PorcentajeDeLista = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? PrecioMinimoUnitario = null);
 
 /// <summary>Lo que los combos le hacen a una línea del documento, igual que lo grabará la venta online:
 /// <see cref="UnidadesConsumidas"/> de la línea entran a un combo (las demás conservan su oferta unitaria; es una

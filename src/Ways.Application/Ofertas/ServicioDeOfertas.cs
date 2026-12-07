@@ -605,8 +605,9 @@ public class ServicioDeOfertas(
         var idEmpresa = ExigirUnaSolaEmpresa(lineasPedidas);
         ExigirUnaSolaLista(lineasPedidas);
 
-        var (resultados, contexto) = await ResolverConContextoAsync(
+        var (resueltos, contexto) = await ResolverConContextoAsync(
             lineasPedidas, solicitud.Momento, agregarPorFamilia: true, ct);
+        var resultados = await ConPrecioMinimoAsync(resueltos, idEmpresa, solicitud.IdPuntoVenta, ct);
 
         if (contexto is null)
         {
@@ -646,6 +647,45 @@ public class ServicioDeOfertas(
             conCombos,
             [.. deteccion.Combos.Select(c =>
                 new ComboAplicadoDto(c.IdCombo, codigoPorCombo[c.IdCombo], c.Nombre, c.Veces, c.Ahorro))]);
+    }
+
+    /// <summary>Le agrega a cada línea el piso de venta por unidad (<see cref="ReglaDePisoDeCosto"/>) con el costo del artículo y el
+    /// margen que rige para el punto de venta de la vista previa (punto de venta &gt; empresa &gt; default; sin punto de venta, el
+    /// de la empresa), para que la vista previa del carrito cobre lo mismo que el checkout. Son dos consultas más (costos y
+    /// parámetro, tres con punto de venta); el costo nunca sale de acá, solo el piso.</summary>
+    private async Task<IReadOnlyList<ResultadoDeResolucion>> ConPrecioMinimoAsync(
+        IReadOnlyList<ResultadoDeResolucion> resultados, int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
+    {
+        if (resultados.Count == 0)
+        {
+            return resultados;
+        }
+
+        var margen = await ResolverMargenMinimoAsync(idEmpresa, idPuntoVenta, ct);
+        var ids = resultados.Select(r => r.IdArticulo).Distinct().ToList();
+        var costos = await db.Articulos.AsNoTracking()
+            .Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.CostoNominal })
+            .ToDictionaryAsync(a => a.Id, a => a.CostoNominal, ct);
+
+        return [.. resultados.Select(r => r with
+        {
+            PrecioMinimoUnitario = ReglaDePisoDeCosto.PrecioMinimoUnitario(costos.GetValueOrDefault(r.IdArticulo), margen)
+        })];
+    }
+
+    private async Task<decimal> ResolverMargenMinimoAsync(int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
+    {
+        var clave = ParametroConocido.MargenMinimoCostoPorcentaje.Clave;
+        if (idEmpresa is not { } empresa)
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<decimal>(ParametroConocido.MargenMinimoCostoPorcentaje.ValorPorDefecto);
+        }
+
+        var valor = idPuntoVenta is { } puntoVenta
+            ? await Parametros.ConsultaDeParametros.ResolverDePuntoVentaAsync(db, clave, empresa, puntoVenta, ct)
+            : await Parametros.ConsultaDeParametros.ResolverAsync(db, clave, empresa, null, null, ct);
+        return System.Text.Json.JsonSerializer.Deserialize<decimal>(valor);
     }
 
     /// <summary>El porcentaje de la lista derivada con la que se resolvió el documento (0 con una lista fija). Un documento
