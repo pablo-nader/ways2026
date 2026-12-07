@@ -2003,6 +2003,8 @@ export type SolicitudDePagoDeAdministracion = {
   idComprobanteCompra: number | null
   /** Solo con categoría proveedor y proveedor explícito, y sin `idComprobanteCompra`: se aplican en la misma transacción del alta. */
   aplicaciones?: AplicacionSolicitada[]
+  /** GUID por pago a crear, no por envío: repetirlo hace que el servidor devuelva el pago ya creado en vez de crear otro. */
+  claveDeIdempotencia?: string
 }
 
 /** Una compra y el importe del pago que se le aplica (espejo de `AplicacionSolicitada`). */
@@ -2048,6 +2050,8 @@ export type PagoConLineas = {
   disponible?: number | null
   /** Solo en el alta de administración: lo pedido de más que el saldo de las compras que entró en la tolerancia (se absorbe como redondeo del pago). */
   redondeoAbsorbido?: number | null
+  /** Solo en el alta de administración con clave: `true` (status 200) si la clave ya había creado este pago. */
+  repetido?: boolean | null
 }
 
 /** Fila de `GET /api/pagos/administracion` — espejo de `PagoDeAdministracionListado`, con

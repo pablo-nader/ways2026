@@ -193,3 +193,12 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Sugerencias de ambos jueces, para aplicar cuando corresponda:
   - Un campo nuevo en la huella debe llevar una etiqueta con su nombre (y la línea o compra), además de agregarse solo si difiere del valor por defecto; sin etiqueta, dos campos opcionales podrían dar la misma huella.
   - Web: tras un 409 `clave_de_idempotencia_reutilizada`, el alta que se haga después de revisar el listado usa una clave nueva.
+
+### Idempotencia del alta administrativa (web)
+- Ruta: delegada (un escritor). `paginas/pagos/claveDeAlta.ts` guarda una sola clave para las tres puertas del alta (Pagos, Proveedores y cuenta del proveedor), en memoria y en `sessionStorage`.
+- La clave se suelta solo con 201, 200 `repetido` o 409 `clave_de_idempotencia_reutilizada`. Tras cualquier otro rechazo se conserva (permitido: un intento fallido no la toma), así que no hace falta distinguir si hubo un envío anterior sin resultado.
+- No se relaja nada de #715: ante un resultado incierto el alta se cierra, se vacía, avisa y relee. Cerrar y reabrir conserva la clave aunque cambie el contenido; "Ya lo revisé" no la cambia.
+- Visible: "El pago ya estaba registrado." con 200 `repetido`; ante `clave_de_idempotencia_reutilizada`, un toast "No se registró: un intento anterior sí se había guardado. Revisá el listado de pagos." más el aviso incierto de siempre.
+- Límites: otra pestaña, otro equipo o cerrar la pestaña pierden la clave. El aviso persistente de `clave_de_idempotencia_reutilizada` es el genérico porque lo fija cada pantalla; lo específico va solo en el toast. Los pagos de personal siguen sin clave.
+- Evidencia: RED observado antes de implementar (5 de 5 de la clave y 10 de 10 del alta). `tsc -b` y `oxlint` de los archivos tocados limpios. vitest completo 418 archivos, 12548 correctas y 2 fallos por carga (`Familia` y `ModalDeNuevaFamilia`, más de 100 artículos), que pasan solos (125); tras el último ajuste, pagos, proveedores y cuenta corriente 613 correctas.
+- Mutaciones (revertidas), cada una en rojo: no soltar en éxito, soltar ante un rechazo, soltar ante un resultado desconocido, no soltar o no tratar `reutilizada`, ignorar `repetido`, soltar desde personal, retirar sin comparar, y quitar memoria, lectura, escritura o `try` del almacenamiento.

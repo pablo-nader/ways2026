@@ -14,6 +14,7 @@ import { toast } from '../../toasts/toasts'
 import { etiquetaDeProveedor } from '../articulos/helpers'
 import { errorDeEscritura, esRechazoCierto } from '../cuentaDePersonalErrores'
 import { areaPorDefecto } from '../utilidadesPagosDelTurno'
+import { claveDelProximoEnvio, retirarClave } from './claveDeAlta'
 import type { AplicacionesDelAlta } from './ModalDeAltaDePago'
 import type { CatalogosCargados } from './useCatalogosDePago'
 
@@ -50,7 +51,7 @@ type Opciones = {
   idProveedorInicial?: number
 }
 
-/** `incierto`: un pago que pudo haber quedado registrado. */
+/** `incierto`: hay que revisar el listado, porque este envío o uno anterior pudo haber registrado un pago. */
 export type ResultadoDelAlta = { incierto: boolean }
 
 /**
@@ -133,22 +134,37 @@ export function useAltaDePago({ puntosVenta, areas, proveedores, idProveedorInic
     // La respuesta de la escritura no se gatea por la generación del listado: el modal queda inerte
     // mientras dura y nada puede reabrirlo ni reemplazarlo, así que siempre se aplica y siempre libera
     // `guardando`. Gatearla dejaba el modal trabado si otra lectura acuñaba una generación en el medio.
+    // El endpoint de personal no admite clave.
+    const clave = aPersonal ? null : claveDelProximoEnvio()
     try {
-      if (aPersonal) {
+      let yaEstaba = false
+      if (clave === null) {
         await clienteDeCuentaDePersonal.pagar(
           Number(alta.idPersonal),
           aSolicitudDePagoDePersonalDesdeAdministracion(alta),
         )
       } else {
-        await clienteDePagosDeAdministracion.registrar(aSolicitudDePagoDeAdministracion(alta, aplicaciones))
+        const respuesta = await clienteDePagosDeAdministracion.registrar({
+          ...aSolicitudDePagoDeAdministracion(alta, aplicaciones),
+          claveDeIdempotencia: clave,
+        })
+        retirarClave(clave)
+        yaEstaba = respuesta.repetido === true
       }
       limpiarFormulario()
-      toast.exito('Pago registrado.')
+      toast.exito(yaEstaba ? 'El pago ya estaba registrado.' : 'Pago registrado.')
       return { incierto: false }
     } catch (e) {
       if (!esRechazoCierto(e)) {
-        // Ningún alta de pago lleva clave de idempotencia: ante un fallo incierto no se deja reintentar a ciegas.
+        // No se deja reintentar a ciegas: personal no lleva clave, y con clave igual se revisa el listado primero.
         limpiarFormulario()
+        return { incierto: true }
+      }
+      if (clave !== null && e.codigo === 'clave_de_idempotencia_reutilizada') {
+        // Un envío anterior sí se guardó: se cierra y se relee, como ante un resultado incierto.
+        retirarClave(clave)
+        limpiarFormulario()
+        toast.error('No se registró: un intento anterior sí se había guardado. Revisá el listado de pagos.')
         return { incierto: true }
       }
       setError(aPersonal ? errorDeEscritura(e, 'pago', 'Tesoreria').mensaje : e.message)
