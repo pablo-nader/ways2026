@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ItemDeCompra } from '../../api/tipos'
 import { TablaDeItemsDeSoloLectura } from './TablaDeItemsDeSoloLectura'
@@ -29,7 +29,7 @@ function item(sobrescribir: Partial<ItemDeCompra> = {}): ItemDeCompra {
   }
 }
 
-const columnas = () => screen.getAllByRole('columnheader').map((c) => c.textContent)
+const columnas = () => screen.getAllByRole('columnheader').map((c) => c.textContent?.trim())
 
 describe('TablaDeItemsDeSoloLectura', () => {
   it('no tiene columnas de Lote ni de Vencimiento ni ningún campo de edición', () => {
@@ -40,6 +40,23 @@ describe('TablaDeItemsDeSoloLectura', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+
+  it('tiene las nueve columnas del prototipo y todas ordenan', () => {
+    render(<TablaDeItemsDeSoloLectura items={[item()]} />)
+
+    expect(columnas()).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Importe', 'Desc.', 'IVA', 'Imp. internos', 'Total'])
+    for (const th of screen.getAllByRole('columnheader')) expect(within(th).getByRole('button')).toBeInTheDocument()
+  })
+
+  it('ordenar por Total reordena las filas por su valor', () => {
+    render(<TablaDeItemsDeSoloLectura items={[item({ orden: 1, descripcion: 'Caro', total: 900 }), item({ orden: 2, descripcion: 'Barato', total: 100 })]} />)
+    const total = screen.getByRole('columnheader', { name: /^Total/ })
+
+    fireEvent.click(within(total).getByRole('button'))
+
+    expect(total).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getAllByRole('row').slice(1).map((f) => f.querySelectorAll('td')[1].textContent)).toEqual(['Barato', 'Caro'])
   })
 
   it('el lote y el vencimiento, si la línea los trae, se dicen bajo el detalle', () => {

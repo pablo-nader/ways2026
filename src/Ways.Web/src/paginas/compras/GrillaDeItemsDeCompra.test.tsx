@@ -215,7 +215,7 @@ async function escribirCodigoYSalir(usuario: ReturnType<typeof userEvent.setup>,
 
 /** El "+" abre el alta rápida; desde ella se pasa al formulario completo del ABM, que es el que ejercitan estas pruebas. */
 async function pasarAlFormularioCompleto(usuario: ReturnType<typeof userEvent.setup>) {
-  const rapida = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  const rapida = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
   return screen.findByRole('dialog', { name: 'Nuevo artículo' })
 }
@@ -255,12 +255,12 @@ beforeEach(() => {
 })
 
 describe('GrillaDeItemsDeCompra — estructura', () => {
-  it('muestra las columnas Código, Detalle, UM, Cantidad, Importe, Descuento, IVA, Imp. internos y Total, en ese orden', () => {
+  it('muestra las columnas Código, Detalle, UM, Cantidad, Importe, Desc., IVA, Imp. internos y Total, en ese orden', () => {
     montar()
     const encabezados = within(screen.getByRole('table', { name: 'Items de la compra' }))
       .getAllByRole('columnheader')
       .map((c) => c.textContent)
-    expect(encabezados.slice(0, 9)).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Importe', 'Descuento', 'IVA', 'Imp. internos', 'Total'])
+    expect(encabezados.slice(0, 9)).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Importe', 'Desc.', 'IVA', 'Imp. internos', 'Total'])
   })
 
   it('siempre hay exactamente una fila vacía al final: al tipear en ella aparece otra, y al vaciarla vuelve a haber una sola', async () => {
@@ -543,7 +543,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     expect(enviadas()).toHaveLength(0)
   })
 
-  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, lo avisa en la fila y no ofrece una columna para cambiarlo', async () => {
+  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, sin leyenda en la fila ni columna para cambiarlo', async () => {
     const usuario = userEvent.setup()
     const { enviadas } = montar({
       inicial: [
@@ -554,9 +554,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     })
 
     expect(screen.queryByLabelText('Actualiza costo')).not.toBeInTheDocument()
-    expect(within(filaDeItems(0)).getByText('No actualiza el costo del artículo')).toBeInTheDocument()
-    expect(within(filaDeItems(1)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
-    expect(within(filaDeItems(2)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
+    expect(screen.queryByText(/No actualiza el costo/)).not.toBeInTheDocument()
     expect(enviadas().map((l) => l.actualizaCosto)).toEqual([false, true, false])
 
     await usuario.clear(campo(0, 'Cantidad'))
@@ -576,7 +574,6 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
 
     expect(enviadas()[0]).toMatchObject({ idArticulo: 40, actualizaCosto: true })
-    expect(within(filaDeItems(0)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
   })
 })
 
@@ -708,13 +705,13 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     expect(campo(0, 'Detalle')).not.toHaveAttribute('readonly')
   })
 
-  it('sin proveedor no se consulta nada y la fila avisa por qué', async () => {
+  it('sin proveedor no se consulta nada y la fila no pone ninguna pista', async () => {
     const usuario = userEvent.setup()
     const { enviadas } = montar({ idProveedor: null })
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    expect(within(filaDeItems(0)).getByText('Elegí un proveedor para buscar el código.')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByText(/Elegí un proveedor/)).not.toBeInTheDocument()
     expect(terminosBuscados()).toEqual([])
     await usuario.type(campo(0, 'Detalle'), 'Flete')
     await usuario.type(campo(0, 'Cantidad'), '1')
@@ -829,7 +826,6 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     expect(terminosBuscados()).toEqual([])
     expect(campo(0, 'Detalle')).toHaveValue('Fideos 500g')
     expect(campo(0, 'Importe')).toHaveValue('100,0000')
-    expect(within(filaDeItems(0)).getByText('No actualiza el costo del artículo')).toBeInTheDocument()
     expect(enviadas()[0]).toMatchObject({ idArticulo: 10, codigoProveedor: 'AB-1', costoUnitario: 100, descuento: 50, actualizaCosto: false })
   })
 
@@ -1166,7 +1162,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     const { enviadas } = montar({
       inicial: [{ ...itemAFormulario(1, itemFixture({ codigoLote: 'L-1', fechaVencimiento: '2026-12-01' })), unidadesPorBulto: 12 }],
     })
-    expect(screen.getByLabelText(/^Código de lote, línea \d+$/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Código de lote, línea \d+$/)).toHaveAttribute('placeholder', 'Código de lote')
+    expect(screen.getByText('Lote / Vence')).toBeInTheDocument()
 
     await usuario.type(campo(0, 'Detalle'), ' (revisado)')
 
@@ -1395,7 +1392,6 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         expect(cuerpo).toMatchObject({ idProveedorHabitual: 2, codigoProveedor: null })
         expect(campo(0, 'Código')).toHaveValue('AB-1')
         expect(captura.lineas[0].codigoConsultado).toBe('')
-        expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
       })
 
       it('si el operador vuelve al proveedor de la compra, el campo se habilita y el código viaja', async () => {
@@ -1500,7 +1496,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.keyboard('{Control>}{Enter}{/Control}')
 
-      const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
       expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Cosa nueva')
     })
 
@@ -2143,35 +2139,19 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
   })
 
   describe('pista de asociación del código (T2)', () => {
-    it('un artículo elegido buscando con un código tipeado avisa que se asociará al confirmar', async () => {
+    it('un artículo elegido buscando con un código tipeado no pone ninguna leyenda en la fila', async () => {
       respuestas['yerba'] = () => pagina([articuloFixture({ id: 40, nombre: 'Yerba 1kg', codigoInterno: 'ART-40' })])
       const usuario = userEvent.setup()
       montar()
       await usuario.type(campo(0, 'Detalle'), 'yerba')
       await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
 
       await usuario.type(campo(0, 'Código'), 'ZZ-9')
       await usuario.tab()
       await act(async () => {})
 
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
-    })
-
-    it('un artículo creado con "+" avisa solo cuando el código se cambia después de crearlo', async () => {
-      apiPostMock.mockResolvedValue(articuloFixture({ id: 77, nombre: 'Yerba nueva', idProveedorHabitual: 1 }))
-      const usuario = userEvent.setup()
-      montar()
-      await usuario.type(campo(0, 'Código'), 'AB-1')
-      await usuario.type(campo(0, 'Detalle'), 'Yerba nueva')
-      await guardarAlta(usuario, await abrirAlta(usuario))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
-
-      await usuario.type(campo(0, 'Código'), '7')
-
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
     })
 
     it('una fila resuelta por su código no muestra ninguna pista: ya está asociado', async () => {
@@ -2182,11 +2162,11 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await escribirCodigoYSalir(usuario, 0, 'AB-1')
       await waitFor(() => expect(campo(0, 'Detalle')).toHaveAttribute('readonly'))
 
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
-    it('un código que no se encontró y DESPUÉS un artículo elegido buscando: avisa que se asociará, sin importar el orden', async () => {
+    it('un código que no se encontró deja de estar pendiente al elegir un artículo buscando', async () => {
       respuestas['yerba'] = () => pagina([articuloFixture({ id: 40, nombre: 'Yerba 1kg', codigoInterno: 'ART-40' })])
       const usuario = userEvent.setup()
       montar()
@@ -2196,14 +2176,13 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await usuario.type(campo(0, 'Detalle'), 'yerba')
       await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
 
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
     it('una línea cargada de un borrador con su código guardado no muestra ninguna pista mientras no se toque', () => {
       montar({ inicial: [itemAFormulario(1, itemFixture({ codigoProveedor: 'DR-1' }))] })
 
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
@@ -2214,7 +2193,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await escribirCodigoYSalir(usuario, 0, 'ZZ-9')
 
       await within(filaDeItems(0)).findByText('Pendiente de asociar')
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
     })
   })
 
@@ -2246,7 +2225,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
     expect(campo(0, 'Detalle')).toHaveValue('')
     expect(campo(0, 'Código')).toHaveValue('AB-1')
     expect(campo(0, 'Importe')).toHaveValue('')
-    expect(within(filaDeItems(0)).getByText('Elegí un proveedor para buscar el código.')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByText(/Elegí un proveedor/)).not.toBeInTheDocument()
     expect(busquedasConProveedor()).toEqual(['AB-1&idProveedor=1'])
   })
 })
@@ -2456,7 +2435,9 @@ describe('GrillaDeItemsDeCompra — accesibilidad', () => {
         expect(screen.getByLabelText(`${celda}, línea ${linea}`)).toBeInTheDocument()
       }
     }
-    expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toBeInTheDocument()
+    const quitar = screen.getByRole('button', { name: 'Quitar línea 1' })
+    expect(quitar.querySelector('svg')).not.toBeNull()
+    expect(quitar).toHaveTextContent('')
     expect(screen.getByRole('button', { name: 'Crear artículo, línea 2' })).toBeInTheDocument()
   })
 

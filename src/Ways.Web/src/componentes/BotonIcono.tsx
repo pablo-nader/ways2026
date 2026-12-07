@@ -4,6 +4,7 @@ import { Link, type LinkProps } from 'react-router'
 export type IconoDeAccion =
   | 'eliminar'
   | 'anular'
+  | 'prohibir'
   | 'editar'
   | 'duplicar'
   | 'agregar'
@@ -27,6 +28,7 @@ export type IconoDeAccion =
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
   anular: 'Anular',
+  prohibir: 'Anular',
   editar: 'Editar',
   duplicar: 'Duplicar',
   agregar: 'Agregar',
@@ -51,6 +53,7 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
 const VARIANTE: Record<IconoDeAccion, string> = {
   eliminar: 'btn-outline-danger',
   anular: 'btn-outline-danger',
+  prohibir: 'btn-outline-danger',
   editar: 'btn-outline-primary',
   duplicar: 'btn-outline-secondary',
   agregar: 'btn-primary',
@@ -121,6 +124,12 @@ const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
   ),
   eliminar: PAPELERA,
   anular: PAPELERA,
+  prohibir: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.6 5.6l12.8 12.8" />
+    </>
+  ),
   editar: (
     <>
       <path d="M4 20h4L18.5 9.5a2.828 2.828 0 1 0-4-4L4 16v4" />

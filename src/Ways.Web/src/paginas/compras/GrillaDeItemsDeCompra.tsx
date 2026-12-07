@@ -184,20 +184,20 @@ export function GrillaDeItemsDeCompra({
     })
   }
 
+  // El costo del alta rápida es por unidad. Con una cantidad ya tipeada la fila sigue en Unidad (pasarla a Bulto la
+  // multiplicaría) y solo queda habilitado el bulto; sin cantidad entra por bulto, con el costo del bulto.
+  function cambiosDeAltaRapida(fila: LineaDeCompraFormulario, articulo: ArticuloListado): Partial<LineaDeCompraFormulario> {
+    const base = articulo.costoLista === null ? fila : { ...fila, importe: null }
+    if (fila.cantidad.trim() === '') return cambiosAlElegirArticulo(base, articulo, alicuotas, 'alta', modoDePrecios)
+    const porUnidad = cambiosAlElegirArticulo(base, { ...articulo, unidadesPorBulto: null }, alicuotas, 'alta', modoDePrecios)
+    return { ...porUnidad, unidadesPorBulto: articulo.unidadesPorBulto || null }
+  }
+
   function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null, modo: AltaEnCurso['modo']) {
     const fila = lineasRef.current.find((l) => l.clave === clave)
     if (!fila) return
-    // El alta rápida no tiene bultos: su costo es por unidad y la fila nunca pasa a Bulto.
     const cambiosDeLaFila =
-      modo === 'rapida'
-        ? cambiosAlElegirArticulo(
-            articulo.costoLista === null ? fila : { ...fila, importe: null },
-            { ...articulo, unidadesPorBulto: null },
-            alicuotas,
-            'alta',
-            modoDePrecios,
-          )
-        : cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios)
+      modo === 'rapida' ? cambiosDeAltaRapida(fila, articulo) : cambiosAlElegirArticulo(fila, articulo, alicuotas, 'alta', modoDePrecios)
     cambiar(fila.clave, {
       // En el alta rápida el costo que el alta guardó es el que queda en la fila, aunque el operador lo haya corregido en el alta.
       ...cambiosDeLaFila,
@@ -233,7 +233,7 @@ export function GrillaDeItemsDeCompra({
               <th scope="col">Cantidad</th>
               <th scope="col">{esOrden ? 'Costo estimado' : 'Importe'}</th>
               <th scope="col" title="Porcentaje sobre el bruto de la línea">
-                {esOrden ? 'Desc. %' : 'Descuento'}
+                {esOrden ? 'Desc. %' : 'Desc.'}
               </th>
               <th scope="col">IVA</th>
               {!esOrden && (

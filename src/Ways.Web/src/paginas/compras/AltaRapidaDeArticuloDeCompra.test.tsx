@@ -106,7 +106,7 @@ function montar(props: Partial<Parameters<typeof AltaRapidaDeArticuloDeCompra>[0
 
 /** Los catálogos llegan después de que el diálogo se pinta: la opción es la única prueba de que aterrizaron. */
 async function abrir() {
-  const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await within(dialogo).findByRole('option', { name: 'Almacén' })
   await within(dialogo).findByRole('option', { name: '21% (21%)' })
   return dialogo
@@ -209,6 +209,7 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
     await usuario.selectOptions(within(dialogo).getByLabelText('Unidad de venta'), 'Peso')
     await usuario.selectOptions(within(dialogo).getByLabelText('IVA'), '4')
     await escribir(usuario, within(dialogo).getByLabelText('Costo con IVA'), '99,5')
+    await escribir(usuario, within(dialogo).getByLabelText('Unidades por bulto'), '6')
     await usuario.click(within(dialogo).getByRole('button', { name: 'Formulario completo' }))
 
     expect(onFormularioCompleto).toHaveBeenCalledWith({
@@ -220,6 +221,7 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
         idMarca: 9,
         idAlicuotaIva: 4,
         unidadVenta: 'Peso',
+        unidadesPorBulto: '6',
         costoLista: '99.5',
         costoListaPor: 'Unidad',
         costoListaIncluyeIva: true,
@@ -227,6 +229,18 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
       },
       codigoProveedor: 'AB-1',
     })
+  })
+
+  it('agrupa costo, margen y precio bajo "Costo y precio de venta", sin leyendas', async () => {
+    montar()
+    const dialogo = await abrir()
+
+    const grupo = within(dialogo).getByRole('group', { name: 'Costo y precio de venta' })
+    for (const campo of ['Costo con IVA', 'Margen (%)', 'Precio de venta']) {
+      expect(within(grupo).getByLabelText(campo)).toBeInTheDocument()
+    }
+    expect(within(grupo).queryByLabelText('Unidades por bulto')).not.toBeInTheDocument()
+    expect(dialogo).not.toHaveTextContent('Las listas derivadas')
   })
 
   it('Escape cierra el alta cuando no está guardando', async () => {
@@ -339,7 +353,7 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
     await waitFor(() => expect(codigo).toHaveFocus())
     expect(codigo).toBeInvalid()
     expect(onCreado).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog', { name: 'Crear artículo' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
     expect(crear(dialogo)).toBeEnabled()
 
     await escribir(usuario, codigo, '7790002')
@@ -382,7 +396,7 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
   it('un catálogo requerido que no carga lo dice y bloquea el alta', async () => {
     responderCatalogos('/catalogos/areas')
     montar()
-    const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
 
     expect(await within(dialogo).findByText(/No se pudieron cargar las áreas\./)).toBeInTheDocument()
     expect(crear(dialogo)).toBeDisabled()

@@ -17,6 +17,7 @@ import {
 import { atributosDeCampoDeCantidad, esFraccionDeArticuloPorUnidad, MENSAJE_DE_CANTIDAD_ENTERA, restriccionDeCantidad } from '../../api/cantidadPorUnidad'
 import { camposInvalidosDeLineaDeOrden } from '../../api/ordenesDeCompra'
 import type { AlicuotaIvaListado, ArticuloListado } from '../../api/tipos'
+import { BotonIcono } from '../../componentes/BotonIcono'
 import { CampoFecha } from '../../componentes/CampoFecha'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { formatearImporte } from '../../formato/importes'
@@ -63,9 +64,7 @@ function pistaDelCodigo(
   // El código de proveedor solo ayuda a encontrar el artículo: una orden no lo guarda ni lo asocia.
   if (esOrden) return ''
   const codigo = linea.codigoProveedor.trim()
-  if (codigo === '' || linea.resueltaPorCodigo) return ''
-  if (idProveedor === null) return 'Elegí un proveedor para buscar el código.'
-  if (linea.idArticulo !== '') return codigo === linea.codigoConsultado ? '' : 'Se asociará al artículo al confirmar.'
+  if (codigo === '' || linea.resueltaPorCodigo || idProveedor === null || linea.idArticulo !== '') return ''
   return codigo === linea.codigoConsultado ? 'Pendiente de asociar' : ''
 }
 
@@ -205,7 +204,6 @@ export function FilaDeGrilla({
               Manual
             </span>
           )}
-          {!esOrden && !esConcepto && !linea.actualizaCosto && <div className="small text-muted">No actualiza el costo del artículo</div>}
         </td>
         <td style={{ width: 100 }}>
           <CampoImporte
@@ -260,18 +258,15 @@ export function FilaDeGrilla({
         </td>
         <td className="text-center" style={{ width: 44 }}>
           {tieneDatos && (
-            <button
-              type="button"
-              className="btn btn-outline-danger btn-sm py-0 px-1"
+            <BotonIcono
+              icono="eliminar"
+              etiqueta={`Quitar línea ${numero}`}
               tabIndex={-1}
-              aria-label={`Quitar línea ${numero}`}
               title="Quitar línea (Alt+Supr)"
               aria-keyshortcuts="Alt+Delete"
               disabled={disabled}
               onClick={() => onQuitar(clave)}
-            >
-              ×
-            </button>
+            />
           )}
         </td>
       </tr>
@@ -279,13 +274,13 @@ export function FilaDeGrilla({
         <tr data-lote-de={clave} className={tieneDatos && invalidos.length > 0 ? 'table-warning' : undefined}>
           <td colSpan={10}>
             <div className="d-flex flex-wrap align-items-start gap-3 ps-3">
-              <span className="small text-muted pt-1">Lote</span>
+              <span className="small text-muted pt-1">Lote / Vence</span>
               <input
                 type="text"
                 className="form-control form-control-sm w-auto"
                 aria-label={nombre('Código de lote')}
                 data-celda="codigo-lote"
-                placeholder="Código de lote (opcional)"
+                placeholder="Código de lote"
                 value={linea.codigoLote}
                 disabled={disabled}
                 onChange={(e) => onCambio(clave, { codigoLote: e.target.value })}

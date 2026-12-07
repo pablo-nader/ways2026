@@ -101,7 +101,7 @@ const botonMas = () => within(filaDeItems(0)).getByRole('button', { name: /^Crea
 
 async function abrirAltaRapida(usuario: Usuario) {
   await usuario.click(botonMas())
-  const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await within(dialogo).findByRole('option', { name: 'Almacén' })
   await within(dialogo).findByRole('option', { name: '21% (21%)' })
   return dialogo
@@ -154,7 +154,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     expect(captura.lineas).toHaveLength(2)
   })
 
-  it('el alta rápida toma el costo del modal y nunca pasa la fila a Bulto ni cambia la cantidad tipeada', async () => {
+  it('con una cantidad ya tipeada la fila sigue en Unidad con el costo del modal y solo habilita el bulto', async () => {
     apiPostMock.mockResolvedValue(articuloCreado({ costoLista: 250, unidadesPorBulto: 12 }))
     const captura = { lineas: [] as LineaDeCompraFormulario[] }
     const usuario = userEvent.setup()
@@ -170,7 +170,24 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     await usuario.click(within(dialogo).getByRole('button', { name: 'Crear y usar en la compra' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(captura.lineas[0]).toMatchObject({ importe: 250, unidadDeMedida: 'Unidad', cantidad: '3000' })
+    expect(captura.lineas[0]).toMatchObject({ importe: 250, unidadDeMedida: 'Unidad', cantidad: '3000', unidadesPorBulto: 12 })
+  })
+
+  it('sin cantidad tipeada, un alta con unidades por bulto deja la fila en Bulto con el costo del bulto', async () => {
+    apiPostMock.mockResolvedValue(articuloCreado({ costoLista: 250, unidadesPorBulto: 12 }))
+    const captura = { lineas: [] as LineaDeCompraFormulario[] }
+    const usuario = userEvent.setup()
+    render(<Arnes captura={captura} />)
+    await usuario.type(celdaDeItems(0, 'Detalle'), 'Yerba nueva')
+    const dialogo = await abrirAltaRapida(usuario)
+    await usuario.type(within(dialogo).getByLabelText('Costo con IVA'), '250')
+    await usuario.type(within(dialogo).getByLabelText('Unidades por bulto'), '12')
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Crear y usar en la compra' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ unidadesPorBulto: 12 })
+    expect(captura.lineas[0]).toMatchObject({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, importe: 3000, cantidad: '' })
   })
 
   it('un código de barras repetido deja el alta abierta y la fila como estaba', async () => {
@@ -185,7 +202,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     await usuario.click(within(dialogo).getByRole('button', { name: 'Crear y usar en la compra' }))
 
     expect(await within(dialogo).findByText('Ya hay un artículo con ese código de barras.')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Crear artículo' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
     expect(captura.lineas[0]).toMatchObject({ idArticulo: '', descripcion: 'Yerba nueva' })
   })
 
@@ -225,7 +242,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
 
     await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
     const completo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
-    expect(screen.queryByRole('dialog', { name: 'Crear artículo' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Formulario completo' })).not.toBeInTheDocument()
     expect(within(completo).getByLabelText('Nombre')).toHaveValue('Yerba nueva')
     await usuario.click(within(completo).getByRole('button', { name: 'Cancelar' }))
 
@@ -277,6 +294,6 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
 
     await usuario.keyboard('{Control>}{Enter}{/Control}')
 
-    expect(await screen.findByRole('dialog', { name: 'Crear artículo' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
   })
 })

@@ -16,7 +16,7 @@ type Props = {
 const ICONO: Record<TipoDeAccionDeCabecera, IconoDeAccion> = {
   verPagos: 'verPagos',
   editar: 'editar',
-  anular: 'anular',
+  anular: 'prohibir',
   pagar: 'pagar',
   aplicar: 'pagar',
 }
@@ -25,8 +25,8 @@ const CLASE: Record<TipoDeAccionDeCabecera, string> = {
   verPagos: 'btn-outline-secondary',
   editar: 'btn-outline-secondary',
   anular: 'btn-outline-danger',
-  pagar: 'btn-success',
-  aplicar: 'btn-success',
+  pagar: 'btn-primary',
+  aplicar: 'btn-primary',
 }
 
 /**

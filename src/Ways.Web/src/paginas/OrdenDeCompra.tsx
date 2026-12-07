@@ -26,10 +26,11 @@ import { Cargando } from '../componentes/Cargando'
 import { pluralizar } from '../formato/pluralizar'
 import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../toasts/toasts'
+import { formatearImporte } from '../formato/importes'
 import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
 import { useUnidadesDeVentaDeLineas } from './useUnidadesDeVentaDeLineas'
 import { useMontado } from './familias/useMontado'
-import { BloqueDeImpuestos, BloqueDeTotales } from './compras/BloquesDeImpuestosYTotales'
+import { BloqueDeImpuestos, BloqueDeTotales, claseDeImporteConSigno, ImpuestosYTotales } from './compras/BloquesDeImpuestosYTotales'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
 import { proveedoresOfrecidos } from './compras/proveedorDeCompra'
 import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
@@ -585,11 +586,19 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
               onQuitar={quitarLinea}
             />
 
-            <BloqueDeImpuestos ivaTotal={totales.ivaTotal} impuestosInternos={0}>
-              <DesgloseDeIvaDeCompra filas={totales.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
-            </BloqueDeImpuestos>
+            <ImpuestosYTotales>
+              <BloqueDeImpuestos>
+                <DesgloseDeIvaDeCompra filas={totales.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
+              </BloqueDeImpuestos>
 
-            <BloqueDeTotales subtotal={totales.subtotal} descuento={totales.descuentoTotal} total={totales.total} etiquetaDeTotal="Total estimado" />
+              <BloqueDeTotales
+                subtotal={totales.subtotal}
+                descuento={totales.descuentoTotal}
+                iva={totales.ivaTotal}
+                total={totales.total}
+                etiquetaDeTotal="Total estimado"
+              />
+            </ImpuestosYTotales>
 
             <div className="d-flex gap-2 mb-1">
               <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => navigate('/ordenes-compra')}>
@@ -614,7 +623,16 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
               {veCostos && (
                 <>
-                  <BloqueDeImpuestos ivaTotal={detalle.totales.iva} impuestosInternos={0} />
+                  <div className="mb-3">
+                    <BloqueDeImpuestos>
+                      {detalle.totales.iva !== null && (
+                        <>
+                          <div className="small text-muted">IVA</div>
+                          <div className={claseDeImporteConSigno(detalle.totales.iva)}>{formatearImporte(detalle.totales.iva, { simbolo: true })}</div>
+                        </>
+                      )}
+                    </BloqueDeImpuestos>
+                  </div>
                   <BloqueDeTotalesDeOrden totales={detalle.totales} conRecepcion={conRecibido} />
                 </>
               )}

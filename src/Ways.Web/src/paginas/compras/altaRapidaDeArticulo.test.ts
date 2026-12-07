@@ -4,6 +4,7 @@ import {
   aAltaRapida,
   erroresDeAltaRapida,
   formularioInicialDeAltaRapida,
+  precargaDeAltaCompleta,
   PRECIO_MAXIMO,
   rechazoDeAltaRapida,
   type ContextoDeAltaRapida,
@@ -44,6 +45,7 @@ describe('formularioInicialDeAltaRapida', () => {
       idGrupo: '',
       idAlicuotaIva: 3,
       unidadVenta: 'Unidad',
+      unidadesPorBulto: '',
       costo: 123.45,
       margen: null,
       precio: null,
@@ -53,6 +55,20 @@ describe('formularioInicialDeAltaRapida', () => {
   it('sin costo en la fila no inventa uno', () => {
     expect(formularioInicialDeAltaRapida({ campos: { costoLista: '' } }).costo).toBeNull()
     expect(formularioInicialDeAltaRapida({}).costo).toBeNull()
+  })
+})
+
+describe('unidades por bulto', () => {
+  it('viaja como número en el alta y como texto al formulario completo; vacío viaja nulo', () => {
+    expect(aAltaRapida(formulario({ unidadesPorBulto: '12,5' }), EFECTIVOS, CONTEXTO).unidadesPorBulto).toBe(12.5)
+    expect(aAltaRapida(formulario(), EFECTIVOS, CONTEXTO).unidadesPorBulto).toBeNull()
+    expect(precargaDeAltaCompleta(formulario({ unidadesPorBulto: '6' }), EFECTIVOS, CONTEXTO).campos?.unidadesPorBulto).toBe('6')
+  })
+
+  it('lo que no entra en la columna es un error del campo, y el rechazo del servidor también', () => {
+    expect(erroresDeAltaRapida(formulario({ unidadesPorBulto: '100000000' }), EFECTIVOS).unidadesPorBulto).toBeDefined()
+    expect(erroresDeAltaRapida(formulario({ unidadesPorBulto: '99999999,99' }), EFECTIVOS).unidadesPorBulto).toBeUndefined()
+    expect(rechazoDeAltaRapida(new ErrorApi(400, 'unidades_por_bulto_invalido', 'x')).campo).toBe('unidadesPorBulto')
   })
 })
 

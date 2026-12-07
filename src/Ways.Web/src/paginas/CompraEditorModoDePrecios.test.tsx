@@ -178,7 +178,7 @@ async function cargarArticulo(usuario: ReturnType<typeof userEvent.setup>) {
   await usuario.type(celdaDeItems(0, 'Cantidad'), '1')
 }
 
-const dato = (etiqueta: string) => screen.getByText(etiqueta, { selector: 'div' }).nextElementSibling
+const dato = (etiqueta: string) => screen.getByText(etiqueta, { selector: 'span' }).nextElementSibling
 
 beforeEach(() => {
   apiGetMock.mockReset()
