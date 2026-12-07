@@ -14,6 +14,7 @@ import { useCatalogosDeArticulo } from '../articulos/useCatalogosDeArticulo'
 import {
   aAltaRapida,
   erroresDeAltaRapida,
+  etiquetaDeAlicuota,
   formularioInicialDeAltaRapida,
   LARGO_MAXIMO_CODIGO_BARRA,
   LARGO_MAXIMO_NOMBRE,
@@ -25,6 +26,7 @@ import {
   type UnidadDeAltaRapida,
 } from './altaRapidaDeArticulo'
 import { aplicarCifraDePrecio, recalcularPorCambioDeBase, type CampoDePrecio } from './margenYPrecio'
+import '../../estilos/compra-editor.css'
 
 // Al cerrar, `Modal` devuelve el foco a quien lo abrió; no hay un destino de reserva que sumar.
 const sinReserva = { current: null }
@@ -65,7 +67,13 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
   const guardandoRef = useRef(false)
   const vigenteRef = useRef(false)
   const formularioRef = useRef<HTMLFormElement>(null)
+  const codigoBarraRef = useRef<HTMLInputElement>(null)
   const id = useId()
+
+  // Efecto pasivo y no `autoFocus`: tiene que correr después del foco inicial de `Modal`, también en StrictMode.
+  useEffect(() => {
+    codigoBarraRef.current?.focus()
+  }, [])
 
   useEffect(() => {
     vigenteRef.current = true
@@ -182,7 +190,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
   )
 
   return (
-    <Modal titulo="Nuevo artículo" tamano="lg" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
+    <Modal titulo="Nuevo artículo" tamano="lg" claseExtra="modal-dialog-centered compra-modal-articulo" desplazable ocupado={guardando} focoDeReserva={sinReserva} pie={pie} onCerrar={onCancelar}>
       {bloqueadoPorCatalogos && (
         <div className="alert alert-warning" role="alert">
           {catalogos.erroresCatalogosRequeridos.join(' ')} Cerrá y volvé a abrir para reintentar.
@@ -206,7 +214,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
         <fieldset disabled={guardando} className="row g-3 border-0 p-0 m-0">
           <div className="col-md-8">
             <label className="form-label" htmlFor={`${id}-nombre`}>
-              Descripción
+              Nombre
             </label>
             <input
               id={`${id}-nombre`}
@@ -226,6 +234,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
             </label>
             <input
               id={`${id}-codigo-barra`}
+              ref={codigoBarraRef}
               name="codigoBarra"
               className={`form-control${invalido('codigoBarra') ? ' is-invalid' : ''}`}
               maxLength={LARGO_MAXIMO_CODIGO_BARRA}
@@ -352,7 +361,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
               </option>
               {catalogos.alicuotasIva.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.nombre} ({a.porcentaje}%)
+                  {etiquetaDeAlicuota(a)}
                 </option>
               ))}
             </select>
@@ -395,16 +404,21 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
 
             <div className="col-md-4">
               <label className="form-label" htmlFor={`${id}-margen`}>
-                Margen (%)
+                Margen
               </label>
-              <CampoImporte
-                id={`${id}-margen`}
-                name="margen"
-                className="form-control"
-                admiteNegativos
-                valor={valor.margen}
-                onChange={(n) => cambiarCifra('margen', n)}
-              />
+              <div className="input-group flex-nowrap">
+                <CampoImporte
+                  id={`${id}-margen`}
+                  name="margen"
+                  className="form-control"
+                  admiteNegativos
+                  valor={valor.margen}
+                  onChange={(n) => cambiarCifra('margen', n)}
+                />
+                <span className="input-group-text" aria-hidden="true">
+                  %
+                </span>
+              </div>
             </div>
 
             <div className="col-md-4">

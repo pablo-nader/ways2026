@@ -455,7 +455,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const conRecibido = detalle !== null && conRecepcion(detalle.estadoOc)
 
   return (
-    <div className="container-fluid py-4">
+    <div className="container-fluid py-4 compra-pantalla">
       <Box titulo={titulo} variante="inverse" herramientas={herramientas}>
         {error && (
           <div className="alert alert-danger py-1 px-2 small" role="alert">
@@ -489,7 +489,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         {editable ? (
           <>
             <div className="row g-2 mb-3">
-              <div className="col-md-4">
+              <div className="col-md-6 col-xl-4">
                 <label className="form-label" htmlFor="oc-proveedor">
                   Proveedor
                 </label>
@@ -517,7 +517,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   <div className="form-text text-warning">El proveedor no pertenece a la empresa del punto de venta</div>
                 )}
               </div>
-              <div className="col-md-3">
+              <div className="col-md-6 col-xl-3">
                 <label className="form-label" htmlFor="oc-punto-venta">
                   Punto de venta
                 </label>
@@ -540,7 +540,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   ))}
                 </select>
               </div>
-              <div className="col-md-2">
+              <div className="col-md-4 col-xl-2">
                 <label className="form-label" htmlFor="oc-fecha-esperada">
                   Fecha esperada
                 </label>
@@ -553,7 +553,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaEsperada: valor }))}
                 />
               </div>
-              <div className="col-md-3">
+              <div className="col-md-8 col-xl-3">
                 <label className="form-label" htmlFor="oc-observaciones">
                   Observaciones
                 </label>
@@ -600,7 +600,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
               />
             </ImpuestosYTotales>
 
-            <div className="d-flex gap-2 mb-1">
+            <div className="compra-pie">
               <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => navigate('/ordenes-compra')}>
                 Cancelar
               </button>

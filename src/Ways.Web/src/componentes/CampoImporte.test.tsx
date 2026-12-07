@@ -36,6 +36,28 @@ describe('CampoImporte', () => {
     expect(screen.getByLabelText('importe')).toHaveValue('1.234,50')
   })
 
+  it.each([
+    [1850, '1.850,00'],
+    [33.3333, '33,3333'],
+    [18347.5, '18.347,50'],
+    [0.125, '0,125'],
+  ])('con decimalesMinimos=2 y 4 decimales, %s se muestra como %s', (valor, texto) => {
+    render(<CampoImporte valor={valor} decimales={4} decimalesMinimos={2} onChange={() => {}} aria-label="costo" />)
+    expect(screen.getByLabelText('costo')).toHaveValue(texto)
+  })
+
+  it('con decimalesMinimos=2 entrar y salir del campo no pierde los decimales del valor', async () => {
+    const usuario = userEvent.setup()
+    const onChange = vi.fn()
+    render(<CampoImporte valor={33.3333} decimales={4} decimalesMinimos={2} onChange={onChange} aria-label="costo" />)
+
+    await usuario.click(screen.getByLabelText('costo'))
+    await usuario.tab()
+
+    expect(onChange).toHaveBeenLastCalledWith(33.3333)
+    expect(screen.getByLabelText('costo')).toHaveValue('33,3333')
+  })
+
   it('un valor null se muestra vacío', () => {
     render(<CampoControlado valorInicial={null} />)
     expect(screen.getByLabelText('importe')).toHaveValue('')

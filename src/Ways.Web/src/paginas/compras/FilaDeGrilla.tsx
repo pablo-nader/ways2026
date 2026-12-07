@@ -110,7 +110,7 @@ export function FilaDeGrilla({
   return (
     <>
       <tr data-fila={clave} className={tieneDatos && invalidos.length > 0 ? 'table-warning' : undefined}>
-        <td style={{ minWidth: 130, width: 140 }}>
+        <td style={{ width: 130 }}>
           <input
             type="text"
             className="form-control form-control-sm"
@@ -125,28 +125,30 @@ export function FilaDeGrilla({
           />
           {pista && <div className="small text-muted">{pista}</div>}
         </td>
-        <td style={{ minWidth: 260 }}>
-          <ComboboxDeArticulos
-            etiqueta={nombre('Detalle')}
-            etiquetaDeCrear={nombre('Crear artículo')}
-            texto={linea.descripcion}
-            conArticulo={linea.idArticulo !== ''}
-            soloLectura={linea.resueltaPorCodigo}
-            disabled={disabled}
-            idProveedor={idProveedor}
-            puedeCrear={puedeCrearArticulos}
-            invalido={marca('detalle')}
-            onTexto={(texto) => onCambio(clave, cambiosAlEscribirDetalle(linea, texto))}
-            onElegir={(articulo) => onElegir(clave, articulo)}
-            onCrear={() => onCrear(clave)}
-          />
-          {esOrden && esConcepto && linea.descripcion.trim() !== '' && (
-            <span className="badge text-bg-secondary mt-1" data-chip="concepto">
-              Concepto
-            </span>
-          )}
+        <td>
+          <div className="compra-detalle">
+            <ComboboxDeArticulos
+              etiqueta={nombre('Detalle')}
+              etiquetaDeCrear={nombre('Crear artículo')}
+              texto={linea.descripcion}
+              conArticulo={linea.idArticulo !== ''}
+              soloLectura={linea.resueltaPorCodigo}
+              disabled={disabled}
+              idProveedor={idProveedor}
+              puedeCrear={puedeCrearArticulos}
+              invalido={marca('detalle')}
+              onTexto={(texto) => onCambio(clave, cambiosAlEscribirDetalle(linea, texto))}
+              onElegir={(articulo) => onElegir(clave, articulo)}
+              onCrear={() => onCrear(clave)}
+            />
+            {esOrden && esConcepto && linea.descripcion.trim() !== '' && (
+              <span className="badge text-bg-secondary mt-1" data-chip="concepto">
+                Concepto
+              </span>
+            )}
+          </div>
         </td>
-        <td style={{ width: 100 }}>
+        <td style={{ width: 120 }}>
           <select
             className="form-select form-select-sm"
             aria-label={nombre('UM')}
@@ -161,26 +163,32 @@ export function FilaDeGrilla({
             </option>
           </select>
         </td>
-        <td style={{ width: 110 }}>
-          <input
-            {...atributosDeCampoDeCantidad(restriccion)}
-            className={clase('cantidad', [fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '', negativa ? 'text-danger' : ''].filter(Boolean).join(' '))}
-            aria-label={nombre('Cantidad')}
-            aria-invalid={marca('cantidad') || fraccionEnUnidad || problemaDeBultos !== null || undefined}
-            data-celda="cantidad"
-            value={linea.cantidad}
-            disabled={disabled}
-            onChange={(e) => onCambio(clave, cambiosAlCambiarCantidad(e.target.value))}
-          />
+        <td style={{ width: 175 }}>
+          <div className="d-flex align-items-center justify-content-end gap-2">
+            {textoDeBulto !== null && !invalidos.includes('cantidad') && (
+              <span
+                className={`small text-nowrap ${negativa ? 'text-danger' : 'text-muted'}`}
+                title="Unidades que ingresan al stock"
+                data-aviso="bultos"
+              >
+                {textoDeBulto}
+              </span>
+            )}
+            <input
+              {...atributosDeCampoDeCantidad(restriccion)}
+              className={clase('cantidad', ['text-end compra-cantidad', fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '', negativa ? 'text-danger' : ''].filter(Boolean).join(' '))}
+              aria-label={nombre('Cantidad')}
+              aria-invalid={marca('cantidad') || fraccionEnUnidad || problemaDeBultos !== null || undefined}
+              data-celda="cantidad"
+              value={linea.cantidad}
+              disabled={disabled}
+              onChange={(e) => onCambio(clave, cambiosAlCambiarCantidad(e.target.value))}
+            />
+          </div>
           {fraccionEnUnidad && <div className="invalid-feedback d-block">{MENSAJE_DE_CANTIDAD_ENTERA}</div>}
           {problemaDeBultos !== null && <div className="invalid-feedback d-block">{problemaDeBultos}</div>}
-          {textoDeBulto !== null && !invalidos.includes('cantidad') && (
-            <div className={`small ${negativa ? 'text-danger' : 'text-muted'}`} title="Unidades que ingresan al stock" data-aviso="bultos">
-              {textoDeBulto}
-            </div>
-          )}
         </td>
-        <td style={{ width: 130 }}>
+        <td style={{ width: 150 }}>
           <CampoImporte
             className={clase('importe')}
             aria-label={nombre(esOrden ? 'Costo estimado' : 'Importe')}
@@ -188,15 +196,19 @@ export function FilaDeGrilla({
             data-celda="importe"
             placeholder={esBulto ? 'por bulto' : undefined}
             decimales={4}
+            decimalesMinimos={2}
             valor={linea.importe}
             disabled={disabled}
             onChange={(v) => onCambio(clave, v === linea.importe ? { importe: v } : { importe: v, precargaDeCosto: null })}
           />
           {diferenciaPorBulto && (
-            <div className="small text-warning-emphasis" data-aviso="precio-por-bulto">
-              El precio por bulto no se divide exacto entre {diferenciaPorBulto.unidadesPorBulto} unidades: la línea se registra por{' '}
-              {formatearImporte(diferenciaPorBulto.registrado, { simbolo: true })} (diferencia de{' '}
-              {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}).
+            <div
+              className="compra-aviso text-warning-emphasis text-end"
+              title={`El precio por bulto no se divide exacto entre ${diferenciaPorBulto.unidadesPorBulto} unidades`}
+              data-aviso="precio-por-bulto"
+            >
+              <div>Registra {formatearImporte(diferenciaPorBulto.registrado, { simbolo: true })}</div>
+              <div>Diferencia {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}</div>
             </div>
           )}
           {esOrden && linea.costoEstimadoManual === true && (
@@ -205,7 +217,7 @@ export function FilaDeGrilla({
             </span>
           )}
         </td>
-        <td style={{ width: 100 }}>
+        <td style={{ width: 90 }}>
           <CampoImporte
             className={clase('descuento')}
             aria-label={nombre('Descuento (%)')}
@@ -220,7 +232,7 @@ export function FilaDeGrilla({
             <div className="invalid-feedback d-block">No puede superar el 100 %.</div>
           )}
         </td>
-        <td style={{ width: 110 }}>
+        <td style={{ width: 130 }}>
           <select
             className={`form-select form-select-sm${marca('iva') ? ' is-invalid' : ''}`}
             aria-label={nombre('IVA')}
@@ -239,7 +251,7 @@ export function FilaDeGrilla({
           </select>
         </td>
         {!esOrden && (
-          <td style={{ width: 120 }}>
+          <td style={{ width: 115 }}>
             {admiteImpuestoInterno ? (
               <CampoImporte
                 className="form-control form-control-sm"
@@ -253,13 +265,14 @@ export function FilaDeGrilla({
             ) : null}
           </td>
         )}
-        <td className={`text-end${total < 0 ? ' text-danger' : ''}`} style={{ width: 120 }} data-celda="total">
+        <td className={`text-end text-nowrap fw-semibold${total < 0 ? ' text-danger' : ''}`} style={{ width: 130 }} data-celda="total">
           {tieneDatos && !(esOrden && linea.importe === null) ? formatearImporte(total, { simbolo: true }) : ''}
         </td>
         <td className="text-center" style={{ width: 44 }}>
           {tieneDatos && (
             <BotonIcono
               icono="eliminar"
+              className="compra-quitar"
               etiqueta={`Quitar línea ${numero}`}
               tabIndex={-1}
               title="Quitar línea (Alt+Supr)"

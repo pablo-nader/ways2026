@@ -276,7 +276,7 @@ describe('CompraEditor — precios con IVA incluido', () => {
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
     expect(screen.queryByText(/Calculado:/)).not.toBeInTheDocument()
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,00')
     expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
   })
 

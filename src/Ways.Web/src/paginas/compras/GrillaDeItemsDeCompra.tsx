@@ -15,6 +15,7 @@ import { AltaRapidaDeArticuloDeCompra } from './AltaRapidaDeArticuloDeCompra'
 import { FilaDeGrilla, type VarianteDeGrilla } from './FilaDeGrilla'
 import { precargaDeArticuloDesdeLinea } from './precargaDeArticuloDesdeLinea'
 import { useConsultaDeCodigos } from './useConsultaDeCodigos'
+import '../../estilos/compra-editor.css'
 
 type Props = {
   /** `orden`: el importe es el costo estimado sin IVA y no hay lote ni impuestos internos. Por defecto, una compra. */
@@ -218,10 +219,10 @@ export function GrillaDeItemsDeCompra({
 
   return (
     <>
-      <div className="table-responsive">
+      <div className="table-responsive compra-grilla">
         <table
           ref={tablaRef}
-          className="table table-sm table-bordered align-middle mb-2"
+          className="table table-sm align-middle mb-0"
           aria-label={esOrden ? 'Items de la orden de compra' : 'Items de la compra'}
           onKeyDown={alTeclear}
         >
@@ -230,14 +231,14 @@ export function GrillaDeItemsDeCompra({
               <th scope="col">Código</th>
               <th scope="col">Detalle</th>
               <th scope="col">UM</th>
-              <th scope="col">Cantidad</th>
-              <th scope="col">{esOrden ? 'Costo estimado' : 'Importe'}</th>
-              <th scope="col" title="Porcentaje sobre el bruto de la línea">
+              <th scope="col" className="text-end">Cantidad</th>
+              <th scope="col" className="text-end">{esOrden ? 'Costo estimado' : 'Importe'}</th>
+              <th scope="col" className="text-end" title="Porcentaje sobre el bruto de la línea">
                 {esOrden ? 'Desc. %' : 'Desc.'}
               </th>
               <th scope="col">IVA</th>
               {!esOrden && (
-                <th scope="col" title="Importe impreso para toda la línea, fuera de la base del IVA">
+                <th scope="col" className="text-end" title="Importe impreso para toda la línea, fuera de la base del IVA">
                   Imp. internos
                 </th>
               )}
@@ -285,8 +286,11 @@ export function GrillaDeItemsDeCompra({
           onCreado={(articulo, codigoProveedor) => alCrearArticulo(filaEnAlta.clave, articulo, codigoProveedor, 'rapida')}
           onCancelar={() => setCreando(null)}
           onFormularioCompleto={(precargaDelModal) => {
+            const fila = `tr[data-fila="${filaEnAlta.clave}"]`
             botonDeCrearRef.current =
-              tablaRef.current?.querySelector<HTMLElement>(`tr[data-fila="${filaEnAlta.clave}"] button[aria-label^="Crear artículo"]`) ?? null
+              tablaRef.current?.querySelector<HTMLElement>(`${fila} button[aria-label^="Crear artículo"]`) ??
+              tablaRef.current?.querySelector<HTMLElement>(`${fila} [data-celda="detalle"]`) ??
+              null
             setCreando({ clave: filaEnAlta.clave, modo: 'completa', precarga: precargaDelModal })
           }}
         />

@@ -211,7 +211,7 @@ function PanelAplicarPrecios({ idCompra, listas, disabled, onAntesDeEscribir, on
   }
 
   return (
-    <div className="border p-3 mt-3">
+    <div className="border rounded-3 p-3 mt-3">
       <strong>Aplicar precio sugerido</strong>
       {error && <div className="alert alert-danger py-1 px-2 small mt-2">{error}</div>}
       <div className="row g-2 align-items-end mt-1">
@@ -249,8 +249,8 @@ function PanelAplicarPrecios({ idCompra, listas, disabled, onAntesDeEscribir, on
             </label>
           </div>
         </div>
-        <div className="col-md-3">
-          <button type="button" className="btn btn-primary w-100" disabled={disabled || aplicando} onClick={aplicar}>
+        <div className="col-md-3 text-md-end">
+          <button type="button" className="btn btn-outline-secondary" disabled={disabled || aplicando} onClick={aplicar}>
             {aplicando ? 'Aplicando…' : 'Aplicar'}
           </button>
         </div>
@@ -1362,7 +1362,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const accionesBloqueadas = ocupado || pagoAbierto || panelAnularAbierto || verPagosAbierto
 
   return (
-    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
+    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4 compra-pantalla">
       <Box
         titulo={esNuevo ? 'Nueva compra' : `Compra ${compra?.numeroExterno ?? `#${idCompra}`}`}
         variante="inverse"
@@ -1510,7 +1510,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
           </>
         ) : (
           <div className="row g-2 mb-3">
-            <div className="col-md-3">
+            <div className="col-md-6 col-xl-3">
               <label className="form-label" htmlFor="compra-proveedor">
                 Proveedor
               </label>
@@ -1547,7 +1547,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 </div>
               )}
             </div>
-            <div className="col-md-2">
+            <div className="col-md-3 col-xl-2">
               <label className="form-label" htmlFor="compra-tipo">
                 Tipo
               </label>
@@ -1597,7 +1597,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 </div>
               )}
             </div>
-            <div className="col-md-2">
+            <div className="col-md-3 col-xl-2">
               <label className="form-label" htmlFor="compra-punto-venta">
                 Punto de venta
               </label>
@@ -1616,8 +1616,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 ))}
               </select>
             </div>
-            <div className="col-md-3">
-              <span className="form-label d-block" id="compra-numero-externo-etiqueta">
+            <div className="col-md-6 col-xl-3">
+              <span className="form-label d-inline-block" id="compra-numero-externo-etiqueta">
                 Número de comprobante
               </span>
               <CampoNumeroDeComprobante
@@ -1627,7 +1627,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 onChange={(numeroExterno) => setEncabezado((prev) => ({ ...prev, numeroExterno }))}
               />
             </div>
-            <div className="col-md-2">
+            <div className="col-md-4 col-xl-2">
               <label className="form-label" htmlFor="compra-fecha-comprobante">
                 Fecha
               </label>
@@ -1752,7 +1752,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
             )}
 
             {puedeEscribir && editando && (
-              <div className="d-flex flex-wrap justify-content-end gap-2 mb-3">
+              <div className="compra-pie justify-content-end">
                 <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => void cancelarEdicion()}>
                   Cancelar
                 </button>
@@ -1763,7 +1763,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
             )}
 
             {puedeEscribir && !editando && (
-              <div className="d-flex flex-wrap justify-content-end gap-2 mb-3">
+              <div className="compra-pie justify-content-end">
                 {!esNuevo && (
                   <button type="button" className="btn btn-outline-danger me-auto" disabled={ocupado} onClick={pedirDescartarBorrador}>
                     Descartar borrador
@@ -1772,7 +1772,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
                 <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={pedirCancelar}>
                   Cancelar
                 </button>
-                <button type="button" className="btn btn-outline-primary" disabled={!puedeGuardar} onClick={() => void guardar(false)}>
+                <button type="button" className="btn btn-outline-secondary" disabled={!puedeGuardar} onClick={() => void guardar(false)}>
                   {accion === 'borrador' ? 'Guardando…' : 'Guardar borrador'}
                 </button>
                 <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardar(true)}>

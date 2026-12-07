@@ -194,11 +194,10 @@ export function ComboboxDeArticulos({
       : resultados.length === 0
         ? 'Sin resultados.'
         : `${resultados.length} ${resultados.length === 1 ? 'resultado' : 'resultados'}.`
-  const sinResultados = !buscando && terminoBuscado !== null && resultados.length === 0
 
   return (
     <div className="position-relative">
-      <div className="input-group input-group-sm flex-nowrap">
+      <div className="d-flex gap-1">
         <input
           ref={entradaRef}
           type="text"
@@ -221,7 +220,7 @@ export function ComboboxDeArticulos({
           onKeyDown={alTeclear}
           onBlur={() => setAbierta(false)}
         />
-        {!conArticulo && puedeCrear && (
+        {!conArticulo && puedeCrear && texto.trim() !== '' && (
           <button
             type="button"
             className="btn btn-outline-secondary btn-sm"
@@ -268,7 +267,6 @@ export function ComboboxDeArticulos({
         {anuncio}
       </div>
       {buscando && <div className="small text-muted">Buscando…</div>}
-      {sinResultados && !conArticulo && <div className="small text-muted">Sin resultados: se carga como concepto.</div>}
     </div>
   )
 }

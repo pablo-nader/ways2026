@@ -352,7 +352,7 @@ describe('CompraEditor — borrador existente', () => {
     expect(fila.getByLabelText(/^Detalle, línea \d+$/)).toHaveValue('Fideos 500g')
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toHaveValue('Unidad')
     expect(fila.getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('10')
-    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,0000')
+    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,00')
     expect(fila.getByLabelText(/^Descuento \(%\), línea \d+$/)).toHaveValue('5,00')
     await waitFor(() => expect(fila.getByLabelText(/^IVA, línea \d+$/)).toHaveValue('3'))
     expect(fila.getByText('$ 950,00')).toBeInTheDocument()
@@ -1900,7 +1900,7 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
       expect((screen.getByLabelText('Punto de venta') as HTMLSelectElement).value).toBe('2')
     })
     expect(within(filaDeItems(0)).getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('2') // Pendiente, no Pedida
-    expect(within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,0000') // CostoEstimado de la cobertura
+    expect(within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,00') // CostoEstimado de la cobertura
     expect(within(filaDeItems(0)).getByLabelText(/^Detalle, línea \d+$/)).toHaveValue('Yerba mate 1kg')
     expect(filasDeItems()).toHaveLength(2) // la fila precargada y la vacía del final
   })
@@ -2111,7 +2111,7 @@ describe('CompraEditor — líneas por concepto', () => {
 
     const fila = within(filaDeItems(0))
     expect(fila.getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('1')
-    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('1.234,5600')
+    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('1.234,56')
     // un concepto es siempre por unidad y no ofrece crear un artículo ya resuelto
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toBeDisabled()
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toHaveValue('Unidad')
@@ -2906,7 +2906,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     await montarConDosProveedores(usuario)
     await resolverPorCodigo(usuario, 0, 'AB-1', 'Del uno')
     await usuario.type(celda(0, 'Cantidad'), '3')
-    expect(celda(0, 'Importe')).toHaveValue('200,0000')
+    expect(celda(0, 'Importe')).toHaveValue('200,00')
 
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
 
@@ -2922,7 +2922,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('2')
     expect(celda(0, 'Código')).toHaveValue('AB-1')
     expect(celda(0, 'Cantidad')).toHaveDisplayValue('3')
-    expect(celda(0, 'Importe')).toHaveValue('300,0000')
+    expect(celda(0, 'Importe')).toHaveValue('300,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('20,00')
   })
 
@@ -2982,14 +2982,14 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     ])
     await resolverPorCodigo(usuario, 0, 'AB-1', 'Del uno')
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('242,0000')
+    expect(celda(0, 'Importe')).toHaveValue('242,00')
 
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
     await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cambiar proveedor' }))
 
     await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Del dos'))
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('300,0000')
+    expect(celda(0, 'Importe')).toHaveValue('300,00')
   })
 
   it('con una línea sobreviviente de importe tipeado el modo de precios se conserva', async () => {
@@ -3006,8 +3006,8 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
 
     await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Del dos'))
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('363,0000')
-    expect(celda(1, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('363,00')
+    expect(celda(1, 'Importe')).toHaveValue('500,00')
   })
 
   it('un concepto con Detalle tipeado y un código pendiente no se busca solo al cambiar de proveedor: conserva todo', async () => {
@@ -3024,7 +3024,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(busquedasDelProveedorDos()).toEqual([])
     expect(celda(0, 'Detalle')).toHaveValue('Flete')
-    expect(celda(0, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('500,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('5,00')
     expect(celda(0, 'IVA')).toHaveValue('3')
   })
@@ -3058,7 +3058,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('1')
     expect(celda(0, 'Detalle')).toHaveValue('Del uno')
     expect(celda(0, 'Código')).toHaveValue('AB-1')
-    expect(celda(0, 'Importe')).toHaveValue('200,0000')
+    expect(celda(0, 'Importe')).toHaveValue('200,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('10,00')
     await act(async () => {})
     expect(busquedasDelProveedorDos()).toEqual([])
@@ -3111,7 +3111,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('2')
     await waitFor(() => expect(celda(1, 'Detalle')).toHaveValue('Aparece en el dos'))
     expect(celda(0, 'Detalle')).toHaveValue('Flete')
-    expect(celda(0, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('500,00')
   })
 
   it('una línea cuyo artículo se eligió buscando no cuenta: cambiar el proveedor no pregunta ni la toca', async () => {

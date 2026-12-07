@@ -74,7 +74,7 @@ export function BloqueDeTotales({
         Totales
       </h2>
       <Fila etiqueta={conIva ? 'Subtotal con IVA' : 'Subtotal'} valor={subtotal} />
-      <Fila etiqueta="Descuentos" valor={descuento === 0 ? 0 : -descuento} />
+      <Fila etiqueta="Descuentos" valor={descuento === 0 ? 0 : -descuento} clase="" />
       <Fila etiqueta="Neto" valor={neto} />
       {iva !== null && <Fila etiqueta="IVA" valor={iva} />}
       {impuestosInternos !== 0 && <Fila etiqueta="Impuestos internos" valor={impuestosInternos} />}

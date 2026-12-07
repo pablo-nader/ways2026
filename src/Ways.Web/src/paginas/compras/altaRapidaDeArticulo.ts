@@ -97,7 +97,7 @@ export function erroresDeAltaRapida(
   efectivos: { idArea: number | ''; idAlicuotaIva: number | '' },
 ): ErroresDeAltaRapida {
   const errores: ErroresDeAltaRapida = {}
-  if (f.nombre.trim() === '') errores.nombre = 'Ingresá la descripción.'
+  if (f.nombre.trim() === '') errores.nombre = 'Ingresá el nombre.'
   if (f.codigoBarra.trim().length > LARGO_MAXIMO_CODIGO_BARRA) {
     errores.codigoBarra = `Hasta ${LARGO_MAXIMO_CODIGO_BARRA} caracteres.`
   }
@@ -171,4 +171,9 @@ export function rechazoDeAltaRapida(error: unknown): RechazoDeAltaRapida {
     }
   }
   return { campo: null, mensaje: mensajeDeFalloDeEscritura(error, 'crear el artículo') }
+}
+
+/** Nombre de la alícuota para el selector: el porcentaje solo se agrega si el nombre del catálogo no lo dice ya. */
+export function etiquetaDeAlicuota(alicuota: { nombre: string; porcentaje: number }): string {
+  return alicuota.nombre.includes('%') ? alicuota.nombre : `${alicuota.nombre} (${String(alicuota.porcentaje).replace('.', ',')}%)`
 }

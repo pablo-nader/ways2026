@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { aAlta, formularioVacio } from '../articulos/FormularioArticulo'
 import {
   aAltaRapida,
-  erroresDeAltaRapida,
+  erroresDeAltaRapida, etiquetaDeAlicuota,
   formularioInicialDeAltaRapida,
   precargaDeAltaCompleta,
   PRECIO_MAXIMO,
@@ -188,5 +188,15 @@ describe('rechazoDeAltaRapida', () => {
     expect(rechazoDeAltaRapida(new Error('sin red')).campo).toBeNull()
     expect(rechazoDeAltaRapida(new Error('sin red')).mensaje).toContain('No se pudo crear el artículo.')
     expect(rechazo(409, 'codigo_proveedor_duplicado').campo).toBeNull()
+  })
+})
+
+describe('etiquetaDeAlicuota', () => {
+  it.each([
+    [{ nombre: '21%', porcentaje: 21 }, '21%'],
+    [{ nombre: 'Exento', porcentaje: 0 }, 'Exento (0%)'],
+    [{ nombre: 'Reducida', porcentaje: 10.5 }, 'Reducida (10,5%)'],
+  ])('%j se rotula %s, sin repetir el porcentaje', (alicuota, etiqueta) => {
+    expect(etiquetaDeAlicuota(alicuota)).toBe(etiqueta)
   })
 })

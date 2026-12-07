@@ -102,7 +102,7 @@ export function PercepcionesDeCompra({ filas, onCambiar, onRecalcular, disabled 
                           aria-label={`Alícuota ${etiqueta}`}
                           className="form-control text-end"
                           decimales={3}
-                          sinCerosFinales
+                          decimalesMinimos={0}
                           valor={fila.alicuota}
                           disabled={disabled}
                           onChange={(valor) => onCambiar(fila.tipo, { alicuota: valor })}

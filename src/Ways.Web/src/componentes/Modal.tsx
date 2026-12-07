@@ -73,6 +73,8 @@ type PropsModalBase = {
   children: React.ReactNode
   pie?: React.ReactNode
   tamano?: TamanoDeModal
+  /** Clases extra del `modal-dialog` (centrado, estilos propios de un modal). */
+  claseExtra?: string
   /** Opt-in a `modal-dialog-scrollable` de Bootstrap: header (y footer, si hay) quedan fijos y
    * solo el `modal-body` scrollea — pensado para contenidos largos (p. ej. el formulario completo
    * de artículo) donde fijar el título y la × es preferible a que todo el diálogo se desplace. */
@@ -128,6 +130,7 @@ export function Modal({
   children,
   pie,
   tamano,
+  claseExtra = '',
   desplazable = false,
   ocupado = false,
   focoDeReserva = null,
@@ -260,7 +263,7 @@ export function Modal({
   }
 
   const claseTamano = tamano ? CLASE_POR_TAMANO[tamano] : ''
-  const claseDialogo = ['modal-dialog', claseTamano, desplazable ? 'modal-dialog-scrollable' : '']
+  const claseDialogo = ['modal-dialog', claseTamano, desplazable ? 'modal-dialog-scrollable' : '', claseExtra]
     .filter(Boolean)
     .join(' ')
 

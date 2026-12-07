@@ -98,3 +98,19 @@ describe('TablaDeItemsDeSoloLectura', () => {
     expect(screen.getByText('Esta compra no tiene items.')).toBeInTheDocument()
   })
 })
+
+describe('TablaDeItemsDeSoloLectura — descuento, impuestos internos e IVA', () => {
+  const celdas = (nombre: RegExp) => within(screen.getByRole('row', { name: nombre })).getAllByRole('cell').map((c) => c.textContent)
+
+  it('sin descuento ni impuestos internos muestra un guion, y el IVA con coma decimal', () => {
+    render(<TablaDeItemsDeSoloLectura items={[item({ porcentajeIva: 10.5 })]} />)
+
+    expect(celdas(/Fideos 500g/).slice(5, 8)).toEqual(['—', '10,5 %', '—'])
+  })
+
+  it('el descuento se muestra como porcentaje de la línea y los impuestos internos como importe', () => {
+    render(<TablaDeItemsDeSoloLectura items={[item({ descuento: 50, total: 950, impuestoInterno: 12 })]} />)
+
+    expect(celdas(/Fideos 500g/).slice(5, 8)).toEqual(['5 %', '21 %', '$ 12,00'])
+  })
+})

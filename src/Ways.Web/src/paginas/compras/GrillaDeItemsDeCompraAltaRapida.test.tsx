@@ -103,7 +103,7 @@ async function abrirAltaRapida(usuario: Usuario) {
   await usuario.click(botonMas())
   const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await within(dialogo).findByRole('option', { name: 'Almacén' })
-  await within(dialogo).findByRole('option', { name: '21% (21%)' })
+  await within(dialogo).findByRole('option', { name: '21%' })
   return dialogo
 }
 
@@ -134,7 +134,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     await usuario.type(celdaDeItems(0, 'Importe'), '100')
 
     const dialogo = await abrirAltaRapida(usuario)
-    expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Yerba nueva')
+    expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Yerba nueva')
     expect(within(dialogo).getByLabelText('Costo con IVA')).toHaveValue('100,00')
 
     const costo = within(dialogo).getByLabelText('Costo con IVA')
@@ -148,7 +148,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     const fila = captura.lineas[0]
     expect(fila).toMatchObject({ idArticulo: 77, descripcion: 'Yerba nueva', unidadDeMedida: 'Unidad', importe: 250, codigoProveedor: 'AB-1' })
     expect(celdaDeItems(0, 'Detalle')).toHaveValue('Yerba nueva')
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('250,0000')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('250,00')
     // La cantidad tipeada no se toca y la grilla vuelve a tener una fila vacía al final.
     expect(celdaDeItems(0, 'Cantidad')).toHaveValue('3')
     expect(captura.lineas).toHaveLength(2)
@@ -256,7 +256,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     await usuario.type(celdaDeItems(0, 'Detalle'), 'Yerba nueva')
     await usuario.type(celdaDeItems(0, 'Importe'), '100')
     const rapida = await abrirAltaRapida(usuario)
-    const nombre = within(rapida).getByLabelText('Descripción')
+    const nombre = within(rapida).getByLabelText('Nombre')
     await usuario.clear(nombre)
     await usuario.type(nombre, 'Yerba corregida')
     await usuario.selectOptions(within(rapida).getByLabelText('Unidad de venta'), 'Peso')

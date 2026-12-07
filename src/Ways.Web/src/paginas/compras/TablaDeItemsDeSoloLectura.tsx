@@ -8,6 +8,15 @@ function moneda(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
+const porcentaje = (valor: number): string => `${String(valor).replace('.', ',')} %`
+
+/** El descuento guardado es un importe: se muestra el porcentaje que representa sobre la línea y, si no se puede derivar, el importe. */
+function descuento(importe: number | null, sobreElBruto: number | null): string {
+  if (importe === null) return moneda(null)
+  if (importe === 0) return '—'
+  return sobreElBruto === null ? moneda(importe) : porcentaje(sobreElBruto)
+}
+
 const peligro = (valor: number | null) => (valor !== null && valor < 0 ? ' text-danger' : '')
 
 const unidadDeMedida = (item: ItemDeCompra) => (item.idArticulo === null ? '—' : itemAFormulario(item.orden, item).unidadDeMedida)
@@ -31,7 +40,7 @@ const ENCABEZADOS: { columna: string; titulo: string; derecha?: boolean }[] = [
   { columna: 'cantidad', titulo: 'Cantidad', derecha: true },
   { columna: 'importe', titulo: 'Importe', derecha: true },
   { columna: 'descuento', titulo: 'Desc.', derecha: true },
-  { columna: 'iva', titulo: 'IVA', derecha: true },
+  { columna: 'iva', titulo: 'IVA' },
   { columna: 'impuestosInternos', titulo: 'Imp. internos', derecha: true },
   { columna: 'total', titulo: 'Total', derecha: true },
 ]
@@ -45,8 +54,8 @@ export function TablaDeItemsDeSoloLectura({ items }: { items: ItemDeCompra[] }) 
   const { filas, orden, alternar } = useOrdenamiento(items, COLUMNAS)
 
   return (
-    <div className="table-responsive">
-      <table className="table table-sm table-striped table-bordered align-middle" aria-label="Items de la compra, solo lectura">
+    <div className="table-responsive compra-grilla">
+      <table className="table table-sm align-middle mb-0" aria-label="Items de la compra, solo lectura">
         <thead>
           <tr>
             {ENCABEZADOS.map(({ columna, titulo, derecha }) => (
@@ -69,23 +78,23 @@ export function TablaDeItemsDeSoloLectura({ items }: { items: ItemDeCompra[] }) 
 
             return (
               <tr key={item.orden}>
-                <td>{item.codigoProveedor ?? ''}</td>
+                <td className="text-muted">{item.codigoProveedor ?? ''}</td>
                 <td>
                   {item.idArticulo === null && <span className="badge text-bg-info me-1">Concepto</span>}
                   {item.descripcion}
                   {lote && <div className="small text-muted">{lote}</div>}
                   {item.precioSugerido !== null && <div className="small text-muted">Precio sugerido {moneda(item.precioSugerido)}</div>}
                 </td>
-                <td>{unidadDeMedida(item)}</td>
-                <td className={`text-end${peligro(item.cantidad)}`}>
-                  {bultos !== null && <span className="small me-2">{bultos}</span>}
+                <td className="text-muted">{unidadDeMedida(item)}</td>
+                <td className={`text-end text-nowrap${peligro(item.cantidad)}`}>
+                  {bultos !== null && <span className="small text-muted me-2">{bultos}</span>}
                   {linea.cantidad}
                 </td>
-                <td className="text-end">{moneda(linea.importe)}</td>
-                <td className="text-end">{moneda(item.descuento)}</td>
-                <td className="text-end">{item.porcentajeIva}%</td>
-                <td className="text-end">{moneda(item.impuestoInterno)}</td>
-                <td className={`text-end${peligro(item.total)}`}>{moneda(item.total)}</td>
+                <td className="text-end text-nowrap">{moneda(linea.importe)}</td>
+                <td className="text-end text-nowrap text-muted">{descuento(item.descuento, linea.descuentoPorcentaje)}</td>
+                <td className="text-nowrap text-muted">{porcentaje(item.porcentajeIva)}</td>
+                <td className="text-end text-nowrap text-muted">{item.impuestoInterno === 0 ? '—' : moneda(item.impuestoInterno)}</td>
+                <td className={`text-end text-nowrap fw-semibold${peligro(item.total)}`}>{moneda(item.total)}</td>
               </tr>
             )
           })}
