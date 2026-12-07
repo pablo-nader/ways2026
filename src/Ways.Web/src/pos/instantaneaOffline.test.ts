@@ -1136,6 +1136,20 @@ describe('resolverPreviaOffline — combos', () => {
     expect(precios['l-11'].combo?.idCombo).toBe(3)
   })
 
+  it('con una lista derivada el combo cobra su precio con el porcentaje de la lista, igual que el servidor', () => {
+    // La instantánea trae los precios de lista ya derivados (3000 → 2700, 2500 → 2250): el combo de 5000 cobra 4500.
+    const articulos = [articuloDeCombosFixture(PANCHO, 2700), articuloDeCombosFixture(COCA, 2250)]
+    const lineas = lineasDe([PANCHO, 1], [COCA, 1])
+    const derivada = { ...instantaneaConCombos([comboPanchoCoca], articulos), listas: [{ idListaPrecio: LISTA, modo: 'Derivada' as const, porcentaje: -10 }] }
+
+    const { lineas: resueltas, combos } = resolverDocumentoOffline(lineas, derivada, LISTA)
+
+    expect(combos.map((c) => [c.idCombo, c.ahorro])).toEqual([[7, 450]])
+    expect(resueltas.map((r) => r?.combo?.ahorro)).toEqual([245, 205])
+    // Sin conocer la lista la instantánea no escala el combo: 5000 no cobra menos que el total de lista (4950).
+    expect(resolverDocumentoOffline(lineas, instantaneaConCombos([comboPanchoCoca], articulos), LISTA).combos).toEqual([])
+  })
+
   it('una línea con descuento de oferta NEGATIVO (un recargo) queda fuera de la detección, como en el servidor', () => {
     const articulos = [
       articuloDeCombosFixture(PANCHO, 3000, { preciosPorLista: [precioFixture({ precioOriginal: 3000, precioFinal: 3500, descuentoUnitario: -500 })] }),

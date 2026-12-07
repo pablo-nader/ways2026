@@ -46,8 +46,14 @@ const combo = (id: number, precio: number, ...articulos: number[]): ComboCandida
   componentes: articulos.map((idArticulo) => ({ idArticulo, idFamilia: null, cantidad: 1 })),
 })
 
-function verificar(lineas: LineaParaCombos[], candidato: ComboCandidato, netosEsperados: number[], ahorrosEsperados: number[]) {
-  const resolucion = resolverCombos(lineas, [candidato])
+function verificar(
+  lineas: LineaParaCombos[],
+  candidato: ComboCandidato,
+  netosEsperados: number[],
+  ahorrosEsperados: number[],
+  porcentajeDeLista = 0,
+) {
+  const resolucion = resolverCombos(lineas, [candidato], porcentajeDeLista)
   const consumos = lineas.map((l) => resolucion.lineas.find((c) => c.indice === l.indice))
 
   const netos = lineas.map((l, i) =>
@@ -68,6 +74,24 @@ function verificar(lineas: LineaParaCombos[], candidato: ComboCandidato, netosEs
 describe('paridad de combos con el servidor', () => {
   it('reparte el cobro en pesos enteros entre dos líneas', () => {
     verificar([linea(0, 1, 3000), linea(1, 2, 2500)], combo(7, 5000, 1, 2), [2727, 2273], [273, 227])
+  })
+
+  // Lista derivada a -10 %: los precios de lista ya llevan el porcentaje (3000 → 2700, 2500 → 2250) y el combo, de 5000
+  // en la base, cobra 4500.
+  it('el combo cobra su precio con el porcentaje de una lista derivada con descuento', () => {
+    verificar([linea(0, 1, 2700), linea(1, 2, 2250)], combo(7, 5000, 1, 2), [2455, 2045], [245, 205], -10)
+  })
+
+  it('el combo cobra su precio con el porcentaje de una lista derivada con recargo', () => {
+    verificar([linea(0, 1, 3300), linea(1, 2, 2750)], combo(7, 5000, 1, 2), [3000, 2500], [300, 250], 10)
+  })
+
+  it('el combo no se aplica si con el porcentaje de la lista ya no cobra menos que el total de lista', () => {
+    verificar([linea(0, 1, 2700), linea(1, 2, 2250)], combo(7, 5500, 1, 2), [2700, 2250], [0, 0], -10)
+  })
+
+  it('una lista fija no cambia el cobro del combo', () => {
+    verificar([linea(0, 1, 3000), linea(1, 2, 2500)], combo(7, 5000, 1, 2), [2727, 2273], [273, 227], 0)
   })
 
   it('una línea de un artículo por importe no consume el combo y las dos líneas quedan a precio de lista', () => {

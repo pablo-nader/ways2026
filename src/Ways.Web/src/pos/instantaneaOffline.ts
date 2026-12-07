@@ -436,6 +436,14 @@ function precioDeLineaPorImporte(importe: number, instantanea: InstantaneaDePos,
   return productoRedondeado([importe, (100 * escala + Math.round(lista.porcentaje * escala)) / (100 * escala)], 2)
 }
 
+/** El porcentaje con el que la lista `idListaPrecio` deriva su precio de la lista base, o 0 si es fija o la instantánea no
+ * la conoce. Es el que el combo aplica a su precio, igual que el servidor (`ServicioDeOfertas.PorcentajeDeListaDelDocumento`):
+ * el precio de lista de las líneas ya lo lleva. */
+function porcentajeDeLaLista(instantanea: InstantaneaDePos, idListaPrecio: number): number {
+  const lista = listaDeInstantanea(instantanea, idListaPrecio)
+  return lista?.modo === 'Derivada' && typeof lista.porcentaje === 'number' ? lista.porcentaje : 0
+}
+
 function indicePorArticulo(instantanea: InstantaneaDePos): Map<number, ArticuloDeInstantanea> {
   return new Map(instantanea.articulos.map((a) => [a.idArticulo, a]))
 }
@@ -517,7 +525,12 @@ export function resolverDocumentoOffline(
   instantanea: InstantaneaDePos,
   idListaPrecio: number,
 ): { lineas: (PreciosDeLineaConCombo | null)[]; combos: ComboAplicadoEnPrevia[] } {
-  const conCombos = aplicarCombosOffline(lineas, instantanea, preciosVigentesDeLasLineas(lineas, instantanea, idListaPrecio))
+  const conCombos = aplicarCombosOffline(
+    lineas,
+    instantanea,
+    preciosVigentesDeLasLineas(lineas, instantanea, idListaPrecio),
+    porcentajeDeLaLista(instantanea, idListaPrecio),
+  )
   return { lineas: conDescuentoDeLinea(lineas, conCombos.lineas), combos: conCombos.combos }
 }
 
@@ -546,6 +559,7 @@ function aplicarCombosOffline(
   lineas: readonly { idArticulo: number; cantidad: number; importe?: number }[],
   instantanea: InstantaneaDePos,
   vigentes: (PreciosVigentesOffline | null)[],
+  porcentajeDeLista: number,
 ): { lineas: (PreciosDeLineaConCombo | null)[]; combos: ComboAplicadoEnPrevia[] } {
   const candidatos = candidatosDeCombos(instantanea.combos ?? [])
   if (candidatos.length === 0) return { lineas: vigentes, combos: [] }
@@ -567,7 +581,7 @@ function aplicarCombosOffline(
     })
   })
 
-  const resolucion = resolverCombos(entrada, candidatos)
+  const resolucion = resolverCombos(entrada, candidatos, porcentajeDeLista)
   const conCombo: (PreciosDeLineaConCombo | null)[] = [...vigentes]
   for (const consumo of resolucion.lineas) {
     const precios = vigentes[consumo.indice]
