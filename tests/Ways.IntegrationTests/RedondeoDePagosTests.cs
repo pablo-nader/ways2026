@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Ways.Application;
 using Ways.Application.Abstracciones;
+using Ways.Application.Caja;
 using Ways.Application.Usuarios;
 using Ways.Application.Compras;
 using Ways.Application.Organizacion;
@@ -11,6 +13,7 @@ using Ways.Application.Parametros;
 using Ways.Application.Pagos;
 using Ways.Domain.Articulos;
 using Ways.Domain.Auditoria;
+using Ways.Domain.Caja;
 using Ways.Domain.Catalogos;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Organizacion;
@@ -715,5 +718,110 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
 
         Assert.Equal(69.75m, (await RedondeosAsync(ctx)).Sum(m => m.Importe));
         Assert.Equal(0m, await DisponibleAsync(ctx, pago.Id));
+    }
+
+    // ---- ajuste de un pago y conciliación de tesorería ----------------------------------------------------------
+
+    private async Task SembrarMarcaAsync(Contexto ctx, DateTimeOffset hasta)
+    {
+        await using var db = Db(ctx);
+        var idAdmin = await db.Usuarios.Select(u => u.Id).FirstAsync();
+        db.ConciliacionesTesoreria.Add(new ConciliacionTesoreria
+        {
+            IdTenant = ctx.IdTenant, IdEmpresa = ctx.IdEmpresa, Hasta = hasta, IdUsuario = idAdmin, CreadoEl = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<DateTimeOffset> FechaDelPagoAsync(Contexto ctx, int idPago)
+    {
+        await using var db = Db(ctx);
+        return await db.Pagos.Where(p => p.Id == idPago).Select(p => p.Fecha).SingleAsync();
+    }
+
+    private async Task<int> AuditoriasDeRedondeoDelPagoAsync(Contexto ctx, int idPago)
+    {
+        await using var db = Db(ctx);
+        return await db.Auditoria.CountAsync(a => a.Accion == AccionAuditada.PagoRedondeo.Accion && a.IdEntidad == idPago);
+    }
+
+    /// <summary>Cláusula bajo prueba: la guarda de conciliación del ajuste de un pago, con límite inclusivo (la marca igual a la
+    /// fecha del pago congela; un milisegundo menos, no).</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task AjustarElRedondeoDeUnPagoConciliadoEsConflictoYNoEscribeNada(int milisegundosDeLaMarca, bool conciliado)
+    {
+        var ctx = await PrepararAsync(
+            nameof(AjustarElRedondeoDeUnPagoConciliadoEsConflictoYNoEscribeNada) + (conciliado ? "Si" : "No"));
+        var pago = await AltaDePagoAAplicarAsync(ctx, 50m);
+        await SembrarMarcaAsync(ctx, (await FechaDelPagoAsync(ctx, pago.Id)).AddMilliseconds(milisegundosDeLaMarca));
+
+        var respuesta = await ctx.Admin.PostAsync($"/api/pagos/{pago.Id}/ajuste-de-redondeo", null);
+
+        if (conciliado)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+            Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
+            Assert.Empty(await RedondeosAsync(ctx));
+            Assert.Equal(0, await AuditoriasDeRedondeoDelPagoAsync(ctx, pago.Id));
+            Assert.Equal(50m, await DisponibleAsync(ctx, pago.Id));
+            Assert.Equal(-50m, await SaldoDelProveedorAsync(ctx));
+            return;
+        }
+
+        var resultado = await LeerAsync<ResultadoDeRedondeoDePago>(respuesta, HttpStatusCode.OK);
+        Assert.Equal((50m, 0m), (resultado.Redondeo, resultado.Disponible));
+        Assert.Single(await RedondeosAsync(ctx));
+        Assert.Equal(1, await AuditoriasDeRedondeoDelPagoAsync(ctx, pago.Id));
+    }
+
+    [Fact]
+    public async Task AjustarElRedondeoDeUnPagoInexistenteEs404AunConLaEmpresaConciliada()
+    {
+        var ctx = await PrepararAsync(nameof(AjustarElRedondeoDeUnPagoInexistenteEs404AunConLaEmpresaConciliada));
+        await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+
+        var respuesta = await ctx.Admin.PostAsync("/api/pagos/999999999/ajuste-de-redondeo", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+    }
+
+    /// <summary>Cláusulas bajo prueba: el lock compartido de la marca es el PRIMER lock (mientras espera al escritor de la marca,
+    /// la fila del pago sigue libre) y la marca se lee después de obtenerlo (una creada durante la espera frena el ajuste).</summary>
+    [Fact]
+    public async Task ElAjusteDeUnPagoEsperaLaMarcaSinRetenerElPagoYLaVeAlContinuar()
+    {
+        var ctx = await PrepararAsync(nameof(ElAjusteDeUnPagoEsperaLaMarcaSinRetenerElPagoYLaVeAlContinuar));
+        var pago = await AltaDePagoAAplicarAsync(ctx, 50m);
+        Task<HttpResponseMessage> ajuste;
+
+        await using (var conexion = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant))
+        await using (var transaccion = await conexion.BeginTransactionAsync())
+        {
+            await using (var exclusivo = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", conexion, transaccion))
+            {
+                exclusivo.Parameters.Add(new NpgsqlParameter { Value = GuardaDeConciliacion.ClaveDe(ctx.IdTenant, ctx.IdEmpresa) });
+                await exclusivo.ExecuteNonQueryAsync();
+            }
+
+            ajuste = ctx.Admin.PostAsync($"/api/pagos/{pago.Id}/ajuste-de-redondeo", null);
+            Assert.NotSame(ajuste, await Task.WhenAny(ajuste, Task.Delay(1500)));
+
+            await using (var fila = new NpgsqlCommand(
+                "SELECT 1 FROM pagos WHERE id_pago = $1 FOR UPDATE NOWAIT", conexion, transaccion))
+            {
+                fila.Parameters.Add(new NpgsqlParameter { Value = pago.Id });
+                Assert.Equal(1, await fila.ExecuteScalarAsync());
+            }
+
+            await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+            await transaccion.RollbackAsync();
+        }
+
+        var respuesta = await ajuste;
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
+        Assert.Empty(await RedondeosAsync(ctx));
     }
 }

@@ -636,7 +636,8 @@ aplicaciones_pago (          -- [operativa, hija de pagos: scope id_tenant únic
 >   `FOR UPDATE` → fila del proveedor.
 > - `POST /api/pagos/{id}/ajuste-de-redondeo` (sin cuerpo): pago de proveedor con `0 < disponible ≤ tolerancia` → redondeo del lado
 >   del pago por todo el disponible (`{idPago, redondeo, disponible: 0}`); `409 pago_sin_proveedor`, `409 pago_sin_disponible`, `409
->   redondeo_excede_tolerancia`; pago inexistente 404. Locks: pago `FOR UPDATE` → fila del proveedor.
+>   redondeo_excede_tolerancia`; pago de un período conciliado `409 periodo_conciliado`; pago inexistente 404. Locks: marca de
+>   conciliación compartida → pago `FOR UPDATE` → fila del proveedor.
 > - `GET /api/compras/{id}/pagos-aplicables` gana `toleranciaRedondeo` (la vigente para esa compra) para que la UI sepa si ofrece
 >   cerrar en cero; la lista de un proveedor lo deja `null`.
 > - Los tres caminos apilan `GestionDeCatalogo`, usan `FabricaDeEstrategiaSinReintento` y auditan `compra.redondeo` (entidad

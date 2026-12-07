@@ -78,6 +78,20 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   (`Tenants.test.tsx` "aprovisionar de nuevo…", timeout de 5 s) pasa solo (50 correctas): lo dispara la carga de la corrida completa, no este cambio. Pagos.test.tsx 113 tests,
   GrillaDePagos.test.tsx 38, utilidadesGrillaDePagos.test.ts y pagosDeAdministracion.test.ts con los casos nuevos (cada columna x orden, totales, filtros, acciones y motivos, eliminar).
 
+### Guarda de conciliación del ajuste de redondeo de un pago
+- Ruta: delegada (un escritor). Sin migración ni cambios web.
+- Defecto: `POST /api/pagos/{id}/ajuste-de-redondeo` no rechazaba un pago de un período conciliado, a diferencia de la edición, la baja,
+  desaplicar y cambiar el importe de una aplicación. Regla del dueño: los movimientos se corrigen hasta conciliar.
+- Ahora responde `409 periodo_conciliado` sin escribir nada, con la guarda compartida (`ExigirPagoNoConciliadoBajoLockAsync`) y el mismo orden
+  de locks: marca de conciliación compartida → pago `FOR UPDATE` → fila del proveedor. El 404 sigue primero.
+- Evidencia: 4 casos nuevos en `RedondeoDePagosTests` (límite inclusivo de la marca, 404 con la empresa conciliada, orden de locks). Antes del
+  cambio fallaban 2 (200 en el pago conciliado y sin espera del lock). Mutaciones (revertidas): sin la guarda fallan el caso conciliado y el
+  del lock; con el lock compartido pedido después del lock del pago falla el del orden (`55P03` al pedir la fila).
+  Ways.Application.Tests 1911, Ways.Domain.Tests 2954 e integración filtrada 172 correctas.
+- Sin cambios: `POST /api/compras/{id}/ajuste-de-redondeo`.
+- Observado y sin cambiar: `POST /api/pagos/{id}/aplicaciones`, la vinculación a compra y las aplicaciones de pagos existentes de
+  `/de-compra` no llaman a la guarda; este último puede escribir un redondeo del pago con `cerrarEnCero`. Falta decisión del dueño.
+
 ## Límites conocidos
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
 - Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.

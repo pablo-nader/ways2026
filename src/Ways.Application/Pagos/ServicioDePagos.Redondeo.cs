@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Caja;
 using Ways.Application.Compras;
 using Ways.Domain.Auditoria;
 using Ways.Domain.Common;
@@ -14,8 +15,9 @@ namespace Ways.Application.Pagos;
 /// de un pago (lado pago) cuando la diferencia no supera la tolerancia <c>tolerancia_redondeo_pago_proveedor</c>; la
 /// escritura y sus signos viven en <see cref="RedondeoDeProveedor"/>. El tercer camino, pagar una compra con
 /// <c>cerrarEnCero</c>, está en <see cref="PagarCompraConAplicacionesAsync"/>.
-/// Orden de locks de los dos ajustes explícitos: compra (o pago) <c>FOR UPDATE</c> → fila del proveedor; nunca tocan la
-/// tesorería, porque no mueve plata: solo la deuda.
+/// Orden de locks de los dos ajustes explícitos: el de la compra, compra <c>FOR UPDATE</c> → fila del proveedor; el del pago,
+/// marca de conciliación compartida → pago <c>FOR UPDATE</c> → fila del proveedor. Ninguno escribe en la tesorería, porque no
+/// mueven plata: solo la deuda.
 /// </summary>
 public partial class ServicioDePagos
 {
@@ -72,7 +74,8 @@ public partial class ServicioDePagos
     /// Cierra en cero lo que queda disponible de un pago de proveedor, si no supera la tolerancia: escribe un redondeo del
     /// lado del pago por todo el disponible, que queda en 0. Un pago que no es de un proveedor es
     /// <c>409 pago_sin_proveedor</c>; sin disponible, <c>409 pago_sin_disponible</c>; con más que la tolerancia,
-    /// <c>409 redondeo_excede_tolerancia</c>. update-404-first. Forma (b) de ef-retry-safe-writes.
+    /// <c>409 redondeo_excede_tolerancia</c>. Un pago de periodo conciliado es <c>409 periodo_conciliado</c> y no escribe nada;
+    /// esa guarda corre antes que las de proveedor, disponible y tolerancia. update-404-first. Forma (b) de ef-retry-safe-writes.
     /// </summary>
     public async Task<ResultadoDeRedondeoDePago> AjustarRedondeoDePagoAsync(int idPago, CancellationToken ct = default)
     {
@@ -89,17 +92,23 @@ public partial class ServicioDePagos
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
-            await EjecutarAjusteDeRedondeoDePagoAsync(idTenant, idPago, tolerancia, idEmpleado, momento, ct));
+            await EjecutarAjusteDeRedondeoDePagoAsync(
+                idTenant, idPago, datos.IdEmpresa, tolerancia, idEmpleado, momento, ct));
     }
 
     private async Task<ResultadoDeRedondeoDePago> EjecutarAjusteDeRedondeoDePagoAsync(
-        int idTenant, int idPago, decimal tolerancia, int idEmpleado, DateTimeOffset momento, CancellationToken ct)
+        int idTenant, int idPago, int idEmpresaDelPago, decimal tolerancia, int idEmpleado, DateTimeOffset momento,
+        CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+        // La marca de conciliación es el primer lock (ver GuardaDeConciliacion); la empresa del pago es inmutable.
+        await GuardaDeConciliacion.TomarCompartidoAsync(db, idTenant, idEmpresaDelPago, ct);
 
         await TomarLockDePagoAsync(idPago, idTenant, ct);
         var pago = await db.Pagos.FirstAsync(p => p.Id == idPago, ct);
         ExigirPagoSinPagoDePersonal(pago.IdMovimientoPersonal);
+        await ExigirPagoNoConciliadoBajoLockAsync(pago, ct);
 
         if (pago.Categoria != CategoriaPago.Proveedor || pago.IdProveedor is not { } idProveedor)
         {
