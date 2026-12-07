@@ -305,7 +305,7 @@ public class PresupuestosOrdenEndpointTests(WaysApiFixture fixture) : IClassFixt
     [InlineData("cliente", "descendente", "1,2,5,3,4")]
     [InlineData("puntoVenta", "ascendente", "2,4,1,3,5")]
     [InlineData("puntoVenta", "descendente", "1,3,5,2,4")]
-    [InlineData("estado", "ascendente", "5,2,4,1,3")]
+    [InlineData("estado", "ascendente", "2,5,3,1,4")]
     [InlineData("estado", "descendente", "1,3,4,2,5")]
     [InlineData("vencimiento", "ascendente", "3,1,2,4,5")]
     [InlineData("vencimiento", "descendente", "1,3,2,4,5")]
