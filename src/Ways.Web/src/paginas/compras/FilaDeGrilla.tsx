@@ -133,6 +133,7 @@ export function FilaDeGrilla({
               etiquetaDeCrear={nombre('Crear artículo')}
               texto={linea.descripcion}
               conArticulo={linea.idArticulo !== ''}
+              conCodigo={linea.codigoProveedor.trim() !== ''}
               soloLectura={linea.resueltaPorCodigo}
               disabled={disabled}
               idProveedor={idProveedor}

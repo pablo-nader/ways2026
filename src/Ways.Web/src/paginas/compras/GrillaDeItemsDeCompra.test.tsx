@@ -2603,3 +2603,18 @@ describe('GrillaDeItemsDeCompra — marca de importe precargado', () => {
     expect(captura.lineas[0].precargaDeCosto).toBeNull()
   })
 })
+
+describe('GrillaDeItemsDeCompra — crear artículo desde un código sin asociar', () => {
+  it('con el Detalle vacío, un código tipeado alcanza para ofrecer el "+"; sin texto ni código no aparece', async () => {
+    const usuario = userEvent.setup()
+    montar()
+    expect(screen.queryByRole('button', { name: 'Crear artículo, línea 1' })).not.toBeInTheDocument()
+
+    await escribirCodigoYSalir(usuario, 0, 'ZZ-9')
+    await within(filaDeItems(0)).findByText('Pendiente de asociar')
+
+    expect(campo(0, 'Detalle')).toHaveValue('')
+    await usuario.click(screen.getByRole('button', { name: 'Crear artículo, línea 1' }))
+    expect(await screen.findByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
+  })
+})

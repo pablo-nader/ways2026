@@ -14,6 +14,8 @@ type Props = {
   texto: string
   /** `true` mientras la fila tiene un artículo: no se ofrece crear otro desde ahí. */
   conArticulo: boolean
+  /** La fila tiene un código de proveedor: alcanza para ofrecer el "+" aunque el Detalle esté vacío. */
+  conCodigo?: boolean
   /** El artículo se resolvió por código: el Detalle se muestra pero no se edita. */
   soloLectura: boolean
   disabled: boolean
@@ -45,6 +47,7 @@ export function ComboboxDeArticulos({
   etiquetaDeCrear = 'Crear artículo',
   texto,
   conArticulo,
+  conCodigo = false,
   soloLectura,
   disabled,
   idProveedor,
@@ -220,7 +223,7 @@ export function ComboboxDeArticulos({
           onKeyDown={alTeclear}
           onBlur={() => setAbierta(false)}
         />
-        {!conArticulo && puedeCrear && texto.trim() !== '' && (
+        {!conArticulo && puedeCrear && (texto.trim() !== '' || conCodigo) && (
           <button
             type="button"
             className="btn btn-outline-secondary btn-sm"
