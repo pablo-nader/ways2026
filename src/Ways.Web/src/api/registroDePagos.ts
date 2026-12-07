@@ -14,6 +14,7 @@ import {
 } from './lineasDePago'
 import { esPagoAPersonal } from './sueldoConPersonal'
 import type {
+  AplicacionSolicitada,
   CategoriaPago,
   LineaDePagoListada,
   PagoConLineas,
@@ -149,6 +150,10 @@ export const clienteDePagosDeAdministracion = {
    * de un turno cerrado el servidor recalcula su arqueo. */
   actualizar: (id: number, solicitud: SolicitudDeEdicionDePagoConLineas) =>
     api.put<PagoDeAdministracionListado>(`/pagos/administracion/${id}`, solicitud),
+  /** `POST /api/pagos/{id}/aplicaciones` — aplica lo sin aplicar de un pago existente a compras; el saldo de cada compra
+   * es un tope estricto (a diferencia del alta, sin tolerancia de redondeo). */
+  aplicar: (id: number, aplicaciones: readonly AplicacionSolicitada[]) =>
+    api.post<PagoDeAdministracionListado>(`/pagos/${id}/aplicaciones`, { aplicaciones }),
   /** `DELETE /api/pagos/administracion/{id}` — 204 sin cuerpo. */
   eliminar: (id: number) => api.delete<void>(`/pagos/administracion/${id}`),
   /** `POST /api/pagos/administracion/{id}/reasignar-personal` (solo Admin): mueve un pago de sueldo a la cuenta de
@@ -187,7 +192,7 @@ export function formularioDePagoDeAdministracionVacio(
     fecha: fechaDeHoy,
     idEmpresa,
     idPuntoVenta: '',
-    categoria: 'Otros',
+    categoria: 'Proveedor',
     idProveedor: '',
     idPersonal: '',
     idArea: '',
@@ -213,7 +218,10 @@ export function categoriaAlElegirProveedorAdministracion(
  * lado del servidor) — sin ningún offset horario, a diferencia de `desde`/`hasta` del listado
  * (que sí filtran contra un `timestamptz`). Mismo criterio que
  * `compras.ts.aSolicitudDeCompra` con `fechaComprobante`. */
-export function aSolicitudDePagoDeAdministracion(f: FormularioDePagoDeAdministracion): SolicitudDePagoDeAdministracion {
+export function aSolicitudDePagoDeAdministracion(
+  f: FormularioDePagoDeAdministracion,
+  aplicaciones: readonly AplicacionSolicitada[] = [],
+): SolicitudDePagoDeAdministracion {
   return {
     fecha: f.fecha,
     idEmpresa: f.idEmpresa === '' ? 0 : f.idEmpresa,
@@ -226,6 +234,7 @@ export function aSolicitudDePagoDeAdministracion(f: FormularioDePagoDeAdministra
     numeroFactura: f.numeroFactura.trim() === '' ? null : f.numeroFactura.trim(),
     lineas: aLineasDeSolicitud(f.lineas),
     idComprobanteCompra: null,
+    ...(aplicaciones.length > 0 ? { aplicaciones: [...aplicaciones] } : {}),
   }
 }
 

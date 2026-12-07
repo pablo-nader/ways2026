@@ -32,6 +32,11 @@ function opcionDelAlta(nombre: string) {
   return within(screen.getByRole('dialog')).findByRole('option', { name: nombre })
 }
 
+/** El alta abre en Proveedor: las pruebas de un pago sin destinatario pasan a Otros. */
+async function elegirOtros() {
+  await userEvent.selectOptions(within(screen.getByRole('dialog')).getByLabelText('Categoría'), 'Otros')
+}
+
 /** El fallo de carga queda en el banner persistente de la pantalla: ni es un toast ni hay uno con su texto. */
 async function bannerDeCargaPersistente(texto: string) {
   const aviso = await screen.findByText(texto)
@@ -278,38 +283,29 @@ describe('Pagos (administración) — medio de pago', () => {
   })
 })
 
-describe('Pagos (administración) — proveedor cambia la categoría', () => {
-  // El modal de alta y el filtro de la pantalla comparten la etiqueta "Categoría": se acota al diálogo.
-  function categoriaDelFormulario() {
-    return within(screen.getByRole('dialog', { name: 'Nuevo pago' })).getByLabelText('Categoría')
+describe('Pagos (administración) — proveedor según la categoría', () => {
+  function dialogoDelAlta() {
+    return within(screen.getByRole('dialog', { name: 'Nuevo pago' }))
   }
 
-  it('elegir un proveedor cambia la categoría a Proveedor', async () => {
+  it('salir de la categoría Proveedor descarta el proveedor, que deja de verse', async () => {
     mockearRutas({})
+    apiPostMock.mockResolvedValueOnce({ id: 1 })
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByLabelText('Concepto')
-    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
-    expect(categoriaDelFormulario()).toHaveValue('Otros')
+    await opcionDelAlta('Distribuidora Sur SRL') // espera al dato: los proveedores llegan después del modal
+    await userEvent.selectOptions(dialogoDelAlta().getByLabelText('Proveedor'), 'Distribuidora Sur SRL')
+    await userEvent.selectOptions(dialogoDelAlta().getByLabelText('Categoría'), 'Otros')
+    await userEvent.type(screen.getByLabelText('Concepto'), 'Flete')
+    await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '500')
+    await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
-    await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
-
-    expect(categoriaDelFormulario()).toHaveValue('Proveedor')
-  })
-
-  it('limpiar el proveedor mientras la categoría sigue en Proveedor la vuelve a Otros', async () => {
-    mockearRutas({})
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
-    await screen.findByLabelText('Concepto')
-    await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
-    await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
-
-    await userEvent.selectOptions(screen.getByLabelText('Proveedor (opcional)'), 'Sin proveedor')
-
-    expect(categoriaDelFormulario()).toHaveValue('Otros')
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith('/pagos/administracion', expect.objectContaining({ idProveedor: null })),
+    )
+    expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('aplicaciones')
   })
 })
 
@@ -347,10 +343,11 @@ describe('Pagos (administración) — fecha', () => {
     const campoFecha = screen.getByLabelText('Fecha')
     await userEvent.clear(campoFecha)
     await userEvent.type(campoFecha, `${dia}/${mes}/${anio}`)
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Concepto'), 'Pago futuro')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     expect(campoFecha).toHaveClass('is-invalid')
     expect(await screen.findByText('Completá fecha, empresa, concepto y, en cada medio de pago, el medio y un importe mayor a 0.')).toBeInTheDocument()
@@ -363,6 +360,7 @@ describe('Pagos (administración) — alta', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
     await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
@@ -374,7 +372,7 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await abrirYCompletarFormulario()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith(
@@ -398,6 +396,7 @@ describe('Pagos (administración) — alta', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await opcionDelAlta('Transferencia')
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '600')
@@ -405,8 +404,8 @@ describe('Pagos (administración) — alta', () => {
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 2'), 'Transferencia')
     await userEvent.type(screen.getByLabelText('Importe de la línea 2'), '400')
     await userEvent.type(screen.getByLabelText('Referencia de la línea 2'), 'Op 31')
-    expect(screen.getByText(/Total: \$\s1\.000,00/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    expect(screen.getByRole('group', { name: 'Resumen del pago' })).toHaveTextContent(/Total del pago\$\s1\.000,00/)
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith(
@@ -427,11 +426,12 @@ describe('Pagos (administración) — alta', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await opcionDelAlta('Transferencia')
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '600')
     await userEvent.click(screen.getByRole('button', { name: 'Agregar medio' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     expect(await screen.findByText('Línea 2: elegí el medio de pago.')).toBeInTheDocument()
     expect(apiPostMock).not.toHaveBeenCalled()
@@ -444,7 +444,7 @@ describe('Pagos (administración) — alta', () => {
 
     await abrirYCompletarFormulario()
     fireEvent.change(screen.getByLabelText('Fecha'), { target: { value: '15/01/2026' } })
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/pagos/administracion', expect.objectContaining({ fecha: '2026-01-15' })))
   })
@@ -461,7 +461,7 @@ describe('Pagos (administración) — alta', () => {
         ? Promise.reject(new ErrorApi(503, 'no_disponible', 'El listado no responde.'))
         : rutasOk(ruta),
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await toastDeExito('Pago registrado.')
     await bannerDeCargaPersistente('El listado no responde.')
@@ -482,7 +482,7 @@ describe('Pagos (administración) — alta', () => {
     await abrirYCompletarFormulario()
     const llamadasAlListado = () => apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/pagos/administracion')).length
     const antes = llamadasAlListado()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await toastDeExito('Pago registrado.')
     await waitFor(() => expect(llamadasAlListado()).toBeGreaterThan(antes))
@@ -497,7 +497,7 @@ describe('Pagos (administración) — alta', () => {
 
     await abrirYCompletarFormulario()
     mockearRutas({ pagina: paginaFixture([pagoFixture({ id: 9, importe: 1500, concepto: 'Alquiler de septiembre' })]) })
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await toastDeExito('Pago registrado.')
     expect(screen.queryByLabelText('Concepto')).not.toBeInTheDocument()
@@ -516,13 +516,13 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await abrirYCompletarFormulario()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() => expect(screen.getByLabelText('Concepto')).toBeDisabled())
     resolverPost({ id: 1 })
   })
 
-  it('un doble click sobre "Registrar" en el mismo tick dispara una sola solicitud', async () => {
+  it('un doble click sobre "Registrar pago" en el mismo tick dispara una sola solicitud', async () => {
     mockearRutas({})
     let resolverPost: (valor: unknown) => void = () => undefined
     apiPostMock.mockImplementationOnce(
@@ -534,7 +534,7 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await abrirYCompletarFormulario()
-    const boton = screen.getByRole('button', { name: 'Registrar' })
+    const boton = screen.getByRole('button', { name: 'Registrar pago' })
     fireEvent.click(boton)
     fireEvent.click(boton)
 
@@ -549,9 +549,10 @@ describe('Pagos (administración) — alta', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await screen.findByLabelText('Concepto')
     await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await screen.findByText('Completá fecha, empresa, concepto y, en cada medio de pago, el medio y un importe mayor a 0.')
     expect(apiPostMock).not.toHaveBeenCalled()
@@ -564,7 +565,7 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
 
     await abrirYCompletarFormulario()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await screen.findByText('La fecha del pago no puede ser futura.')
     expect(screen.getByLabelText('Concepto')).toBeInTheDocument()
@@ -589,17 +590,19 @@ describe('Pagos (administración) — alta', () => {
     renderPagos()
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar' }))
+    await opcionDelAlta('Efectivo')
+    await elegirOtros()
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
     expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Completá fecha, empresa, concepto')
 
     await userEvent.type(within(dialogo).getByLabelText('Concepto'), 'Alquiler')
     await userEvent.type(within(dialogo).getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(within(dialogo).getByLabelText('Medio de la línea 1'), 'Efectivo')
-    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
 
     expect(await within(dialogo).findByText('La fecha del pago no puede ser futura.')).toBeInTheDocument()
     expect(within(dialogo).getByLabelText('Concepto')).toHaveValue('Alquiler')
-    expect(within(dialogo).getByRole('button', { name: 'Registrar' })).toBeEnabled()
+    expect(within(dialogo).getByRole('button', { name: 'Registrar pago' })).toBeEnabled()
   })
 
   it('cancelar descarta lo escrito sin tocar la API y el próximo alta abre vacío', async () => {
@@ -642,7 +645,7 @@ describe('Pagos (administración) — alta', () => {
     )
     renderPagos()
     await abrirYCompletarFormulario()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
     await waitFor(() => expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled())
 
@@ -665,11 +668,11 @@ describe('Pagos (administración) — alta', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
       const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
 
-      await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar' }))
+      await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
       await within(dialogo).findByRole('alert')
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
 
-      await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar' }))
+      await userEvent.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
 
       await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2))
     } finally {
@@ -688,7 +691,7 @@ describe('Pagos (administración) — alta', () => {
     )
     renderPagos()
     await abrirYCompletarFormulario()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
 
     await waitFor(() => expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled())
@@ -711,10 +714,11 @@ describe('Pagos (administración) — área del alta', () => {
 
   async function completarYRegistrar() {
     await opcionDelAlta('Efectivo') // espera al dato: los medios llegan después del modal
+    await elegirOtros()
     await userEvent.type(screen.getByLabelText('Concepto'), 'Alquiler de septiembre')
     await userEvent.type(screen.getByLabelText('Importe de la línea 1'), '1500')
     await userEvent.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
   }
 
   it('el select del alta arranca en la primera área activa, sin opción vacía, y el alta la manda', async () => {
@@ -842,120 +846,6 @@ describe('Pagos (administración) — listado y filtros', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Proveedor')
     await screen.findByText('No hay pagos que coincidan con los filtros.')
-  })
-})
-
-// stage-gasto-a-compra (PR4): "Aplicar a compras" (hasta que S4 traiga su flujo propio) abre el picker de compras
-// confirmadas filtrado por el proveedor del pago.
-describe('Pagos (administración) — aplicar a una compra existente', () => {
-  function compraListadaFixture(sobrescribir: Partial<{ id: number; idProveedor: number; numeroExterno: string | null; estado: string; fechaRecepcion: string | null; total: number; saldoPendiente: number }> = {}) {
-    return { id: 9, idProveedor: 2, idTipoComprobante: 5, numeroExterno: '0003-00000009', estado: 'Confirmada', fechaRecepcion: '2026-08-20T12:00:00Z', total: 500, saldoPendiente: 320, ...sobrescribir }
-  }
-
-  function mockearConCompras(opciones: { pagina?: PaginaDePagosDeAdministracion; compras?: ReturnType<typeof compraListadaFixture>[] } = {}) {
-    apiGetMock.mockImplementation((ruta: string) => {
-      if (ruta === '/empresas') return Promise.resolve([empresaFixture()])
-      if (ruta === '/puntos-venta') return Promise.resolve([puntoVentaFixture()])
-      if (ruta === '/catalogos/medios-pago') return Promise.resolve([medioEfectivo, medioCuentaCorriente])
-      if (ruta === '/catalogos/areas') return Promise.resolve([areaFixture()])
-      if (ruta === '/proveedores/opciones') return Promise.resolve([proveedorFixture()])
-      if (ruta.startsWith('/pagos/administracion')) return Promise.resolve(opciones.pagina ?? paginaFixture())
-      if (ruta.startsWith('/compras')) {
-        const items = opciones.compras ?? [compraListadaFixture()]
-        return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 25 })
-      }
-      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
-    })
-  }
-
-  it('un pago con proveedor abre el picker filtrado por ESE proveedor', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
-
-    await waitFor(() =>
-      expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('idProveedor=1')),
-    )
-    expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('estado=Confirmada'))
-    expect(await screen.findByText('0003-00000009')).toBeInTheDocument()
-  })
-
-  // stage-tesoreria-por-empresa (PR5): el picker filtra por la EMPRESA del pago (join PV→empresa
-  // del lado del servidor) para no ofrecer nunca una compra de otra empresa.
-  it('el picker filtra las compras por la empresa del pago', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, idEmpresa: 1, categoria: 'Proveedor', disponible: 100, idProveedor: 1, nombreProveedor: 'Distribuidora Sur SRL' })]) })
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
-
-    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(expect.stringContaining('idEmpresa=1')))
-  })
-
-  it('el picker muestra el saldo pendiente de cada compra junto a su total', async () => {
-    mockearConCompras({
-      pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]),
-      compras: [
-        compraListadaFixture({ id: 9, numeroExterno: '0003-00000009', total: 500, saldoPendiente: 320 }),
-        compraListadaFixture({ id: 10, numeroExterno: '0003-00000010', total: 700, saldoPendiente: 0 }),
-      ],
-    })
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
-
-    const fila9 = (await screen.findByText('0003-00000009')).closest('tr') as HTMLElement
-    const fila10 = screen.getByText('0003-00000010').closest('tr') as HTMLElement
-    expect(screen.getByRole('columnheader', { name: 'Saldo pendiente' })).toBeInTheDocument()
-    expect(within(fila9).getByText('$ 500,00')).toBeInTheDocument()
-    expect(within(fila9).getByText('$ 320,00')).toBeInTheDocument()
-    expect(within(fila10).getByText('$ 700,00')).toBeInTheDocument()
-    expect(within(fila10).getByText('$ 0,00')).toBeInTheDocument()
-  })
-
-  it('elegir una compra del picker vincula el pago y refresca el listado', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]) })
-    apiPostMock.mockResolvedValue({ id: 3, idComprobanteCompra: 9 })
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Elegir' }))
-
-    await waitFor(() => expect(apiPostMock).toHaveBeenCalledWith('/pagos/3/vincular-compra', { idComprobanteCompra: 9 }))
-    await toastDeExito('Pago vinculado a la compra.')
-    // El picker se cierra tras el éxito.
-    expect(screen.queryByText('Vincular a compra', { selector: 'h5' })).not.toBeInTheDocument()
-  })
-
-  // stage-tesoreria-por-empresa (PR5, react-async-state regla 10): `vincularACompra` usaba el
-  // `generacionRef` COMPARTIDO con el listado — un refresco del listado disparado mientras el
-  // vínculo está en vuelo bumpeaba ese mismo contador y hacía que la finalización del vínculo se
-  // tratara como "obsoleta" (nunca cerraba el picker ni mostraba el aviso), aunque el POST hubiera
-  // tenido éxito. Con el guard AISLADO (`generacionVinculoRef`), un refresco del listado en el
-  // medio nunca puede pisar la finalización de este vínculo puntual.
-  it('un refresco del listado en vuelo durante el vínculo no le impide cerrar el picker ni avisar', async () => {
-    mockearConCompras({ pagina: paginaFixture([pagoFixture({ id: 3, categoria: 'Proveedor', disponible: 100, idProveedor: 1 })]) })
-    let resolverPost: (valor: unknown) => void = () => undefined
-    apiPostMock.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolverPost = resolve
-        }),
-    )
-    renderPagos()
-
-    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar a compras el pago/ }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Elegir' }))
-
-    // Dispara un refresco del listado (bumpea el `generacionRef` COMPARTIDO del listado) mientras
-    // el vínculo sigue en vuelo — con el bug pre-PR5 esto haría que la finalización de abajo se
-    // descartara como "obsoleta".
-    await userEvent.selectOptions(screen.getByLabelText('Filtrar por categoría'), 'Otros')
-
-    resolverPost({ id: 3, idComprobanteCompra: 9 })
-
-    await toastDeExito('Pago vinculado a la compra.')
-    expect(screen.queryByText('Vincular a compra', { selector: 'h5' })).not.toBeInTheDocument()
   })
 })
 
@@ -1313,7 +1203,7 @@ describe('Pagos (administración) — edición y baja', () => {
 
     const d = within(dialogo())
     expect(d.getByLabelText('Categoría')).toBeDisabled()
-    expect(d.getByLabelText('Proveedor (opcional)')).toBeDisabled()
+    expect(d.getByLabelText('Proveedor')).toBeDisabled()
     expect(d.getByLabelText('Concepto')).toBeEnabled()
   })
 
@@ -1756,20 +1646,20 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
     await abrirEnSueldos()
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' }) // espera al dato: el personal llega después del modal
 
-    expect(within(dialogo()).getByLabelText('Empleado (opcional)')).toBeInTheDocument()
+    expect(within(dialogo()).getByLabelText('Empleado')).toBeInTheDocument()
     expect(within(dialogo()).getByRole('option', { name: 'Sin empleado' })).toBeInTheDocument()
-    expect(within(dialogo()).queryByLabelText('Proveedor (opcional)')).not.toBeInTheDocument()
+    expect(within(dialogo()).queryByLabelText('Proveedor')).not.toBeInTheDocument()
   })
 
-  it('con otra categoría sigue el proveedor y no hay empleado', async () => {
+  it('con la categoría Proveedor está el proveedor y no hay empleado', async () => {
     mockearRutas({ personal: empleados })
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await opcionDelAlta('Efectivo')
 
-    expect(within(dialogo()).getByLabelText('Proveedor (opcional)')).toBeInTheDocument()
-    expect(within(dialogo()).queryByLabelText('Empleado (opcional)')).not.toBeInTheDocument()
+    expect(within(dialogo()).getByLabelText('Proveedor')).toBeInTheDocument()
+    expect(within(dialogo()).queryByLabelText('Empleado')).not.toBeInTheDocument()
   })
 
   it('guardar con un empleado registra un pago de personal de la tesorería y no el pago de administración', async () => {
@@ -1779,9 +1669,9 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
     await abrirEnSueldos()
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' })
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado'), 'Ana Pérez')
     await cargarImporte()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/13/pagos', {
@@ -1804,12 +1694,12 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' })
     expect(within(dialogo()).getByLabelText('Concepto')).toBeInTheDocument()
 
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado'), 'Ana Pérez')
 
     expect(within(dialogo()).queryByLabelText('Concepto')).not.toBeInTheDocument()
     expect(within(dialogo()).queryByLabelText('Área')).not.toBeInTheDocument()
-    expect(within(dialogo()).queryByLabelText('N° de factura (opcional)')).not.toBeInTheDocument()
-    expect(within(dialogo()).getByLabelText('Detalle (opcional)')).toBeInTheDocument()
+    expect(within(dialogo()).queryByLabelText('N.º de factura')).not.toBeInTheDocument()
+    expect(within(dialogo()).getByLabelText('Detalle')).toBeInTheDocument()
   })
 
   it('"Sin empleado" mantiene el pago de sueldos común contra el endpoint de administración', async () => {
@@ -1821,7 +1711,7 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' })
     await userEvent.type(screen.getByLabelText('Concepto'), 'Aguinaldo')
     await cargarImporte()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith(
@@ -1838,12 +1728,12 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
     await abrirEnSueldos()
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' })
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado'), 'Ana Pérez')
 
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Otros')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Sueldos')
 
-    expect(within(dialogo()).getByLabelText('Empleado (opcional)')).toHaveValue('')
+    expect(within(dialogo()).getByLabelText('Empleado')).toHaveValue('')
     expect(within(dialogo()).getByLabelText('Concepto')).toBeInTheDocument()
   })
 
@@ -1853,11 +1743,11 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
     await opcionDelAlta('Efectivo')
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Proveedor (opcional)'), 'Distribuidora Sur SRL')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Proveedor'), 'Distribuidora Sur SRL')
     await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Sueldos')
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Servicios')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Categoría'), 'Proveedor')
 
-    expect(within(dialogo()).getByLabelText('Proveedor (opcional)')).toHaveValue('')
+    expect(within(dialogo()).getByLabelText('Proveedor')).toHaveValue('')
   })
 
   it('un rechazo del pago de personal se muestra dentro del modal con el copy de la cuenta del personal', async () => {
@@ -1867,9 +1757,9 @@ describe('Pagos (administración) — sueldos a un empleado', () => {
 
     await abrirEnSueldos()
     await within(dialogo()).findByRole('option', { name: 'Ana Pérez' })
-    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(within(dialogo()).getByLabelText('Empleado'), 'Ana Pérez')
     await cargarImporte()
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }))
 
     expect(await within(dialogo()).findByText(/No hay un turno abierto/)).toBeInTheDocument()
   })
@@ -1914,20 +1804,21 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
 
     const d = await abrirEdicionDelSueldo()
 
-    expect(d.getByLabelText('Empleado (opcional)')).toHaveValue('')
+    expect(d.getByLabelText('Empleado')).toHaveValue('')
     expect(d.getByRole('option', { name: 'Sin empleado' })).toBeInTheDocument()
-    expect(d.queryByLabelText('Proveedor (opcional)')).not.toBeInTheDocument()
+    expect(d.queryByLabelText('Proveedor')).not.toBeInTheDocument()
   })
 
-  it('con una categoría distinta de Sueldos sigue el proveedor y no hay empleado', async () => {
+  it('con una categoría sin proveedor muestra el área y no hay empleado', async () => {
     mockearRutas({ personal: empleados, pagina: paginaFixture([pagoFixture({ id: 62, concepto: 'Alquiler' })]) })
     renderPagos()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Editar pago Alquiler' }))
     const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
 
-    expect(d.getByLabelText('Proveedor (opcional)')).toBeInTheDocument()
-    expect(d.queryByLabelText('Empleado (opcional)')).not.toBeInTheDocument()
+    expect(d.getByLabelText('Área')).toBeInTheDocument()
+    expect(d.queryByLabelText('Proveedor')).not.toBeInTheDocument()
+    expect(d.queryByLabelText('Empleado')).not.toBeInTheDocument()
   })
 
   it('guardar con un empleado manda idPersonal, concepto vacío y sin proveedor a PUT /pagos/administracion/{id}', async () => {
@@ -1936,7 +1827,7 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
     renderPagos()
 
     const d = await abrirEdicionDelSueldo()
-    await userEvent.selectOptions(d.getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(d.getByLabelText('Empleado'), 'Ana Pérez')
     expect(d.getByLabelText('Concepto')).toBeDisabled()
     await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
 
@@ -1975,7 +1866,7 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
     renderPagos()
 
     const d = await abrirEdicionDelSueldo()
-    await userEvent.selectOptions(d.getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(d.getByLabelText('Empleado'), 'Ana Pérez')
     await userEvent.selectOptions(d.getByLabelText('Categoría'), 'Otros')
     await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
 
@@ -1999,8 +1890,8 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
     const d = within(await screen.findByRole('dialog', { name: 'Editar pago' }))
     await userEvent.selectOptions(d.getByLabelText('Categoría'), 'Sueldos')
 
-    expect(d.getByLabelText('Proveedor (opcional)')).toHaveValue('1')
-    expect(d.queryByLabelText('Empleado (opcional)')).not.toBeInTheDocument()
+    expect(d.getByLabelText('Proveedor')).toHaveValue('1')
+    expect(d.queryByLabelText('Empleado')).not.toBeInTheDocument()
     await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalled())
@@ -2016,7 +1907,7 @@ describe('Pagos (administración) — asignar un empleado a un sueldo común al 
     renderPagos()
 
     const d = await abrirEdicionDelSueldo()
-    await userEvent.selectOptions(d.getByLabelText('Empleado (opcional)'), 'Ana Pérez')
+    await userEvent.selectOptions(d.getByLabelText('Empleado'), 'Ana Pérez')
     await userEvent.click(d.getByRole('button', { name: 'Guardar cambios' }))
 
     expect(await d.findByText('No existe el personal 13.')).toBeInTheDocument()

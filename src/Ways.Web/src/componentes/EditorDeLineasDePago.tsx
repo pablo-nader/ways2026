@@ -35,6 +35,9 @@ type Props = {
   sinResumen?: boolean
   /** Texto de ayuda del campo de referencia; sin él el campo no lleva placeholder. */
   placeholderDeReferencia?: string
+  /** Una fila por línea sin rótulos de columna (los campos conservan su nombre accesible) y «Agregar medio» como enlace:
+   * el título y el total los pone quien monta el editor. */
+  compacto?: boolean
 }
 
 const ROTULOS_POR_DEFECTO = { medio: 'Medio de pago', importe: 'Importe', referencia: 'Referencia (opcional)' }
@@ -61,6 +64,7 @@ export function EditorDeLineasDePago({
   rotulos = ROTULOS_POR_DEFECTO,
   sinResumen = false,
   placeholderDeReferencia,
+  compacto = false,
 }: Props) {
   const total = totalDeLineasDePago(lineas)
   const diferencia = objetivo === null ? null : diferenciaContraObjetivo(objetivo, lineas)
@@ -99,9 +103,14 @@ export function EditorDeLineasDePago({
           // Un medio dado de baja (o que no cargó) no puede cambiar el valor de la línea en silencio.
           const medioFaltante = linea.idMedioPago !== '' && !medios.some((m) => m.id === linea.idMedioPago)
           return (
-            <div key={linea.clave} className="row g-2 align-items-end" role="group" aria-label={`Línea ${numero}`}>
-              <div className="col-md-4">
-                {indice === 0 && <div className="form-label small mb-1">{rotulos.medio}</div>}
+            <div
+              key={linea.clave}
+              className={compacto ? 'ws-pago__linea' : 'row g-2 align-items-end'}
+              role="group"
+              aria-label={`Línea ${numero}`}
+            >
+              <div className={compacto ? undefined : 'col-md-4'}>
+                {indice === 0 && !compacto && <div className="form-label small mb-1">{rotulos.medio}</div>}
                 <select
                   aria-label={`Medio de la línea ${numero}`}
                   className="form-select"
@@ -126,8 +135,8 @@ export function EditorDeLineasDePago({
                 </select>
               </div>
 
-              <div className="col-md-3">
-                {indice === 0 && <div className="form-label small mb-1">{rotulos.importe}</div>}
+              <div className={compacto ? undefined : 'col-md-3'}>
+                {indice === 0 && !compacto && <div className="form-label small mb-1">{rotulos.importe}</div>}
                 <CampoImporte
                   ref={(el) => {
                     if (el) importesRef.current.set(linea.clave, el)
@@ -140,23 +149,23 @@ export function EditorDeLineasDePago({
                 />
               </div>
 
-              <div className="col-md-4">
-                {indice === 0 && <div className="form-label small mb-1">{rotulos.referencia}</div>}
+              <div className={compacto ? undefined : 'col-md-4'}>
+                {indice === 0 && !compacto && <div className="form-label small mb-1">{rotulos.referencia}</div>}
                 <input
                   type="text"
                   aria-label={`Referencia de la línea ${numero}`}
                   className="form-control"
                   maxLength={MAXIMO_DE_REFERENCIA_DE_LINEA}
-                  placeholder={placeholderDeReferencia}
+                  placeholder={placeholderDeReferencia ?? (compacto ? 'Referencia' : undefined)}
                   value={linea.referencia}
                   onChange={(e) => onCambio((prev) => cambiarLineaDePago(prev, linea.clave, { referencia: e.target.value }))}
                 />
               </div>
 
-              <div className="col-md-1 text-end">
+              <div className={compacto ? undefined : 'col-md-1 text-end'}>
                 <button
                   type="button"
-                  className="btn btn-outline-secondary"
+                  className={compacto ? 'btn btn-link ws-pago__quitar' : 'btn btn-outline-secondary'}
                   aria-label={`Quitar línea ${numero}`}
                   title={lineas.length <= minimoDeLineas && motivoDelMinimo ? motivoDelMinimo : 'Quitar línea'}
                   disabled={lineas.length <= minimoDeLineas}
@@ -172,7 +181,14 @@ export function EditorDeLineasDePago({
 
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
         {admiteAgregar ? (
-          <button ref={agregarRef} type="button" className="btn btn-sm btn-outline-primary" disabled={alTope} onClick={agregar}>
+          <button
+            ref={agregarRef}
+            type="button"
+            className={compacto ? 'btn btn-link ws-pago__agregar' : 'btn btn-sm btn-outline-primary'}
+            disabled={alTope}
+            onClick={agregar}
+          >
+            {compacto && <span aria-hidden="true">+ </span>}
             Agregar medio
           </button>
         ) : (
