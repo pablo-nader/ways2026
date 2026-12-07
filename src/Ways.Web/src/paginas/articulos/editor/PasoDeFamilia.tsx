@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { clienteDeFamilias } from '../../../api/familias'
+import { Icono } from '../../../componentes/BotonIcono'
 import type { CategoriaListado, FamiliaDetalle, FamiliaListado, ListaPrecioListado, ProveedorListado } from '../../../api/tipos'
 import { formatearImporte } from '../../../formato/importes'
 import { cantidadDeArticulos, validarNombreDeFamilia } from '../familia'
@@ -145,7 +146,13 @@ export function PasoDeFamilia({
       )}
 
       {!escribiendoNueva ? (
-        <button type="button" className="btn btn-outline-secondary align-self-start" disabled={eligiendo} onClick={() => setEscribiendoNueva(true)}>
+        <button
+          type="button"
+          className="btn btn-outline-secondary align-self-start d-inline-flex align-items-center gap-1"
+          disabled={eligiendo}
+          onClick={() => setEscribiendoNueva(true)}
+        >
+          <Icono icono="agregar" />
           Nueva familia
         </button>
       ) : (

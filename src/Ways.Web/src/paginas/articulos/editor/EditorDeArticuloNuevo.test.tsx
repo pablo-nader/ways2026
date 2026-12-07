@@ -321,6 +321,7 @@ describe('Editor de alta — paso de la familia', () => {
     renderAlta()
     await screen.findByRole('dialog', { name: 'Nuevo artículo' })
     await act(async () => entregar(FAMILIAS))
+    expect(within(dialogo()).getByRole('button', { name: 'Nueva familia' }).querySelector('svg')).not.toBeNull()
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Nueva familia' }))
     const crear = within(dialogo()).getByRole('button', { name: 'Crear y seguir' })
     expect(crear).toBeDisabled()
@@ -634,7 +635,9 @@ describe('Editor de alta — General', () => {
     expect(d.queryByLabelText('Código del proveedor')).not.toBeInTheDocument()
     expect(d.queryByLabelText('IVA')).not.toBeInTheDocument()
     for (const alta of ['Nueva categoría', 'Nueva marca', 'Nuevo grupo', 'Nuevo proveedor']) {
-      expect(d.getByRole('button', { name: alta })).toBeInTheDocument()
+      const boton = d.getByRole('button', { name: alta })
+      expect(boton.querySelector('svg')).not.toBeNull()
+      expect(boton).toHaveTextContent(/^$/)
     }
     expect(d.queryByRole('button', { name: 'Nueva área' })).not.toBeInTheDocument()
     expect(dialogo().querySelectorAll('.form-text')).toHaveLength(0)

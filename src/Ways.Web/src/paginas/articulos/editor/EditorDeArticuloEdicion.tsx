@@ -710,7 +710,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
               <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={() => setPregunta(null)}>
                 Cancelar
               </button>
-              <button type="button" className="btn btn-outline-warning" disabled={guardando} onClick={() => void guardar({ alcance: 'SoloEste' })}>
+              <button type="button" className="btn btn-outline-secondary" disabled={guardando} onClick={() => void guardar({ alcance: 'SoloEste' })}>
                 Solo este (sale de la familia)
               </button>
               <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void guardar({ alcance: 'Familia' })}>

@@ -702,7 +702,7 @@ describe('Articulos — defaults de Área/Alícuota de IVA cuando los catálogos
     // `toBeEnabled()` pasaría en el primer tick sin probar nada. La opción concreta es la única
     // señal de que el dato aterrizó (web-test-data-gates): sin esto, `selectOptions` corre contra
     // un select vacío y tira "Value 10 not found in options" en cuanto la máquina está cargada.
-    await screen.findByRole('option', { name: 'IVA 27% (27%)' })
+    await screen.findByRole('option', { name: '27 %' })
 
     // El usuario elige la 27%, no la del default (21%), ANTES de que el área resuelva.
     await userEvent.selectOptions(screen.getByLabelText('IVA'), '10')

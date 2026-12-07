@@ -409,6 +409,7 @@ describe('Articulos — edición de un miembro: el alcance de un cambio', () => 
     expect(within(pregunta).getAllByRole('button').map((b) => b.textContent)).toEqual(
       expect.arrayContaining(['Cancelar', 'Solo este (sale de la familia)', 'Toda la familia']),
     )
+    expect(within(pregunta).getByRole('button', { name: 'Solo este (sale de la familia)' })).toHaveClass('btn-outline-secondary')
     expect(apiPutMock).not.toHaveBeenCalled()
   })
 
@@ -605,7 +606,7 @@ describe('Articulos — edición de un miembro: sacarlo de su familia', () => {
       grilla: {
         items: [
           filaGrilla({ id: 31, nombre: 'Vainilla', precio: 1200, stock: 48, idFamilia: 7, familia: 'Sabores' }),
-          filaGrilla({ id: 32, nombre: 'Frutilla', precio: 1200, stock: 22, idFamilia: 7, familia: 'Sabores' }),
+          filaGrilla({ id: 32, nombre: 'Frutilla', precio: 1200, stock: 1234.5, idFamilia: 7, familia: 'Sabores' }),
           filaGrilla({ id: 33, nombre: 'Chocolate', precio: 1200, stock: 14, idFamilia: 7, familia: 'Sabores' }),
         ],
         total: 3,
@@ -618,6 +619,7 @@ describe('Articulos — edición de un miembro: sacarlo de su familia', () => {
     await irA('Familia')
     const tabla = await within(screen.getByRole('tabpanel')).findByRole('table')
     await within(tabla).findByText('48')
+    expect(within(tabla).getByText('1.234,5')).toBeInTheDocument()
 
     const encabezados = within(tabla).getAllByRole('columnheader')
     expect(encabezados.map((th) => th.textContent)).toEqual(['Artículo', 'Marca', 'Precio', 'Stock'])

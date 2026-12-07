@@ -15,6 +15,7 @@ import { atributosDeCampoDecimal } from '../../../formato/numeros'
 import { cambiarUnidadDeVenta, type ErrorDeTecla, type Formulario } from '../FormularioArticulo'
 import { etiquetaDeProveedor, opcionesConValorActual } from '../helpers'
 import type { EstadoDelEditor } from './estadoDelEditor'
+import { Icono } from '../../../componentes/BotonIcono'
 import { EtiquetaDeCampo } from './EtiquetaDeCampo'
 
 export type PadronDeAltaRapida = 'categoria' | 'marca' | 'grupo' | 'proveedor'
@@ -119,7 +120,7 @@ function SelectConAlta({
               onAlta()
             }}
           >
-            +
+            <Icono icono="agregar" />
           </button>
         )}
       </div>

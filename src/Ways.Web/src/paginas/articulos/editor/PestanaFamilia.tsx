@@ -4,7 +4,7 @@ import { formatearImporte } from '../../../formato/importes'
 import type { FamiliaListado } from '../../../api/tipos'
 import { cantidadDeArticulos, validarNombreDeFamilia } from '../familia'
 import { coincidenciasDeFamilias } from './busquedaDeFamilias'
-import type { FilaDeMiembro } from './edicionDelEditor'
+import { formatearCantidadDeStock, type FilaDeMiembro } from './edicionDelEditor'
 
 const COLUMNAS: ColumnasOrdenables<FilaDeMiembro> = {
   articulo: { valor: (f) => f.nombre },
@@ -118,7 +118,7 @@ export function PestanaFamilia({
               <td className={f.esEste ? 'fw-semibold' : undefined}>{f.nombre}</td>
               <td>{f.marca}</td>
               <td className="text-end">{f.precio === null ? '—' : formatearImporte(f.precio, { simbolo: true })}</td>
-              <td className="text-end">{f.stock === null ? '—' : f.stock}</td>
+              <td className="text-end">{f.stock === null ? '—' : formatearCantidadDeStock(f.stock)}</td>
             </tr>
           ))}
         </tbody>

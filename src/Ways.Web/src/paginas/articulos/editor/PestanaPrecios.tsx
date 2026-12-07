@@ -9,6 +9,7 @@ import type { Formulario } from '../FormularioArticulo'
 import { ordenarListasParaTabla } from '../ordenDeListas'
 import { descripcionDeLaDerivada, precioDeLaLista, type EstadoDelEditor } from './estadoDelEditor'
 import type { PreciosVigentes } from './edicionDelEditor'
+import { etiquetaDeAlicuota } from '../helpers'
 import { EtiquetaDeCampo, IconoDeFamilia } from './EtiquetaDeCampo'
 import { HistorialDeLista } from './HistorialDeLista'
 import type { SugerenciaCalculada } from './sugerenciaDePrecio'
@@ -138,7 +139,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
               </option>
               {alicuotasIva.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.nombre} ({a.porcentaje}%)
+                  {etiquetaDeAlicuota(a)}
                 </option>
               ))}
             </select>
