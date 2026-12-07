@@ -314,6 +314,10 @@ function pedidosDeEdicion() {
   return apiPutMock.mock.calls.filter((c) => c[0] === '/articulos/31/guardado') as [string, CuerpoDeEdicion][]
 }
 
+function lecturasDeOfertas() {
+  return apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/ofertas?')).length
+}
+
 function lecturasDe(ruta: string) {
   return apiGetMock.mock.calls.filter((c) => c[0] === ruta).length
 }
@@ -988,5 +992,105 @@ describe('EditorDeArticuloEdicion — ofertas y combos', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nueva oferta' })).not.toBeInTheDocument())
     expect(screen.getByRole('dialog', { name: 'Coca-Cola 2,25 L' })).toBeInTheDocument()
+  })
+  describe('baja de ofertas y combos', () => {
+    it('la baja de una oferta pide confirmación, llama al DELETE, relee la lista y no toca el guardado del artículo', async () => {
+      const d = await abrirOfertas()
+      const lecturasAntes = lecturasDeOfertas()
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      const puerta = await screen.findByRole('alertdialog')
+      expect(apiDeleteMock).not.toHaveBeenCalled()
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Confirmar baja' }))
+
+      await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledWith('/ofertas/5'))
+      await waitFor(() => expect(lecturasDeOfertas()).toBeGreaterThan(lecturasAntes))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(pedidosDeEdicion()).toHaveLength(0)
+    })
+
+    it('cancelar la confirmación no da de baja nada', async () => {
+      const d = await abrirOfertas()
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
+
+      expect(apiDeleteMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('la baja de un combo llama a DELETE /combos/{id} y relee los combos', async () => {
+      const d = await abrirOfertas()
+      const lecturasAntes = lecturasDe('/combos')
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja Fernet + Coca' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar baja' }))
+
+      await waitFor(() => expect(apiDeleteMock).toHaveBeenCalledWith('/combos/9'))
+      await waitFor(() => expect(lecturasDe('/combos')).toBeGreaterThan(lecturasAntes))
+    })
+
+    it('si la baja de la oferta falla, la confirmación sigue abierta con el motivo', async () => {
+      const d = await abrirOfertas()
+      apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'oferta_en_uso', 'La oferta está en uso.'))
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      const puerta = await screen.findByRole('alertdialog')
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Confirmar baja' }))
+
+      expect(await within(puerta).findByText('La oferta está en uso.')).toBeInTheDocument()
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    })
+
+    it('si el combo ya no existe (404), se cierra la confirmación y se relee la lista', async () => {
+      const d = await abrirOfertas()
+      apiDeleteMock.mockRejectedValue(new ErrorApi(404, 'no_encontrado', 'No existe.'))
+      const lecturasAntes = lecturasDe('/combos')
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja Fernet + Coca' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar baja' }))
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(lecturasDe('/combos')).toBeGreaterThan(lecturasAntes))
+    })
+
+    it('con la confirmación abierta el editor queda inerte, y vuelve a operar al cancelar', async () => {
+      const d = await abrirOfertas()
+      const cerrar = () => within(dialogo()).getByRole('button', { name: 'Cerrar' })
+      expect(cerrar()).toBeEnabled()
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      const puerta = await screen.findByRole('alertdialog')
+      expect(cerrar()).toBeDisabled()
+
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Cancelar' }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(cerrar()).toBeEnabled()
+    })
+
+    it('mientras la baja está en vuelo, un segundo clic en Confirmar baja no envía otro DELETE', async () => {
+      const d = await abrirOfertas()
+      let liberar: () => void = () => {}
+      apiDeleteMock.mockReturnValue(new Promise<void>((resolver) => (liberar = resolver)))
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja 2x1 en gaseosas' }))
+      const confirmar = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Confirmar baja' })
+      await userEvent.dblClick(confirmar)
+
+      expect(apiDeleteMock).toHaveBeenCalledTimes(1)
+      liberar()
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    })
+
+    it('si la baja del combo falla con otro error, la confirmación sigue abierta con el motivo', async () => {
+      const d = await abrirOfertas()
+      apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'combo_en_uso', 'El combo está en uso.'))
+
+      await userEvent.click(within(d).getByRole('button', { name: 'Dar de baja Fernet + Coca' }))
+      const puerta = await screen.findByRole('alertdialog')
+      await userEvent.click(within(puerta).getByRole('button', { name: 'Confirmar baja' }))
+
+      expect(await within(puerta).findByText('El combo está en uso.')).toBeInTheDocument()
+    })
   })
 })
