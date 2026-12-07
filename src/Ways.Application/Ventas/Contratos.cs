@@ -162,12 +162,20 @@ public sealed record SolicitudDeVenta(
 /// pagan el precio original. Solo junto a <see cref="PrecioUnitario"/> (400 <c>precio_offline_incompleto</c> sin él) y en
 /// lugar de <see cref="DescuentoUnitario"/>: con los dos, en una línea por importe, negativo o mayor que el bruto de esas
 /// unidades es 400 <c>precio_offline_invalido</c>. El servidor lo graba tal cual (un solo redondeo al peso del neto, como
-/// <c>CalculadorDeTotales</c>) y audita la diferencia contra el descuento de línea que resuelve hoy.</summary>
+/// <c>CalculadorDeTotales</c>) y audita la diferencia contra el descuento de línea que resuelve hoy.
+///
+/// <see cref="AjustePorPiso"/> (piso de costo más margen) es lo que el dispositivo sumó a la línea para no cobrarla por
+/// debajo de su <c>precioMinimo</c> (la instantánea lo trae por artículo), como IMPORTE DE LÍNEA mayor o igual a cero de a
+/// lo sumo dos decimales; ya está dentro del total que cobró. Solo junto a <see cref="PrecioUnitario"/> (400
+/// <c>precio_offline_incompleto</c> sin él, <c>precio_offline_invalido</c> si es negativo o tiene más de dos decimales) y
+/// nunca en una devolución (400 <c>ajuste_por_piso_no_admitido_en_devolucion</c>). El servidor lo graba tal cual, sin
+/// recalcular el piso con el costo de hoy: el ticket que el cliente ya tiene en la mano es el contrato. <c>null</c> es
+/// "sin piso" (un paquete anterior de la caja). El camino online no lo admite: el servidor calcula el piso.</summary>
 public sealed record LineaDeVenta(
     int IdArticulo, decimal Cantidad, string? CodigoBarra, int? IdLote = null,
     decimal? PrecioUnitario = null, decimal? DescuentoUnitario = null, decimal? AjusteManualPorcentaje = null,
     decimal? UnidadesConsumidasPorCombo = null, decimal? AhorroDeCombo = null, int? IdCombo = null,
-    decimal? Importe = null, decimal? DescuentoDeOfertaDeLinea = null);
+    decimal? Importe = null, decimal? DescuentoDeOfertaDeLinea = null, decimal? AjustePorPiso = null);
 
 /// <summary>Un medio de pago del checkout (design: Checkout Contract). A diferencia de
 /// <see cref="LineaDeVenta"/>, SÍ lleva dinero: <see cref="Importe"/>/<see cref="Vuelto"/> son lo

@@ -741,6 +741,7 @@ public class ServicioDeFacturacionDeVentas(
                     Descuento = item.Descuento,
                     AjusteManualPorcentaje = item.AjusteManualPorcentaje,
                     AjusteManual = item.AjusteManual,
+                    AjustePorPiso = item.AjustePorPiso,
                     Total = item.Total,
                     PorImporte = item.PorImporte,
                     CreatedAt = momento,

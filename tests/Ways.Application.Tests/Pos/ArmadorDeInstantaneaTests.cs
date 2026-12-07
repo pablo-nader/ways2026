@@ -268,6 +268,23 @@ public class ArmadorDeInstantaneaTests
         Assert.Contains("\"TeclaAtajo\":\"F6\"", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ArmarArticulosLlevaElPrecioMinimoDelArticuloYNoElCosto()
+    {
+        var articulos = new[]
+        {
+            new ArticuloAResolver(11, "A11", "Pancho", 21, true, UnidadVenta.Unidad, PrecioMinimo: 2750m),
+            new ArticuloAResolver(12, "A12", "Sin costo", 21, true, UnidadVenta.Unidad),
+        };
+        var resolucion = new[] { Resuelto(11, 3, 3000m, 3000m, 0m), Resuelto(12, 3, 2000m, 2000m, 0m) };
+
+        var resultado = ArmarArticulos(
+            articulos, [3], resolucion, new Dictionary<int, IReadOnlyList<string>>(), new Dictionary<int, decimal> { [21] = 21m });
+
+        Assert.Equal(2750m, resultado[0].PrecioMinimo);
+        Assert.Null(resultado[1].PrecioMinimo);
+    }
+
     /// <summary>El artículo por importe viaja siempre y sin precios (se vende por el monto que tipea el cajero), aunque
     /// no tenga precio en ninguna lista o conserve uno viejo que el dispositivo no debe usar; el común sin precio sigue
     /// sin viajar.</summary>

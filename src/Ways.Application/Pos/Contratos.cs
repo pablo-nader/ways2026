@@ -60,6 +60,10 @@ public sealed record PrecioDeListaDeInstantanea(
 /// <c>EsProducto</c> y <c>ControlaLote</c> quedan afuera: el servidor los resuelve del artículo
 /// fresco al sincronizar (<c>ServicioDeVentas.MaterializarItems</c>), nunca del request.
 /// <see cref="TeclaAtajo"/> es la tecla de función del artículo por importe; ausente si no tiene.
+/// <see cref="PrecioMinimo"/> es el piso de venta por unidad que el servidor calculó con el costo del artículo y el margen
+/// resuelto para este punto de venta (<c>ReglaDePisoDeCosto</c>), con dos decimales; ausente si el artículo no tiene costo.
+/// Es lo único que viaja del costo: nunca el costo ni el margen, y el dispositivo no lo muestra, solo lo usa para no
+/// cobrar una línea por debajo.
 /// </summary>
 public sealed record ArticuloDeInstantanea(
     int IdArticulo,
@@ -74,7 +78,9 @@ public sealed record ArticuloDeInstantanea(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? IdFamilia = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    TeclaAtajo? TeclaAtajo = null);
+    TeclaAtajo? TeclaAtajo = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? PrecioMinimo = null);
 
 /// <summary>
 /// Un cliente visible para el punto de venta: activo y compartido o de la empresa del punto de

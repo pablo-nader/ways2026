@@ -94,4 +94,23 @@ public class ContratoDeArticuloDeInstantaneaTests
 
         Assert.Contains("\"escalones\":[{\"cantidadDesde\":6,\"precioFinal\":80,\"descuentoUnitario\":20", json);
     }
+
+    /// <summary>Cláusula: el <c>JsonIgnore(WhenWritingNull)</c> de <see cref="ArticuloDeInstantanea.PrecioMinimo"/> — sin
+    /// costo la clave no viaja y, con piso, viaja como <c>precioMinimo</c>; el costo nunca es una clave del contrato.</summary>
+    [Fact]
+    public void ElPrecioMinimoViajaSoloConPisoYElCostoNuncaViaja()
+    {
+        var sinPiso = new ArticuloDeInstantanea(
+            7, "art-7", "Artículo", [], 3, 21m, true, Ways.Domain.Articulos.UnidadVenta.Unidad, [CrearPrecio(null)]);
+        var conPiso = sinPiso with { PrecioMinimo = 2750.5m };
+
+        var jsonSinPiso = JsonSerializer.Serialize(sinPiso, Opciones);
+        var jsonConPiso = JsonSerializer.Serialize(conPiso, Opciones);
+
+        Assert.DoesNotContain("precioMinimo", jsonSinPiso);
+        Assert.Contains("\"precioMinimo\":2750.5", jsonConPiso);
+        Assert.DoesNotContain("costo", jsonConPiso, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            typeof(ArticuloDeInstantanea).GetProperties(), p => p.Name.Contains("Costo", StringComparison.Ordinal));
+    }
 }
