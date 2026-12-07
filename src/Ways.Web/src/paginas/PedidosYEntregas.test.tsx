@@ -166,13 +166,16 @@ describe('PedidosYEntregas — la semana', () => {
     expect(screen.queryByRole('group', { name: 'lunes 7' })).not.toBeInTheDocument()
   })
 
-  it('al cambiar el punto de venta vuelve a pedir la semana con el nuevo', async () => {
+  it('al cambiar el punto de venta pide la semana del nuevo y no deja las columnas del anterior', async () => {
     const vista = render(arbol(centro))
     await cargada()
 
+    semanaMock.mockImplementation(() => new Promise(() => {}))
     vista.rerender(arbol({ ...centro, id: 101 }))
 
     await waitFor(() => expect(semanaMock).toHaveBeenLastCalledWith(null, 101))
+    expect(screen.queryAllByRole('group')).toEqual([])
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   })
 
   it('si la lectura falla avisa y permite reintentar', async () => {
@@ -265,7 +268,6 @@ describe('PedidosYEntregas — panel del día', () => {
     expect(panel().getByText('Entrega martes 1')).toBeInTheDocument()
     expect(panel().getByRole('link', { name: 'OC-0039' })).toHaveAttribute('href', '/ordenes-compra/39')
     expect(panel().getByText('Cualquier día · entrega miércoles 2')).toBeInTheDocument()
-    expect(panel().getAllByRole('link', { name: /^Crear orden/ })).toHaveLength(1)
   })
 
   it('"Crear orden" de un proveedor de cualquier día abre la orden con su fecha de entrega', async () => {
@@ -298,5 +300,114 @@ describe('PedidosYEntregas — panel del día', () => {
     expect(columna('jueves 3').queryByRole('link')).not.toBeInTheDocument()
     expect(panel().getByText('Distribuidora Norte')).toBeInTheDocument()
     expect(panel().queryByRole('link', { name: /^Crear orden/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('PedidosYEntregas — entregas que ya pasaron', () => {
+  /** Hoy es jueves 3: el lunes hay un pedido que se entregaba el martes y otro que se entrega hoy. */
+  function semanaConEntregaPasada() {
+    const semana = semanaFixture({
+      proveedoresDeCualquierDia: [
+        { idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2 },
+        { idProveedor: 4, proveedor: 'Sorrentinos', demoraDias: 3 },
+      ],
+    })
+    semana.dias[0].pedidos = [
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: null },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-03', orden: null },
+    ]
+    return semana
+  }
+
+  async function elegirLunes() {
+    semanaMock.mockImplementation(() => Promise.resolve(semanaConEntregaPasada()))
+    render(arbol(centro))
+    await cargada()
+    await userEvent.click(screen.getByRole('button', { name: 'Ver pedidos del lunes 30' }))
+  }
+
+  it('el chip de un pedido con entrega pasada no ofrece crear la orden; con entrega hoy sí', async () => {
+    await elegirLunes()
+
+    expect(columna('lunes 30').getByText('Bebidas Oeste')).toBeInTheDocument()
+    expect(columna('lunes 30').getAllByRole('link').map((enlace) => enlace.getAttribute('aria-label'))).toEqual([
+      'Pedir a Lácteos del Sur, entrega jue 3, vencido',
+    ])
+  })
+
+  it('el panel lista los fijos y los de cualquier día, con "Crear orden" solo si la entrega no pasó', async () => {
+    await elegirLunes()
+
+    for (const proveedor of ['Bebidas Oeste', 'Lácteos del Sur', 'Distribuidora Norte', 'Sorrentinos']) {
+      expect(panel().getByText(proveedor)).toBeInTheDocument()
+    }
+    expect(panel().getAllByRole('link').map((enlace) => enlace.getAttribute('aria-label'))).toEqual([
+      'Crear orden para Lácteos del Sur',
+      'Crear orden para Sorrentinos',
+    ])
+  })
+})
+
+describe('PedidosYEntregas — relectura', () => {
+  const volverALaVentana = () => act(async () => void window.dispatchEvent(new Event('focus')))
+  const cambiarVisibilidad = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+
+  function semanaConOtroPedido() {
+    const semana = semanaFixture()
+    semana.dias[3].pedidos = [{ idProveedor: 8, proveedor: 'Quesos', fechaEntrega: '2026-12-04', orden: null }]
+    return semana
+  }
+
+  it.each([
+    ['al recuperar el foco', volverALaVentana],
+    ['al volver a estar visible', cambiarVisibilidad],
+    ['con Hoy en la semana actual', async () => userEvent.click(screen.getByRole('button', { name: 'Hoy' }))],
+  ])('%s vuelve a leer la semana sin vaciar la grilla mientras tanto', async (_caso, disparar) => {
+    render(arbol(centro))
+    await cargada()
+    let resolver: (semana: CalendarioDePedidosSemanal) => void = () => {}
+    semanaMock.mockImplementation(() => new Promise<CalendarioDePedidosSemanal>((r) => (resolver = r)))
+
+    await disparar()
+
+    expect(semanaMock).toHaveBeenCalledTimes(2)
+    expect(columna('jueves 3').getByText('Panadero')).toBeInTheDocument()
+    await act(async () => resolver(semanaConOtroPedido()))
+    expect(columna('jueves 3').getByText('Quesos')).toBeInTheDocument()
+  })
+
+  it('al ocultarse la ventana no lee nada', async () => {
+    render(arbol(centro))
+    await cargada()
+    const visibilidad = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+
+    await cambiarVisibilidad()
+
+    expect(semanaMock).toHaveBeenCalledTimes(1)
+    visibilidad.mockRestore()
+  })
+
+  it('si la relectura falla conserva la semana que se estaba viendo', async () => {
+    render(arbol(centro))
+    await cargada()
+    semanaMock.mockImplementation(() => Promise.reject(new Error('sin red')))
+
+    await volverALaVentana()
+
+    expect(columna('jueves 3').getByText('Panadero')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('Hoy borra el aviso de la lectura fallida mientras vuelve a leer', async () => {
+    const usuario = userEvent.setup()
+    semanaMock.mockImplementationOnce(() => Promise.reject(new Error('sin red')))
+    render(arbol(centro))
+    await screen.findByRole('alert')
+    semanaMock.mockImplementation(() => new Promise(() => {}))
+
+    await usuario.click(screen.getByRole('button', { name: 'Hoy' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Cargando…')).toBeInTheDocument()
   })
 })

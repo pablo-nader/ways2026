@@ -13,6 +13,7 @@ import { puedeGestionarCatalogos } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { Icono } from '../componentes/BotonIcono'
 import { Cargando } from '../componentes/Cargando'
+import { useRevisionAlVolver } from '../componentes/useRevisionAlVolver'
 import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import {
   diaDeLaSemana,
@@ -29,6 +30,11 @@ import {
   textoDeLaEntrega,
   textoDeRango,
 } from './calendario/vistaDelCalendario'
+
+/** El editor descarta una fecha de entrega pasada: la orden no contaría para ese pedido y se podría crear repetida. */
+function seOfreceCrear(puedeCrear: boolean, fechaEntrega: string, hoy: string): boolean {
+  return puedeCrear && fechaEntrega >= hoy
+}
 
 /** La orden nueva toma proveedor y fecha de `location.state` (ver `precargaDeOrden`). */
 function ordenNueva(idProveedor: number, fechaEsperada: string) {
@@ -64,7 +70,7 @@ function ChipDePedido({ pedido, fecha, hoy, puedeCrear }: { pedido: PedidoDelCal
   const clase = `ws-chip ${vencido ? 'ws-chip-vencido' : 'ws-chip-porhacer'}`
   const contenido = <ContenidoDeChip icono={<Icono icono="agregar" />} titulo={pedido.proveedor} detalle={vencido ? `${entrega} · vencido` : entrega} />
 
-  if (!puedeCrear) return <div className={clase}>{contenido}</div>
+  if (!seOfreceCrear(puedeCrear, pedido.fechaEntrega, hoy)) return <div className={clase}>{contenido}</div>
 
   return (
     <Link className={clase} {...ordenNueva(pedido.idProveedor, pedido.fechaEntrega)} aria-label={`Pedir a ${pedido.proveedor}, ${entrega}${vencido ? ', vencido' : ''}`}>
@@ -133,7 +139,7 @@ function PanelDelDia({ semana, dia, puedeCrear }: { semana: CalendarioDePedidosS
               {etiquetaDeOrdenDelCalendario(sugerido.orden)}
             </Link>
           ) : (
-            puedeCrear && (
+            seOfreceCrear(puedeCrear, sugerido.fechaEntrega, semana.hoy) && (
               <Link className="btn btn-sm btn-primary flex-shrink-0" {...ordenNueva(sugerido.idProveedor, sugerido.fechaEntrega)} aria-label={`Crear orden para ${sugerido.proveedor}`}>
                 Crear orden
               </Link>
@@ -159,8 +165,10 @@ export function PedidosYEntregas() {
   const [indiceElegido, setIndiceElegido] = useState<number | null>(null)
   const [intento, setIntento] = useState(0)
   const [lectura, setLectura] = useState<Lectura | null>(null)
+  const revision = useRevisionAlVolver()
 
-  const clave = `${fecha}|${idPuntoVenta}|${intento}`
+  /** Lo que se está viendo: releer la misma semana no la vacía. */
+  const clave = `${fecha}|${idPuntoVenta}`
 
   useEffect(() => {
     let vigente = true
@@ -170,22 +178,29 @@ export function PedidosYEntregas() {
       },
       (error: unknown) => {
         const mensaje = error instanceof ErrorApi ? error.message : 'No se pudo cargar el calendario.'
-        if (vigente) setLectura({ clave, semana: null, error: mensaje })
+        // Una relectura fallida conserva la semana que ya se estaba viendo.
+        if (vigente) setLectura((previa) => (previa?.clave === clave && previa.semana ? previa : { clave, semana: null, error: mensaje }))
       },
     )
     return () => {
       vigente = false
     }
-  }, [clave, fecha, idPuntoVenta])
+  }, [clave, fecha, idPuntoVenta, intento, revision])
 
   const actual = lectura?.clave === clave ? lectura : null
   const semana = actual?.semana ?? null
   const desde = fecha ?? semana?.desde
   const dia = semana?.dias[indiceElegido ?? diaDeLaSemana(semana.hoy)]
 
+  function releer() {
+    if (lectura?.error) setLectura(null)
+    setIntento((previo) => previo + 1)
+  }
+
   function volverAHoy() {
     setFecha(null)
     setIndiceElegido(null)
+    releer()
   }
 
   return (
@@ -216,7 +231,7 @@ export function PedidosYEntregas() {
             <div className="alert alert-danger" role="alert">
               {actual.error}
             </div>
-            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setIntento((previo) => previo + 1)}>
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={releer}>
               Reintentar
             </button>
           </div>

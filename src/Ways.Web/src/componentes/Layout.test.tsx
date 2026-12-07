@@ -473,6 +473,20 @@ describe('Layout — botón del calendario de pedidos', () => {
     expect(boton()).toHaveAttribute('aria-current', 'page')
   })
 
+  it.each([
+    ['al recuperar el foco', () => window.dispatchEvent(new Event('focus'))],
+    ['al volver a estar visible', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('%s vuelve a pedir la cantidad', async (_caso, disparar) => {
+    porHacerHoyMock.mockImplementationOnce(() => hoy(2)).mockImplementation(() => hoy(1))
+    renderLayout()
+    await screen.findByRole('link', { name: 'Calendario de pedidos: 2 pedidos para hacer hoy' })
+
+    await act(async () => void disparar())
+
+    expect(boton()).toHaveAccessibleName('Calendario de pedidos: 1 pedido para hacer hoy')
+    expect(porHacerHoyMock).toHaveBeenCalledTimes(2)
+  })
+
   it('al cambiar de punto de venta no arrastra la cantidad ni una respuesta atrasada del anterior', async () => {
     let resolverViejo: (valor: { hoy: string; cantidad: number }) => void = () => {}
     porHacerHoyMock.mockImplementationOnce(() => new Promise((resolver) => (resolverViejo = resolver)))
