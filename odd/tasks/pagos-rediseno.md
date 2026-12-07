@@ -106,3 +106,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
 - Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
 - `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.
+
+### S4: judgment-day
+- JUDGMENT: APPROVED. Ronda 1 corregida en 15f4e832, ronda 2 en a65ebc5c; el último re-juicio no encontró nada.
+- Sospechas de un solo juez, sin corregir: categoría y proveedor quedan editables en un pago con aplicaciones pero sin compra ligada (el servidor lo rechaza al guardar); las marcas vuelven al regresar al mismo proveedor; en la edición el saldo por compra recién se valida en el servidor; "Aplicar a compras" de un pago sin proveedor abre sin lista; el aviso de ajuste compensatorio se muestra aunque solo se aplique; a 400px el total se parte en dos líneas.
