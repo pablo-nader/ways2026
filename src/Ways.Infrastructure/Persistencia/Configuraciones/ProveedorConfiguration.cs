@@ -112,6 +112,9 @@ public class ProveedorConfiguration : IEntityTypeConfiguration<Proveedor>
         builder.Property(p => p.DemoraEntregaDias)
             .HasColumnName("demora_entrega_dias").HasColumnType("smallint").HasDefaultValue(1).ValueGeneratedNever().IsRequired();
 
+        builder.Property(p => p.SeCompraPersonalmente)
+            .HasColumnName("se_compra_personalmente").HasDefaultValue(false).IsRequired();
+
         // stage-15-cc-proveedores-ledger, Slice 1 (gate §C): cache mantenida por
         // EscriturasDeCuentaCorrienteProveedor — el libro es movimientos_cuenta_corriente_proveedor
         // (mismo criterio que Cliente.Saldo, doc-10:169-170). Sin CHECK: un saldo negativo es un

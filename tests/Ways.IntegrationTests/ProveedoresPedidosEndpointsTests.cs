@@ -213,6 +213,64 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task UnProveedorQueSeCompraPersonalmenteSeCreaSeEditaYSeDevuelveConElTilde()
+    {
+        var e = await AprovisionarAsync(nameof(UnProveedorQueSeCompraPersonalmenteSeCreaSeEditaYSeDevuelveConElTilde), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+
+        var creado = await CrearAsync(
+            admin, e, "En persona", new PedidosSolicitados(false, null, [new DiaDePedido(3, 3), new DiaDePedido(5, 5)], true));
+
+        Assert.True(creado.Pedidos.SeCompraPersonalmente);
+        Assert.Equal("3>3 5>5", DiasComoTexto(creado.Pedidos));
+        Assert.True((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+
+        var aCualquierDia = await admin.PutAsJsonAsync(
+            $"{Ruta}/{creado.Id}", Edicion(e, "En persona", new PedidosSolicitados(true, null, null, true)));
+        Assert.Equal(HttpStatusCode.OK, aCualquierDia.StatusCode);
+        var cualquiera = await LeerAsync(admin, creado.Id);
+        Assert.True(cualquiera.Pedidos.SeCompraPersonalmente);
+        Assert.True(cualquiera.Pedidos.CualquierDia);
+        Assert.Equal(0, cualquiera.Pedidos.DemoraDias);
+
+        var reparte = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "En persona", ConDias((3, 4))));
+        Assert.Equal(HttpStatusCode.OK, reparte.StatusCode);
+        Assert.False((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+
+        var sinPedidos = await admin.PutAsJsonAsync(
+            $"{Ruta}/{creado.Id}", Edicion(e, "En persona", new PedidosSolicitados(false, 1, [new DiaDePedido(2, 2)], true)));
+        Assert.Equal(HttpStatusCode.OK, sinPedidos.StatusCode);
+        var renombrado = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Renombrado", null));
+        Assert.Equal(HttpStatusCode.OK, renombrado.StatusCode);
+        Assert.True((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+    }
+
+    [Theory]
+    [InlineData(false, 1, "3>4")]
+    [InlineData(true, 2, "")]
+    public async Task UnaCompraPersonalConEntregaAparteSeRechazaConSuCodigoEnElAltaYEnLaEdicionSinCambiarNada(
+        bool cualquierDia, int demora, string dias)
+    {
+        var e = await AprovisionarAsync($"PedCompraPers{dias.Length}", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var renglones = dias.Length == 0
+            ? []
+            : dias.Split(' ').Select(p => p.Split('>')).Select(p => new DiaDePedido(int.Parse(p[0]), int.Parse(p[1]))).ToList();
+        var pedidos = new PedidosSolicitados(cualquierDia, demora, renglones, true);
+
+        var alta = await admin.PostAsJsonAsync(Ruta, Alta(e, "Rechazado", pedidos));
+        Assert.Equal("entrega_en_compra_personal", await CodigoDeRechazoAsync(alta));
+        Assert.Equal(0, (await PedirAsync(admin, Ruta, string.Empty)).GetProperty("total").GetInt32());
+
+        var existente = await CrearAsync(admin, e, "Existente", ConDias((1, 2)));
+        var edicion = await admin.PutAsJsonAsync($"{Ruta}/{existente.Id}", Edicion(e, "Existente", pedidos));
+        Assert.Equal("entrega_en_compra_personal", await CodigoDeRechazoAsync(edicion));
+        var releido = await LeerAsync(admin, existente.Id);
+        Assert.False(releido.Pedidos.SeCompraPersonalmente);
+        Assert.Equal("1>2", DiasComoTexto(releido.Pedidos));
+    }
+
+    [Fact]
     public async Task UnaEdicionQueOmitePedidosDejaElConjuntoComoEstaba()
     {
         var e = await AprovisionarAsync(nameof(UnaEdicionQueOmitePedidosDejaElConjuntoComoEstaba), fixture);

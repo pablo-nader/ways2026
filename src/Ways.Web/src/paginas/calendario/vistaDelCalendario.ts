@@ -52,6 +52,11 @@ export function textoDeEntrega(fecha: string): string {
   return `entrega ${nombreLargoDeDia(fecha).slice(0, 3)} ${numeroDeDia(fecha)}`
 }
 
+/** Lo que el chip dice de la fecha: una compra personal no tiene entrega aparte. */
+export function textoDelPedido(pedido: Pick<PedidoDelCalendario, 'fechaEntrega' | 'seCompraPersonalmente'>): string {
+  return pedido.seCompraPersonalmente ? 'compra' : textoDeEntrega(pedido.fechaEntrega)
+}
+
 export function etiquetaDeOrdenDelCalendario(orden: OrdenDelPedido): string {
   return orden.numero === null ? `OC #${orden.id}` : `OC-${String(orden.numero).padStart(4, '0')}`
 }
@@ -96,6 +101,7 @@ export type SugeridoDelDia = {
   fechaEntrega: string
   detalle: string
   orden: OrdenDelPedido | null
+  seCompraPersonalmente: boolean
 }
 
 /** Los pedidos del panel: los de días fijos del día y, después, los proveedores a los que se les pide cualquier día. */
@@ -109,8 +115,9 @@ export function sugeridosDelDia(
     idProveedor: pedido.idProveedor,
     proveedor: pedido.proveedor,
     fechaEntrega: pedido.fechaEntrega,
-    detalle: `Entrega ${fechaLarga(pedido.fechaEntrega)}`,
+    detalle: pedido.seCompraPersonalmente ? 'Compra' : `Entrega ${fechaLarga(pedido.fechaEntrega)}`,
     orden: pedido.orden,
+    seCompraPersonalmente: pedido.seCompraPersonalmente,
   }))
   const libres = deCualquierDia.map((proveedor) => {
     const fechaEntrega = sumarDias(dia.fecha, proveedor.demoraDias)
@@ -119,8 +126,9 @@ export function sugeridosDelDia(
       idProveedor: proveedor.idProveedor,
       proveedor: proveedor.proveedor,
       fechaEntrega,
-      detalle: `Cualquier día · entrega ${fechaLarga(fechaEntrega)}`,
+      detalle: proveedor.seCompraPersonalmente ? 'Cualquier día · compra' : `Cualquier día · entrega ${fechaLarga(fechaEntrega)}`,
       orden: null,
+      seCompraPersonalmente: proveedor.seCompraPersonalmente,
     }
   })
   return [...fijos, ...libres]

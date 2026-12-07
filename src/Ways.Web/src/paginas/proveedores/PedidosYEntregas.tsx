@@ -4,6 +4,7 @@ import { BotonIcono } from '../../componentes/BotonIcono'
 import { ErrorDeFormulario } from '../../componentes/ErrorDeFormulario'
 import {
   agregarDiaDePedido,
+  alternarCompraPersonal,
   alternarCualquierDia,
   cambiarDiaDeEntrega,
   cambiarDiaDePedido,
@@ -11,7 +12,7 @@ import {
   DIAS_DE_LA_SEMANA,
   errorDePedidos,
   esRenglonRepetido,
-  MAXIMO_DE_RENGLONES,
+  maximoDeRenglones,
   quitarDiaDePedido,
 } from './pedidosDeProveedor'
 
@@ -62,6 +63,7 @@ export function PedidosYEntregas({
 }) {
   const agregarRef = useRef<HTMLButtonElement>(null)
   const error = errorDePedidos(valor)
+  const compraPersonal = valor.seCompraPersonalmente
   const enfocarAgregarRef = useRef(false)
 
   // Recién con el renglón ya quitado: con los siete días cargados, el botón de agregar todavía estaba deshabilitado.
@@ -91,7 +93,22 @@ export function PedidosYEntregas({
         </label>
       </div>
 
+      <div className="form-check mb-2">
+        <input
+          id="p-compra-personal"
+          type="checkbox"
+          className="form-check-input"
+          checked={compraPersonal}
+          onChange={() => onCambio(alternarCompraPersonal(valor))}
+          disabled={bloqueado}
+        />
+        <label className="form-check-label" htmlFor="p-compra-personal">
+          Se compra personalmente
+        </label>
+      </div>
+
       {valor.cualquierDia ? (
+        !compraPersonal && (
         <div className="d-flex flex-wrap align-items-center gap-2">
           <label htmlFor="p-demora">Entrega a los</label>
           <select
@@ -109,25 +126,30 @@ export function PedidosYEntregas({
           </select>
           <span>días del pedido</span>
         </div>
+        )
       ) : (
         <div className="d-flex flex-column align-items-start gap-2">
           {valor.dias.map((r, i) => (
             <div key={i} className="d-flex flex-wrap align-items-center gap-2">
-              <span className="small text-muted">Pedido el</span>
+              <span className="small text-muted">{compraPersonal ? 'Compra el' : 'Pedido el'}</span>
               <SelectorDeDia
-                etiqueta={`Día de pedido ${i + 1}`}
+                etiqueta={`${compraPersonal ? 'Día de compra' : 'Día de pedido'} ${i + 1}`}
                 valor={r.diaPedido}
                 invalido={esRenglonRepetido(valor.dias, i)}
                 deshabilitado={bloqueado}
                 onCambio={(dia) => onCambio(cambiarDiaDePedido(valor, i, dia))}
               />
-              <span className="small text-muted">entrega el</span>
-              <SelectorDeDia
-                etiqueta={`Día de entrega ${i + 1}`}
-                valor={r.diaEntrega}
-                deshabilitado={bloqueado}
-                onCambio={(dia) => onCambio(cambiarDiaDeEntrega(valor, i, dia))}
-              />
+              {!compraPersonal && (
+                <>
+                  <span className="small text-muted">entrega el</span>
+                  <SelectorDeDia
+                    etiqueta={`Día de entrega ${i + 1}`}
+                    valor={r.diaEntrega}
+                    deshabilitado={bloqueado}
+                    onCambio={(dia) => onCambio(cambiarDiaDeEntrega(valor, i, dia))}
+                  />
+                </>
+              )}
               <BotonIcono
                 icono="cerrar"
                 etiqueta={`Quitar el día de pedido ${i + 1}`}
@@ -151,10 +173,10 @@ export function PedidosYEntregas({
             type="button"
             className="btn btn-link btn-sm p-0 fw-semibold text-decoration-none"
             aria-describedby={valor.dias.length === 0 ? ID_ERROR_DE_PEDIDOS : undefined}
-            disabled={bloqueado || valor.dias.length >= MAXIMO_DE_RENGLONES}
+            disabled={bloqueado || valor.dias.length >= maximoDeRenglones(valor)}
             onClick={() => onCambio(agregarDiaDePedido(valor))}
           >
-            + Agregar día de pedido
+            {compraPersonal ? '+ Agregar día de compra' : '+ Agregar día de pedido'}
           </button>
         </div>
       )}

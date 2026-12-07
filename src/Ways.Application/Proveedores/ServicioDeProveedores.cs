@@ -313,6 +313,7 @@ public class ServicioDeProveedores(
             PreciosIncluyenIva = datos.PreciosIncluyenIva,
             SePideCualquierDia = pedidos.CualquierDia,
             DemoraEntregaDias = pedidos.DemoraDias,
+            SeCompraPersonalmente = pedidos.SeCompraPersonalmente,
             CreatedAt = ahora,
             UpdatedAt = ahora
         };
@@ -377,6 +378,7 @@ public class ServicioDeProveedores(
 
             existente.SePideCualquierDia = pedidos.CualquierDia;
             existente.DemoraEntregaDias = pedidos.DemoraDias;
+            existente.SeCompraPersonalmente = pedidos.SeCompraPersonalmente;
             await ReemplazarDiasAsync(existente, pedidos.Dias, ct);
 
             await db.SaveChangesAsync(ct);
@@ -419,21 +421,23 @@ public class ServicioDeProveedores(
         }
     }
 
-    private static (bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
+    private static (bool CualquierDia, int DemoraDias, bool SeCompraPersonalmente, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
         PedidosSolicitados? pedidos)
     {
         if (pedidos is null)
         {
-            return (true, ReglaDePedidos.DemoraPorDefecto, []);
+            return (true, ReglaDePedidos.DemoraPorDefecto, false, []);
         }
 
-        var demora = pedidos.DemoraDias ?? ReglaDePedidos.DemoraPorDefecto;
+        // Sin entrega aparte, una demora omitida es 0: la mercadería llega el mismo día.
+        var demora = pedidos.DemoraDias ?? (pedidos.SeCompraPersonalmente ? 0 : ReglaDePedidos.DemoraPorDefecto);
 
         // Un renglón nulo se valida como día 0: dia_invalido en vez de una NullReferenceException.
         var dias = ReglaDePedidos.Validar(
-            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList());
+            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList(),
+            pedidos.SeCompraPersonalmente);
 
-        return (pedidos.CualquierDia, demora, dias);
+        return (pedidos.CualquierDia, demora, pedidos.SeCompraPersonalmente, dias);
     }
 
     private async Task ValidarEdicionAsync(EdicionProveedor datos, string? cuitGuardado, int id, CancellationToken ct)
@@ -699,5 +703,6 @@ public class ServicioDeProveedores(
         new PedidosDeProveedor(
             p.SePideCualquierDia,
             p.DemoraEntregaDias,
-            [.. p.SePideCualquierDia ? [] : dias.Select(d => new DiaDePedido(d.DiaPedido, d.DiaEntrega))]));
+            [.. p.SePideCualquierDia ? [] : dias.Select(d => new DiaDePedido(d.DiaPedido, d.DiaEntrega))],
+            p.SeCompraPersonalmente));
 }

@@ -93,7 +93,7 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     await usuario.selectOptions(demora, '5')
     await guardar(usuario)
 
-    expect(pedidosGuardados()).toEqual({ cualquierDia: true, demoraDias: 5, dias: [] })
+    expect(pedidosGuardados()).toEqual({ cualquierDia: true, demoraDias: 5, dias: [], seCompraPersonalmente: false })
   })
 
   it('destildar cualquier día muestra el renglón lunes → martes y esconde la demora', async () => {
@@ -120,7 +120,50 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     await usuario.selectOptions(screen.getByLabelText('Día de entrega 1'), '3')
     await guardar(usuario)
 
-    expect(pedidosGuardados()).toEqual({ cualquierDia: false, demoraDias: 1, dias: [{ diaPedido: 7, diaEntrega: 3 }] })
+    expect(pedidosGuardados()).toEqual({
+      cualquierDia: false,
+      demoraDias: 1,
+      dias: [{ diaPedido: 7, diaEntrega: 3 }],
+      seCompraPersonalmente: false,
+    })
+  })
+
+  it('tildar se compra personalmente muestra solo el día de compra y guarda la entrega el mismo día', async () => {
+    const usuario = montar()
+    await usuario.click(screen.getByLabelText('Se le puede pedir cualquier día'))
+    await usuario.click(screen.getByLabelText('Se compra personalmente'))
+
+    expect(screen.getByText('Compra el')).toBeInTheDocument()
+    expect(screen.queryByText('Pedido el')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Día de entrega 1')).not.toBeInTheDocument()
+    await usuario.selectOptions(screen.getByLabelText('Día de compra 1'), '3')
+    await guardar(usuario)
+
+    expect(pedidosGuardados()).toEqual({
+      cualquierDia: false,
+      demoraDias: 0,
+      dias: [{ diaPedido: 3, diaEntrega: 3 }],
+      seCompraPersonalmente: true,
+    })
+  })
+
+  it('con cualquier día, se compra personalmente esconde la demora y guarda 0', async () => {
+    const usuario = montar()
+    await usuario.click(screen.getByLabelText('Se compra personalmente'))
+
+    expect(screen.queryByLabelText('Entrega a los')).not.toBeInTheDocument()
+    await guardar(usuario)
+
+    expect(pedidosGuardados()).toEqual({ cualquierDia: true, demoraDias: 0, dias: [], seCompraPersonalmente: true })
+  })
+
+  it('destildar se compra personalmente vuelve la entrega al día siguiente', async () => {
+    const usuario = montar({ pedidos: { cualquierDia: false, demoraDias: 0, dias: [{ diaPedido: 3, diaEntrega: 3 }], seCompraPersonalmente: true } })
+
+    await usuario.click(screen.getByLabelText('Se compra personalmente'))
+
+    expect(screen.getByLabelText('Día de entrega 1')).toHaveDisplayValue('Jueves')
+    expect(screen.getByText('Pedido el')).toBeInTheDocument()
   })
 
   it('agrega y quita renglones', async () => {

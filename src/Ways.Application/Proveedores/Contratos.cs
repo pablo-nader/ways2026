@@ -6,14 +6,19 @@ public sealed record DiaDePedido(int DiaPedido, int DiaEntrega);
 
 /// <summary>Pedidos y entregas de un proveedor. Con <see cref="CualquierDia"/> se le pide cualquier día, entrega a
 /// <see cref="DemoraDias"/> días (0, 1, 2, 3, 5 o 7) y <see cref="Dias"/> va vacío; sin <see cref="CualquierDia"/>,
-/// <see cref="Dias"/> trae al menos un renglón y la demora no se usa. Es a la vez el cuerpo opcional del alta y la
+/// <see cref="Dias"/> trae al menos un renglón y la demora no se usa. Con <see cref="SeCompraPersonalmente"/> no hay
+/// entrega aparte: cada renglón tiene el mismo día de pedido y de entrega y, con cualquier día, la demora es 0. Es a la vez el cuerpo opcional del alta y la
 /// edición (<c>pedidos</c>) y lo que devuelve el listado.</summary>
-public sealed record PedidosDeProveedor(bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedido>? Dias);
+public sealed record PedidosDeProveedor(
+    bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedido>? Dias, bool SeCompraPersonalmente = false);
 
 /// <summary>Cuerpo de <c>pedidos</c> en el alta y la edición. <see cref="DemoraDias"/> omitida vale
 /// <see cref="Ways.Domain.Proveedores.ReglaDePedidos.DemoraPorDefecto"/> (1), no 0; un 0 explícito es entrega el mismo
-/// día. Un renglón nulo de <see cref="Dias"/> se rechaza como <c>dia_invalido</c>.</summary>
-public sealed record PedidosSolicitados(bool CualquierDia, int? DemoraDias, IReadOnlyList<DiaDePedido?>? Dias);
+/// día; con <see cref="SeCompraPersonalmente"/> omitida vale 0. Un renglón nulo de <see cref="Dias"/> se rechaza como
+/// <c>dia_invalido</c>; con <see cref="SeCompraPersonalmente"/>, un día de entrega distinto del de pedido o una demora
+/// distinta de 0 se rechazan como <c>entrega_en_compra_personal</c>.</summary>
+public sealed record PedidosSolicitados(
+    bool CualquierDia, int? DemoraDias, IReadOnlyList<DiaDePedido?>? Dias, bool SeCompraPersonalmente = false);
 
 public record ProveedorListado(
     int Id,

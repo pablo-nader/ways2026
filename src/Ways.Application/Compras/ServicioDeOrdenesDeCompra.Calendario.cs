@@ -17,7 +17,7 @@ public partial class ServicioDeOrdenesDeCompra
 {
     private sealed record AlcanceDeCalendario(int? IdEmpresa, DateOnly Hoy);
 
-    private sealed record ProveedorActivo(int Id, string Nombre, bool CualquierDia, int DemoraDias);
+    private sealed record ProveedorActivo(int Id, string Nombre, bool CualquierDia, int DemoraDias, bool SeCompraPersonalmente);
 
     /// <summary>La semana de <paramref name="fecha"/> (omitida: la de hoy).</summary>
     public async Task<CalendarioDePedidosSemanal> ObtenerCalendarioAsync(
@@ -52,7 +52,8 @@ public partial class ServicioDeOrdenesDeCompra
                 var pedidos = CalendarioDePedidos.PedidosDelDia(dia, reglas, ordenes)
                     .Select(p => new PedidoDelCalendario(
                         p.IdProveedor, proveedores[p.IdProveedor].Nombre, p.FechaEntrega,
-                        p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null))
+                        p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null,
+                        proveedores[p.IdProveedor].SeCompraPersonalmente))
                     .OrderBy(p => p.Proveedor, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(p => p.IdProveedor)
                     .ThenBy(p => p.FechaEntrega)
@@ -79,7 +80,7 @@ public partial class ServicioDeOrdenesDeCompra
             .Where(p => p.CualquierDia)
             .OrderBy(p => p.Nombre, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Id)
-            .Select(p => new ProveedorDeCualquierDia(p.Id, p.Nombre, p.DemoraDias))
+            .Select(p => new ProveedorDeCualquierDia(p.Id, p.Nombre, p.DemoraDias, p.SeCompraPersonalmente))
             .ToList();
 
         return new CalendarioDePedidosSemanal(
@@ -153,13 +154,14 @@ public partial class ServicioDeOrdenesDeCompra
         int? idEmpresa, CancellationToken ct)
     {
         var filas = await ProveedoresEnAlcance(idEmpresa)
-            .Select(p => new { p.Id, p.RazonSocial, p.NombreFantasia, p.SePideCualquierDia, p.DemoraEntregaDias })
+            .Select(p => new { p.Id, p.RazonSocial, p.NombreFantasia, p.SePideCualquierDia, p.DemoraEntregaDias, p.SeCompraPersonalmente })
             .ToListAsync(ct);
 
         return filas.ToDictionary(
             p => p.Id,
             p => new ProveedorActivo(
-                p.Id, NombreVisible(p.RazonSocial, p.NombreFantasia), p.SePideCualquierDia, p.DemoraEntregaDias));
+                p.Id, NombreVisible(p.RazonSocial, p.NombreFantasia), p.SePideCualquierDia, p.DemoraEntregaDias,
+                p.SeCompraPersonalmente));
     }
 
     private static async Task<List<ReglaDeCalendario>> LeerReglasAsync(

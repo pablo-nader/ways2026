@@ -22,8 +22,11 @@ public sealed record DiaDelCalendario(
     IReadOnlyList<EntregaDelCalendario> Entregas,
     decimal? APagar);
 
-/// <summary>Un pedido a un proveedor de días fijos. <see cref="Orden"/> es <c>null</c> mientras está por hacer.</summary>
-public sealed record PedidoDelCalendario(int IdProveedor, string Proveedor, DateOnly FechaEntrega, OrdenDelPedido? Orden);
+/// <summary>Un pedido a un proveedor de días fijos. <see cref="Orden"/> es <c>null</c> mientras está por hacer.
+/// <see cref="SeCompraPersonalmente"/> marca una compra en persona: no hay entrega aparte, <see cref="FechaEntrega"/> es el
+/// mismo día.</summary>
+public sealed record PedidoDelCalendario(
+    int IdProveedor, string Proveedor, DateOnly FechaEntrega, OrdenDelPedido? Orden, bool SeCompraPersonalmente = false);
 
 public sealed record OrdenDelPedido(int Id, long? Numero);
 
@@ -33,7 +36,7 @@ public sealed record EntregaDelCalendario(
     int Id, long? Numero, int IdProveedor, string? Proveedor, EstadoOrdenCompra Estado, decimal? TotalEstimado);
 
 /// <summary>Un proveedor al que se le pide cualquier día: la entrega de un pedido hecho el día D es D +
-/// <see cref="DemoraDias"/>.</summary>
-public sealed record ProveedorDeCualquierDia(int IdProveedor, string Proveedor, int DemoraDias);
+/// <see cref="DemoraDias"/> (0 si <see cref="SeCompraPersonalmente"/>).</summary>
+public sealed record ProveedorDeCualquierDia(int IdProveedor, string Proveedor, int DemoraDias, bool SeCompraPersonalmente = false);
 
 public sealed record PedidosPorHacerHoy(DateOnly Hoy, int Cantidad);

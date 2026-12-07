@@ -26,8 +26,8 @@ import {
   numeroDeDia,
   sugeridosDelDia,
   sumarDias,
-  textoDeEntrega,
   textoDeLaEntrega,
+  textoDelPedido,
   textoDeRango,
 } from './calendario/vistaDelCalendario'
 
@@ -55,7 +55,8 @@ function ContenidoDeChip({ icono, titulo, detalle }: { icono: ReactNode; titulo:
 
 function ChipDePedido({ pedido, fecha, hoy, puedeCrear }: { pedido: PedidoDelCalendario; fecha: string; hoy: string; puedeCrear: boolean }) {
   const estado = estadoDePedido(pedido, fecha, hoy)
-  const entrega = textoDeEntrega(pedido.fechaEntrega)
+  const entrega = textoDelPedido(pedido)
+  const verbo = pedido.seCompraPersonalmente ? 'Comprar a' : 'Pedir a'
 
   if (pedido.orden !== null) {
     const numero = etiquetaDeOrdenDelCalendario(pedido.orden)
@@ -73,7 +74,7 @@ function ChipDePedido({ pedido, fecha, hoy, puedeCrear }: { pedido: PedidoDelCal
   if (!seOfreceCrear(puedeCrear, pedido.fechaEntrega, hoy)) return <div className={clase}>{contenido}</div>
 
   return (
-    <Link className={clase} {...ordenNueva(pedido.idProveedor, pedido.fechaEntrega)} aria-label={`Pedir a ${pedido.proveedor}, ${entrega}${vencido ? ', vencido' : ''}`}>
+    <Link className={clase} {...ordenNueva(pedido.idProveedor, pedido.fechaEntrega)} aria-label={`${verbo} ${pedido.proveedor}, ${entrega}${vencido ? ', vencido' : ''}`}>
       {contenido}
     </Link>
   )

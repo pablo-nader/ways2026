@@ -130,4 +130,57 @@ public class ReglaDePedidosTests
             ReglaDePedidos.DiaIsoDeLaSemana(MiercolesANocheEnArgentina, Zona("America/Argentina/Buenos_Aires")),
             ReglaDePedidos.DiaIsoDeLaSemana(conOffset, Zona("America/Argentina/Buenos_Aires")));
     }
+
+    [Fact]
+    public void ConCompraPersonalLosRenglonesConElMismoDiaDePedidoYEntregaSeAceptan()
+    {
+        var dias = ReglaDePedidos.Validar(false, 1, [(3, 3), (5, 5)], seCompraPersonalmente: true);
+
+        Assert.Equal([new DiaDePedidoValidado(3, 3), new DiaDePedidoValidado(5, 5)], dias);
+    }
+
+    [Theory]
+    [InlineData(3, 4)]
+    [InlineData(5, 1)]
+    public void ConCompraPersonalUnDiaDeEntregaDistintoSeRechazaSinReescribirlo(int pedido, int entrega)
+    {
+        var error = Assert.Throws<ErrorDominio>(
+            () => ReglaDePedidos.Validar(false, 1, [(pedido, entrega)], seCompraPersonalmente: true));
+
+        Assert.Equal("entrega_en_compra_personal", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void ConCompraPersonalYCualquierDiaUnaDemoraDistintaDeCeroSeRechaza(int demora)
+    {
+        var error = Assert.Throws<ErrorDominio>(
+            () => ReglaDePedidos.Validar(true, demora, [], seCompraPersonalmente: true));
+
+        Assert.Equal("entrega_en_compra_personal", error.Codigo);
+    }
+
+    [Fact]
+    public void ConCompraPersonalYCualquierDiaLaDemoraCeroSeAcepta()
+    {
+        Assert.Empty(ReglaDePedidos.Validar(true, 0, [], seCompraPersonalmente: true));
+    }
+
+    [Fact]
+    public void ConCompraPersonalUnDiaInvalidoSigueSiendoDiaInvalido()
+    {
+        var error = Assert.Throws<ErrorDominio>(
+            () => ReglaDePedidos.Validar(false, 1, [(8, 3)], seCompraPersonalmente: true));
+
+        Assert.Equal("dia_invalido", error.Codigo);
+    }
+
+    [Fact]
+    public void SinCompraPersonalLaEntregaEnOtroDiaSigueValida()
+    {
+        Assert.Single(ReglaDePedidos.Validar(false, 1, [(3, 4)]));
+        Assert.Empty(ReglaDePedidos.Validar(true, 3, []));
+    }
 }

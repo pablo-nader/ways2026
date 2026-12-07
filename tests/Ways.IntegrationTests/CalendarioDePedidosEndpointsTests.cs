@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
+using Ways.Application.Proveedores;
 using Ways.Application.Usuarios;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
@@ -248,6 +249,39 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
         Assert.Equal(386m, semana.TotalAPagar);
 
         Assert.Equal([new ProveedorDeCualquierDia(s.Libre, "Distribuidora Norte", 3)], semana.ProveedoresDeCualquierDia);
+    }
+
+    [Fact]
+    public async Task UnaCompraPersonalApareceEnSuDiaMarcadaComoCompraYLaDeCualquierDiaTambien()
+    {
+        var e = await AprovisionarAsync("CalCompraPers", fixture);
+        using var fabrica = FabricaConReloj(SabadoANoche);
+        using var admin = await LoguearAsync(fabrica, e.MailAdmin, e.PasswordAdmin);
+
+        async Task<int> CrearAsync(string razonSocial, PedidosSolicitados pedidos)
+        {
+            var respuesta = await admin.PostAsJsonAsync("/api/proveedores", new Ways.Application.Proveedores.AltaProveedor(
+                razonSocial, null, null, e.IdCondicionFiscalCf, null, null, null, null, null, null, null, null, null,
+                Pedidos: pedidos));
+            Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+            return (await respuesta.Content.ReadFromJsonAsync<Ways.Application.Proveedores.ProveedorListado>())!.Id;
+        }
+
+        var enPersona = await CrearAsync(
+            "En persona", new PedidosSolicitados(false, null, [new DiaDePedido(3, 3)], true));
+        var reparte = await CrearAsync("Reparte", new PedidosSolicitados(false, 1, [new DiaDePedido(3, 4)], false));
+        var cualquiera = await CrearAsync("Cualquiera", new PedidosSolicitados(true, null, null, true));
+
+        var semana = await SemanaAsync(admin, "fecha=2026-12-03");
+
+        Assert.Equal(
+            [
+                (enPersona, Dia(2), true),
+                (reparte, Dia(3), false)
+            ],
+            semana.Dias[2].Pedidos.Select(p => (p.IdProveedor, p.FechaEntrega, p.SeCompraPersonalmente)));
+        Assert.Equal(
+            [new ProveedorDeCualquierDia(cualquiera, "Cualquiera", 0, true)], semana.ProveedoresDeCualquierDia);
     }
 
     [Fact]

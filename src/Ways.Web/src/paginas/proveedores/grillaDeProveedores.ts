@@ -28,7 +28,11 @@ export const OPCIONES_DE_ESTADO = [
 ] as const
 
 /** Resumen de la columna "Pedido → entrega". Los días son ISO: 1 = lunes … 7 = domingo. */
-export function resumenDePedidos({ cualquierDia, demoraDias, dias }: PedidosDeProveedor): string {
+export function resumenDePedidos({ cualquierDia, demoraDias, dias, seCompraPersonalmente }: PedidosDeProveedor): string {
+  if (seCompraPersonalmente) {
+    return cualquierDia ? 'Compra cualquier día' : `Compra ${dias.map((d) => DIAS_ABREVIADOS[d.diaPedido - 1]).join(' · ')}`
+  }
+
   if (cualquierDia) {
     if (demoraDias === 0) return 'Cualquier día · entrega en el día'
 

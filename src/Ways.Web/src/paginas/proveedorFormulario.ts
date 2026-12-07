@@ -132,6 +132,7 @@ const CAMPO_POR_CODIGO: Record<string, ErrorDeProveedor['campo']> = {
   dia_pedido_repetido: 'pedidos',
   dia_invalido: 'pedidos',
   demora_entrega_invalida: 'pedidos',
+  entrega_en_compra_personal: 'pedidos',
 }
 
 export function errorAlGuardarProveedor(e: unknown): ErrorDeProveedor {

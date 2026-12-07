@@ -6042,6 +6042,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasDefaultValue(0m)
                         .HasColumnName("saldo");
 
+                    b.Property<bool>("SeCompraPersonalmente")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("se_compra_personalmente");
+
                     b.Property<bool>("SePideCualquierDia")
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
