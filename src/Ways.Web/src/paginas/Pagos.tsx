@@ -824,7 +824,12 @@ export function Pagos() {
           key={comprasDelPago.id}
           pago={comprasDelPago}
           destinatario={destinatarioDe(comprasDelPago) ?? 'Sin destinatario'}
-          onCerrar={() => setComprasDelPago(null)}
+          onCerrar={(huboEscrituras) => {
+            setComprasDelPago(null)
+            if (!huboEscrituras) return
+            focoPendienteRef.current = true
+            void grilla.recargar()
+          }}
         />
       )}
 

@@ -18,7 +18,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
 - [x] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
 - [x] S4 web: modal de alta/edición con compras pendientes.
-- [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
+- [x] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
 
 ## Evidencia
 (se completa por slice)
@@ -101,6 +101,30 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
 - Judgment-day, ronda 2: con la lectura de pendientes fallida la edición mantiene el error con "Reintentar" y omite "Queda sin aplicar" si depende del saldo no leído de la compra ligada. vitest completo 411 / 12276 (la primera corrida tuvo un fallo por carga en `GrillaDeItemsDeCompra`, que pasa solo).
 
+### S5 (web: modal "Ver compras" con edición)
+- Ruta: delegada (un escritor). Sin migración ni cambios de backend.
+- `paginas/pagos/ModalDeComprasDelPago.tsx`: columnas Compra / Fecha / Pendiente de la compra / Aplicado (las cuatro ordenan solo la vista, por lo guardado) y acciones
+  Ver compra y Quitar; chip "Sin aplicar del pago"; "Cerrar en cero"; "Guardar cambios" solo con algo que guardar. Lógica pura en `edicionDeAplicaciones.ts`; lecturas
+  en `useDatosDeComprasDelPago.ts` (`GET /api/compras/{id}` por aplicación y la tolerancia de cada punto de venta). `Modal` ganó `subtitulo`; `BotonIcono` ganó `desaplicar`.
+- Guardar: un `PUT` por aplicación cambiada, primero las bajas y después las subas, y al final `ajuste-de-redondeo` si se tildó el cierre en cero. Ante el primer fallo se
+  corta, se dice qué quedó guardado, qué no (o qué quedó en duda, si el fallo es incierto) y qué no se envió; se relee y se descarta lo escrito.
+- Quitar pide confirmación y es inmediato (no entra en el lote de "Guardar cambios"). Pago conciliado o de personal: solo lectura.
+- Diferencias con el prototipo (manda el backend): lo pedido de más que el pendiente se absorbe en el propio `PUT`, así que se informa ("Se absorben $ X de más en la
+  compra.") sin casilla; la casilla "Cerrar en cero" queda solo para perdonar lo que sobra. La "Fecha" es la del comprobante de compra. A menos de 576 px cada compra
+  ocupa dos líneas.
+- Evidencia: RED observado (22 de 22 fallando) antes del componente. `tsc -b` limpio, lint sin avisos en los archivos tocados. vitest completo 413 archivos, 12313
+  correctas y 2 fallos por carga (`Familia.test.tsx` y `ModalDeNuevaFamilia.test.tsx`, caso de más de 100 artículos), que pasan solos (125). Stack real en local
+  (oscuro, claro y 400 px contra el prototipo renderizado): guardar con una baja y una suba, quitar, cerrar en cero (0,05 sobrante) y el sentido inverso (pedir
+  10.000 sobre una compra de 9.999,95).
+- Observado y sin cambiar: `POST /api/pagos/{id}/ajuste-de-redondeo` no tiene guarda de período conciliado (la web no lo ofrece, el servidor lo aceptaría).
+- Límite: "Pendiente de la compra" mientras se escribe es una proyección; al bajar un importe no suma un redondeo previo de la compra que el servidor revertiría.
+
+### S5: judgment-day, ronda 1
+- F1: el modal relee el pago al abrir (hasta entonces no se edita ni se quita) y otra vez antes de que "Guardar cambios" envíe algo; si cambiaron aplicaciones, disponible o conciliación no envía nada y muestra lo vigente.
+- F2: quitar una compra (con éxito o rechazo) conserva lo escrito en las filas que siguen con el mismo importe guardado, y el cierre en cero solo si el sobrante es el mismo.
+- F3: tras un guardado fallido, parcial o frenado por la comprobación, y tras un "Reintentar" exitoso, el foco va explícitamente al cuerpo del diálogo.
+- Evidencia: RED observado (15 fallando); `tsc -b` limpio, lint sin avisos en los archivos tocados, vitest completo 413 archivos / 12327 correctas.
+
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
@@ -110,3 +134,8 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 ### S4: judgment-day
 - JUDGMENT: APPROVED. Ronda 1 corregida en 15f4e832, ronda 2 en a65ebc5c; el último re-juicio no encontró nada.
 - Sospechas de un solo juez, sin corregir: categoría y proveedor quedan editables en un pago con aplicaciones pero sin compra ligada (el servidor lo rechaza al guardar); las marcas vuelven al regresar al mismo proveedor; en la edición el saldo por compra recién se valida en el servidor; "Aplicar a compras" de un pago sin proveedor abre sin lista; el aviso de ajuste compensatorio se muestra aunque solo se aplique; a 400px el total se parte en dos líneas.
+
+### S5: judgment-day
+- JUDGMENT: APPROVED. Ronda 1 corregida en de5aff22; el re-juicio no encontró nada.
+- Sugerencias de los dos jueces, sin corregir: el aviso de guardado parcial informa el importe pedido y no el guardado; la confirmación de "Quitar" no suma el redondeo que se revierte.
+- Pendiente (slice aparte): el cierre en cero del pago no exige período no conciliado en el servidor.
