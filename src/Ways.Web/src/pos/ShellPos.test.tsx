@@ -28,6 +28,21 @@ import type { DispositivoActual } from '../api/dispositivos'
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
 
+/** Simula una venta en espera sin pasar por el almacén: lo que se prueba acá es cómo la ve el header, no la persistencia. */
+const controlDeEspera = vi.hoisted(() => ({ conUnaVentaEnEspera: false }))
+vi.mock('./useVentasEnEspera', async (importarOriginal) => {
+  const real = await importarOriginal<typeof import('./useVentasEnEspera')>()
+  return {
+    ...real,
+    useVentasEnEspera: (...args: Parameters<typeof real.useVentasEnEspera>) => {
+      const resultado = real.useVentasEnEspera(...args)
+      if (!controlDeEspera.conUnaVentaEnEspera) return resultado
+      const venta = { id: 'e1', puestaEn: '2026-12-06T12:00:00.000Z', lineas: [], cliente: null, conEnvio: null, total: 100 }
+      return { ...resultado, cargadas: true, ventas: [venta] }
+    },
+  }
+})
+
 vi.mock('../api/cliente', () => ({
   api: {
     get: (...args: unknown[]) => apiGetMock(...(args as [string])),
@@ -379,6 +394,7 @@ function renderShell(ruta = '/vender') {
 }
 
 beforeEach(() => {
+  controlDeEspera.conUnaVentaEnEspera = false
   apiGetMock.mockReset()
   apiPostMock.mockReset()
   apiPostMock.mockResolvedValue(undefined)
@@ -553,6 +569,21 @@ describe('ShellPos — los controles de caja viven en el header, portaleados des
     expect(within(lista).getByText('Cerrar turno')).toBeEnabled()
     expect(within(lista).getByText('Retirar efectivo')).toBeEnabled()
     expect(apiGetMock).toHaveBeenCalledWith('/caja/turnos/abierto?idPuntoVenta=7')
+  })
+
+  it('con ventas en espera, "Cerrar turno" del menú Caja queda deshabilitado con el motivo', async () => {
+    controlDeEspera.conUnaVentaEnEspera = true
+    mockearRutasDePos((ruta) => (ruta === '/caja/turnos/abierto?idPuntoVenta=7' ? Promise.resolve<TurnoResumen>(turnoAbiertoFixture()) : undefined))
+    renderShell()
+    const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
+    await within(banner).findByText('Caja abierta')
+
+    const lista = await abrirMenu('Caja')
+
+    const cerrar = within(lista).getByText('Cerrar turno')
+    expect(cerrar).toBeDisabled()
+    expect(cerrar).toHaveAttribute('title', 'Hay ventas en espera')
+    expect(within(lista).getByText('Retirar efectivo')).toBeEnabled()
   })
 
   it('sin turno abierto, el header muestra "Caja cerrada" y el menú Caja ofrece "Abrir turno" (nunca "Cerrar turno"); "Retirar efectivo" queda deshabilitado, no oculto', async () => {

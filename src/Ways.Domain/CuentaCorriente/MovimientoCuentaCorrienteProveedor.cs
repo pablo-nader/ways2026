@@ -3,8 +3,9 @@ namespace Ways.Domain.CuentaCorriente;
 /// <summary>
 /// Ledger de movimientos de cuenta corriente de proveedores (doc 10 §8-adjacent): la tabla que
 /// reconstruye y audita <c>Proveedor.Saldo</c> (doc 10 principio 7), mismo criterio que
-/// <see cref="MovimientoCuentaCorriente"/> sobre <c>Cliente.Saldo</c>. Inmutable una vez
-/// insertado — ningún endpoint edita ni elimina una fila.
+/// <see cref="MovimientoCuentaCorriente"/> sobre <c>Cliente.Saldo</c>. Ningún endpoint elimina una fila ni cambia su
+/// importe; lo único que se actualiza es la imputación de un pago y el saldo resultante que desplaza un ajuste fechado en
+/// el pasado.
 ///
 /// A propósito NO hereda de <see cref="Common.EntidadBase"/>/<see cref="Common.EntidadTenant"/>
 /// — mismo family shape que <see cref="Ways.Domain.Stock.MovimientoStock"/> y
@@ -51,8 +52,9 @@ public class MovimientoCuentaCorrienteProveedor
     /// 'compra'), negativo la reduce ('pago', 'ajuste').</summary>
     public decimal Importe { get; set; }
 
-    /// <summary>Snapshot de <c>Proveedor.Saldo</c> al momento del INSERT — nunca se re-deriva
-    /// (spec: Saldo Is The Single-Write-Authority Cache Of The Ledger).</summary>
+    /// <summary>Saldo del proveedor hasta esta fila inclusive, en orden <c>(fecha, id)</c>. Se guarda al insertar y no se
+    /// re-deriva al leer (spec: Saldo Is The Single-Write-Authority Cache Of The Ledger); un ajuste fechado antes desplaza
+    /// el de las filas posteriores.</summary>
     public decimal SaldoResultante { get; set; }
 
     /// <summary>Obligatorio en el ajuste manual (regla de servicio, <c>ReglaDeAjusteDeCuenta</c>)

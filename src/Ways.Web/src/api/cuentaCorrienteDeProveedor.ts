@@ -37,7 +37,8 @@ function fechaIsoConOffset(fechaIso: string, horaLimite: string): string {
   return `${fechaIso}T${horaLimite}${desplazamientoUtcLocal(anio, mes, dia)}`
 }
 
-/** Claves de `orden` que acepta `GET …/cuenta-corriente` de un proveedor: una por cada columna de datos del libro. */
+/** Claves de `orden` que usa la pantalla en `GET …/cuenta-corriente`: una por cada columna de datos del libro. El servidor
+ * acepta además `debe` y `haber`. */
 export const COLUMNAS_ORDENABLES_DE_CUENTA_DE_PROVEEDOR = [
   'fecha',
   'tipo',
@@ -115,13 +116,16 @@ export function etiquetarAjuste(etiqueta: EtiquetaDeAjuste | null): string {
 }
 
 /** Etiqueta de pantalla de la columna "Tipo" — espejo de `TipoMovimientoCcProveedor`, delegando en
- * `etiquetarAjuste` para distinguir un ajuste manual de un contramovimiento de anulación. */
-export function etiquetaDeTipoDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor, 'tipo' | 'etiqueta'>): string {
+ * `etiquetarAjuste` para distinguir un ajuste manual de un contramovimiento de anulación. Un asiento
+ * `Compra` de una nota de crédito se rotula aparte. */
+export function etiquetaDeTipoDeMovimiento(
+  m: Pick<MovimientoDeCuentaDeProveedor, 'tipo' | 'etiqueta' | 'esNotaDeCredito'>,
+): string {
   switch (m.tipo) {
     case 'Apertura':
       return 'Apertura'
     case 'Compra':
-      return 'Compra'
+      return m.esNotaDeCredito ? 'Nota de crédito' : 'Compra'
     case 'Pago':
       return 'Pago'
     case 'Ajuste':
@@ -131,13 +135,9 @@ export function etiquetaDeTipoDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor
   }
 }
 
-/** Columna "Comprobante/Pago": el origen del movimiento, cuando lo tiene — un `pago` referencia
- * su `pago`, un `compra`/contramovimiento de anulación referencia la compra, un `apertura` o un
- * ajuste manual no referencian nada. */
-export function referenciaDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor, 'idComprobanteCompra' | 'idGasto'>): string {
-  if (m.idComprobanteCompra !== null) return `Compra #${m.idComprobanteCompra}`
-  if (m.idGasto !== null) return `Pago #${m.idGasto}`
-  return '—'
+/** Columna "Comprobante/Pago": el texto que arma el servidor, que es también por el que ordena. */
+export function referenciaDeMovimiento(m: Pick<MovimientoDeCuentaDeProveedor, 'comprobante'>): string {
+  return m.comprobante ?? '—'
 }
 
 /** Un saldo negativo es "saldo a favor" (spec: Anulación decisión — "MAY be negative... MUST NOT
