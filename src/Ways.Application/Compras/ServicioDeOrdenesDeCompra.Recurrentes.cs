@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
 using Ways.Application.Organizacion;
@@ -21,10 +22,20 @@ public partial class ServicioDeOrdenesDeCompra
     ///
     /// Validaciones, en este orden: 404 de proveedor y punto de venta, guarda de dispositivo, líneas presentes (400
     /// <c>orden_compra_sin_items</c>), días, rango y tope (<see cref="PlanificadorDeOrdenRecurrente"/>), <c>desde</c> no
-    /// anterior a hoy en la zona del punto de venta (400 <c>lote_desde_en_el_pasado</c>) y las líneas contra el catálogo.</summary>
+    /// anterior a hoy en la zona del punto de venta (400 <c>lote_desde_en_el_pasado</c>) y las líneas contra el catálogo.
+    ///
+    /// Idempotencia (S19): la clave del cliente es lo primero que se valida (400). Con proveedor, punto de venta, guarda de
+    /// dispositivo, líneas y días ya válidos, se busca el lote de esa clave ANTES de reservar números: si existe y su huella es la
+    /// de esta solicitud se devuelve ese lote (<see cref="LoteRecurrenteCreado.Repetido"/>) sin escribir nada ni gastar un bloque
+    /// —tampoco vuelven a regir <c>lote_desde_en_el_pasado</c> ni el catálogo: es el mismo pedido—; con otra huella es 409
+    /// <c>clave_de_idempotencia_reutilizada</c>. El árbitro de dos pedidos simultáneos con la misma clave es el índice único
+    /// <c>ux_ordenes_compra_recurrentes_clave</c>: el que pierde recibe 23505 al insertar el lote, deshace su transacción, relee
+    /// el lote del ganador y lo devuelve igual. Ese perdedor sí había reservado su bloque, que queda como hueco de la serie.
+    /// Un primer intento que falla no deja fila de clave (la transacción la deshace), así que reintentar crea normalmente.</summary>
     public async Task<LoteRecurrenteCreado> CrearLoteRecurrenteAsync(
         SolicitudDeLoteRecurrente solicitud, CancellationToken ct = default)
     {
+        var clave = HuellaDeLoteRecurrente.ExigirClave(solicitud.ClaveDeIdempotencia);
         var idTenant = ExigirTenantDeLaSesion();
         var idEmpleado = contexto.UsuarioId;
         var momento = reloj.Ahora;
@@ -35,6 +46,14 @@ public partial class ServicioDeOrdenesDeCompra
         ExigirItemsPresentes(solicitud.Items);
 
         var mascara = PlanificadorDeOrdenRecurrente.CodificarDias(solicitud.Dias);
+        var huella = HuellaDeLoteRecurrente.Calcular(solicitud, mascara, NormalizarOpcional(solicitud.Observaciones));
+
+        var existente = await LeerLoteDeLaClaveAsync(idTenant, clave, ct);
+        if (existente is not null)
+        {
+            return await RepetirLoteAsync(existente, huella, ct);
+        }
+
         var fechas = PlanificadorDeOrdenRecurrente.FechasDelLote(solicitud.Desde, solicitud.Hasta, mascara);
 
         var zonas = await ResolverZonasAsync([solicitud.IdPuntoVenta], ct);
@@ -53,14 +72,66 @@ public partial class ServicioDeOrdenesDeCompra
                 db, idTenant, solicitud.IdPuntoVenta, "OC", fechas.Count, ct));
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        return await estrategia.ExecuteAsync(async () =>
-            await EjecutarCreacionDeLoteAsync(
-                idTenant, idEmpleado, solicitud, mascara, fechas, lineas, primerNumero, momento, ct));
+        try
+        {
+            return await estrategia.ExecuteAsync(async () =>
+                await EjecutarCreacionDeLoteAsync(
+                    idTenant, idEmpleado, solicitud, mascara, fechas, lineas, primerNumero, momento, clave, huella, ct));
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is DbException { SqlState: "23505" } interna
+            && interna.Message.Contains("ux_ordenes_compra_recurrentes_clave", StringComparison.Ordinal))
+        {
+            db.ChangeTracker.Clear();
+            var ganador = await LeerLoteDeLaClaveAsync(idTenant, clave, ct);
+            if (ganador is null)
+            {
+                throw;
+            }
+
+            return await RepetirLoteAsync(ganador, huella, ct);
+        }
+    }
+
+    private async Task<OrdenCompraRecurrente?> LeerLoteDeLaClaveAsync(int idTenant, Guid clave, CancellationToken ct) =>
+        await db.OrdenesCompraRecurrentes.AsNoTracking()
+            .FirstOrDefaultAsync(l => l.IdTenant == idTenant && l.ClaveDeIdempotencia == clave, ct);
+
+    /// <summary>La respuesta de un lote ya creado con esa clave: el mismo lote, con sus órdenes de AHORA (número, id y fecha
+    /// esperada actuales) y el total de cada una recalculado de sus líneas vigentes, así que una orden editada después de crearse
+    /// muestra su total actual y no el del primer intento. 409 si la huella no es la de esta solicitud.</summary>
+    private async Task<LoteRecurrenteCreado> RepetirLoteAsync(OrdenCompraRecurrente lote, string huella, CancellationToken ct)
+    {
+        if (!string.Equals(lote.HuellaDeSolicitud, huella, StringComparison.Ordinal))
+        {
+            throw ErrorDominio.Conflicto(
+                "clave_de_idempotencia_reutilizada",
+                "Esa clave de idempotencia ya se usó con otra solicitud.");
+        }
+
+        var ordenes = await db.OrdenesCompra.AsNoTracking()
+            .Where(o => o.IdOrdenCompraRecurrente == lote.Id && o.DeletedAt == null)
+            .OrderBy(o => o.Numero).ThenBy(o => o.Id)
+            .ToListAsync(ct);
+        var idsDeOrden = ordenes.Select(o => o.Id).ToList();
+        var items = (await db.ItemsOrdenCompra.AsNoTracking()
+                .Where(i => idsDeOrden.Contains(i.IdOrdenCompra) && i.DeletedAt == null)
+                .ToListAsync(ct))
+            .ToLookup(i => i.IdOrdenCompra);
+
+        return new LoteRecurrenteCreado(
+            lote.Id, lote.IdProveedor, lote.IdPuntoVenta, lote.Desde, lote.Hasta,
+            PlanificadorDeOrdenRecurrente.DecodificarDias(lote.DiasDeLaSemana), lote.Observaciones,
+            ordenes
+                .Select(o => new OrdenDeLoteCreada(
+                    o.Id, o.Numero, o.FechaEsperada!.Value, CalcularDeItems(items[o.Id].ToList()).Total))
+                .ToList(),
+            Repetido: true);
     }
 
     private async Task<LoteRecurrenteCreado> EjecutarCreacionDeLoteAsync(
         int idTenant, int idEmpleado, SolicitudDeLoteRecurrente solicitud, short mascara, IReadOnlyList<DateOnly> fechas,
-        LineasResueltas lineas, long primerNumero, DateTimeOffset momento, CancellationToken ct)
+        LineasResueltas lineas, long primerNumero, DateTimeOffset momento, Guid clave, string huella, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -76,6 +147,8 @@ public partial class ServicioDeOrdenesDeCompra
             Hasta = solicitud.Hasta,
             DiasDeLaSemana = mascara,
             Observaciones = observaciones,
+            ClaveDeIdempotencia = clave,
+            HuellaDeSolicitud = huella,
             CreatedAt = momento,
             UpdatedAt = momento
         };

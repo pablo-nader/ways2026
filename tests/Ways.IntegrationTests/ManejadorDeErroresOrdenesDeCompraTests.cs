@@ -105,6 +105,20 @@ public class ManejadorDeErroresOrdenesDeCompraTests
         Assert.Equal("orden_de_item_duplicado", codigo);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UxOrdenesCompraRecurrentesClaveSeTraduceA409ClaveDeIdempotenciaReutilizada(bool caminoRawAdo)
+    {
+        var postgres = CrearExcepcion("23505", "ux_ordenes_compra_recurrentes_clave");
+        Exception excepcion = caminoRawAdo ? postgres : new DbUpdateException("dup", postgres);
+
+        var (estado, codigo) = await ManejarAsync(excepcion);
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("clave_de_idempotencia_reutilizada", codigo);
+    }
+
     // ---- ClasificarCheckDeOrdenesDeCompra (detrás del guard de prefijo) ------------------------
 
     [Fact]

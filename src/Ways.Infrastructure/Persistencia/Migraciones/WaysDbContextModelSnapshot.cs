@@ -2962,6 +2962,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<Guid?>("ClaveDeIdempotencia")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clave_de_idempotencia");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -2981,6 +2985,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<DateOnly>("Hasta")
                         .HasColumnType("date")
                         .HasColumnName("hasta");
+
+                    b.Property<string>("HuellaDeSolicitud")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("huella_de_solicitud");
 
                     b.Property<int>("IdEmpleado")
                         .HasColumnType("integer")
@@ -3023,6 +3032,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.HasIndex("IdPuntoVenta", "IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_recurrentes_punto_venta");
+
+                    b.HasIndex("IdTenant", "ClaveDeIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ordenes_compra_recurrentes_clave");
 
                     b.ToTable("ordenes_compra_recurrentes", null, t =>
                         {

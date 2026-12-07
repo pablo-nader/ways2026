@@ -141,8 +141,10 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
 
     private static SolicitudDeLoteRecurrente Lote(
         Contexto ctx, DateOnly desde, DateOnly hasta, int[] dias, int? idPuntoVenta = null,
-        IReadOnlyList<LineaDeOrdenSolicitada>? items = null, string? observaciones = null, int? idProveedor = null) =>
-        new(idProveedor ?? ctx.IdProveedor, idPuntoVenta ?? ctx.IdPuntoVenta, desde, hasta, dias, observaciones, items ?? Lineas(ctx));
+        IReadOnlyList<LineaDeOrdenSolicitada>? items = null, string? observaciones = null, int? idProveedor = null,
+        string? clave = null) =>
+        new(idProveedor ?? ctx.IdProveedor, idPuntoVenta ?? ctx.IdPuntoVenta, desde, hasta, dias, observaciones, items ?? Lineas(ctx),
+            clave ?? Guid.NewGuid().ToString());
 
     private static async Task<LoteRecurrenteCreado> CrearLoteAsync(Contexto ctx, SolicitudDeLoteRecurrente solicitud)
     {
@@ -360,15 +362,16 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
     }
 
     [Theory]
-    [InlineData("sin dias", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"items\":[{I}]}", "lote_sin_dias")]
-    [InlineData("dias nulo", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":null,\"items\":[{I}]}", "lote_sin_dias")]
-    [InlineData("sin items", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7]}", "orden_compra_sin_items")]
-    [InlineData("items nulo", "{\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7],\"items\":null}", "orden_compra_sin_items")]
+    [InlineData("sin dias", "{\"claveDeIdempotencia\":\"{K}\",\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"items\":[{I}]}", "lote_sin_dias")]
+    [InlineData("dias nulo", "{\"claveDeIdempotencia\":\"{K}\",\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":null,\"items\":[{I}]}", "lote_sin_dias")]
+    [InlineData("sin items", "{\"claveDeIdempotencia\":\"{K}\",\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7]}", "orden_compra_sin_items")]
+    [InlineData("items nulo", "{\"claveDeIdempotencia\":\"{K}\",\"idProveedor\":{P},\"idPuntoVenta\":{V},\"desde\":\"{D}\",\"hasta\":\"{H}\",\"dias\":[1,2,3,4,5,6,7],\"items\":null}", "orden_compra_sin_items")]
     public async Task UnCuerpoSinDiasOSinItemsSeRechazaCon400YNoCon500(string caso, string plantilla, string codigo)
     {
         var ctx = await PrepararAsync(nameof(UnCuerpoSinDiasOSinItemsSeRechazaCon400YNoCon500) + caso.Replace(" ", ""));
         var manana = Hoy().AddDays(1);
         var json = plantilla
+            .Replace("{K}", Guid.NewGuid().ToString())
             .Replace("{P}", ctx.IdProveedor.ToString())
             .Replace("{V}", ctx.IdPuntoVenta.ToString())
             .Replace("{D}", manana.ToString("yyyy-MM-dd"))
@@ -558,13 +561,207 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
         Assert.Equal("fk_ordenes_compra_recurrentes_proveedor", error.ConstraintName);
     }
 
+    // ====================================================================================================
+    // 5. Idempotencia de la creación (S19)
+    // ====================================================================================================
+
+    private static readonly int[] TodosLosDias = [1, 2, 3, 4, 5, 6, 7];
+
+    private static async Task<HttpResponseMessage> PostLoteAsync(HttpClient cliente, SolicitudDeLoteRecurrente solicitud) =>
+        await cliente.PostAsJsonAsync("/api/ordenes-compra/recurrentes", solicitud);
+
+    private static async Task<LoteRecurrenteCreado> LeerLoteAsync(HttpResponseMessage respuesta, HttpStatusCode estado)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == estado, $"{respuesta.StatusCode}: {cuerpo}");
+        return JsonSerializer.Deserialize<LoteRecurrenteCreado>(cuerpo, OpcionesJson)!;
+    }
+
+    [Fact]
+    public async Task RepetirLaMismaClaveYSolicitudDevuelveElMismoLoteSinCrearOrdenesNiGastarNumeros()
+    {
+        var ctx = await PrepararAsync(nameof(RepetirLaMismaClaveYSolicitudDevuelveElMismoLoteSinCrearOrdenesNiGastarNumeros));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(2), TodosLosDias);
+
+        var primero = await LeerLoteAsync(await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.Created);
+        Assert.False(primero.Repetido);
+
+        var repetido = await LeerLoteAsync(await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.OK);
+
+        Assert.True(repetido.Repetido);
+        Assert.Equal(primero.IdLote, repetido.IdLote);
+        Assert.Equal(primero.Ordenes, repetido.Ordenes);
+        Assert.Equal((1, 3, 6), await ContarAsync(ctx.IdTenant));
+
+        // El contador no avanzó con la repetición: el próximo lote sigue la serie sin hueco.
+        var siguiente = await CrearLoteAsync(ctx, Lote(ctx, desde, desde.AddDays(1), TodosLosDias));
+        Assert.Equal([4L, 5L], siguiente.Ordenes.Select(o => o.Numero!.Value).ToList());
+    }
+
+    [Fact]
+    public async Task ElLoteGuardaLaClaveYLaHuellaDeLaSolicitud()
+    {
+        var ctx = await PrepararAsync(nameof(ElLoteGuardaLaClaveYLaHuellaDeLaSolicitud));
+        var desde = Hoy().AddDays(1);
+        var clave = Guid.NewGuid();
+
+        var lote = await CrearLoteAsync(ctx, Lote(ctx, desde, desde.AddDays(1), TodosLosDias, clave: clave.ToString().ToUpperInvariant()));
+
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        var fila = await db.OrdenesCompraRecurrentes.AsNoTracking().SingleAsync(l => l.Id == lote.IdLote);
+        Assert.Equal(clave, fila.ClaveDeIdempotencia);
+        Assert.Matches("^[0-9a-f]{64}$", fila.HuellaDeSolicitud);
+    }
+
+    [Fact]
+    public async Task LaRepeticionLeeLasOrdenesDeAhoraYNoLasDelPrimerIntento()
+    {
+        var ctx = await PrepararAsync(nameof(LaRepeticionLeeLasOrdenesDeAhoraYNoLasDelPrimerIntento));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(2), TodosLosDias);
+        var primero = await CrearLoteAsync(ctx, solicitud);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var movida = desde.AddDays(40);
+            await db.OrdenesCompra.Where(o => o.Id == primero.Ordenes[1].Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.FechaEsperada, movida));
+            await db.ItemsOrdenCompra.Where(i => i.IdOrdenCompra == primero.Ordenes[1].Id && i.Orden == 2)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.CostoUnitarioEstimado, 1000m));
+        }
+
+        var repetido = await LeerLoteAsync(await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.OK);
+
+        Assert.Equal(primero.Ordenes.Select(o => o.Id), repetido.Ordenes.Select(o => o.Id));
+        Assert.Equal(desde.AddDays(40), repetido.Ordenes[1].FechaEsperada);
+        Assert.Equal(primero.Ordenes[0].TotalEstimado, repetido.Ordenes[0].TotalEstimado);
+        Assert.NotEqual(primero.Ordenes[1].TotalEstimado, repetido.Ordenes[1].TotalEstimado);
+    }
+
+    [Fact]
+    public async Task LaMismaClaveConOtraSolicitudSeRechazaConUn409YNoCreaNada()
+    {
+        var ctx = await PrepararAsync(nameof(LaMismaClaveConOtraSolicitudSeRechazaConUn409YNoCreaNada));
+        var desde = Hoy().AddDays(1);
+        var clave = Guid.NewGuid().ToString();
+        await CrearLoteAsync(ctx, Lote(ctx, desde, desde.AddDays(2), TodosLosDias, clave: clave));
+
+        var otrasLineas = new List<LineaDeOrdenSolicitada>(Lineas(ctx));
+        otrasLineas.Reverse();
+        var otras = new[]
+        {
+            Lote(ctx, desde, desde.AddDays(2), TodosLosDias, observaciones: "otra", clave: clave),
+            Lote(ctx, desde, desde.AddDays(2), [1, 2], clave: clave),
+            Lote(ctx, desde, desde.AddDays(1), TodosLosDias, clave: clave),
+            Lote(ctx, desde, desde.AddDays(2), TodosLosDias, items: otrasLineas, clave: clave),
+            Lote(ctx, desde, desde.AddDays(2), TodosLosDias, idPuntoVenta: ctx.IdPuntoVenta2, clave: clave)
+        };
+
+        foreach (var otra in otras)
+        {
+            await RechazadaConAsync(
+                await PostLoteAsync(ctx.Admin, otra), HttpStatusCode.Conflict, "clave_de_idempotencia_reutilizada");
+        }
+
+        Assert.Equal((1, 3, 6), await ContarAsync(ctx.IdTenant));
+    }
+
+    [Theory]
+    [InlineData(null, "clave_de_idempotencia_requerida")]
+    [InlineData("", "clave_de_idempotencia_requerida")]
+    [InlineData("   ", "clave_de_idempotencia_requerida")]
+    [InlineData("no-es-un-guid", "clave_de_idempotencia_invalida")]
+    [InlineData("00000000-0000-0000-0000-000000000000", "clave_de_idempotencia_invalida")]
+    public async Task LaClaveAusenteOInvalidaSeRechazaConUn400YNoCreaNada(string? clave, string codigo)
+    {
+        var ctx = await PrepararAsync(nameof(LaClaveAusenteOInvalidaSeRechazaConUn400YNoCreaNada) + (clave?.Length ?? -1));
+        var desde = Hoy().AddDays(1);
+
+        var respuesta = await PostLoteAsync(ctx.Admin, Lote(ctx, desde, desde.AddDays(2), TodosLosDias) with { ClaveDeIdempotencia = clave });
+
+        await RechazadaConAsync(respuesta, HttpStatusCode.BadRequest, codigo);
+        Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
+    }
+
+    [Fact]
+    public async Task SeisPedidosSimultaneosConLaMismaClaveCreanUnSoloLoteYTodosRecibenElMismo()
+    {
+        var ctx = await PrepararAsync(nameof(SeisPedidosSimultaneosConLaMismaClaveCreanUnSoloLoteYTodosRecibenElMismo));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(4), TodosLosDias);
+
+        var respuestas = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => PostLoteAsync(ctx.Admin, solicitud))));
+        var cuerpos = await Task.WhenAll(respuestas.Select(r => r.Content.ReadAsStringAsync()));
+
+        Assert.All(respuestas.Zip(cuerpos), par => Assert.True(
+            par.First.StatusCode is HttpStatusCode.Created or HttpStatusCode.OK, $"{par.First.StatusCode}: {par.Second}"));
+        Assert.Equal(1, respuestas.Count(r => r.StatusCode == HttpStatusCode.Created));
+        var lotes = cuerpos.Select(c => JsonSerializer.Deserialize<LoteRecurrenteCreado>(c, OpcionesJson)!).ToList();
+        Assert.Single(lotes.Select(l => l.IdLote).Distinct());
+        Assert.Single(lotes.Select(l => string.Join(',', l.Ordenes.Select(o => o.Id))).Distinct());
+        Assert.Equal(5, lotes[0].Ordenes.Count);
+        Assert.Equal((1, 5, 10), await ContarAsync(ctx.IdTenant));
+    }
+
+    [Fact]
+    public async Task LaMismaClaveEnOtroTenantEsIndependiente()
+    {
+        var a = await PrepararAsync(nameof(LaMismaClaveEnOtroTenantEsIndependiente) + "A");
+        var b = await PrepararAsync(nameof(LaMismaClaveEnOtroTenantEsIndependiente) + "B");
+        var desde = Hoy().AddDays(1);
+        var clave = Guid.NewGuid().ToString();
+
+        var loteA = await CrearLoteAsync(a, Lote(a, desde, desde.AddDays(1), TodosLosDias, clave: clave));
+        var loteB = await CrearLoteAsync(b, Lote(b, desde, desde.AddDays(1), TodosLosDias, clave: clave));
+
+        Assert.NotEqual(loteA.IdLote, loteB.IdLote);
+        Assert.Equal((1, 2, 4), await ContarAsync(a.IdTenant));
+        Assert.Equal((1, 2, 4), await ContarAsync(b.IdTenant));
+    }
+
+    [Fact]
+    public async Task UnPrimerIntentoQueFallaNoDejaLaClaveYElReintentoConLaMismaClaveCreaNormalmente()
+    {
+        var ctx = await PrepararAsync(nameof(UnPrimerIntentoQueFallaNoDejaLaClaveYElReintentoConLaMismaClaveCreaNormalmente));
+        var desde = Hoy().AddDays(1);
+        var solicitud = Lote(ctx, desde, desde.AddDays(2), TodosLosDias);
+
+        // Con el dia 'desde' en el pasado el servidor rechaza antes de escribir: ninguna fila con la clave.
+        var invalida = solicitud with { Desde = Hoy().AddDays(-5) };
+        await RechazadaConAsync(await PostLoteAsync(ctx.Admin, invalida), HttpStatusCode.BadRequest, "lote_desde_en_el_pasado");
+        Assert.Equal((0, 0, 0), await ContarAsync(ctx.IdTenant));
+
+        var creado = await LeerLoteAsync(await PostLoteAsync(ctx.Admin, solicitud), HttpStatusCode.Created);
+        Assert.False(creado.Repetido);
+        Assert.Equal((1, 3, 6), await ContarAsync(ctx.IdTenant));
+    }
+
+    [Fact]
+    public async Task ElIndiceDeLaClaveRechazaUnDuplicadoPorTenantConSuSqlStateYAdmiteLosNulosDeLosLotesViejos()
+    {
+        var ctx = await PrepararAsync(nameof(ElIndiceDeLaClaveRechazaUnDuplicadoPorTenantConSuSqlStateYAdmiteLosNulosDeLosLotesViejos));
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant);
+
+        await InsertarLoteCrudoAsync(cruda, ctx, 1, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2));
+        await InsertarLoteCrudoAsync(cruda, ctx, 1, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2));
+
+        var clave = Guid.NewGuid();
+        await InsertarLoteCrudoAsync(cruda, ctx, 1, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2), clave);
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            InsertarLoteCrudoAsync(cruda, ctx, 1, new DateOnly(2030, 1, 1), new DateOnly(2030, 1, 2), clave));
+
+        Assert.Equal("23505", error.SqlState);
+        Assert.Equal("ux_ordenes_compra_recurrentes_clave", error.ConstraintName);
+    }
+
     private static async Task InsertarLoteCrudoAsync(
-        NpgsqlConnection conexion, Contexto duenio, int mascara, DateOnly desde, DateOnly hasta)
+        NpgsqlConnection conexion, Contexto duenio, int mascara, DateOnly desde, DateOnly hasta, Guid? clave = null)
     {
         await using var insertar = conexion.CreateCommand();
         insertar.CommandText =
             "INSERT INTO ordenes_compra_recurrentes (id_tenant, id_punto_venta, id_proveedor, id_empleado, desde, hasta, " +
-            "dias_semana, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())";
+            "dias_semana, clave_de_idempotencia, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())";
         insertar.Parameters.Add(new NpgsqlParameter { Value = duenio.IdTenant });
         insertar.Parameters.Add(new NpgsqlParameter { Value = duenio.IdPuntoVenta });
         insertar.Parameters.Add(new NpgsqlParameter { Value = duenio.IdProveedor });
@@ -572,6 +769,7 @@ public class OrdenesDeCompraRecurrentesTests(WaysApiFixture fixture) : IClassFix
         insertar.Parameters.Add(new NpgsqlParameter { Value = desde });
         insertar.Parameters.Add(new NpgsqlParameter { Value = hasta });
         insertar.Parameters.Add(new NpgsqlParameter<short> { TypedValue = (short)mascara });
+        insertar.Parameters.Add(new NpgsqlParameter { Value = (object?)clave ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
         await insertar.ExecuteNonQueryAsync();
     }
 

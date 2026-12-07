@@ -66,6 +66,7 @@ vi.mock('./ordenesDeCompra/ModalDeOrdenRecurrente', () => ({
             hasta: '2026-12-20',
             dias: [1, 3],
             observaciones: null,
+            repetido: false,
             ordenes: [
               { id: 21, numero: 31, fechaEsperada: '2026-12-07', totalEstimado: null },
               { id: 22, numero: 32, fechaEsperada: '2026-12-09', totalEstimado: null },

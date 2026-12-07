@@ -100,9 +100,33 @@ function diasUnicosOrdenados(dias: readonly number[]): number[] {
   return [...new Set(dias)].sort((a, b) => a - b)
 }
 
+/** GUID v4 para la clave de idempotencia. `crypto.randomUUID` en todo navegador moderno; el respaldo conserva el formato porque el
+ * servidor exige un GUID. */
+export function nuevaClaveDeIdempotencia(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const n = Math.floor(Math.random() * 16)
+    return (c === 'x' ? n : (n & 0x3) | 0x8).toString(16)
+  })
+}
+
+export type IntentoDeLote = { huella: string; clave: string }
+
+/** La clave del próximo envío: la del intento anterior si la solicitud es la misma (un reintento tras un corte de red o un 5xx no
+ * duplica el lote) y una nueva cuando cambió cualquier dato (una corrección no choca con `clave_de_idempotencia_reutilizada`).
+ * `huella` es la solicitud sin su clave, serializada. */
+export function intentoDeLote(previo: IntentoDeLote | null, huella: string, generar: () => string = nuevaClaveDeIdempotencia): IntentoDeLote {
+  return previo !== null && previo.huella === huella ? previo : { huella, clave: generar() }
+}
+
 /** Formulario del modal → cuerpo de `POST /api/ordenes-compra/recurrentes`. Solo viajan las líneas completas, sin costo cargado. */
-export function aSolicitudDeLoteRecurrente(entrada: EntradaDeLote, lineas: LineaDeCompraFormulario[]): SolicitudDeLoteRecurrente {
+export function aSolicitudDeLoteRecurrente(
+  entrada: EntradaDeLote,
+  lineas: LineaDeCompraFormulario[],
+  claveDeIdempotencia: string,
+): SolicitudDeLoteRecurrente {
   return {
+    claveDeIdempotencia,
     idProveedor: entrada.idProveedor === '' ? 0 : entrada.idProveedor,
     idPuntoVenta: entrada.idPuntoVenta === '' ? 0 : entrada.idPuntoVenta,
     desde: entrada.desde,
@@ -141,6 +165,16 @@ export function mensajeDeLoQueImpideCrearLote(
   return null
 }
 
+/** Rechazos que dicen que la clave en uso no sirve: el próximo intento tiene que llevar una nueva. */
+export function esRechazoDeLaClaveDeLote(error: unknown): boolean {
+  return (
+    error instanceof ErrorApi &&
+    (error.codigo === 'clave_de_idempotencia_reutilizada' ||
+      error.codigo === 'clave_de_idempotencia_requerida' ||
+      error.codigo === 'clave_de_idempotencia_invalida')
+  )
+}
+
 /** Mensaje de un rechazo de la creación del lote. Los códigos son los de `ServicioDeOrdenesDeCompra.Recurrentes`. */
 export function textoDeErrorDeLote(error: unknown): string {
   if (!(error instanceof ErrorApi)) return 'No se pudieron crear las órdenes.'
@@ -161,6 +195,11 @@ export function textoDeErrorDeLote(error: unknown): string {
       return 'La orden necesita al menos una línea.'
     case 'concepto_sin_alicuota_iva':
       return 'Una línea por concepto necesita su alícuota de IVA.'
+    case 'clave_de_idempotencia_reutilizada':
+      return 'Ese pedido ya se envió con otros datos. Volvé a crear las órdenes.'
+    case 'clave_de_idempotencia_requerida':
+    case 'clave_de_idempotencia_invalida':
+      return 'No se pudo identificar el pedido. Volvé a crear las órdenes.'
     default:
       return error.message
   }

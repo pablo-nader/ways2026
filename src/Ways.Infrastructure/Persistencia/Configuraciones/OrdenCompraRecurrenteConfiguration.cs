@@ -39,6 +39,9 @@ public class OrdenCompraRecurrenteConfiguration : IEntityTypeConfiguration<Orden
         builder.Property(r => r.DiasDeLaSemana).HasColumnName("dias_semana").HasColumnType("smallint").IsRequired();
         builder.Property(r => r.Observaciones).HasColumnName("observaciones").HasColumnType("text");
 
+        builder.Property(r => r.ClaveDeIdempotencia).HasColumnName("clave_de_idempotencia").HasColumnType("uuid");
+        builder.Property(r => r.HuellaDeSolicitud).HasColumnName("huella_de_solicitud").HasColumnType("character varying(64)").HasMaxLength(64);
+
         builder.Property(r => r.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(r => r.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.Property(r => r.DeletedAt).HasColumnName("deleted_at");
@@ -46,6 +49,11 @@ public class OrdenCompraRecurrenteConfiguration : IEntityTypeConfiguration<Orden
         builder.Ignore(r => r.EstaEliminada);
 
         builder.HasIndex(r => r.IdTenant).HasDatabaseName("ix_ordenes_compra_recurrentes_tenant");
+
+        // Árbitro de la idempotencia de la creación (S19). Los NULL de los lotes viejos no chocan entre sí.
+        builder.HasIndex(r => new { r.IdTenant, r.ClaveDeIdempotencia })
+            .IsUnique()
+            .HasDatabaseName("ux_ordenes_compra_recurrentes_clave");
 
         // Cubre la FK a puntos_venta por prefijo de columna líder.
         builder.HasIndex(r => new { r.IdPuntoVenta, r.IdTenant }).HasDatabaseName("ix_ordenes_compra_recurrentes_punto_venta");
