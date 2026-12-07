@@ -68,7 +68,7 @@ describe('GrillaDeItemsDeCompra — variante orden', () => {
 
     expect(screen.queryByLabelText(/Código de lote/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Fecha de vencimiento/)).not.toBeInTheDocument()
-    expect(screen.queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'No actualiza el costo del artículo' })).not.toBeInTheDocument()
   })
 
   it('una fila sin costo no se marca incompleta ni muestra total', () => {

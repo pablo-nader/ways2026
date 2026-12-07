@@ -56,6 +56,7 @@ import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
 import { ModalDeAplicacionDeNotaDeCredito } from '../componentes/ModalDeAplicacionDeNotaDeCredito'
 import { ModalDePagoDeCompra } from '../componentes/ModalDePagoDeCompra'
 import { NotasDeCreditoAplicadasDeCompra } from '../componentes/NotasDeCreditoAplicadasDeCompra'
+import { Icono } from '../componentes/BotonIcono'
 import { formatearImporte } from '../formato/importes'
 import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
 import { useMontado } from './familias/useMontado'
@@ -88,8 +89,10 @@ import { AVISO_DE_EDICION_DE_COMPRA, mensajeDeErrorDeEdicion } from './compras/e
 import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
+import { FacturaCorregida } from './compras/FacturaCorregida'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
-import { BloqueDeImpuestos, BloqueDeTotales } from './compras/BloquesDeImpuestosYTotales'
+import { BloqueDeImpuestos, BloqueDeTotales, ImpuestosYTotales } from './compras/BloquesDeImpuestosYTotales'
+import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { accionesDeCabeceraDeCompra, textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
 import {
@@ -208,7 +211,7 @@ function PanelAplicarPrecios({ idCompra, listas, disabled, onAntesDeEscribir, on
   }
 
   return (
-    <div className="border p-3 mt-3">
+    <div className="border rounded-3 p-3 mt-3">
       <strong>Aplicar precio sugerido</strong>
       {error && <div className="alert alert-danger py-1 px-2 small mt-2">{error}</div>}
       <div className="row g-2 align-items-end mt-1">
@@ -246,8 +249,8 @@ function PanelAplicarPrecios({ idCompra, listas, disabled, onAntesDeEscribir, on
             </label>
           </div>
         </div>
-        <div className="col-md-3">
-          <button type="button" className="btn btn-primary w-100" disabled={disabled || aplicando} onClick={aplicar}>
+        <div className="col-md-3 text-md-end">
+          <button type="button" className="btn btn-outline-secondary" disabled={disabled || aplicando} onClick={aplicar}>
             {aplicando ? 'Aplicando…' : 'Aplicar'}
           </button>
         </div>
@@ -1359,7 +1362,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const accionesBloqueadas = ocupado || pagoAbierto || panelAnularAbierto || verPagosAbierto
 
   return (
-    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
+    <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4 compra-pantalla">
       <Box
         titulo={esNuevo ? 'Nueva compra' : `Compra ${compra?.numeroExterno ?? `#${idCompra}`}`}
         variante="inverse"
@@ -1372,11 +1375,16 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               {estadoDePago !== null && (
                 <span className={`badge ${claseDeBadgeDeEstadoPagoDeLista(estadoDePago)}`}>{etiquetaDeEstadoPagoDeLista(estadoDePago)}</span>
               )}
+              {esBorradorCargadoPorElAsistente(compra) && (
+                <span role="img" aria-label="Cargada por el asistente" title="Cargada por el asistente" className="text-warning-emphasis">
+                  <Icono icono="asistente" />
+                </span>
+              )}
             </span>
           ) : undefined
         }
         herramientas={
-          <>
+          <div className="compra-herramientas">
             <AccionesDeCabeceraDeCompra
               acciones={accionesDeCabecera}
               bloqueado={accionesBloqueadas}
@@ -1390,14 +1398,20 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               onAplicar={() => setAplicacionDeNotaAbierta(true)}
             />
             {esConfirmada && puedeEscribir && !editando && sePuedeAjustarElRedondeo(compra, toleranciaRedondeo) && (
-              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={ocupado} onClick={() => void ajustarRedondeo()}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                disabled={ocupado}
+                onClick={() => void ajustarRedondeo()}
+              >
+                <Icono icono="ajuste" />
                 {ajustandoRedondeo ? 'Ajustando…' : 'Ajustar redondeo'}
               </button>
             )}
             <Link className="btn btn-sm btn-outline-secondary" to="/compras">
               Volver a compras
             </Link>
-          </>
+          </div>
         }
       >
         {(errorReferencia || errorProveedores) && (
@@ -1420,14 +1434,8 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         {errorOrdenParaPrecargar && <div className="alert alert-warning py-1 px-2 small">{errorOrdenParaPrecargar}</div>}
         {errorPagoOrigen && <div className="alert alert-warning py-1 px-2 small">{errorPagoOrigen}</div>}
         {!esNota && encabezado.idOrdenCompra !== null && (
-          <div className="alert alert-info py-1 px-2 small">
-            Vinculada a la orden de compra{' '}
-            <Link to={`/ordenes-compra/${encabezado.idOrdenCompra}`}>#{encabezado.idOrdenCompra}</Link>.
-          </div>
-        )}
-        {esBorradorCargadoPorElAsistente(compra) && (
-          <div className="alert alert-warning py-1 px-2 small" role="status">
-            Cargado por el asistente: revisá contra la factura antes de confirmar.
+          <div className="small text-muted mb-2">
+            Vinculada a OC <Link to={`/ordenes-compra/${encabezado.idOrdenCompra}`}>#{encabezado.idOrdenCompra}</Link>
           </div>
         )}
         {idDesdePago !== null && !pagoVinculado && (
@@ -1456,168 +1464,215 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
           <div className="small text-muted mb-3">Recibida: {formatearFechaHora(compra.fechaRecepcion)}</div>
         )}
 
-        <div className="row g-2 mb-3">
-          <div className="col-md-3">
-            <label className="form-label" htmlFor="compra-proveedor">
-              Proveedor
-            </label>
-            <select
-              id="compra-proveedor"
-              className="form-select"
-              value={encabezado.idProveedor}
-              disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir || proveedores === null}
-              onChange={(e) => cambiarProveedor(e.target.value, e.currentTarget)}
-            >
-              <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
-              {proveedoresOfrecidos(proveedores ?? [], encabezado.idProveedor).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.etiqueta}
-                </option>
-              ))}
-            </select>
-            {textoDePercepcionesDelProveedor(proveedorElegido) && (
-              <div className="small text-muted mt-1">{textoDePercepcionesDelProveedor(proveedorElegido)}</div>
-            )}
+        {!mostrarFormulario && compra ? (
+          <>
+            <dl className="compra-datos mb-3">
+              <div>
+                <dt>Proveedor</dt>
+                <dd>
+                  {etiquetaDelProveedorDeLaCompra}
+                  {textoDePercepcionesDelProveedor(proveedorElegido) && (
+                    <div className="small text-muted fw-normal">{textoDePercepcionesDelProveedor(proveedorElegido)}</div>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Tipo</dt>
+                <dd>
+                  {tipoSeleccionado?.nombre ?? `Tipo #${compra.idTipoComprobante}`}
+                  {esNota && <div className="badge text-bg-warning d-table mt-1">Nota de crédito</div>}
+                </dd>
+              </div>
+              <div>
+                <dt>Punto de venta</dt>
+                <dd>{puntosVenta?.find((pv) => pv.id === compra.idPuntoVenta)?.nombre ?? `#${compra.idPuntoVenta}`}</dd>
+              </div>
+              <div>
+                <dt>Número</dt>
+                <dd>{compra.numeroExterno ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>Fecha</dt>
+                <dd>{compra.fechaComprobante ? fechaDeCalendarioATexto(compra.fechaComprobante) : '—'}</dd>
+              </div>
+              {compra.observaciones && (
+                <div>
+                  <dt>Observaciones</dt>
+                  <dd>{compra.observaciones}</dd>
+                </div>
+              )}
+            </dl>
             {faltanDatosFiscales && (
-              <div className="alert alert-danger py-1 px-2 small mt-1 mb-0" role="alert">
-                <div>{MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES}</div>
-                {puedeEscribir && esEditable && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-danger mt-1"
-                    disabled={ocupado || editandoProveedor}
-                    onClick={() => setEditandoProveedor(true)}
-                  >
-                    Completar datos del proveedor
-                  </button>
-                )}
+              <div className="alert alert-danger py-1 px-2 small" role="alert">
+                {MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES}
               </div>
             )}
-          </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="compra-tipo">
-              Tipo
-            </label>
-            <select
-              id="compra-tipo"
-              className="form-select"
-              value={encabezado.idTipoComprobante}
-              disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
-              onChange={(e) => cambiarTipo(e.target.value)}
-            >
-              <option value="">Elegir…</option>
-              {(tipos ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.nombre}
-                </option>
-              ))}
-            </select>
-            {esNota && <div className="badge text-bg-warning mt-1">Nota de crédito</div>}
-            {tipoSeleccionado !== null && !tipoSeleccionado.registraLibroIva && (
-              <div className="form-check mt-1">
-                <input
-                  id="compra-discrimina-iva"
-                  type="checkbox"
-                  className="form-check-input"
-                  checked={discriminaIva}
-                  disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
-                  onChange={(e) => cambiarDiscriminaIva(e.target.checked)}
-                />
-                <label className="form-check-label small" htmlFor="compra-discrimina-iva">
-                  Discrimina IVA
-                </label>
-              </div>
-            )}
-            {discriminaIva && (
-              <div className="form-check mt-1">
-                <input
-                  id="compra-precios-incluyen-iva"
-                  type="checkbox"
-                  className="form-check-input"
-                  checked={encabezado.preciosIncluyenIva}
-                  disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
-                  onChange={(e) => cambiarPreciosIncluyenIva(e.target.checked)}
-                />
-                <label className="form-check-label small" htmlFor="compra-precios-incluyen-iva">
-                  Precios con IVA incluido
-                </label>
-              </div>
-            )}
-          </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="compra-punto-venta">
-              Punto de venta
-            </label>
-            <select
-              id="compra-punto-venta"
-              className="form-select"
-              value={encabezado.idPuntoVenta}
-              disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
-              onChange={(e) => cambiarPuntoVenta(e.target.value)}
-            >
-              <option value="">Elegir…</option>
-              {(puntosVenta ?? []).map((pv) => (
-                <option key={pv.id} value={pv.id}>
-                  {pv.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="col-md-3">
-            <span className="form-label d-block" id="compra-numero-externo-etiqueta">
-              Número de comprobante
-            </span>
-            <CampoNumeroDeComprobante
-              idBase="compra-numero-externo"
-              valor={encabezado.numeroExterno}
-              disabled={!esEditable || ocupado || !puedeEscribir}
-              onChange={(numeroExterno) => setEncabezado((prev) => ({ ...prev, numeroExterno }))}
-            />
-          </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="compra-fecha-comprobante">
-              Fecha del comprobante
-            </label>
-            <CampoFecha
-              id="compra-fecha-comprobante"
-              className="form-control"
-              value={encabezado.fechaComprobante}
-              max={fechaDeHoyParaPago()}
-              disabled={!esEditable || ocupado || !puedeEscribir}
-              onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaComprobante: valor }))}
-            />
-          </div>
-          {esNota && (
-            <div className="col-md-4">
-              <SelectorDeFacturaAsociada
-                idProveedor={encabezado.idProveedor}
-                idEmpresa={(puntosVenta ?? []).find((pv) => pv.id === encabezado.idPuntoVenta)?.idEmpresa ?? null}
-                tipos={tipos ?? []}
-                valor={encabezado.idComprobanteCompraAsociado ?? null}
+          </>
+        ) : (
+          <div className="row g-2 mb-3">
+            <div className="col-md-6 col-xl-3">
+              <label className="form-label" htmlFor="compra-proveedor">
+                Proveedor
+              </label>
+              <select
+                id="compra-proveedor"
+                className="form-select"
+                value={encabezado.idProveedor}
+                disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir || proveedores === null}
+                onChange={(e) => cambiarProveedor(e.target.value, e.currentTarget)}
+              >
+                <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
+                {proveedoresOfrecidos(proveedores ?? [], encabezado.idProveedor).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.etiqueta}
+                  </option>
+                ))}
+              </select>
+              {textoDePercepcionesDelProveedor(proveedorElegido) && (
+                <div className="small text-muted mt-1">{textoDePercepcionesDelProveedor(proveedorElegido)}</div>
+              )}
+              {faltanDatosFiscales && (
+                <div className="alert alert-danger py-1 px-2 small mt-1 mb-0" role="alert">
+                  <div>{MENSAJE_PROVEEDOR_SIN_DATOS_FISCALES}</div>
+                  {puedeEscribir && esEditable && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-danger mt-1"
+                      disabled={ocupado || editandoProveedor}
+                      onClick={() => setEditandoProveedor(true)}
+                    >
+                      Completar datos del proveedor
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="col-md-3 col-xl-2">
+              <label className="form-label" htmlFor="compra-tipo">
+                Tipo
+              </label>
+              <select
+                id="compra-tipo"
+                className="form-select"
+                value={encabezado.idTipoComprobante}
+                disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
+                onChange={(e) => cambiarTipo(e.target.value)}
+              >
+                <option value="">Elegir…</option>
+                {(tipos ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre}
+                  </option>
+                ))}
+              </select>
+              {esNota && <div className="badge text-bg-warning mt-1">Nota de crédito</div>}
+              {tipoSeleccionado !== null && !tipoSeleccionado.registraLibroIva && (
+                <div className="form-check mt-1">
+                  <input
+                    id="compra-discrimina-iva"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={discriminaIva}
+                    disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
+                    onChange={(e) => cambiarDiscriminaIva(e.target.checked)}
+                  />
+                  <label className="form-check-label small" htmlFor="compra-discrimina-iva">
+                    Discrimina IVA
+                  </label>
+                </div>
+              )}
+              {discriminaIva && (
+                <div className="form-check mt-1">
+                  <input
+                    id="compra-precios-incluyen-iva"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={encabezado.preciosIncluyenIva}
+                    disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
+                    onChange={(e) => cambiarPreciosIncluyenIva(e.target.checked)}
+                  />
+                  <label className="form-check-label small" htmlFor="compra-precios-incluyen-iva">
+                    Precios con IVA incluido
+                  </label>
+                </div>
+              )}
+            </div>
+            <div className="col-md-3 col-xl-2">
+              <label className="form-label" htmlFor="compra-punto-venta">
+                Punto de venta
+              </label>
+              <select
+                id="compra-punto-venta"
+                className="form-select"
+                value={encabezado.idPuntoVenta}
+                disabled={!esEditable || ocupado || !referenciaOk || !puedeEscribir}
+                onChange={(e) => cambiarPuntoVenta(e.target.value)}
+              >
+                <option value="">Elegir…</option>
+                {(puntosVenta ?? []).map((pv) => (
+                  <option key={pv.id} value={pv.id}>
+                    {pv.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="col-md-6 col-xl-3">
+              <span className="form-label d-inline-block" id="compra-numero-externo-etiqueta">
+                Número de comprobante
+              </span>
+              <CampoNumeroDeComprobante
+                idBase="compra-numero-externo"
+                valor={encabezado.numeroExterno}
                 disabled={!esEditable || ocupado || !puedeEscribir}
-                onChange={(id) => setEncabezado((prev) => ({ ...prev, idComprobanteCompraAsociado: id }))}
+                onChange={(numeroExterno) => setEncabezado((prev) => ({ ...prev, numeroExterno }))}
               />
             </div>
-          )}
-          {duplicados.length > 0 && (
-            <div className="col-12">
-              <AvisoDeNumeroDuplicado duplicados={duplicados} />
+            <div className="col-md-4 col-xl-2">
+              <label className="form-label" htmlFor="compra-fecha-comprobante">
+                Fecha
+              </label>
+              <CampoFecha
+                id="compra-fecha-comprobante"
+                className="form-control"
+                value={encabezado.fechaComprobante}
+                max={fechaDeHoyParaPago()}
+                disabled={!esEditable || ocupado || !puedeEscribir}
+                onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaComprobante: valor }))}
+              />
             </div>
-          )}
-          <div className="col-12">
-            <label className="form-label" htmlFor="compra-observaciones">
-              Observaciones
-            </label>
-            <input
-              id="compra-observaciones"
-              type="text"
-              className="form-control"
-              value={encabezado.observaciones}
-              disabled={!esEditable || ocupado || !puedeEscribir}
-              onChange={(e) => setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))}
-            />
+            {esNota && (
+              <div className="col-md-4">
+                <SelectorDeFacturaAsociada
+                  idProveedor={encabezado.idProveedor}
+                  idEmpresa={(puntosVenta ?? []).find((pv) => pv.id === encabezado.idPuntoVenta)?.idEmpresa ?? null}
+                  tipos={tipos ?? []}
+                  valor={encabezado.idComprobanteCompraAsociado ?? null}
+                  disabled={!esEditable || ocupado || !puedeEscribir}
+                  onChange={(id) => setEncabezado((prev) => ({ ...prev, idComprobanteCompraAsociado: id }))}
+                />
+              </div>
+            )}
+            {duplicados.length > 0 && (
+              <div className="col-12">
+                <AvisoDeNumeroDuplicado duplicados={duplicados} />
+              </div>
+            )}
+            <div className="col-12">
+              <label className="form-label" htmlFor="compra-observaciones">
+                Observaciones
+              </label>
+              <input
+                id="compra-observaciones"
+                type="text"
+                className="form-control"
+                placeholder="Opcional"
+                value={encabezado.observaciones}
+                disabled={!esEditable || ocupado || !puedeEscribir}
+                onChange={(e) => setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {mostrarFormulario ? (
           <>
@@ -1643,33 +1698,39 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               onQuitar={quitarLinea}
             />
 
-            <BloqueDeImpuestos ivaTotal={totales.ivaTotal} impuestosInternos={totales.impuestosInternos}>
-              {discriminaIva && (
-                <DesgloseDeIvaDeCompra
-                  filas={totales.alicuotas}
-                  nombrePorAlicuota={nombrePorAlicuota}
-                  onCambiarIva={cambiarIvaImpreso}
-                  disabled={ocupado || !puedeEscribir}
-                />
+            <ImpuestosYTotales>
+              {(discriminaIva || percepcionesVisibles.length > 0) && (
+                <BloqueDeImpuestos>
+                  {discriminaIva && (
+                    <DesgloseDeIvaDeCompra
+                      filas={totales.alicuotas}
+                      nombrePorAlicuota={nombrePorAlicuota}
+                      onCambiarIva={cambiarIvaImpreso}
+                      disabled={ocupado || !puedeEscribir}
+                    />
+                  )}
+
+                  {registraLibroIva && (
+                    <PercepcionesDeCompra
+                      filas={percepcionesVisibles}
+                      onCambiar={cambiarPercepcion}
+                      onRecalcular={recalcularPercepcionDeFila}
+                      disabled={ocupado || !referenciaOk || !puedeEscribir}
+                    />
+                  )}
+                </BloqueDeImpuestos>
               )}
 
-              {registraLibroIva && (
-                <PercepcionesDeCompra
-                  filas={percepcionesVisibles}
-                  onCambiar={cambiarPercepcion}
-                  onRecalcular={recalcularPercepcionDeFila}
-                  disabled={ocupado || !referenciaOk || !puedeEscribir}
-                />
-              )}
-            </BloqueDeImpuestos>
-
-            <BloqueDeTotales
-              subtotal={totales.subtotal}
-              descuento={totales.descuentoTotal}
-              total={totales.total}
-              conIva={preciosFinales}
-              esNota={esNota}
-            />
+              <BloqueDeTotales
+                subtotal={totales.subtotal}
+                descuento={totales.descuentoTotal}
+                iva={totales.ivaTotal}
+                impuestosInternos={totales.impuestosInternos}
+                total={totales.total}
+                conIva={preciosFinales}
+                esNota={esNota}
+              />
+            </ImpuestosYTotales>
 
             {cantidadDeIncompletas > 0 && (
               <div className="alert alert-warning py-1 px-2 small mb-3">
@@ -1696,36 +1757,33 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
             )}
 
             {puedeEscribir && editando && (
-              <div className="d-flex flex-wrap gap-2 mb-3">
-                <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardarCambios()}>
-                  {accion === 'cambios' ? 'Guardando…' : 'Guardar cambios'}
-                </button>
+              <div className="compra-pie justify-content-end">
                 <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => void cancelarEdicion()}>
                   Cancelar
+                </button>
+                <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardarCambios()}>
+                  {accion === 'cambios' ? 'Guardando…' : 'Guardar cambios'}
                 </button>
               </div>
             )}
 
             {puedeEscribir && !editando && (
-              <>
-                <div className="d-flex flex-wrap gap-2 mb-3">
-                  <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardar(true)}>
-                    {accion === 'guardar' ? 'Guardando…' : 'Guardar'}
+              <div className="compra-pie justify-content-end">
+                {!esNuevo && (
+                  <button type="button" className="btn btn-outline-danger me-auto" disabled={ocupado} onClick={pedirDescartarBorrador}>
+                    Descartar borrador
                   </button>
-                  <button type="button" className="btn btn-outline-primary" disabled={!puedeGuardar} onClick={() => void guardar(false)}>
-                    {accion === 'borrador' ? 'Guardando…' : 'Guardar borrador'}
-                  </button>
-                  <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={pedirCancelar}>
-                    Cancelar
-                  </button>
-                  {!esNuevo && (
-                    <button type="button" className="btn btn-outline-danger ms-auto" disabled={ocupado} onClick={pedirDescartarBorrador}>
-                      Descartar borrador
-                    </button>
-                  )}
-                </div>
-
-              </>
+                )}
+                <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={pedirCancelar}>
+                  Cancelar
+                </button>
+                <button type="button" className="btn btn-outline-secondary" disabled={!puedeGuardar} onClick={() => void guardar(false)}>
+                  {accion === 'borrador' ? 'Guardando…' : 'Guardar borrador'}
+                </button>
+                <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={() => void guardar(true)}>
+                  {accion === 'guardar' ? 'Guardando…' : 'Guardar'}
+                </button>
+              </div>
             )}
 
             {proveedorPendiente !== null && (
@@ -1777,45 +1835,31 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
             <>
               <TablaDeItemsDeSoloLectura items={compra.items} />
 
-              <div className="mt-3">
-                <BloqueDeImpuestos ivaTotal={compra.ivaTotal} impuestosInternos={compra.impuestosInternos}>
-                  {compra.discriminaIva && (
-                    <DesgloseDeIvaDeCompra filas={compra.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
-                  )}
+              <ImpuestosYTotales>
+                {(compra.discriminaIva || compra.percepciones.length > 0) && (
+                  <BloqueDeImpuestos>
+                    {compra.discriminaIva && (
+                      <DesgloseDeIvaDeCompra filas={compra.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
+                    )}
 
-                  {compra.discriminaIva && compra.preciosIncluyenIva && (
-                    <div className="small text-muted mb-3">Los precios del comprobante incluyen IVA.</div>
-                  )}
-
-                  <PercepcionesDeCompra filas={percepcionesDesdeDetalle(compra.percepciones)} />
-                </BloqueDeImpuestos>
+                    <PercepcionesDeCompra filas={percepcionesDesdeDetalle(compra.percepciones)} />
+                  </BloqueDeImpuestos>
+                )}
 
                 <BloqueDeTotales
                   subtotal={compra.subtotal}
                   descuento={compra.descuentoTotal}
+                  iva={compra.ivaTotal}
+                  impuestosInternos={compra.impuestosInternos}
                   total={compra.total}
+                  conIva={compra.discriminaIva && compra.preciosIncluyenIva}
                   esNota={esNota}
+                  pago={esConfirmada && !esNota ? { pagado: compra.pagado, pendiente: compra.saldoPendiente } : undefined}
                 />
-              </div>
+              </ImpuestosYTotales>
 
               {esNota && compra.idComprobanteCompraAsociado != null && (
-                <div className="small text-muted mb-3">
-                  Corrige la factura{' '}
-                  <Link to={`/compras/${compra.idComprobanteCompraAsociado}`}>#{compra.idComprobanteCompraAsociado}</Link>.
-                </div>
-              )}
-
-              {esConfirmada && !esNota && (
-                <div className="row g-3 mb-3">
-                  <div className="col-md-3">
-                    <div className="small text-muted">Pagado</div>
-                    <div>{formatearMoneda(compra.pagado)}</div>
-                  </div>
-                  <div className="col-md-3">
-                    <div className="small text-muted">Saldo pendiente</div>
-                    <div className="fs-6">{formatearMoneda(compra.saldoPendiente)}</div>
-                  </div>
-                </div>
+                <FacturaCorregida id={compra.idComprobanteCompraAsociado} tipos={tipos ?? []} />
               )}
 
               {esConfirmada && !esNota && puedeEscribir && (

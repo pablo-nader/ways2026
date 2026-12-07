@@ -272,7 +272,7 @@ describe('sección de combos de la tienda', () => {
       await verTienda()
       await screen.findByRole('heading', { level: 3, name: 'Combo merienda' })
 
-      expect(llevar).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(llevar).toHaveBeenCalledTimes(1))
       expect(llevar.mock.contexts[0]).toBe(seccionDeCombos())
     })
 

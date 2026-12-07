@@ -35,6 +35,14 @@ describe('AccionesDeCabeceraDeCompra', () => {
     expect([m.onVerPagos, m.onEditar, m.onAnular, m.onPagar].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1])
   })
 
+  it('cada botón lleva ícono, Anular va en contorno de peligro y Pagar es el primario', () => {
+    montar([accion('anular'), accion('pagar')])
+
+    for (const boton of screen.getAllByRole('button')) expect(boton.querySelector('svg')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Etiqueta anular' })).toHaveClass('btn-outline-danger')
+    expect(screen.getByRole('button', { name: 'Etiqueta pagar' })).toHaveClass('btn-primary')
+  })
+
   it('una acción no disponible sigue en el orden de tabulación con aria-disabled y no responde', async () => {
     const usuario = userEvent.setup()
     const m = montar([accion('pagar', { deshabilitada: true, etiqueta: 'Pagar compra (No tiene saldo pendiente)' })])

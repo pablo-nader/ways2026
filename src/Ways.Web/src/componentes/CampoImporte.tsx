@@ -14,6 +14,8 @@ export interface PropsCampoImporte extends Omit<InputHTMLAttributes<HTMLInputEle
    * (fondos, costos, precios) no son negativos: un "-" tipeado en esos campos se descarta
    * en vez de dejar pasar un valor que la validación de todos modos va a rechazar. */
   admiteNegativos?: boolean
+  /** Fuera de edición se muestran al menos estos decimales y solo más si el valor los tiene. Por defecto, `decimales`. */
+  decimalesMinimos?: number
 }
 
 /** Un importe ya agrupado en miles: con coma decimal ("1.234,56") o, sin coma, con dos o más grupos ("1.234.567"). Un solo
@@ -63,23 +65,30 @@ function textoCrudo(valor: number | null, decimales: number): string {
   return Number.isFinite(redondeado) ? String(redondeado).replace('.', ',') : ''
 }
 
+function textoDeReposo(valor: number | null, decimales: number, decimalesMinimos: number): string {
+  if (valor === null) return ''
+  const texto = formatearImporte(valor, { decimales })
+  if (decimalesMinimos >= decimales) return texto
+  return texto.replace(new RegExp(`0{0,${decimales - decimalesMinimos}}$`), '').replace(/,$/, '')
+}
+
 /**
  * Input de importe: mientras está enfocado se edita en crudo, sin miles (dígitos + un separador
  * decimal, "." o ","; al enfocar un valor existente aparece como "1234,56"); al perder el foco se
  * reformatea a "1.234,56". El valor numérico sale por `onChange`, nunca el texto.
  */
 export const CampoImporte = forwardRef<HTMLInputElement, PropsCampoImporte>(function CampoImporte(
-  { valor, onChange, decimales = 2, admiteNegativos = false, className, onFocus, onBlur, ...resto },
+  { valor, onChange, decimales = 2, admiteNegativos = false, decimalesMinimos = decimales, className, onFocus, onBlur, ...resto },
   ref,
 ) {
-  const [texto, setTexto] = useState(() => (valor === null ? '' : formatearImporte(valor, { decimales })))
+  const [texto, setTexto] = useState(() => textoDeReposo(valor, decimales, decimalesMinimos))
   const enfocadoRef = useRef(false)
 
   // Sincroniza con `valor` cuando cambia desde afuera (ej. el padre lo resetea) — pero nunca
   // mientras el usuario está tecleando, para no pisarle el texto en crudo a mitad de edición.
   useEffect(() => {
     if (enfocadoRef.current) return
-    setTexto(valor === null ? '' : formatearImporte(valor, { decimales }))
+    setTexto(textoDeReposo(valor, decimales, decimalesMinimos))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valor, decimales])
 
@@ -99,7 +108,7 @@ export const CampoImporte = forwardRef<HTMLInputElement, PropsCampoImporte>(func
     enfocadoRef.current = false
     // Un separador final sin decimales ("1234,") vale como el entero al salir del campo.
     const redondeado = valorEmitido(texto.replace(/,$/, ''), decimales)
-    setTexto(redondeado === null ? '' : formatearImporte(redondeado, { decimales }))
+    setTexto(textoDeReposo(redondeado, decimales, decimalesMinimos))
     onChange(redondeado)
     onBlur?.(e)
   }

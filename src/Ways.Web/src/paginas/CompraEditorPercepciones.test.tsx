@@ -276,8 +276,8 @@ describe('CompraEditor — precios con IVA incluido', () => {
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
     expect(screen.queryByText(/Calculado:/)).not.toBeInTheDocument()
-    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,0000')
-    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
   })
 
   it('un remito que no discrimina no ofrece el tilde y no manda el modo aunque el proveedor lo traiga', async () => {
@@ -312,6 +312,9 @@ describe('CompraEditor — precios con IVA incluido', () => {
   })
 })
 
+const baseDe = (tabla: HTMLElement, percepcion: string) =>
+  (within(tabla).getByText(percepcion).closest('tr') as HTMLElement).querySelectorAll('td')[1]
+
 describe('CompraEditor — percepciones', () => {
   it('elegir proveedor, tipo y punto de venta deja las dos filas fijas con la alícuota del servidor y la base del neto gravado', async () => {
     mockearReferencia()
@@ -320,10 +323,10 @@ describe('CompraEditor — percepciones', () => {
     await cargarConcepto(usuario, '1210')
 
     const tabla = tablaDePercepciones()
-    expect(within(tabla).getByLabelText('Base imponible Percepción IIBB')).toHaveValue('1.000,00')
-    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+    expect(baseDe(tabla, 'Percepción IIBB')).toHaveTextContent('$ 1.000,00')
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3')
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
-    expect(within(tabla).getByLabelText('Alícuota Percepción IVA')).toHaveValue('1,500')
+    expect(within(tabla).getByLabelText('Alícuota Percepción IVA')).toHaveValue('1,5')
     expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00')
     expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
     expect(within(tabla).queryByRole('button', { name: /Quitar|Recalcular/ })).not.toBeInTheDocument()
@@ -474,7 +477,7 @@ describe('CompraEditor — percepciones', () => {
     expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('')
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('')
     expect(within(tabla).getByLabelText('Alícuota Percepción IVA')).toHaveValue('')
-    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
 
     await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
 
@@ -538,7 +541,7 @@ describe('CompraEditor — percepciones', () => {
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
 
     expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
 
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
@@ -624,7 +627,7 @@ describe('CompraEditor — percepciones', () => {
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     const tabla = tablaDePercepciones()
-    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('5,000')
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('5')
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('50,00')
   })
 
@@ -638,11 +641,11 @@ describe('CompraEditor — percepciones', () => {
     const usuario = userEvent.setup()
 
     renderEditor(1)
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     await usuario.click(await screen.findByRole('button', { name: 'Editar compra' }))
 
     const tabla = tablaDePercepciones()
-    await waitFor(() => expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000'))
+    await waitFor(() => expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3'))
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
     expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00')
     expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
@@ -666,10 +669,11 @@ describe('CompraEditor — percepciones', () => {
     const tabla = await screen.findByRole('table', { name: 'Percepciones' })
 
     expect(within(tabla).getByText('Percepción IIBB')).toBeInTheDocument()
-    expect(within(tabla).getByText('3%')).toBeInTheDocument()
+    expect(within(tabla).getByText('3 %')).toBeInTheDocument()
     expect(within(tabla).getAllByText('$ 30,00').length).toBeGreaterThan(0)
     expect(within(tabla).queryByRole('button', { name: /Quitar|Recalcular/ })).not.toBeInTheDocument()
-    expect(screen.getByText('Los precios del comprobante incluyen IVA.')).toBeInTheDocument()
+    expect(screen.queryByText(/Los precios del comprobante incluyen IVA/)).not.toBeInTheDocument()
+    expect(screen.getByText('Subtotal con IVA', { selector: 'span' })).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Impuestos' })).getByRole('table', { name: 'Percepciones' })).toBe(tabla)
   })
 
@@ -690,7 +694,7 @@ describe('CompraEditor — percepciones', () => {
     const tabla = await screen.findByRole('table', { name: 'Percepciones' })
 
     const fila = within(tabla).getByText('Percepción IIBB').closest('tr') as HTMLElement
-    expect(within(fila).getByText('3%')).toBeInTheDocument()
+    expect(within(fila).getByText('3 %')).toBeInTheDocument()
     expect(within(fila).queryByText(/\$ 30,00/)).not.toBeInTheDocument()
   })
 })
@@ -734,7 +738,7 @@ describe('CompraEditor — borradores que arrancan de un origen', () => {
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3')
   })
 
   it('un borrador desde una orden sin costos aplica el modo del proveedor', async () => {
@@ -749,7 +753,7 @@ describe('CompraEditor — borradores que arrancan de un origen', () => {
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3')
   })
 
   it('un borrador desde una orden con costos estimados conserva el modo de precios netos', async () => {
@@ -764,7 +768,7 @@ describe('CompraEditor — borradores que arrancan de un origen', () => {
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3')
   })
 
   it('una percepción automática que da cero no se manda', async () => {
@@ -794,7 +798,7 @@ describe('CompraEditor — borradores que arrancan de un origen', () => {
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3')
   })
 })
 
@@ -805,8 +809,8 @@ describe('CompraEditor — bloques Impuestos y Totales', () => {
     await prepararCompraNueva(usuario)
     await cargarConcepto(usuario, '1000')
 
-    const total = () => screen.getByText('Total', { selector: 'div' }).nextElementSibling as HTMLElement
-    const subtotal = () => screen.getByText('Subtotal con IVA', { selector: 'div' }).nextElementSibling as HTMLElement
+    const total = () => screen.getByText('Total', { selector: 'span' }).nextElementSibling as HTMLElement
+    const subtotal = () => screen.getByText('Subtotal con IVA', { selector: 'span' }).nextElementSibling as HTMLElement
     await waitFor(() => expect(total()).toHaveTextContent('$ 1.000,00'))
     expect(total()).not.toHaveClass('text-danger')
 
@@ -835,8 +839,55 @@ describe('CompraEditor — bloques Impuestos y Totales', () => {
     await cargarFila(usuario, 0, { detalle: 'Devolución', cantidad: '-1', importe: '1000', iva: '3' })
 
     const tabla = tablaDePercepciones()
-    await waitFor(() => expect(within(tabla).getByLabelText('Base imponible Percepción IIBB')).toHaveValue('0,00'))
+    await waitFor(() => expect(baseDe(tabla, 'Percepción IIBB')).toHaveTextContent('$ 0,00'))
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('0,00')
-    expect(within(tabla).getByLabelText('Base imponible Percepción IVA')).toHaveValue('0,00')
+    expect(baseDe(tabla, 'Percepción IVA')).toHaveTextContent('$ 0,00')
+  })
+})
+
+describe('CompraEditor — la base de las percepciones sigue a las líneas', () => {
+  const cambiarImporteDeLinea = async (usuario: ReturnType<typeof userEvent.setup>, importe: string) => {
+    const costo = within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
+    await usuario.clear(costo)
+    await usuario.type(costo, importe)
+    await usuario.tab()
+  }
+
+  it('una fila "A mano" muestra y guarda la base vigente, con el importe tipeado', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+    const importe = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '31,07')
+    await usuario.tab()
+
+    await cambiarImporteDeLinea(usuario, '2420')
+
+    expect(baseDe(tablaDePercepciones(), 'Percepción IIBB')).toHaveTextContent('$ 2.000,00')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    const [, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(cuerpo.percepciones).toContainEqual({ tipo: 'iibb', baseImponible: 2000, alicuota: 3, importe: 31.07 })
+  })
+
+  it('reabrir un borrador con una base vieja no cambia importe ni total, muestra la base vigente y la alícuota recalcula sobre ella', async () => {
+    const guardada = compraFixture({ total: 1217, percepciones: [{ tipo: 'iibb', alicuota: 3, baseImponible: 400, importe: 7 }] })
+    mockearReferencia([proveedorFixture({ percibeIva: false })], (ruta) => (ruta === '/compras/1' ? Promise.resolve(guardada) : undefined))
+    const usuario = userEvent.setup()
+    renderEditor(1)
+    await waitFor(() => expect(baseDe(tablaDePercepciones(), 'Percepción IIBB')).toHaveTextContent('$ 1.000,00'))
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('7,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.217,00')
+
+    const alicuota = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuota)
+    await usuario.type(alicuota, '2')
+    await usuario.click(document.body)
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('20,00')
   })
 })

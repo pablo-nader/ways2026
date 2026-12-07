@@ -288,7 +288,7 @@ describe('CompraEditor — encabezado de una compra nueva', () => {
 
     const hoy = fechaDeHoyParaPago()
     const [dia, mes, anio] = [hoy.slice(8, 10), hoy.slice(5, 7), hoy.slice(0, 4)]
-    expect(screen.getByLabelText('Fecha del comprobante')).toHaveValue(`${dia}/${mes}/${anio}`)
+    expect(screen.getByLabelText('Fecha')).toHaveValue(`${dia}/${mes}/${anio}`)
     expect(document.querySelector<HTMLInputElement>('input[type="date"]')).toHaveAttribute('max', hoy)
   })
 
@@ -306,7 +306,7 @@ describe('CompraEditor — encabezado de una compra nueva', () => {
       await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
       vi.setSystemTime(new Date(2026, 11, 7, 12, 0, 0))
       await cargarFila(usuario, 0, { detalle: 'Flete', cantidad: '1', importe: '100', iva: '3' })
-      const fecha = screen.getByLabelText('Fecha del comprobante')
+      const fecha = screen.getByLabelText('Fecha')
       await usuario.clear(fecha)
       await usuario.type(fecha, '07/12/2026')
       await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
@@ -760,10 +760,36 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     renderEditor('/compras/1')
   }
 
+  it('muestra el comprobante como datos, sin campos de formulario', async () => {
+    montarConfirmada(confirmada({ observaciones: 'Entrega parcial' }))
+    await screen.findByText('0003-00012345', { selector: 'dd' })
+    await screen.findByText('Casa Central', { selector: 'dd' })
+
+    const datos = [...document.querySelectorAll('dl > div')].map((d) => [d.querySelector('dt')?.textContent, d.querySelector('dd')?.textContent])
+    expect(datos.map(([termino]) => termino)).toEqual(['Proveedor', 'Tipo', 'Punto de venta', 'Número', 'Fecha', 'Observaciones'])
+    expect(datos[1][1]).toBe('Factura A')
+    expect(datos[4][1]).toBe('01/08/2026')
+    expect(datos[5][1]).toBe('Entrega parcial')
+    expect(screen.queryByLabelText('Proveedor')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Observaciones')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('lo pagado y lo pendiente están solo dentro del bloque Totales', async () => {
+    montarConfirmada()
+    await screen.findByText('0003-00012345', { selector: 'dd' })
+
+    const totales = screen.getByRole('region', { name: 'Totales' })
+    expect(within(totales).getByText('Pagado').nextElementSibling).toHaveTextContent('$ 400,00')
+    expect(within(totales).getByText('Pendiente').nextElementSibling).toHaveTextContent('$ 810,00')
+    expect(screen.getAllByText('Pagado')).toHaveLength(1)
+    expect(screen.queryByText('Saldo pendiente')).not.toBeInTheDocument()
+  })
+
   it('el estado y el estado de pago están junto al título, y las acciones en la cabecera con su texto', async () => {
     montarConfirmada()
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     const cabecera = screen.getByRole('banner')
     expect(within(cabecera).getByRole('heading', { name: 'Compra 0003-00012345' })).toBeInTheDocument()
     expect(within(cabecera).getByText('Confirmada')).toHaveClass('badge')
@@ -775,7 +801,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
   it('una compra saldada muestra "Pagada" y Pagar queda inerte con su motivo', async () => {
     montarConfirmada(confirmada({ pagado: 1210, saldoPendiente: 0 }))
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     expect(within(screen.getByRole('banner')).getByText('Pagada')).toHaveClass('badge')
     expect(screen.getByRole('button', { name: 'Pagar compra (No tiene saldo pendiente)' })).toHaveAttribute('aria-disabled', 'true')
   })
@@ -795,7 +821,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
   it('ningún tooltip de la cabecera habla de una pestaña nueva', async () => {
     montarConfirmada()
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     for (const boton of within(screen.getByRole('banner')).getAllByRole('button')) {
       expect(boton.getAttribute('title') ?? '').not.toMatch(/pestaña/)
     }
@@ -805,7 +831,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     const usuario = userEvent.setup()
     montarConfirmada()
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     const boton = screen.getByRole('button', { name: 'Ver pagos de la compra' })
     await waitFor(() => expect(boton).not.toHaveAttribute('aria-disabled'))
     await usuario.click(boton)
@@ -817,7 +843,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
   it('una compra sin pagos deja Ver pagos inerte con su motivo', async () => {
     montarConfirmada(confirmada({ pagado: 0, saldoPendiente: 1210 }), 0)
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Ver pagos de la compra (Todavía no tiene pagos)' })).toHaveAttribute('aria-disabled', 'true'),
     )
@@ -827,7 +853,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     const usuario = userEvent.setup()
     montarConfirmada()
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     await usuario.click(screen.getByRole('button', { name: 'Editar compra' }))
 
     expect(await screen.findByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument()
@@ -837,7 +863,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
   it('la tabla de solo lectura de una confirmada no tiene Lote ni Vencimiento ni campos', async () => {
     montarConfirmada(confirmada({ items: [{ ...item, codigoLote: 'L-9', fechaVencimiento: '2027-03-31' }] }))
 
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     const tabla = screen.getByRole('table', { name: 'Items de la compra, solo lectura' })
     expect(within(tabla).queryByRole('columnheader', { name: 'Lote' })).not.toBeInTheDocument()
     expect(within(tabla).queryByRole('columnheader', { name: 'Vencimiento' })).not.toBeInTheDocument()
@@ -862,7 +888,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     }
     mockearReferencia()
     renderEditor('/compras/1')
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Ver pagos de la compra (Todavía no tiene pagos)' })).toHaveAttribute('aria-disabled', 'true'),
     )
@@ -877,7 +903,7 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
   it('un pago hecho desde Ver pagos > Pagar saldo no deja ese saldo viejo para el próximo Pagar de la cabecera', async () => {
     const usuario = userEvent.setup()
     montarConfirmada()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
     const boton = screen.getByRole('button', { name: 'Ver pagos de la compra' })
     await waitFor(() => expect(boton).not.toHaveAttribute('aria-disabled'))
     await usuario.click(boton)
@@ -890,5 +916,18 @@ describe('CompraEditor — cabecera de una compra confirmada', () => {
     await usuario.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Pagar compra' }))
 
     expect(await screen.findByText('Saldo a pagar 210')).toBeInTheDocument()
+  })
+})
+
+describe('CompraEditor — botones al pie', () => {
+  it('van en el orden Cancelar, Guardar borrador y Guardar, con el primario al final', async () => {
+    mockearReferencia()
+    renderEditor('/compras/nueva')
+    await esperarReferencia()
+
+    const pie = screen.getByRole('button', { name: 'Guardar' }).parentElement as HTMLElement
+    expect(within(pie).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancelar', 'Guardar borrador', 'Guardar'])
+    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveClass('btn-primary')
+    expect(screen.getByLabelText('Observaciones')).toHaveAttribute('placeholder', 'Opcional')
   })
 })
