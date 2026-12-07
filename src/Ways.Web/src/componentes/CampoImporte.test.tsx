@@ -336,3 +336,29 @@ describe('CampoImporte', () => {
     expect(campo).toHaveValue('1234')
   })
 })
+
+describe('CampoImporte — pegar un importe copiado de la pantalla', () => {
+  async function pegar(texto: string, admiteNegativos: boolean) {
+    const onChange = vi.fn()
+    const usuario = userEvent.setup()
+    render(<CampoControlado admiteNegativos={admiteNegativos} onChange={onChange} />)
+    await usuario.click(screen.getByLabelText('importe'))
+    await usuario.paste(texto)
+    return onChange.mock.calls.at(-1)?.[0]
+  }
+
+  it.each([
+    ['\u2212$ 200,00', -200],
+    ['\u2212200', -200],
+    ['$ \u22121.234,56', -1234.56],
+    ['$ -200,00', -200],
+    ['-$ 200,00', -200],
+    ['$ 200,00', 200],
+  ])('«%s» vale %s', async (texto, esperado) => {
+    expect(await pegar(texto, true)).toBe(esperado)
+  })
+
+  it('sin negativos el menos tipográfico se descarta igual que el guion', async () => {
+    expect(await pegar('\u2212$ 200,00', false)).toBe(200)
+  })
+})

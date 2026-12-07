@@ -31,8 +31,10 @@ const PATRON_FORMATEADO = /^\d{1,3}((\.\d{3})+,\d*|(\.\d{3}){2,})$/
  * de miles. El agrupado de miles con "." ocurre recién en el blur
  * (`react-async-state`: no reformatear en cada tecla evita que el caret salte). */
 function sanearTipeo(bruto: string, decimales: number, admiteNegativos: boolean): string {
-  const negativo = admiteNegativos && bruto.trimStart().startsWith('-')
-  const sinSigno = bruto.replace(/-/g, '')
+  // La pantalla muestra negativos con el menos tipográfico (U+2212): al pegarlos tienen que seguir siendo negativos.
+  const normalizado = bruto.replace(/\u2212/g, '-')
+  const negativo = admiteNegativos && /^\s*(\$\s*)?-/.test(normalizado)
+  const sinSigno = normalizado.replace(/-/g, '')
   const filtrado = sinSigno.replace(/[^0-9.,]/g, '')
   const soloValidos = PATRON_FORMATEADO.test(filtrado) ? filtrado.replace(/\./g, '') : filtrado
   const [antes, ...resto] = soloValidos.split(/[.,]/)
