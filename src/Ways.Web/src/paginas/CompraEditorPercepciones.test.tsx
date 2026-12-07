@@ -844,3 +844,50 @@ describe('CompraEditor — bloques Impuestos y Totales', () => {
     expect(baseDe(tabla, 'Percepción IVA')).toHaveTextContent('$ 0,00')
   })
 })
+
+describe('CompraEditor — la base de las percepciones sigue a las líneas', () => {
+  const cambiarImporteDeLinea = async (usuario: ReturnType<typeof userEvent.setup>, importe: string) => {
+    const costo = within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
+    await usuario.clear(costo)
+    await usuario.type(costo, importe)
+    await usuario.tab()
+  }
+
+  it('una fila "A mano" muestra y guarda la base vigente, con el importe tipeado', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+    const importe = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '31,07')
+    await usuario.tab()
+
+    await cambiarImporteDeLinea(usuario, '2420')
+
+    expect(baseDe(tablaDePercepciones(), 'Percepción IIBB')).toHaveTextContent('$ 2.000,00')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    const [, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(cuerpo.percepciones).toContainEqual({ tipo: 'iibb', baseImponible: 2000, alicuota: 3, importe: 31.07 })
+  })
+
+  it('reabrir un borrador con una base vieja no cambia importe ni total, muestra la base vigente y la alícuota recalcula sobre ella', async () => {
+    const guardada = compraFixture({ total: 1217, percepciones: [{ tipo: 'iibb', alicuota: 3, baseImponible: 400, importe: 7 }] })
+    mockearReferencia([proveedorFixture({ percibeIva: false })], (ruta) => (ruta === '/compras/1' ? Promise.resolve(guardada) : undefined))
+    const usuario = userEvent.setup()
+    renderEditor(1)
+    await waitFor(() => expect(baseDe(tablaDePercepciones(), 'Percepción IIBB')).toHaveTextContent('$ 1.000,00'))
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('7,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.217,00')
+
+    const alicuota = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuota)
+    await usuario.type(alicuota, '2')
+    await usuario.click(document.body)
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('20,00')
+  })
+})

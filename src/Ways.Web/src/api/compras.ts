@@ -289,10 +289,10 @@ export function claseDeBadgeDeEstadoPago(estado: EstadoPago): string {
 
 export * from './lineaDeCompra'
 
-/** Una percepción del formulario. Mientras `automatica` es `true` su base (neto gravado; en IIBB, neto más impuestos
- * internos) y su importe (`base × alícuota / 100`) se derivan en cada render y el estado los deja en `null`. Tipear la
- * base o el importe la congela ("A mano") con los valores que el operador estaba viendo y "Recalcular" la devuelve al
- * cálculo. Tipear solo la alícuota no la congela, pero esa alícuota (`alicuotaPropia`) ya no la pisa la del proveedor.
+/** Una percepción del formulario. Su base (neto gravado; en IIBB, neto más impuestos internos) no se edita: en toda fila
+ * es la vigente, que `resolverPercepciones` calcula en cada render. Mientras `automatica` es `true` también el importe
+ * (`base × alícuota / 100`) se deriva. Tipear el importe deja la fila "A mano" y "Recalcular" la devuelve al cálculo.
+ * Tipear solo la alícuota no la deja "A mano", pero esa alícuota (`alicuotaPropia`) ya no la pisa la del proveedor.
  * El importe que se envía es siempre el de la factura, nunca uno recalculado por el servidor. */
 export type PercepcionFormulario = {
   tipo: TipoDePercepcion
