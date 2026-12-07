@@ -172,7 +172,11 @@ public sealed record OfertaAplicadaDto(
 /// <para><see cref="DescuentoDeLinea"/> solo viaja cuando la línea tiene una oferta "solo múltiplos": es el descuento de
 /// oferta de la línea entera (sin signo, sobre sus unidades fuera de combos), que reemplaza a
 /// <c>cantidad × DescuentoUnitario</c> porque las unidades que no completan un grupo pagan el precio original.
-/// <see cref="PrecioFinal"/> y <see cref="DescuentoUnitario"/> siguen siendo los de una unidad con la oferta.</para></summary>
+/// <see cref="PrecioFinal"/> y <see cref="DescuentoUnitario"/> siguen siendo los de una unidad con la oferta.</para>
+///
+/// <para><see cref="PorcentajeDeLista"/> es el porcentaje con el que una lista derivada llevó la línea (las ofertas se
+/// resolvieron sobre el precio de la lista base y el resultado ya está en la lista derivada); <c>null</c> con una lista
+/// fija. Es dato interno para quien detecta combos y nunca viaja en el JSON.</para></summary>
 public sealed record ResultadoDeResolucion(
     int IdArticulo,
     int IdListaPrecio,
@@ -183,7 +187,9 @@ public sealed record ResultadoDeResolucion(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     ComboDeLineaDto? Combo = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    decimal? DescuentoDeLinea = null);
+    decimal? DescuentoDeLinea = null,
+    [property: JsonIgnore]
+    decimal? PorcentajeDeLista = null);
 
 /// <summary>Lo que los combos le hacen a una línea del documento, igual que lo grabará la venta online:
 /// <see cref="UnidadesConsumidas"/> de la línea entran a un combo (las demás conservan su oferta unitaria; es una

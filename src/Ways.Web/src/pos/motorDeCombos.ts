@@ -9,7 +9,8 @@
  * mayor ganancia real por aplicación (costo de esas cantidades con sus ofertas menos lo que el combo
  * cobra; empate: menor id), lo aplica k veces de una vez y reevalúa. El componente artículo se
  * cubre antes que el de familia y las líneas se toman en orden de documento. Lo que cobra una
- * aplicación es el precio del combo redondeado al peso entero, y ese cobro (no el ahorro) se reparte
+ * aplicación es el precio del combo (con el porcentaje de la lista derivada del documento, `porcentajeDeLista`: `precio × (1 + p/100)`,
+ * 0 con una lista fija) redondeado al peso entero, y ese cobro (no el ahorro) se reparte
  * según el importe de lista de cada línea en pesos enteros que suman exacto el cobro, cada parte
  * entre cero y el importe de lista de la cantidad que aporta (hacia abajo al peso); el resto cae
  * hacia atrás desde la última línea. El importe de lista de la cantidad que aporta una línea se redondea a dos
@@ -181,8 +182,23 @@ function preparar(combo: ComboCandidato, escala: number): ComboPreparado | null 
   return { combo, precio: escalar(combo.precio, escala), componentes }
 }
 
+/** `1 + porcentaje / 100` como cociente de enteros exacto (el porcentaje por su representación decimal más corta), o `null`
+ * si no es finito o el factor no es positivo: con una lista así el servidor no aplica combos. Espejo del
+ * `1 + porcentajeDeLista / 100m` de `ResolvedorDeCombos`; el cobro del combo es `precio × factor` redondeado al peso. */
+type FactorDeLista = { numerador: bigint; denominador: bigint }
+
+function factorDeLista(porcentaje: number): FactorDeLista | null {
+  if (!Number.isFinite(porcentaje)) return null
+  const { mantisa, escala } = aDecimalExacto(porcentaje)
+  const decimales = BigInt(Math.max(escala, 0))
+  const entero = escala < 0 ? mantisa * 10n ** BigInt(-escala) : mantisa
+  const denominador = 100n * 10n ** decimales
+  const numerador = denominador + entero
+  return numerador > 0n ? { numerador, denominador } : null
+}
+
 /** `escala` es la de los importes de la entrada; las cuentas van en `escala + 3` decimales, los que suma una cantidad. */
-type Escalados = { escala: number; precioLista: bigint[]; descuento: bigint[] }
+type Escalados = { escala: number; precioLista: bigint[]; descuento: bigint[]; factor: FactorDeLista }
 
 function intentar(preparado: ComboPreparado, lineas: readonly LineaParaCombos[], restantes: readonly number[], e: Escalados): Aplicacion | null {
   const disponibles = [...restantes]
@@ -223,7 +239,7 @@ function intentar(preparado: ComboPreparado, lineas: readonly LineaParaCombos[],
     costoConOfertas += milesimas * (e.precioLista[p] - e.descuento[p])
   }
 
-  const cobro = dividirRedondeando(preparado.precio, 10n ** BigInt(e.escala)) * unidadDePeso
+  const cobro = dividirRedondeando(preparado.precio * e.factor.numerador, 10n ** BigInt(e.escala) * e.factor.denominador) * unidadDePeso
   // Compuerta D1: el combo se aplica solo si lo que cobra, ya al peso, es estrictamente menor que esas cantidades con
   // su oferta (sin redondear) y que su total de lista (ya redondeado, que puede quedar en cero).
   if (cobro >= costoConOfertas || cobro >= totalDeLista) return null
@@ -246,9 +262,14 @@ function intentar(preparado: ComboPreparado, lineas: readonly LineaParaCombos[],
   return { combo: preparado.combo, ganancia: costoConOfertas - cobro, ahorro: totalDeLista - cobro, reparto }
 }
 
-export function resolverCombos(lineas: readonly LineaParaCombos[], combos: readonly ComboCandidato[]): ResolucionDeCombos {
+export function resolverCombos(
+  lineas: readonly LineaParaCombos[],
+  combos: readonly ComboCandidato[],
+  porcentajeDeLista = 0,
+): ResolucionDeCombos {
   const vacia: ResolucionDeCombos = { lineas: [], combos: [] }
-  if (lineas.length === 0) return vacia
+  const factor = factorDeLista(porcentajeDeLista)
+  if (lineas.length === 0 || factor === null) return vacia
 
   const escala = Math.max(
     DECIMALES_DE_IMPORTE,
@@ -262,6 +283,7 @@ export function resolverCombos(lineas: readonly LineaParaCombos[], combos: reado
     escala,
     precioLista: lineas.map((l) => escalar(l.precioLista, escala)),
     descuento: lineas.map((l) => escalar(l.descuentoUnitarioDeOferta, escala)),
+    factor,
   }
   const escalaDeCuenta = escala + DECIMALES_DE_CANTIDAD
   const unidadDeCentavo = 10n ** BigInt(escalaDeCuenta - DECIMALES_DE_IMPORTE)

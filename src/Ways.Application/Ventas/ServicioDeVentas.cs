@@ -867,7 +867,9 @@ public class ServicioDeVentas(
             })
             .ToList();
 
-        return (await CombosEnVenta.DetectarAsync(db, idEmpresa, lineasParaCombos, ct)).Lineas;
+        var porcentajeDeLista = ServicioDeOfertas.PorcentajeDeListaDelDocumento(resolucion);
+
+        return (await CombosEnVenta.DetectarAsync(db, idEmpresa, lineasParaCombos, porcentajeDeLista, ct)).Lineas;
     }
 
     private static IReadOnlyDictionary<string, object?>? ProyectarComboAuditado(ComboDeAuditoria? combo) =>

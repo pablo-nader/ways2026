@@ -84,6 +84,40 @@ public static class ResolvedorDeOfertas
         return new PrecioConOfertas(linea.PrecioOriginal, precioFinal, descuentoTotal, reportadas);
     }
 
+    /// <summary>
+    /// Lleva a una lista derivada lo que <see cref="Resolver"/> resolvió contra el precio de su lista BASE: el precio de lista
+    /// y el final se derivan con <see cref="Precios.ResolvedorDePrecios.ResolverPrecioDerivado"/> (el mismo redondeo de
+    /// siempre), el descuento unitario es la diferencia entre los dos, y el descuento de cada oferta aplicada se escala por
+    /// <c>1 + porcentaje / 100</c> (dos decimales, lejos de cero, sin pasar del precio de lista) para que
+    /// <see cref="CoberturaDeOfertas"/> reparta las ofertas "solo múltiplos" en la misma base. Sin ofertas el resultado es el
+    /// precio derivado de siempre. Así una oferta no se pierde porque la lista derivada ya sea más barata que ella.
+    /// </summary>
+    public static PrecioConOfertas SobreListaDerivada(in PrecioConOfertas sobreLaBase, decimal porcentaje)
+    {
+        var precioDeLista = Precios.ResolvedorDePrecios.ResolverPrecioDerivado(sobreLaBase.PrecioOriginal, porcentaje);
+        var precioFinal = Precios.ResolvedorDePrecios.ResolverPrecioDerivado(sobreLaBase.PrecioFinal, porcentaje);
+        var factor = 1 + (porcentaje / 100m);
+
+        var aplicadas = sobreLaBase.Aplicadas
+            .Select(a => a with
+            {
+                DescuentoUnitario = Math.Clamp(Math.Round(a.DescuentoUnitario * factor, 2, MidpointRounding.AwayFromZero), 0m, precioDeLista)
+            })
+            .ToList();
+
+        var descuentoUnitario = precioDeLista - precioFinal;
+        if (aplicadas.Count > 0)
+        {
+            // El centavo de redondeo va a la última oferta: las aplicadas suman exactamente el descuento de la línea,
+            // y el precio reconstruido offline desde ellas coincide con el del servidor.
+            var residuo = descuentoUnitario - aplicadas.Sum(a => a.DescuentoUnitario);
+            var ultima = aplicadas[^1];
+            aplicadas[^1] = ultima with { DescuentoUnitario = Math.Clamp(ultima.DescuentoUnitario + residuo, 0m, precioDeLista) };
+        }
+
+        return new PrecioConOfertas(precioDeLista, precioFinal, descuentoUnitario, aplicadas);
+    }
+
     private static bool GanaLaBase(
         OfertaCandidata candidata, decimal descuento, FraccionDeDescuento clave,
         (OfertaCandidata Candidata, decimal Descuento, FraccionDeDescuento Clave) actual)
