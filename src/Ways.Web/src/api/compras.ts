@@ -26,7 +26,6 @@ import type {
   CompraDuplicada,
   EstadoCompra,
   OrigenCompra,
-  EstadoPago,
   PaginaDeCompras,
   PagoAplicable,
   PagosAplicables,
@@ -261,29 +260,6 @@ export function etiquetaDeEstadoCompra(estado: EstadoCompra): string {
       return 'Confirmada'
     case 'Anulada':
       return 'Anulada'
-  }
-}
-
-/** Espejo de `EstadoPago` (`ServicioDeSaldoDeProveedor`) — estado de pago por compra de `GET /api/proveedores/{id}/saldo`. */
-export function etiquetaDeEstadoPago(estado: EstadoPago): string {
-  switch (estado) {
-    case 'Pagada':
-      return 'Pagada'
-    case 'Parcial':
-      return 'Parcial'
-    case 'Impaga':
-      return 'Impaga'
-  }
-}
-
-export function claseDeBadgeDeEstadoPago(estado: EstadoPago): string {
-  switch (estado) {
-    case 'Pagada':
-      return 'text-bg-success'
-    case 'Parcial':
-      return 'text-bg-warning'
-    case 'Impaga':
-      return 'text-bg-secondary'
   }
 }
 

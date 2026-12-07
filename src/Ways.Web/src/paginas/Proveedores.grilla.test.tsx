@@ -1,5 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { RefObject } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Proveedores } from './Proveedores'
@@ -19,22 +20,29 @@ vi.mock('../api/cliente', () => ({
   ErrorApi: class ErrorApiMock extends Error {},
 }))
 
-// El modal de pago tiene sus propias pruebas: acá importa con qué compra se abre y qué hace la grilla al pagar.
-vi.mock('../componentes/ModalDePagoDeCompra', () => ({
-  ModalDePagoDeCompra: (props: {
-    idCompra: number
-    etiquetaDeLaCompra: string
-    saldoPendiente: number
-    onPagado: (resultado: ResultadoDePagoDeCompra) => void
-  }) => (
-    <div role="dialog" aria-label="pago de compra">
-      {`${props.idCompra} · ${props.etiquetaDeLaCompra} · ${props.saldoPendiente}`}
-      <button type="button" onClick={() => props.onPagado({ pago: null } as unknown as ResultadoDePagoDeCompra)}>
-        Registrar pago
-      </button>
-    </div>
-  ),
-}))
+// El modal de pago tiene sus propias pruebas: acá importa con qué compra se abre y qué hace la grilla al pagar. El
+// doble se monta sobre el `Modal` real, que es quien restaura el foco al cerrar.
+vi.mock('../componentes/ModalDePagoDeCompra', async () => {
+  const { Modal } = await import('../componentes/Modal')
+
+  return {
+    ModalDePagoDeCompra: (props: {
+      idCompra: number
+      etiquetaDeLaCompra: string
+      saldoPendiente: number
+      focoDeReserva?: RefObject<HTMLElement | null>
+      onCerrar: () => void
+      onPagado: (resultado: ResultadoDePagoDeCompra) => void
+    }) => (
+      <Modal titulo="pago de compra" focoDeReserva={props.focoDeReserva} onCerrar={props.onCerrar}>
+        {`${props.idCompra} · ${props.etiquetaDeLaCompra} · ${props.saldoPendiente}`}
+        <button type="button" onClick={() => props.onPagado({ pago: null } as unknown as ResultadoDePagoDeCompra)}>
+          Registrar pago
+        </button>
+      </Modal>
+    ),
+  }
+})
 
 function proveedor(sobrescribir: Partial<ProveedorDeGrilla> = {}): ProveedorDeGrilla {
   return {
@@ -223,6 +231,17 @@ describe('Proveedores — pagar desde la grilla', () => {
     for (const th of dialogo.getAllByRole('columnheader').slice(0, -1)) {
       expect(within(th).getByRole('button')).toBeInTheDocument()
     }
+    const comprobantes = () => dialogo.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent)
+    const pendiente = () => dialogo.getByRole('columnheader', { name: 'Pendiente' })
+    expect(comprobantes()).toEqual(['0003-00000040', '0003-00000041'])
+
+    await usuario.click(within(pendiente()).getByRole('button'))
+    expect(pendiente()).toHaveAttribute('aria-sort', 'ascending')
+    expect(comprobantes()).toEqual(['0003-00000041', '0003-00000040'])
+
+    await usuario.click(within(pendiente()).getByRole('button'))
+    expect(pendiente()).toHaveAttribute('aria-sort', 'descending')
+    expect(comprobantes()).toEqual(['0003-00000040', '0003-00000041'])
     await usuario.click(dialogo.getByRole('button', { name: 'Pagar la compra 0003-00000041' }))
 
     expect(screen.getByRole('dialog', { name: 'pago de compra' })).toHaveTextContent('41 · 0003-00000041 · 900')
@@ -252,5 +271,77 @@ describe('Proveedores — pagar desde la grilla', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(await screen.findByRole('status')).not.toBeEmptyDOMElement()
     await waitFor(() => expect(rutas('/proveedores')).toHaveLength(antes + 1))
+  })
+})
+
+describe('Proveedores — foco y pantalla inerte del pago', () => {
+  const PAGAR = 'Pagar a Distribuidora Norte SRL'
+  const dos = () => [compra(), compra({ id: 41, numeroExterno: '0003-00000041', saldoPendiente: 900 })]
+
+  async function abrirPago(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.click(screen.getByRole('button', { name: PAGAR }))
+  }
+
+  it.each([
+    ['el selector con la ×', dos, 'Pagar a Distribuidora Norte SRL', 'cerrar'],
+    ['el selector con Escape', dos, 'Pagar a Distribuidora Norte SRL', 'escape'],
+    ['el pago con la ×', () => [compra()], 'pago de compra', 'cerrar'],
+    ['el pago con Escape', () => [compra()], 'pago de compra', 'escape'],
+  ])('cerrar %s devuelve el foco al botón Pagar', async (_caso, compras, titulo, forma) => {
+    const usuario = userEvent.setup()
+    responder(compras())
+    await renderGrilla()
+    await abrirPago(usuario)
+    const dialogo = await screen.findByRole('dialog', { name: titulo })
+
+    if (forma === 'escape') await usuario.keyboard('{Escape}')
+    else await usuario.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: PAGAR })).toHaveFocus()
+  })
+
+  it('tras pagar, la pantalla queda inerte hasta que llega el saldo releído y el foco no se pierde', async () => {
+    const usuario = userEvent.setup()
+    responder([compra()])
+    await renderGrilla()
+    await abrirPago(usuario)
+    await screen.findByRole('dialog', { name: 'pago de compra' })
+    let liberar!: (p: PaginaDeProveedores) => void
+    apiGetMock.mockImplementation(() => new Promise<PaginaDeProveedores>((resolver) => (liberar = resolver)))
+    const antes = rutas('/proveedores').length
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    const pagar = screen.getByRole('button', { name: PAGAR })
+    expect(pagar).toHaveFocus()
+    expect(pagar).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+    expect(screen.getByLabelText('Filtrar por saldo')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Editar Distribuidora Norte SRL' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Margen' }))
+    expect(rutas('/proveedores')).toHaveLength(antes + 1)
+
+    await act(async () => liberar(pagina([proveedor()])))
+
+    expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: PAGAR })).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByRole('button', { name: PAGAR })).toHaveFocus()
+  })
+
+  it('si el pago saca la fila de la grilla, el foco queda en la pantalla y no en <body>', async () => {
+    const usuario = userEvent.setup()
+    responder([compra()])
+    await renderGrilla()
+    await abrirPago(usuario)
+    await screen.findByRole('dialog', { name: 'pago de compra' })
+    responder([], [EN_CERO])
+
+    await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
+
+    await waitFor(() => expect(screen.queryByText('Distribuidora Norte SRL')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nuevo proveedor' })).toBeEnabled())
+    expect(document.activeElement).not.toBe(document.body)
   })
 })

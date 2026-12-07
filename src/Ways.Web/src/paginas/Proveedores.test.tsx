@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
@@ -108,8 +108,9 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     await usuario.click(bajaDe('Proveedor Uno SA'))
     expect(apiDeleteMock).not.toHaveBeenCalled()
     expect(screen.getByRole('alertdialog', { name: 'Eliminar proveedor' })).toHaveTextContent(
-      'Vas a eliminar a Proveedor Uno SA. No tiene compras ni pagos, así que no se pierde nada.',
+      'Vas a eliminar a Proveedor Uno SA. No tiene compras ni pagos.',
     )
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('no se pierde nada')
 
     await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Proveedor "Proveedor Uno SA" eliminado.')
@@ -154,7 +155,7 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     let resolverDelete!: () => void
     let resolverRefresco!: (pagina: PaginaDeProveedores) => void
 
-    const otro = proveedorFixture({ id: 2, razonSocial: 'Proveedor Dos SA' })
+    const otro = proveedorFixture({ id: 2, razonSocial: 'Proveedor Dos SA', saldo: 100 })
     let cargas = 0
     apiGetMock.mockImplementation((ruta: string) => {
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([])
@@ -192,6 +193,17 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     ]) {
       expect(accion).toHaveAttribute('aria-disabled', 'true')
     }
+
+    // Dos SA se puede pagar y eliminar: solo el bloqueo explica que no pase nada.
+    fireEvent.click(screen.getByRole('button', { name: 'Pagar a Proveedor Dos SA' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar Proveedor Dos SA' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Editar Proveedor Dos SA' }))
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Cuenta corriente de Proveedor Dos SA' }))).toBe(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1)
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Proveedor Uno SA')
+    expect(apiGetMock.mock.calls.some(([ruta]) => String(ruta).startsWith('/compras'))).toBe(false)
+    expect(apiDeleteMock).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       resolverDelete()
@@ -261,6 +273,43 @@ describe('Proveedores — baja lógica (fix/web-bajas-catalogos)', () => {
     await screen.findByText(/porque tiene compras/)
     expect(screen.getByText(/Reasigná esos datos o desactivá el proveedor/)).toBeInTheDocument()
     expect(screen.getByRole('alertdialog', { name: 'Eliminar proveedor' })).toBeInTheDocument()
+  })
+
+  /** El listado que se ve quedó viejo: la fila ya está en uso y hay que releerla sin borrar el motivo. */
+  it('un 409 proveedor_en_uso vuelve a pedir el listado y conserva el motivo', async () => {
+    const usuario = userEvent.setup()
+    let cargas = 0
+    mockearRutasBase((ruta) =>
+      ruta === LISTADO ? Promise.resolve(paginaFixture([proveedorFixture({ enUso: ++cargas > 1 })])) : undefined,
+    )
+    apiDeleteMock.mockRejectedValue(
+      new ErrorApi(409, 'proveedor_en_uso', 'No se puede dar de baja el proveedor porque tiene compras.'),
+    )
+    renderProveedores()
+    await screen.findByText('Proveedor Uno SA')
+
+    await usuario.click(bajaDe('Proveedor Uno SA'))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Eliminar Proveedor Uno SA (Está en uso: desactivalo)' }),
+    ).toBeInTheDocument()
+    expect(cargas).toBe(2)
+    expect(within(screen.getByRole('alertdialog')).getByRole('alert')).toHaveTextContent('porque tiene compras')
+  })
+
+  it('otro rechazo de la baja no vuelve a pedir el listado', async () => {
+    const usuario = userEvent.setup()
+    mockearRutasBase()
+    apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'otro_conflicto', 'No se pudo.'))
+    renderProveedores()
+    await screen.findByText('Proveedor Uno SA')
+
+    await usuario.click(bajaDe('Proveedor Uno SA'))
+    await usuario.click(screen.getByRole('button', { name: 'Eliminar' }))
+    await screen.findByRole('alert')
+
+    expect(lecturasDelListado()).toHaveLength(1)
   })
 
   /** Cláusula bajo prueba: el `setError('')` de `cancelarBaja` — ver `Empresas.test.tsx`. */

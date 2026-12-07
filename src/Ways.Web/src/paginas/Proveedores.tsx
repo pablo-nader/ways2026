@@ -42,6 +42,7 @@ import { PagoAProveedor } from './proveedores/PagoAProveedor'
 const AVISO_REFRESCO_FALLIDO = 'Se guardó, pero no se pudo actualizar la vista. Recargá la pantalla.'
 const AVISO_REFRESCO_FALLIDO_BAJA = 'Se eliminó, pero no se pudo actualizar la vista. Recargá la pantalla.'
 const AVISO_REFRESCO_FALLIDO_PAGO = 'El pago se registró, pero no se pudo actualizar la vista. Recargá la pantalla.'
+const AVISO_RELECTURA_FALLIDA = 'No se pudo actualizar la vista. Recargá la pantalla.'
 
 const COLUMNAS: readonly { clave: ColumnaOrdenableDeProveedores; titulo: string; numerica?: boolean }[] = [
   { clave: 'razonSocial', titulo: 'Proveedor' },
@@ -110,6 +111,9 @@ export function Proveedores() {
   const [guardando, setGuardando] = useState(false)
   const [aPagar, setAPagar] = useState<ProveedorDeGrilla | null>(null)
   const disparadorDePagoRef = useRef<HTMLElement | null>(null)
+  const huboPagoAbiertoRef = useRef(false)
+  /** El pago ya se registró y su relectura está en vuelo. */
+  const [refrescandoPago, setRefrescandoPago] = useState(false)
   /** Baja pendiente de confirmación: ver `Empresas.tsx`. */
   const [baja, setBaja] = useState<ProveedorDeGrilla | null>(null)
   /** Id del proveedor cuya baja está en vuelo (distinto de `guardando`, que cubre alta/edición). */
@@ -143,7 +147,7 @@ export function Proveedores() {
   }, [idPuntoVenta])
 
   const cargar = useCallback(
-    async (token: number, consulta: ConsultaDeProveedores, propagar = false) => {
+    async (token: number, consulta: ConsultaDeProveedores, propagar = false, conservarError = false) => {
       setCargando(true)
       try {
         const resultado = await clienteDeProveedores.listarGrilla(consulta, idPuntoVentaRef.current)
@@ -158,7 +162,7 @@ export function Proveedores() {
         }
 
         setPagina(resultado)
-        setError('')
+        if (!conservarError) setError('')
       } catch (e) {
         if (generacion.current !== token) return
         if (propagar) throw e
@@ -286,6 +290,14 @@ export function Proveedores() {
         await clienteDeProveedores.eliminar(p.id)
       } catch (e) {
         setError(copiaDeFalloDeBaja(e, 'el proveedor'))
+        // La fila en pantalla quedó vieja: ahora está en uso. Se relee sin borrar el motivo.
+        if (e instanceof ErrorApi && e.codigo === 'proveedor_en_uso') {
+          try {
+            await cargar(token, padron.consultaRef.current, true, true)
+          } catch {
+            toast.advertencia(AVISO_RELECTURA_FALLIDA)
+          }
+        }
 
         return
       }
@@ -301,19 +313,46 @@ export function Proveedores() {
     }
   }
 
-  /** El pago lo escribe su propio modal: acá solo se cierra, se avisa y se relee el saldo. */
-  function alPagar(resultado: ResultadoDePagoDeCompra) {
+  /** El pago lo escribe su propio modal: acá se cierra, se avisa y se relee el saldo, con la pantalla inerte hasta
+   * que la relectura termina. */
+  async function alPagar(resultado: ResultadoDePagoDeCompra) {
+    ocupadoRef.current = true
+    setRefrescandoPago(true)
     setAPagar(null)
-    void refrescarTrasEscribir(
-      ++generacion.current,
-      textoDePagoRegistrado(resultado, formatearMoneda),
-      AVISO_REFRESCO_FALLIDO_PAGO,
-    )
+    try {
+      await refrescarTrasEscribir(
+        ++generacion.current,
+        textoDePagoRegistrado(resultado, formatearMoneda),
+        AVISO_REFRESCO_FALLIDO_PAGO,
+      )
+    } finally {
+      ocupadoRef.current = false
+      setRefrescandoPago(false)
+    }
   }
+
+  // `Modal` restaura el foco antes de que el botón Pagar deje de estar `aria-disabled`, y lo descarta: se lo devuelve
+  // acá, ya cerrado el pago (un botón `aria-disabled` sigue siendo enfocable). Corre otra vez al terminar la relectura,
+  // que puede haber sacado la fila: entonces el foco va a la pantalla. Solo actúa si el foco quedó en `<body>`.
+  useEffect(() => {
+    if (aPagar) {
+      huboPagoAbiertoRef.current = true
+
+      return
+    }
+    if (!huboPagoAbiertoRef.current) return
+
+    if (!refrescandoPago) huboPagoAbiertoRef.current = false
+    if (document.activeElement !== document.body) return
+
+    const disparador = disparadorDePagoRef.current
+    const destino = disparador?.isConnected ? disparador : contenedorRef.current
+    destino?.focus()
+  }, [aPagar, refrescandoPago])
 
   /** La puerta abierta, el pago abierto o cualquier escritura en vuelo bloquean la pantalla entera: ver
    * `Empresas.tsx`. */
-  const bloqueado = guardando || ocupadoBaja !== null || baja !== null || aPagar !== null
+  const bloqueado = guardando || refrescandoPago || ocupadoBaja !== null || baja !== null || aPagar !== null
   useEffect(() => {
     bloqueadoRef.current = bloqueado
   })
@@ -348,7 +387,7 @@ export function Proveedores() {
             etiquetaEnCurso="Eliminando…"
             cuerpo={
               <p className="mb-0">
-                Vas a eliminar a <strong>{baja.razonSocial}</strong>. No tiene compras ni pagos, así que no se pierde nada.
+                Vas a eliminar a <strong>{baja.razonSocial}</strong>. No tiene compras ni pagos.
               </p>
             }
             ocupado={ocupadoBaja !== null}
@@ -378,7 +417,7 @@ export function Proveedores() {
             proveedor={aPagar}
             focoDeReserva={disparadorDePagoRef}
             onCerrar={() => setAPagar(null)}
-            onPagado={alPagar}
+            onPagado={(resultado) => void alPagar(resultado)}
           />
         )}
 
@@ -395,7 +434,10 @@ export function Proveedores() {
                         key={c.clave}
                         columna={c.clave}
                         orden={padron.consulta.orden}
-                        onAlternar={padron.alternarOrden}
+                        onAlternar={(columna) => {
+                          // Reordenar pide otro listado, que dejaría sin efecto la relectura de la escritura.
+                          if (!bloqueado) padron.alternarOrden(columna)
+                        }}
                         className={c.numerica ? 'text-end' : undefined}
                       >
                         {c.titulo}
