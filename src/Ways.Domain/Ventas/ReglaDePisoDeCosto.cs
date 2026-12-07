@@ -23,13 +23,18 @@ public static class ReglaDePisoDeCosto
             ? Math.Ceiling(cantidadConSigno * precio)
             : null;
 
-    /// <summary>Un margen negativo permitiría vender bajo el costo: se rechaza.</summary>
+    /// <summary>Margen máximo admitido: con más, el piso de una línea desbordaría <c>numeric(14,2)</c>.</summary>
+    public const decimal MargenMaximo = 1000m;
+
+    /// <summary>Un margen negativo permitiría vender bajo el costo y uno enorme desbordaría el importe de la línea: se rechazan.</summary>
     public static void ValidarMargen(decimal margenPorcentaje)
     {
-        if (margenPorcentaje < 0m)
+        if (margenPorcentaje is < 0m or > MargenMaximo)
         {
             throw new ErrorDominio(
-                "margen_minimo_invalido", "El margen mínimo sobre el costo no puede ser negativo.", 400);
+                "margen_minimo_invalido",
+                $"El margen mínimo sobre el costo tiene que estar entre 0 y {MargenMaximo:0}.",
+                400);
         }
     }
 }

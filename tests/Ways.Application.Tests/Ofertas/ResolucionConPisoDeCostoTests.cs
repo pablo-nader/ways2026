@@ -93,6 +93,24 @@ public class ResolucionConPisoDeCostoTests
         await siembra.SaveChangesAsync();
     }
 
+    private static async Task<int> SembrarPuntoDeVentaConMargenAsync(string nombreDeBase, string margenDelPuntoDeVenta)
+    {
+        await using var siembra = CrearContexto(nombreDeBase, TenantActualFijo.Plataforma);
+        var punto = new Ways.Domain.Organizacion.PuntoVenta
+        {
+            IdTenant = IdTenant, IdEmpresa = IdEmpresa, IdSucursal = 1, Nombre = "Caja 1", CreatedAt = Ahora, UpdatedAt = Ahora
+        };
+        siembra.PuntosVenta.Add(punto);
+        await siembra.SaveChangesAsync();
+        siembra.Parametros.Add(new Parametro
+        {
+            IdTenant = IdTenant, IdEmpresa = IdEmpresa, IdPuntoVenta = punto.Id, Clave = "margen_minimo_costo_porcentaje",
+            Valor = margenDelPuntoDeVenta, CreatedAt = Ahora, UpdatedAt = Ahora
+        });
+        await siembra.SaveChangesAsync();
+        return punto.Id;
+    }
+
     private static SolicitudDeResolucion Pedido(int idLista, int idArticulo) =>
         new([new LineaDeResolucion(idArticulo, IdEmpresa, idLista, 1m)], null, AgregacionDeResolucion.Documento);
 
@@ -131,5 +149,42 @@ public class ResolucionConPisoDeCostoTests
         var resolucion = await CrearServicio(nombreDeBase).ResolverConCombosAsync(Pedido(idLista, pancho));
 
         Assert.Null(Assert.Single(resolucion.Lineas).PrecioMinimoUnitario);
+    }
+
+    [Fact]
+    public async Task ConPuntoDeVentaYLineasSinEmpresaElMargenSeResuelveComoEnElCheckout()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idLista = await SembrarListaAsync(nombreDeBase);
+        var pancho = await SembrarArticuloAsync(nombreDeBase, idLista, costo: 2500m);
+        await SembrarMargenAsync(nombreDeBase, "20");
+        var idPunto = await SembrarPuntoDeVentaConMargenAsync(nombreDeBase, "40");
+
+        var resolucion = await CrearServicio(nombreDeBase).ResolverConCombosAsync(new SolicitudDeResolucion(
+            [new LineaDeResolucion(pancho, null, idLista, 1m)], null, AgregacionDeResolucion.Documento, idPunto));
+
+        Assert.Equal(3500m, Assert.Single(resolucion.Lineas).PrecioMinimoUnitario);
+    }
+
+    [Fact]
+    public async Task ConPuntoDeVentaSinFilaPropiaCaeAlMargenDeSuEmpresaAunSinEmpresaEnLasLineas()
+    {
+        var nombreDeBase = Guid.NewGuid().ToString();
+        var idLista = await SembrarListaAsync(nombreDeBase);
+        var pancho = await SembrarArticuloAsync(nombreDeBase, idLista, costo: 2500m);
+        await SembrarMargenAsync(nombreDeBase, "20");
+        await using (var siembra = CrearContexto(nombreDeBase, TenantActualFijo.Plataforma))
+        {
+            var otro = new Ways.Domain.Organizacion.PuntoVenta
+            {
+                IdTenant = IdTenant, IdEmpresa = IdEmpresa, IdSucursal = 1, Nombre = "Caja 2", CreatedAt = Ahora, UpdatedAt = Ahora
+            };
+            siembra.PuntosVenta.Add(otro);
+            await siembra.SaveChangesAsync();
+            var resolucion = await CrearServicio(nombreDeBase).ResolverConCombosAsync(new SolicitudDeResolucion(
+                [new LineaDeResolucion(pancho, null, idLista, 1m)], null, AgregacionDeResolucion.Documento, otro.Id));
+
+            Assert.Equal(3000m, Assert.Single(resolucion.Lineas).PrecioMinimoUnitario);
+        }
     }
 }

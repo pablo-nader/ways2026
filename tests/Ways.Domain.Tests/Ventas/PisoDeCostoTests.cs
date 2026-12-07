@@ -52,6 +52,8 @@ public class PisoDeCostoTests
     [Theory]
     [InlineData(-0.01)]
     [InlineData(-10)]
+    [InlineData(1000.01)]
+    [InlineData(1e12)]
     public void UnMargenNegativoSeRechaza(double margen)
     {
         var error = Assert.Throws<ErrorDominio>(() => ReglaDePisoDeCosto.ValidarMargen((decimal)margen));
@@ -63,6 +65,7 @@ public class PisoDeCostoTests
     [InlineData(0)]
     [InlineData(10)]
     [InlineData(250.5)]
+    [InlineData(1000)]
     public void UnMargenNoNegativoSeAcepta(double margen)
     {
         ReglaDePisoDeCosto.ValidarMargen((decimal)margen);

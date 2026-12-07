@@ -387,6 +387,7 @@ public class VentaConPisoDeCostoTests(WaysApiFixture fixture) : IClassFixture<Wa
     [Theory]
     [InlineData("-1")]
     [InlineData("1.005")]
+    [InlineData("10.5")]
     public async Task UnAjustePorPisoOfflineInvalidoSeRechaza(string ajuste)
     {
         var ctx = await PrepararOfflineAsync(nameof(UnAjustePorPisoOfflineInvalidoSeRechaza) + ajuste);

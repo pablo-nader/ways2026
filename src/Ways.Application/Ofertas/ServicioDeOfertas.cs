@@ -677,14 +677,27 @@ public class ServicioDeOfertas(
     private async Task<decimal> ResolverMargenMinimoAsync(int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
     {
         var clave = ParametroConocido.MargenMinimoCostoPorcentaje.Clave;
-        if (idEmpresa is not { } empresa)
+        string valor;
+        if (idPuntoVenta is { } puntoVenta)
+        {
+            // Con punto de venta se resuelve como el checkout (punto de venta → su empresa → default), aunque las líneas no traigan empresa.
+            var punto = await db.PuntosVenta.AsNoTracking()
+                .Where(pv => pv.Id == puntoVenta)
+                .Select(pv => new { pv.IdEmpresa, pv.IdSucursal })
+                .FirstOrDefaultAsync(ct)
+                ?? throw ErrorDominio.NoEncontrado($"No existe el punto de venta {puntoVenta}.");
+            valor = await Parametros.ConsultaDeParametros.ResolverAsync(
+                db, clave, punto.IdEmpresa, puntoVenta, punto.IdSucursal, ct);
+        }
+        else if (idEmpresa is { } empresa)
+        {
+            valor = await Parametros.ConsultaDeParametros.ResolverAsync(db, clave, empresa, null, null, ct);
+        }
+        else
         {
             return System.Text.Json.JsonSerializer.Deserialize<decimal>(ParametroConocido.MargenMinimoCostoPorcentaje.ValorPorDefecto);
         }
 
-        var valor = idPuntoVenta is { } puntoVenta
-            ? await Parametros.ConsultaDeParametros.ResolverDePuntoVentaAsync(db, clave, empresa, puntoVenta, ct)
-            : await Parametros.ConsultaDeParametros.ResolverAsync(db, clave, empresa, null, null, ct);
         return System.Text.Json.JsonSerializer.Deserialize<decimal>(valor);
     }
 

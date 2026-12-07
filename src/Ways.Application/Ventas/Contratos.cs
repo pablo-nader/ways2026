@@ -282,7 +282,8 @@ public sealed record PagoEmitido(
 /// <see cref="DescuentoManualTotal"/>/<see cref="RecargoManualTotal"/>: suma de los ajustes manuales
 /// de las líneas de porcentaje negativo/positivo, por separado a propósito (un recargo en una línea
 /// no esconde un descuento en otra). <see cref="Total"/> = <see cref="Subtotal"/> −
-/// <see cref="DescuentoTotal"/> − <see cref="DescuentoManualTotal"/> + <see cref="RecargoManualTotal"/>.
+/// <see cref="DescuentoTotal"/> − <see cref="DescuentoManualTotal"/> + <see cref="RecargoManualTotal"/> +
+/// <see cref="AjustePorPisoTotal"/> (lo que el piso de costo más margen subió las líneas; 0 si no actuó).
 ///
 /// <see cref="FacturaForzada"/> es el round-trip de <see cref="SolicitudDeVenta.ForzarFactura"/>. <see cref="Fiscal"/>
 /// es lo que el servidor decidió sobre la facturación del ticket: lo completan la respuesta de la emisión (y de su

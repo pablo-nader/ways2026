@@ -3342,15 +3342,15 @@ public class ServicioDeVentas(
         }
     }
 
-    /// <summary>El piso que cobró el dispositivo en una línea offline es un importe de línea no negativo, de a lo sumo dos
-    /// decimales y dentro de <c>numeric(14,2)</c>.</summary>
+    /// <summary>El piso que cobró el dispositivo en una línea offline es un importe de línea no negativo, en pesos enteros
+    /// (todo importe de venta calculado lo es) y dentro de <c>numeric(14,2)</c>.</summary>
     private static void ExigirAjustePorPisoOfflineValido(decimal ajustePorPiso)
     {
-        if (ajustePorPiso < 0m || decimal.Round(ajustePorPiso, 2) != ajustePorPiso || ajustePorPiso >= 1_000_000_000_000m)
+        if (ajustePorPiso < 0m || decimal.Truncate(ajustePorPiso) != ajustePorPiso || ajustePorPiso >= 1_000_000_000_000m)
         {
             throw new ErrorDominio(
                 "precio_offline_invalido",
-                "El ajuste por piso de una línea offline tiene que ser mayor o igual a cero y tener como máximo 2 decimales.",
+                "El ajuste por piso de una línea offline tiene que ser un importe en pesos enteros mayor o igual a cero.",
                 400);
         }
     }

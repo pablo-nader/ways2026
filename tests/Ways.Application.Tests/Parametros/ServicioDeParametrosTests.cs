@@ -266,6 +266,8 @@ public class ServicioDeParametrosTests
     [Theory]
     [InlineData("-1")]
     [InlineData("-0.5")]
+    [InlineData("1000.01")]
+    [InlineData("1000000000000")]
     public async Task EstablecerAsyncRechazaUnMargenMinimoNegativo(string valorJson)
     {
         var nombreDeBase = nameof(EstablecerAsyncRechazaUnMargenMinimoNegativo) + valorJson;
