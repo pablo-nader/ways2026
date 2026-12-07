@@ -1562,6 +1562,21 @@ public class ManejadorDeErrores(
                     "El costo estimado de un ítem de orden de compra no puede ser negativo.",
                     "costo_estimado_invalido"),
 
+            "ck_items_orden_compra_descuento_porcentaje" =>
+                (StatusCodes.Status400BadRequest,
+                    "El descuento de un ítem de orden de compra tiene que estar entre 0 y 100 por ciento.",
+                    "descuento_de_item_invalido"),
+
+            "ck_items_orden_compra_bultos_no_negativos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los bultos y las unidades por bulto de un ítem de orden de compra no pueden ser negativos.",
+                    "cantidad_de_item_invalida"),
+
+            "ck_items_orden_compra_concepto_sin_bultos" =>
+                (StatusCodes.Status400BadRequest,
+                    "Una línea por concepto de una orden de compra no admite bultos ni unidades por bulto.",
+                    "concepto_con_bultos"),
+
             _ => null
         };
 

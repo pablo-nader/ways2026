@@ -33,13 +33,24 @@ public static class OrdenesDeCompraEndpoints
             ListarConCompatibilidadAsync(
                 servicio, idProveedor, idPuntoVenta, estado, desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
         .WithSummary(
-            "Lista órdenes de compra con filtros y paginado. orden (numero, proveedor, puntoVenta, estado, " +
-            "fechaEmision, fechaEsperada) y direccion (ascendente, descendente) ordenan todo el conjunto " +
-            "filtrado antes de paginar; 400 si no son válidos.");
+            "Lista órdenes de compra con filtros y paginado, con total estimado, sin recibir, atraso y compras ligadas por " +
+            "fila y un pie de totales sobre todo el conjunto filtrado. orden (numero, proveedor, puntoVenta, estado, " +
+            "fechaEmision, fechaEsperada, totalEstimado, sinRecibir) y direccion (ascendente, descendente) ordenan todo el " +
+            "conjunto filtrado antes de paginar; 400 si no son válidos, o si el rol no ve costos y pide un importe.");
 
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))
         .WithSummary("Detalle de una orden de compra: header + items + cobertura por artículo + desvío de precio.");
+
+        grupo.MapGet("/{id:int}/compras", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            servicio.ObtenerComprasLigadasAsync(id, ct))
+        .WithSummary("Compras ligadas a la orden, de cualquier estado: id, número, fechas, estado y total.");
+
+        grupo.MapGet("/{id:int}/faltantes", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            servicio.ObtenerFaltantesAsync(id, ct))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Precarga de una orden nueva con lo que le faltó recibir a una orden parcial (no crea nada; 409 si no está parcial).");
 
         grupo.MapPost("/", async (
             ServicioDeOrdenesDeCompra servicio, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct) =>

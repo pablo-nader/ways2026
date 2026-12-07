@@ -840,10 +840,15 @@ ordenes_compra (               -- [operativa]
 
 items_orden_compra (
     id_item, id_orden_compra, orden,
-    id_articulo,                       -- NOT NULL: sin artículo no puede recibirse contra stock
+    id_articulo            NULL,       -- NULL = línea por concepto (flete, servicio): sin stock, costo ni cobertura
     descripcion text,                  -- snapshot
-    cantidad_pedida         numeric(12,3),
-    costo_unitario_estimado numeric(14,4) NULL     -- intención, jamás un hecho; NULL = no cotizado
+    cantidad_pedida         numeric(12,3),         -- EN UNIDADES, derivada: unidades + bultos × unidades_por_bulto
+    bultos                  numeric(10,2) NULL,    -- inputs de la cantidad, conservados; solo con artículo
+    unidades_por_bulto      numeric(10,2) NULL,
+    costo_unitario_estimado numeric(14,4) NULL,    -- SIN IVA y antes del descuento; intención, jamás un hecho; NULL = no cotizado
+    descuento_porcentaje    numeric(5,2)  NOT NULL DEFAULT 0,   -- 0 a 100, sobre cantidad × costo
+    id_alicuota_iva,                   -- FK alicuotas_iva (global); NOT NULL
+    porcentaje_iva          numeric(5,2) NOT NULL              -- snapshot al guardar
     -- SIN cantidad_recibida: siempre se deriva del libro de recepción, nunca se cachea.
 );
 ```
@@ -862,6 +867,62 @@ orden de creación por punto de venta desde el contador de la serie `'OC'` (un b
 sin número); `enviada` → `pendiente`; `recibida_parcial` → `parcial`; `cerrada` → `recibida` si TODAS las compras confirmadas
 ligadas cubren lo pedido, `parcial` si no. Una orden con 2+ compras ligadas sigue la misma regla y conserva todas sus ligaduras:
 la regla de una sola recepción rige hacia adelante.
+
+**Líneas con la forma de una compra (rediseño de órdenes de compra, S12).** Una línea de la orden lleva lo mismo que una de
+compra y se calcula con la misma aritmética (`CalculadorDeCompra`, vía `CalculadorDeOrdenDeCompra`; sin fórmulas propias de
+importes):
+
+- **Cantidad.** `cantidad_pedida` es siempre la cantidad en UNIDADES: `unidades + (bultos ?? 0) × (unidades_por_bulto ?? 0)`. La
+  solicitud manda las unidades sueltas en `cantidadPedida` y, opcionales, `bultos` y `unidadesPorBulto` (puede ser 0 si los bultos
+  aportan la cantidad); la respuesta devuelve la total en `cantidadPedida` y las sueltas en `unidades`. La cobertura, la
+  proyección del estado y el faltante comparan SIEMPRE en unidades. La unidad de medida no se guarda: es la del artículo.
+- **Costo estimado SIN IVA.** `costo_unitario_estimado` va sin IVA y antes del descuento, y `null` es "no cotizado". La orden no
+  estima percepciones ni impuestos internos. El costo REAL que compara el detalle también se expresa sin IVA (el de la compra
+  confirmada, dividido por `1 + alícuota` cuando el comprobante no discrimina IVA o trae precios finales), sin impuestos internos.
+  Los costos estimados de las líneas anteriores a esta migración se conservan tal como se cargaron: el sistema no puede saber si
+  traían IVA, así que no los convierte.
+- **Descuento en porcentaje** (`ck_items_orden_compra_descuento_porcentaje`, 0 a 100): el importe que usa la aritmética de compra
+  es `round(round(cantidad × costo, 2) × % / 100, 2)`. Total de línea (sin IVA) = bruto − descuento; el IVA se redondea una vez por
+  alícuota, como una factura; `Total estimado` = neto + IVA. Sin ninguna línea cotizada los totales son `null`.
+- **IVA.** `id_alicuota_iva` (FK a `alicuotas_iva`, `fk_items_orden_compra_alicuota_iva`) y su `porcentaje_iva` congelado. Si la
+  solicitud no la trae, una línea de artículo toma la del artículo (COMPATIBILIDAD_WEB_OC: la web anterior no la manda); un concepto
+  la exige (400 `concepto_sin_alicuota_iva`).
+- **Línea por concepto** (`id_articulo` NULL): descripción libre, importe y alícuota; no admite bultos
+  (`ck_items_orden_compra_concepto_sin_bultos`), no mueve stock ni costo y **no cuenta para la cobertura**: la derivación del
+  estado filtra `id_articulo IS NOT NULL` del lado pedido (si no, el grupo nulo no se une con ningún recibido y la orden nunca
+  quedaría completa). Una orden puede mezclar líneas de artículo y de concepto.
+- `ck_items_orden_compra_bultos_no_negativos`. Backstops en `ManejadorDeErrores`: las tres CHECK nuevas → 400 con el mismo código
+  que el servicio (`descuento_de_item_invalido`, `cantidad_de_item_invalida`, `concepto_con_bultos`); la FK nueva la cubre el
+  `23503` genérico.
+
+Migración `OrdenesDeCompraLineasDeCompra` (aditiva, determinista, no consulta producción): cada línea existente queda con
+descuento 0, bultos y unidades por bulto nulos (sus unidades sueltas son su cantidad pedida) y la alícuota de IVA de su artículo con
+el porcentaje congelado de `alicuotas_iva`; sin artículo en el catálogo (no ocurre hoy) toma la del 21%, o la de menor id. El bloque
+de datos arranca con `SET LOCAL app.acceso = 'plataforma'` y se prueba bajo `ways_app`. `Down` se niega (excepción) si hay líneas por
+concepto: perderlas no es reversible.
+
+**Lecturas derivadas (S12).** Ninguna columna guarda importes ni faltantes; se calculan al leer.
+
+- **Listado** (`GET /api/ordenes-compra`): por fila, `totalEstimado` (con IVA), **`sinRecibir`** (importe con IVA, a costo estimado, de
+  lo pedido y todavía no recibido: toda la orden si está pendiente, el faltante si está parcial, 0 si está recibida o anulada) y
+  `sinRecibirUnidades`, `atrasada`, `cantidadDeCompras` (compras ligadas de cualquier estado, sin baja lógica) y los nombres de
+  proveedor y punto de venta. Pie `totales` sobre TODO el conjunto filtrado: suma las mismas filas del listado (las anuladas con su
+  total y 0 sin recibir; filtrar por estado las excluye). Orden en el servidor por todas las columnas de datos (`numero`,
+  `proveedor`, `puntoVenta`, `estado`, `fechaEmision`, `fechaEsperada`, `totalEstimado`, `sinRecibir`), desempate por id; el valor
+  ausente va al final en las dos direcciones. Quien no ve costos (Vendedor) no recibe importes y no puede ordenar por ellos (400
+  `orden_no_permitido`).
+- **`atrasada`**: la orden está `pendiente` y su `fecha_esperada` es anterior a "hoy" en la zona horaria del punto de venta (parámetro
+  `zona_horaria`), no en UTC: vence al terminar el día de la fecha esperada.
+- **Detalle** (`GET /{id}`): `lineas` (pedida, recibida, faltante, costo estimado y costo real SIN IVA, y `desvio` por línea) y `totales`
+  (`totalEstimado`, `recibido` a costo real, `faltante` a costo estimado y `desvio`, todos con el IVA de la alícuota de cada línea).
+  Lo recibido de un artículo se reparte entre sus líneas en orden de la orden (la cobertura es por artículo; este reparto es la forma
+  de mostrarla por línea). `desvio` = (real − estimado) / estimado, a dos decimales, `null` cuando algún lado falta (nunca 0); el del
+  total compara lo recibido a costo real contra esas mismas unidades a costo estimado. Una anulada no espera nada: faltante 0.
+  `cobertura` por artículo y los totales planos son la vista anterior (COMPATIBILIDAD_WEB_OC, se retiran en S13-S15).
+- **`GET /{id}/compras`**: las compras ligadas (id, número externo, fechas, estado, total). **`GET /{id}/faltantes`** (Admin): precarga
+  SIN efectos de una orden nueva desde una orden `parcial` (409 `orden_compra_no_parcial` en otro estado): mismo proveedor y punto de
+  venta, una línea por cada línea de artículo con faltante, por ese faltante en unidades y con el costo estimado y el descuento
+  originales; la web la envía al `POST` normal.
 
 **Estado (Etapa 16, DB CHANGE GATE ejercido y aprobado 2026-08-18): implementada — etapa
 completa (PRs #140-#145).** Creadas por la migración `OrdenesDeCompraEtapa16`, aditiva pura, cero

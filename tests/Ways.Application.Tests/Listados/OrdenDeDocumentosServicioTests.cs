@@ -516,7 +516,7 @@ public class OrdenDeOrdenesDeCompraServicioTests : OrdenDeDocumentosBase
     public void LasClavesAceptadasSonExactamenteLasColumnasDeDatosDeLaPantalla()
     {
         Assert.Equal(
-            ["numero", "proveedor", "puntoVenta", "estado", "fechaEmision", "fechaEsperada"],
+            ["numero", "proveedor", "puntoVenta", "estado", "fechaEmision", "fechaEsperada", "totalEstimado", "sinRecibir"],
             ServicioDeOrdenesDeCompra.ClavesDeOrden.Keys.ToArray());
     }
 }

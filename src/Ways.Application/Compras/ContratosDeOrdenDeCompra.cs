@@ -6,12 +6,23 @@ namespace Ways.Application.Compras;
 /// <summary>Una línea del cuerpo de <c>POST/PUT /api/ordenes-compra</c> (design: Interfaces/
 /// Contracts) — <c>orden</c> NO viaja en la solicitud: es server-asignado 1..N dentro del
 /// replace-set (mutation target #14), nunca input de cliente. <see cref="CostoUnitarioEstimado"/>
-/// es intención de precio, jamás un hecho — <c>NULL</c> = no cotizado.</summary>
+/// es intención de precio, jamás un hecho — <c>NULL</c> = no cotizado, y va SIN IVA y antes del descuento.
+///
+/// <see cref="IdArticulo"/> nulo es una línea por concepto (descripción libre, sin stock ni cobertura): exige
+/// <see cref="IdAlicuotaIva"/> y no admite bultos. <see cref="CantidadPedida"/> son las UNIDADES SUELTAS, como <c>unidades</c> en
+/// una compra: la cantidad total pedida es <c>CantidadPedida + Bultos × UnidadesPorBulto</c> y es lo que devuelven las
+/// respuestas en <see cref="ItemDeOrden.CantidadPedida"/>. Puede ser <c>0</c> si los bultos aportan la cantidad.
+/// <see cref="DescuentoPorcentaje"/> (0 a 100, por defecto 0) rebaja el bruto de la línea. <see cref="IdAlicuotaIva"/>
+/// omitido toma la alícuota del artículo (COMPATIBILIDAD_WEB_OC: la web anterior no lo envía; se retira en S13-S15).</summary>
 public sealed record LineaDeOrdenSolicitada(
-    int IdArticulo,
+    int? IdArticulo,
     string Descripcion,
     decimal CantidadPedida,
-    decimal? CostoUnitarioEstimado);
+    decimal? CostoUnitarioEstimado,
+    decimal? Bultos = null,
+    decimal? UnidadesPorBulto = null,
+    decimal? DescuentoPorcentaje = null,
+    int? IdAlicuotaIva = null);
 
 /// <summary>Cuerpo de <c>POST /api/ordenes-compra</c> (crea la orden ya numerada y pendiente) y de <c>PUT
 /// /api/ordenes-compra/{id}</c> (replace-set completo del header + los items, solo mientras está pendiente — un PUT
@@ -23,13 +34,24 @@ public sealed record SolicitudDeOrdenDeCompra(
     string? Observaciones,
     IReadOnlyList<LineaDeOrdenSolicitada> Items);
 
-/// <summary>Un item ya persistido — <see cref="Orden"/> es el valor server-asignado.</summary>
+/// <summary>Un item ya persistido — <see cref="Orden"/> es el valor server-asignado. <see cref="CantidadPedida"/> es el total
+/// en unidades; <see cref="Unidades"/> las sueltas (la <c>cantidadPedida</c> de la solicitud). <see cref="Total"/> es el neto
+/// sin IVA después del descuento y <see cref="TotalConIva"/> el mismo con el IVA de la alícuota; ambos son <c>null</c> en una
+/// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos.</summary>
 public sealed record ItemDeOrden(
     int Orden,
-    int IdArticulo,
+    int? IdArticulo,
     string Descripcion,
     decimal CantidadPedida,
-    decimal? CostoUnitarioEstimado);
+    decimal? CostoUnitarioEstimado,
+    decimal Unidades = 0m,
+    decimal? Bultos = null,
+    decimal? UnidadesPorBulto = null,
+    decimal? DescuentoPorcentaje = null,
+    int IdAlicuotaIva = 0,
+    decimal PorcentajeIva = 0m,
+    decimal? Total = null,
+    decimal? TotalConIva = null);
 
 /// <summary>Respuesta de <c>POST /api/ordenes-compra</c>, <c>PUT /api/ordenes-compra/{id}</c> y <c>POST /{id}/anular</c>:
 /// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.</summary>
@@ -104,17 +126,81 @@ public sealed record OrdenDeCompraDetalle(
     decimal? TotalEstimado,
     decimal? TotalReal,
     decimal? DesvioTotal,
-    IReadOnlyList<int> ComprobantesLigados)
+    IReadOnlyList<int> ComprobantesLigados,
+    IReadOnlyList<LineaDeOrdenDetalle> Lineas,
+    TotalesDeOrden Totales,
+    bool Atrasada)
 {
     /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
     [JsonPropertyName("estadoOc")]
     public EstadoOrdenCompra EstadoOc => Estado;
 }
 
+/// <summary>La recepción de UNA línea de la orden, en el orden de <see cref="ItemDeOrden.Orden"/>. Lo recibido de un artículo
+/// se reparte entre sus líneas en ese orden (<c>CalculadorDeOrdenDeCompra.Cubrir</c>); una línea por concepto va toda en
+/// <c>null</c>. <see cref="CostoEstimado"/> y <see cref="CostoReal"/> son costos unitarios SIN IVA y netos de descuento; el
+/// real es el promedio ponderado de las compras confirmadas ligadas. <see cref="Desvio"/> es el porcentaje del real sobre el
+/// estimado, <c>null</c> cuando no es comparable (nunca 0). Los costos van <c>null</c> para quien no ve costos.</summary>
+public sealed record LineaDeOrdenDetalle(
+    int Orden,
+    int? IdArticulo,
+    string Descripcion,
+    decimal Pedida,
+    decimal? Recibida,
+    decimal? Faltante,
+    decimal? CostoEstimado,
+    decimal? CostoReal,
+    decimal? Desvio);
+
+/// <summary>Totales del detalle, todos CON IVA (el de la alícuota de cada línea de la orden): <see cref="TotalEstimado"/> de lo
+/// pedido, <see cref="Recibido"/> de lo recibido a costo real, <see cref="Faltante"/> de lo pedido y no recibido a costo
+/// estimado, y <see cref="Desvio"/> el porcentaje de lo recibido a costo real sobre esas mismas unidades a costo estimado.
+/// <see cref="Neto"/> e <see cref="Iva"/> abren el total estimado. Cada importe es <c>null</c> cuando ninguna línea lo permite
+/// calcular (sin cotizar, o nada recibido), jamás 0; las unidades faltantes no son dinero y las ve todo rol.</summary>
+public sealed record TotalesDeOrden(
+    decimal? Neto,
+    decimal? Iva,
+    decimal? TotalEstimado,
+    decimal? Recibido,
+    decimal? Faltante,
+    decimal FaltanteUnidades,
+    decimal? Desvio);
+
+/// <summary>Una compra ligada a la orden, para "Ver compras": <c>GET /api/ordenes-compra/{id}/compras</c>. Incluye cualquier
+/// estado de la compra. <see cref="Total"/> es <c>null</c> para quien no ve costos.</summary>
+public sealed record CompraLigadaAOrden(
+    int Id,
+    string? NumeroExterno,
+    DateOnly? FechaComprobante,
+    DateTimeOffset? FechaRecepcion,
+    EstadoCompra Estado,
+    decimal? Total);
+
+/// <summary>Una línea para "Volver a pedir faltantes": la cantidad ya viene en unidades (no en bultos) y el costo SIN IVA.</summary>
+public sealed record LineaDeOrdenFaltante(
+    int? IdArticulo,
+    string Descripcion,
+    decimal CantidadPedida,
+    decimal? CostoUnitarioEstimado,
+    decimal? DescuentoPorcentaje,
+    int IdAlicuotaIva);
+
+/// <summary>Precarga de una orden nueva desde una orden parcial: <c>GET /api/ordenes-compra/{id}/faltantes</c>. No crea nada;
+/// la web la envía al <c>POST</c> normal. El punto de venta y el proveedor son los de la orden de origen.</summary>
+public sealed record PrecargaDeOrdenFaltante(
+    int IdOrdenOrigen,
+    long? NumeroOrdenOrigen,
+    int IdProveedor,
+    int IdPuntoVenta,
+    IReadOnlyList<LineaDeOrdenFaltante> Items);
+
 /// <summary>Slice 5 (design decisión 15, task 5.1/5.2) — <c>GET /api/ordenes-compra</c>, una fila
-/// del listado. Nunca lleva <c>Cobertura</c>/desvío: esos campos son costosos de derivar (dos
-/// consultas agregadas por orden) y el listado no los muestra — mismo criterio que
-/// <c>CompraListada</c> frente a <c>CompraDetalle</c>.</summary>
+/// del listado. Nunca lleva <c>Cobertura</c> ni líneas: eso es el detalle. <see cref="TotalEstimado"/> es el total con IVA
+/// de lo pedido (<c>null</c> sin ninguna línea cotizada). <see cref="SinRecibir"/> es el importe con IVA, a costo estimado,
+/// de lo pedido y todavía no recibido — la orden entera mientras está pendiente, el faltante en una parcial, 0 en una recibida
+/// o anulada (nada se espera) — y <see cref="SinRecibirUnidades"/> son esas mismas unidades. <see cref="Atrasada"/>: pendiente
+/// con fecha esperada anterior al día de hoy en la zona del punto de venta. Los importes van <c>null</c> para quien no ve
+/// costos.</summary>
 public sealed record OrdenDeCompraListada(
     int Id,
     int IdProveedor,
@@ -124,7 +210,13 @@ public sealed record OrdenDeCompraListada(
     DateOnly? FechaEsperada,
     [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
     EstadoOrdenCompra Estado,
-    string? NombreProveedor = null)
+    string? NombreProveedor = null,
+    string? NombrePuntoVenta = null,
+    decimal? TotalEstimado = null,
+    decimal? SinRecibir = null,
+    decimal SinRecibirUnidades = 0m,
+    bool Atrasada = false,
+    int CantidadDeCompras = 0)
 {
     /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
     [JsonPropertyName("estadoOc")]
@@ -138,4 +230,13 @@ public sealed record PaginaDeOrdenesDeCompra(
     IReadOnlyList<OrdenDeCompraListada> Items,
     int Total,
     int Pagina,
-    int Tamanio);
+    int Tamanio,
+    TotalesDeListadoDeOrdenes? Totales = null);
+
+/// <summary>Pie de la grilla: la suma sobre TODO el conjunto filtrado, no solo la página. Suma las mismas filas que el
+/// listado (las anuladas incluidas, con su total y 0 sin recibir: filtrar por estado las excluye). Los importes van
+/// <c>null</c> para quien no ve costos.</summary>
+public sealed record TotalesDeListadoDeOrdenes(
+    decimal? TotalEstimado,
+    decimal? SinRecibir,
+    decimal SinRecibirUnidades);
