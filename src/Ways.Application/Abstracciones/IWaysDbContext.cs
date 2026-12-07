@@ -12,6 +12,7 @@ using Ways.Domain.Combos;
 using Ways.Domain.Compras;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Dispositivos;
+using Ways.Domain.Faltantes;
 using Ways.Domain.MercadoPago;
 using Ways.Domain.Fiscal;
 using Ways.Domain.Pagos;
@@ -161,6 +162,7 @@ public interface IWaysDbContext
     DbSet<OrdenCompra> OrdenesCompra { get; }
     DbSet<ItemOrdenCompra> ItemsOrdenCompra { get; }
     DbSet<OrdenCompraRecurrente> OrdenesCompraRecurrentes { get; }
+    DbSet<Faltante> Faltantes { get; }
 
     // stage-17-presupuestos-y-remitos, Slice 1 (task 1.17, design.md:448): expuestos desde esta
     // slice — a diferencia del "modelo adelantado a la migración" de OrdenCompra/ItemOrdenCompra

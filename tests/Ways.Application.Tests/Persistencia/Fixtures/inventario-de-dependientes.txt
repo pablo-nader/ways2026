@@ -23,6 +23,8 @@ Empresa | conexiones_mercadopago | id_empresa,id_tenant | marcado
 Empresa | cuentas_tesoreria | id_empresa,id_tenant | marcado
 Empresa | dispositivos via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | facturaciones_de_venta | id_empresa,id_tenant | marcado
+Empresa | faltantes via puntos_venta | id_punto_venta,id_tenant | marcado
+Empresa | faltantes | id_empresa,id_tenant | marcado
 Empresa | filas_conciliacion_mercadopago | id_empresa,id_tenant | marcado
 Empresa | grupos | id_empresa,id_tenant | marcado
 Empresa | listas_precio | id_empresa,id_tenant | marcado
@@ -98,6 +100,7 @@ PuntoVenta | cobros_mercadopago | id_punto_venta,id_tenant | marcado
 PuntoVenta | comprobantes_compra | id_punto_venta,id_tenant | marcado
 PuntoVenta | comprobantes_venta | id_punto_venta,id_tenant | marcado
 PuntoVenta | dispositivos | id_punto_venta,id_tenant | marcado
+PuntoVenta | faltantes | id_punto_venta,id_tenant | marcado
 PuntoVenta | movimientos_cuenta_corriente | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | movimientos_cuenta_corriente_proveedor | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | movimientos_stock | id_punto_venta,id_tenant | sinmarca
@@ -118,6 +121,7 @@ Sucursal | cobros_mercadopago via puntos_venta | id_punto_venta,id_tenant | marc
 Sucursal | comprobantes_compra via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | comprobantes_venta via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | dispositivos via puntos_venta | id_punto_venta,id_tenant | marcado
+Sucursal | faltantes via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | locales_mercadopago | id_sucursal,id_empresa,id_tenant | marcado
 Sucursal | movimientos_cuenta_corriente via puntos_venta | id_punto_venta,id_tenant | sinmarca
 Sucursal | movimientos_cuenta_corriente_proveedor via puntos_venta | id_punto_venta,id_tenant | sinmarca
@@ -171,6 +175,7 @@ Tenant | dispositivos | id_tenant | marcado
 Tenant | dominios | id_tenant | marcado
 Tenant | empresas | id_tenant | marcado
 Tenant | facturaciones_de_venta | id_tenant | marcado
+Tenant | faltantes | id_tenant | marcado
 Tenant | familias | id_tenant | marcado
 Tenant | filas_conciliacion_mercadopago | id_tenant | marcado
 Tenant | grupos | id_tenant | marcado
@@ -231,6 +236,8 @@ Usuario | conciliaciones_tesoreria | id_usuario | sinmarca
 Usuario | conexiones_mercadopago | id_usuario_conecto | marcado
 Usuario | conexiones_mercadopago | id_usuario_desconecto | marcado
 Usuario | dispositivos | id_usuario_alta | marcado
+Usuario | faltantes | id_usuario | marcado
+Usuario | faltantes | id_usuario_repuso | marcado
 Usuario | jornadas_personal | id_empleado | sinmarca
 Usuario | movimientos_caja | id_empleado | sinmarca
 Usuario | movimientos_cuenta | id_empleado | sinmarca

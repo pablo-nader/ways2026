@@ -129,6 +129,10 @@ public static class Politicas
     /// el estado de cuenta, en <see cref="LecturaDePersonal"/>.</summary>
     public const string GestionDeCuentaDePersonal = "gestion_cuenta_personal";
 
+    /// <summary>Supervisor o admin — la puerta del back office de faltantes (<c>/api/faltantes</c>): verlos agrupados y
+    /// marcarlos como repuestos. El cajero los carga y los ve por <c>/api/pos/faltantes</c>.</summary>
+    public const string GestionDeFaltantes = "gestion_faltantes";
+
     public static AuthorizationBuilder AgregarPoliticasWays(this AuthorizationBuilder builder)
     {
         return builder
@@ -202,6 +206,12 @@ public static class Politicas
                             ((int)RolConocido.Supervisor).ToString(),
                             ((int)RolConocido.Admin).ToString()))
             .AddPolicy(GestionDeCuentaDePersonal, politica =>
+                politica.RequireAuthenticatedUser()
+                        .RequireClaim(
+                            ClaimsWays.RolId,
+                            ((int)RolConocido.Supervisor).ToString(),
+                            ((int)RolConocido.Admin).ToString()))
+            .AddPolicy(GestionDeFaltantes, politica =>
                 politica.RequireAuthenticatedUser()
                         .RequireClaim(
                             ClaimsWays.RolId,

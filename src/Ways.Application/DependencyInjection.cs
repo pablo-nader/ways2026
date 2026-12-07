@@ -13,6 +13,7 @@ using Ways.Application.CuentaCorriente;
 using Ways.Application.Dispositivos;
 using Ways.Application.Dominios;
 using Ways.Application.Etiquetas;
+using Ways.Application.Faltantes;
 using Ways.Application.Familias;
 using Ways.Application.Fiscal;
 using Ways.Application.MercadoPago;
@@ -116,6 +117,8 @@ public static class DependencyInjection
         // de la guarda de cierre de turno; registrado junto a ServicioDeInstantaneaDePos por
         // compartir su forma exacta (device-only, su propio punto de venta).
         services.AddScoped<ServicioDeRendicionDeCola>();
+
+        services.AddScoped<ServicioDeFaltantes>();
 
         services.AddScoped<ServicioDeStock>();
         services.AddScoped<ServicioDeLotes>();

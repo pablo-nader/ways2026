@@ -43,9 +43,11 @@ Decisions:
 
 POS, policies `OperacionDePos` + `RequiereDispositivo`:
 
-- `POST /api/pos/faltantes` body `{ idLocal, idArticulo?, texto?, observacion?, fecha? }`
+- `POST /api/pos/faltantes` body `{ idLocal, idArticulo?, texto?, observacion?, fecha?, idUsuario? }`
   (exactly one of `idArticulo` / `texto`). 201 created, 200 replay, 409
   `clave_de_idempotencia_reutilizada` when the same `idLocal` carries other data.
+  `idUsuario` is who recorded it offline (default: session user); it must belong to the tenant,
+  soft-deleted or inactive accepted, else 400 `referencia_invalida`. Not compared on replay.
 - `GET /api/pos/faltantes?estado=pendientes|repuestos|todos` →
   `{ items: [{ id, idLocal, fecha, idArticulo, codigo, descripcion, observacion, cargo, repuesto }], pendientes, repuestos }`
   newest first, at most 500 items.

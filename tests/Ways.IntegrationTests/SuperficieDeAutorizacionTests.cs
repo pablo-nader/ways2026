@@ -82,6 +82,11 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // por rol real lo cubre
         // RendicionDeColaEndpointsTests.UnCajeroVendedorDeDispositivoRindeSuColaYQuedaPersistida.
         ("POST", "/api/pos/rendicion-de-cola"),
+        // Faltantes: el cajero los anota desde su dispositivo (OperacionDePos + RequiereDispositivo; positivo por rol en
+        // FaltantesEndpointsTests.ElCajeroAnotaUnArticulo...). Marcar repuesto es de Supervisor y Admin
+        // (GestionDeFaltantes; positivo en MarcarRepuestoAlcanzaTodosLosPendientes...).
+        ("POST", "/api/pos/faltantes"),
+        ("POST", "/api/faltantes/repuesto"),
         // Cobros con QR de Mercado Pago del dispositivo: mismo grupo /api/pos y mismo criterio que la rendición de cola (los hace el cajero
         // Vendedor del dispositivo, no un admin), con RequiereDispositivo en su lugar. Los positivos por rol real los cubre
         // MercadoPagoCobrosTests (un cajero de dispositivo crea y cancela; una sesión web recibe 403).
@@ -392,6 +397,9 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
     [
         ("POST", "/api/ventas/reservas-numeracion", Politicas.RequiereDispositivo),
         ("POST", "/api/pos/rendicion-de-cola", Politicas.RequiereDispositivo),
+        ("POST", "/api/pos/faltantes", Politicas.RequiereDispositivo),
+        ("GET", "/api/pos/faltantes", Politicas.RequiereDispositivo),
+        ("POST", "/api/faltantes/repuesto", Politicas.GestionDeFaltantes),
         ("POST", "/api/pos/mercadopago/cobros/", Politicas.RequiereDispositivo),
         ("POST", "/api/pos/mercadopago/cobros/{idCobro:int}/cancelar", Politicas.RequiereDispositivo),
         ("POST", "/api/pos/mercadopago/cobros/{idCobro:int}/apartar", Politicas.RequiereDispositivo)
@@ -613,7 +621,9 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // sus dominios). Por prefijo de grupo, para que un GET nuevo caiga bajo el guard sin edición.
         ("/api/plataforma", Politicas.SoloPlataforma),
         // Historial de gestión de pagos: solo Admin también en las lecturas (mueve dinero de la tesorería sin turno).
-        ("/api/pagos/administracion", Politicas.GestionDeCatalogo)
+        ("/api/pagos/administracion", Politicas.GestionDeCatalogo),
+        // Los faltantes agrupados son del back office (Supervisor y Admin); el cajero lee por /api/pos/faltantes.
+        ("/api/faltantes", Politicas.GestionDeFaltantes)
     ];
 
     [Fact]
