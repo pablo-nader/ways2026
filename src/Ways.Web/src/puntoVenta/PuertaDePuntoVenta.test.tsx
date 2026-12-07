@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PuertaDePuntoVenta } from './PuertaDePuntoVenta'
 import { usePuntoVenta } from './usePuntoVenta'
-import { CLAVE_PUNTO_VENTA_DE_SESION } from './almacenDePuntoVenta'
+import { claveDePuntoVenta } from './almacenDePuntoVenta'
 import { ErrorApi } from '../api/cliente'
 import { ROL } from '../api/tipos'
 import type { PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
@@ -107,7 +107,7 @@ function diferido<T>() {
 }
 
 function guardado(): unknown {
-  const crudo = localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)
+  const crudo = localStorage.getItem(claveDePuntoVenta(9))
 
   return crudo ? JSON.parse(crudo) : null
 }
@@ -225,11 +225,11 @@ describe('PuertaDePuntoVenta — carga inicial', () => {
 
     expect(await screen.findByText('Punto de venta: Local Centro')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: TEXTO_ELEGIR })).not.toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 }))
+    await waitFor(() => expect(guardado()).toBe(100))
   })
 
   it('con varios y un guardado vigente lo elige sin preguntar', async () => {
-    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 101 }))
+    localStorage.setItem(claveDePuntoVenta(9), '101')
     encolar(listado([centro, norte]))
     montar()
 
@@ -244,25 +244,25 @@ describe('PuertaDePuntoVenta — carga inicial', () => {
     expect(await screen.findByText('Punto de venta: Local Norte')).toBeInTheDocument()
     expect(screen.queryByRole('heading')).not.toBeInTheDocument()
     expect(screen.getByText('Cantidad: 2')).toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 101 }))
+    await waitFor(() => expect(guardado()).toBe(101))
   })
 
   it('con varios y un guardado de otro usuario toma el primero', async () => {
-    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 77, idPuntoVenta: 101 }))
+    localStorage.setItem(claveDePuntoVenta(77), '101')
     encolar(listado([centro, norte]))
     montar()
 
     expect(await screen.findByText('Punto de venta: Local Centro')).toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 }))
+    await waitFor(() => expect(guardado()).toBe(100))
   })
 
   it('con varios y un guardado que ya no existe toma el primero y reemplaza el guardado', async () => {
-    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 555 }))
+    localStorage.setItem(claveDePuntoVenta(9), '555')
     encolar(listado([centro, norte]))
     montar()
 
     expect(await screen.findByText('Punto de venta: Local Centro')).toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 }))
+    await waitFor(() => expect(guardado()).toBe(100))
   })
 
   it('una respuesta que llega después de desmontar se ignora', async () => {
@@ -295,7 +295,8 @@ describe('PuertaDePuntoVenta — carga inicial', () => {
     })
 
     expect(screen.getByText('Punto de venta: Local Norte')).toBeInTheDocument()
-    expect(guardado()).toEqual({ idUsuario: 10, idPuntoVenta: 101 })
+    expect(localStorage.getItem(claveDePuntoVenta(10))).toBe('101')
+    expect(guardado()).toBeNull()
   })
 })
 
@@ -395,7 +396,7 @@ describe('PuertaDePuntoVenta — error de carga', () => {
 describe('PuertaDePuntoVenta — elegir y recargar', () => {
   /** Dos puntos de venta con el Centro guardado y ya activo. */
   async function montarConDos() {
-    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 100 }))
+    localStorage.setItem(claveDePuntoVenta(9), '100')
     encolar(listado([centro, norte]))
     const resultado = montar()
     await screen.findByText('Punto de venta: Local Centro')
@@ -409,7 +410,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Elegir Local Norte' }))
 
     expect(screen.getByText('Punto de venta: Local Norte')).toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 101 }))
+    await waitFor(() => expect(guardado()).toBe(101))
   })
 
   it('elegir con un id que no está en la lista se ignora', async () => {
@@ -418,7 +419,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Elegir inexistente' }))
 
     expect(screen.getByText('Punto de venta: Local Centro')).toBeInTheDocument()
-    expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 })
+    expect(guardado()).toBe(100)
   })
 
   it('recargar reemplaza la lista y refresca la fila del activo', async () => {
@@ -430,7 +431,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
     expect(await screen.findByText('recarga ok')).toBeInTheDocument()
     expect(screen.getByText('Punto de venta: Local Centro Renombrado')).toBeInTheDocument()
     expect(screen.getByText('Cantidad: 3')).toBeInTheDocument()
-    expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 })
+    expect(guardado()).toBe(100)
   })
 
   it('si el activo desapareció y quedan varios, pasa al primero de la nueva lista y lo guarda', async () => {
@@ -441,7 +442,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
 
     expect(await screen.findByText('Punto de venta: Local Norte')).toBeInTheDocument()
     expect(screen.queryByRole('heading')).not.toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 101 }))
+    await waitFor(() => expect(guardado()).toBe(101))
   })
 
   it('si el activo desapareció y queda uno solo, lo elige y lo guarda', async () => {
@@ -452,7 +453,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
 
     expect(await screen.findByText('Punto de venta: Local Norte')).toBeInTheDocument()
     expect(screen.getByText('Cantidad: 1')).toBeInTheDocument()
-    await waitFor(() => expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 101 }))
+    await waitFor(() => expect(guardado()).toBe(101))
   })
 
   it('si no queda ninguno deja pasar con la selección vacía y olvida el guardado', async () => {
@@ -476,7 +477,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
     expect(screen.getByText('Punto de venta: Local Centro')).toBeInTheDocument()
     expect(screen.getByText('Cantidad: 2')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 })
+    expect(guardado()).toBe(100)
   })
 
   it('entre dos recargas en vuelo gana la última que arrancó, y la superada ni aplica ni rechaza', async () => {
@@ -525,7 +526,7 @@ describe('PuertaDePuntoVenta — elegir y recargar', () => {
 
     expect(screen.getByText('Cantidad: 3')).toBeInTheDocument()
     expect(screen.getByText('Punto de venta: Local Centro')).toBeInTheDocument()
-    expect(guardado()).toEqual({ idUsuario: 9, idPuntoVenta: 100 })
+    expect(guardado()).toBe(100)
   })
 })
 

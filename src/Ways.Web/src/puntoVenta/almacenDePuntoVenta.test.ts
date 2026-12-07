@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CLAVE_PUNTO_VENTA_DE_SESION,
+  claveDePuntoVenta,
   guardarPuntoVentaDeSesion,
   leerPuntoVentaDeSesion,
   olvidarPuntoVentaDeSesion,
@@ -15,14 +16,33 @@ describe('almacenDePuntoVenta', () => {
     vi.restoreAllMocks()
   })
 
-  it('guarda el par usuario/punto de venta y lo recupera para el mismo usuario', () => {
+  it('guarda el punto de venta en la clave del usuario y lo recupera', () => {
     guardarPuntoVentaDeSesion(9, 100)
 
-    expect(JSON.parse(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION) ?? '')).toEqual({
-      idUsuario: 9,
-      idPuntoVenta: 100,
-    })
+    expect(localStorage.getItem(claveDePuntoVenta(9))).toBe('100')
     expect(leerPuntoVentaDeSesion(9)).toBe(100)
+  })
+
+  it('cada usuario conserva su propia elección', () => {
+    guardarPuntoVentaDeSesion(9, 100)
+    guardarPuntoVentaDeSesion(10, 101)
+
+    expect(leerPuntoVentaDeSesion(9)).toBe(100)
+    expect(leerPuntoVentaDeSesion(10)).toBe(101)
+  })
+
+  it('recupera la elección guardada con el formato anterior, solo para su usuario', () => {
+    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 100 }))
+
+    expect(leerPuntoVentaDeSesion(9)).toBe(100)
+    expect(leerPuntoVentaDeSesion(10)).toBeNull()
+  })
+
+  it('la clave del usuario manda sobre el formato anterior', () => {
+    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 100 }))
+    guardarPuntoVentaDeSesion(9, 101)
+
+    expect(leerPuntoVentaDeSesion(9)).toBe(101)
   })
 
   it('otro usuario no hereda la elección', () => {
@@ -47,18 +67,25 @@ describe('almacenDePuntoVenta', () => {
     expect(leerPuntoVentaDeSesion(9)).toBeNull()
   })
 
+  it('devuelve null cuando la clave del usuario no guarda un número', () => {
+    localStorage.setItem(claveDePuntoVenta(9), '"100"')
+
+    expect(leerPuntoVentaDeSesion(9)).toBeNull()
+  })
+
   it('devuelve null cuando el id guardado no es numérico', () => {
     localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: '100' }))
 
     expect(leerPuntoVentaDeSesion(9)).toBeNull()
   })
 
-  it('olvidar borra la clave', () => {
+  it('olvidar borra solo la elección de ese usuario', () => {
     guardarPuntoVentaDeSesion(9, 100)
-    olvidarPuntoVentaDeSesion()
+    guardarPuntoVentaDeSesion(10, 101)
+    olvidarPuntoVentaDeSesion(9)
 
-    expect(localStorage.getItem(CLAVE_PUNTO_VENTA_DE_SESION)).toBeNull()
     expect(leerPuntoVentaDeSesion(9)).toBeNull()
+    expect(leerPuntoVentaDeSesion(10)).toBe(101)
   })
 
   it('no propaga cuando el almacenamiento no está disponible', () => {
@@ -71,6 +98,6 @@ describe('almacenDePuntoVenta', () => {
 
     expect(() => guardarPuntoVentaDeSesion(9, 100)).not.toThrow()
     expect(leerPuntoVentaDeSesion(9)).toBeNull()
-    expect(() => olvidarPuntoVentaDeSesion()).not.toThrow()
+    expect(() => olvidarPuntoVentaDeSesion(9)).not.toThrow()
   })
 })
