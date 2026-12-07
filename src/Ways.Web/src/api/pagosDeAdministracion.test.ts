@@ -52,10 +52,10 @@ describe('categoriaAlElegirProveedorAdministracion', () => {
 })
 
 describe('formularioDePagoDeAdministracionVacio', () => {
-  it('arranca con la fecha dada, categoría Otros y el resto de los campos vacíos', () => {
+  it('arranca con la fecha dada, categoría Proveedor y el resto de los campos vacíos', () => {
     const formulario = formularioDePagoDeAdministracionVacio('2026-09-28')
     expect(formulario.fecha).toBe('2026-09-28')
-    expect(formulario.categoria).toBe('Otros')
+    expect(formulario.categoria).toBe('Proveedor')
     expect(formulario.idEmpresa).toBe('')
     expect(formulario.lineas).toEqual([{ clave: 1, idMedioPago: '', importe: null, referencia: '' }])
   })

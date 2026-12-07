@@ -1,17 +1,9 @@
 import { useState } from 'react'
-import { errorDeLineasDePago, type LineaDePagoEditable } from '../api/lineasDePago'
-import {
-  aFormularioDeEdicion,
-  aSolicitudDeEdicionConLineas,
-  categoriaAlElegirProveedorAdministracion,
-  lineasIniciales,
-} from '../api/registroDePagos'
-import type { FormularioDeEdicionDePago, PagoEditable } from '../api/registroDePagos'
-import { conEmpleadoAsignado, ofreceElegirPersonal } from '../api/sueldoConPersonal'
+import type { FormularioDeEdicionDePago } from '../api/registroDePagos'
+import { useFormularioDeEdicionDePago, type PagoConReparto } from './useFormularioDeEdicionDePago'
 import { CATEGORIAS_PAGO, ORIGENES_DE_FONDOS_PAGO } from '../api/tipos'
 import type {
   AreaListado,
-  LineaDePagoListada,
   MedioPagoListado,
   OpcionDeProveedor,
   OrigenFondosPago,
@@ -22,7 +14,7 @@ import { Modal } from '../componentes/Modal'
 import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
 
 type Props = {
-  pago: PagoEditable & { lineas?: readonly LineaDePagoListada[] }
+  pago: PagoConReparto
   medios: MedioPagoListado[]
   proveedores: OpcionDeProveedor[]
   areas: AreaListado[]
@@ -54,8 +46,8 @@ type Props = {
 }
 
 /**
- * Edición de un pago ya registrado, compartida por el POS (`PagosDelTurno`) y la administración
- * (`Pagos`). El formulario es de ESTE componente (se precarga una sola vez del pago; la pantalla
+ * Edición de un pago ya registrado desde el POS (`PagosDelTurno`) y desde el detalle de un turno
+ * (`EdicionDePagoDelTurno`); la pantalla de Pagos usa `ModalDeEdicionDeAdministracion`. El formulario es de ESTE componente (se precarga una sola vez del pago; la pantalla
  * lo monta con `key={pago.id}` para que cambiar de pago lo reinicie) y la escritura de la
  * pantalla: acá solo se valida lo mínimo y se entrega la solicitud ya armada.
  */
@@ -75,10 +67,28 @@ export function ModalDeEdicionDePago({
   onGuardarConLineas,
   onCancelar,
 }: Props) {
-  const [formulario, setFormulario] = useState<FormularioDeEdicionDePago>(() => aFormularioDeEdicion(pago))
-  const [lineas, setLineas] = useState<LineaDePagoEditable[]>(() => lineasIniciales(pago))
-  const [idPersonal, setIdPersonal] = useState<number | ''>('')
-  const [origenElegido, setOrigenElegido] = useState<OrigenFondosPago | null>(origenEditable?.actual ?? null)
+  const {
+    formulario,
+    setFormulario,
+    lineas,
+    setLineas,
+    idPersonal,
+    setIdPersonal,
+    origenElegido,
+    setOrigenElegido,
+    ofrecePersonal: ofreceElegir,
+    conEmpleado,
+    alCambiarCategoria,
+    alCambiarProveedor,
+    preparar,
+  } = useFormularioDeEdicionDePago({
+    pago,
+    ligadoACompra,
+    admitePersonal: personal !== undefined,
+    personalDisponible,
+    origenEditable,
+  })
+  const ofrecePersonal = personal !== undefined && ofreceElegir
   const [errorLocal, setErrorLocal] = useState('')
 
   const proveedoresOrdenados = ordenarProveedoresPorEtiqueta(proveedores)
@@ -87,49 +97,16 @@ export function ModalDeEdicionDePago({
   const proveedorFaltante = formulario.idProveedor !== '' && !proveedores.some((p) => p.id === formulario.idProveedor)
   const areaFaltante = formulario.idArea !== '' && !areas.some((a) => a.id === formulario.idArea)
 
-  // El empleado reemplaza al proveedor en Sueldos; un pago de sueldos que ya traía proveedor lo conserva a la vista.
-  const ofrecePersonal =
-    personal !== undefined && !ligadoACompra && ofreceElegirPersonal(formulario.categoria) && formulario.idProveedor === ''
-  const conEmpleado = ofrecePersonal && idPersonal !== ''
-
-  function alCambiarCategoria(categoria: FormularioDeEdicionDePago['categoria']) {
-    // Al editar, el proveedor del pago no se descarta al entrar a Sueldos: solo asignar un empleado lo reemplaza.
-    if (!ofreceElegirPersonal(categoria)) setIdPersonal('')
-    setFormulario((prev) => ({ ...prev, categoria }))
-  }
-
-  function alCambiarProveedor(valorCrudo: string) {
-    const nuevo = valorCrudo === '' ? null : Number(valorCrudo)
-    setFormulario((prev) => ({
-      ...prev,
-      idProveedor: nuevo ?? '',
-      categoria: categoriaAlElegirProveedorAdministracion(nuevo, prev.categoria),
-    }))
-  }
-
   function guardar() {
     if (guardando) return
 
-    const errorDeLineas = errorDeLineasDePago(lineas)
-    if (!conEmpleado && formulario.concepto.trim() === '') {
-      setErrorLocal('Completá el concepto.')
-      return
-    }
-    if (conEmpleado && !personalDisponible.habilitado) {
-      setErrorLocal(personalDisponible.motivo)
-      return
-    }
-    if (errorDeLineas !== null) {
-      setErrorLocal(errorDeLineas)
+    const preparado = preparar()
+    if ('error' in preparado) {
+      setErrorLocal(preparado.error)
       return
     }
     setErrorLocal('')
-    const solicitud = aSolicitudDeEdicionConLineas(
-      formulario,
-      lineas,
-      origenEditable !== undefined && origenElegido !== null ? { actual: origenEditable.actual, elegido: origenElegido } : undefined,
-    )
-    onGuardarConLineas(conEmpleado ? conEmpleadoAsignado(solicitud, idPersonal) : solicitud)
+    onGuardarConLineas(preparado.solicitud)
   }
 
   const pie = (
@@ -205,9 +182,6 @@ export function ModalDeEdicionDePago({
             </select>
             {!personalDisponible.habilitado && <div className="form-text text-danger">{personalDisponible.motivo}</div>}
             {errorDePersonal && personalDisponible.habilitado && <div className="form-text text-danger">{errorDePersonal}</div>}
-            {conEmpleado && (
-              <div className="form-text">Se registra como pago de personal y baja el saldo del empleado.</div>
-            )}
           </div>
         ) : (
           <div className="col-md-6">
