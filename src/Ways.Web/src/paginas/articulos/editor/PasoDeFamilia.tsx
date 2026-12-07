@@ -4,16 +4,7 @@ import type { CategoriaListado, FamiliaDetalle, FamiliaListado, ListaPrecioLista
 import { formatearImporte } from '../../../formato/importes'
 import { cantidadDeArticulos, validarNombreDeFamilia } from '../familia'
 import { etiquetaDeProveedor } from '../helpers'
-
-const MINIMO_DE_LETRAS = 2
-const MAXIMO_DE_COINCIDENCIAS = 10
-
-function normalizar(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-}
+import { coincidenciasDeFamilias } from './busquedaDeFamilias'
 
 /** Lo que cada tarjeta muestra además del nombre se lee de la familia al aparecer, y solo de las que coinciden. Una lectura
  * que falla deja la tarjeta con lo que ya trae el listado. */
@@ -81,16 +72,7 @@ export function PasoDeFamilia({
   const [nombreNueva, setNombreNueva] = useState('')
   const [errorDeNueva, setErrorDeNueva] = useState('')
 
-  const termino = normalizar(consulta.trim())
-  const coincidencias = useMemo(
-    () =>
-      termino.length < MINIMO_DE_LETRAS
-        ? []
-        : familias
-            .filter((f) => f.activo && f.cantidadArticulos > 0 && normalizar(f.nombre).includes(termino))
-            .slice(0, MAXIMO_DE_COINCIDENCIAS),
-    [familias, termino],
-  )
+  const coincidencias = useMemo(() => coincidenciasDeFamilias(familias, consulta), [familias, consulta])
   const resumenes = useResumenesDeFamilias(coincidencias.map((f) => f.id))
   const listaPorDefecto = listasPrecio.find((l) => l.esDefault)
 
@@ -146,17 +128,21 @@ export function PasoDeFamilia({
         <span className="ws-ed-tarjeta-nombre">Sin familia</span>
       </button>
 
-      {coincidencias.map((familia) => {
-        const { linea, precio } = resumenDe(familia.id)
-        return (
-          <button key={familia.id} type="button" className="ws-ed-tarjeta" disabled={eligiendo} onClick={() => onElegir(familia.id)}>
-            <span className="ws-ed-tarjeta-nombre">{familia.nombre}</span>
-            <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(familia.cantidadArticulos)}</span>
-            <span className="ws-ed-tarjeta-dato">{linea}</span>
-            <span className="ws-ed-tarjeta-precio">{precio}</span>
-          </button>
-        )
-      })}
+      {coincidencias.length > 0 && (
+        <div className="ws-ed-coincidencias">
+          {coincidencias.map((familia) => {
+            const { linea, precio } = resumenDe(familia.id)
+            return (
+              <button key={familia.id} type="button" className="ws-ed-tarjeta" disabled={eligiendo} onClick={() => onElegir(familia.id)}>
+                <span className="ws-ed-tarjeta-nombre">{familia.nombre}</span>
+                <span className="ws-ed-tarjeta-dato">{cantidadDeArticulos(familia.cantidadArticulos)}</span>
+                <span className="ws-ed-tarjeta-dato">{linea}</span>
+                <span className="ws-ed-tarjeta-precio">{precio}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {!escribiendoNueva ? (
         <button type="button" className="btn btn-outline-secondary align-self-start" disabled={eligiendo} onClick={() => setEscribiendoNueva(true)}>

@@ -12,7 +12,7 @@ import {
 } from './clientes'
 import {
   COLUMNAS_ORDENABLES_DE_PROVEEDORES,
-  FILTROS_DE_PROVEEDORES_VACIOS,
+  FILTROS_DE_PROVEEDORES_INICIALES,
   esColumnaOrdenableDeProveedores,
 } from './proveedores'
 
@@ -107,8 +107,8 @@ describe('las claves que acepta el servidor', () => {
   })
 
   it('los filtros de proveedores son los parámetros de GET /api/proveedores', () => {
-    expect(Object.keys(FILTROS_DE_PROVEEDORES_VACIOS).sort()).toEqual(
-      ['activo', 'busqueda', 'cuitContiene', 'email', 'margenDesde', 'margenHasta', 'razonSocial', 'telefono'],
+    expect(Object.keys(FILTROS_DE_PROVEEDORES_INICIALES).sort()).toEqual(
+      ['activo', 'cuitContiene', 'diaPedido', 'razonSocial', 'saldo'],
     )
   })
 })

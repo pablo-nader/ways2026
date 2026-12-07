@@ -10,7 +10,8 @@ using Ways.Infrastructure.Persistencia;
 
 namespace Ways.Application.Tests.Proveedores;
 
-/// <summary>Arma <see cref="ServicioDeProveedores"/> sobre un contexto InMemory con todas sus dependencias reales.</summary>
+/// <summary>Arma <see cref="ServicioDeProveedores"/> sobre un contexto InMemory con sus dependencias reales, salvo la
+/// consulta de uso en lote: es SQL crudo, que InMemory no ejecuta, así que por defecto nada está en uso.</summary>
 internal static class FabricaDeServicioDeProveedores
 {
     private sealed class ContextoFijo(int idTenant) : IContextoDeUsuario
@@ -22,10 +23,19 @@ internal static class FabricaDeServicioDeProveedores
         public int? IdTenant { get; } = idTenant;
     }
 
-    public static ServicioDeProveedores Crear(WaysDbContext contexto, IRelojDelSistema reloj, int idTenant) =>
+    private sealed class NadaEnUso : IUsoEnLote
+    {
+        public Task<IReadOnlySet<T>> ReferenciadasAsync<T>(
+            IReadOnlyList<T> entidades, IReadOnlySet<string>? tablasQueNoBloquean = null, CancellationToken ct = default)
+            where T : class => Task.FromResult<IReadOnlySet<T>>(new HashSet<T>());
+    }
+
+    public static ServicioDeProveedores Crear(
+        WaysDbContext contexto, IRelojDelSistema reloj, int idTenant, IUsoEnLote? usoEnLote = null) =>
         new(
             contexto,
             reloj,
             new GuardaDeReferencias(contexto, new InspectorDeUso(contexto)),
-            new ServicioDeParametros(contexto, reloj, new ServicioDeLotes(contexto, reloj, new ContextoFijo(idTenant))));
+            new ServicioDeParametros(contexto, reloj, new ServicioDeLotes(contexto, reloj, new ContextoFijo(idTenant))),
+            usoEnLote ?? new NadaEnUso());
 }

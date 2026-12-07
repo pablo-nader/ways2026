@@ -202,8 +202,73 @@ public sealed class InspectorDeUso(IWaysDbContext db)
     }
 
     /// <summary>
-    /// La validación compartida por los dos métodos de EJECUCIÓN (<see cref="PrimeraDependenciaEnUsoAsync"/>
-    /// y <see cref="TablasQueReferencianAsync"/>): falla cerrado si el ancla no tiene ninguna rama
+    /// MODO REFERENCIA para varias anclas en UNA sola ida y vuelta: devuelve las posiciones de
+    /// <paramref name="claves"/> que tienen al menos una fila referenciante. Cada elemento de
+    /// <paramref name="claves"/> sigue el contrato posicional de
+    /// <see cref="TablasQueReferencianAsync"/>; <paramref name="tablasQueNoBloquean"/> descarta
+    /// ramas por su etiqueta.
+    /// </summary>
+    public async Task<IReadOnlyList<int>> PosicionesReferenciadasAsync(
+        Type tipoAncla,
+        IReadOnlyList<IReadOnlyList<object>> claves,
+        IReadOnlySet<string>? tablasQueNoBloquean = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(tipoAncla);
+        ArgumentNullException.ThrowIfNull(claves);
+
+        if (claves.Count == 0)
+        {
+            return [];
+        }
+
+        var todas = InventarioDeDependientes.Construir(db.Model, tipoAncla);
+        var propiedades = InventarioDeDependientes.PropiedadesDeAncla(db.Model, tipoAncla);
+
+        foreach (var clave in claves)
+        {
+            ValidarValoresDeClave(tipoAncla, todas, propiedades, clave);
+        }
+
+        IReadOnlyList<RamaDeUso> ramas = tablasQueNoBloquean is null
+            ? todas
+            : [.. todas.Where(rama => !tablasQueNoBloquean.Contains(rama.Etiqueta))];
+
+        var conexion = await ObtenerConexionAbiertaAsync(ct);
+
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        comando.CommandText = RenderizarReferenciasEnLote(ramas, propiedades);
+
+        ParametrosDeComando.Agregar(comando, Enumerable.Range(0, claves.Count).ToArray());
+
+        for (var propiedad = 0; propiedad < propiedades.Count; propiedad++)
+        {
+            var columna = Array.CreateInstance(claves[0][propiedad].GetType(), claves.Count);
+
+            for (var fila = 0; fila < claves.Count; fila++)
+            {
+                columna.SetValue(claves[fila][propiedad], fila);
+            }
+
+            ParametrosDeComando.Agregar(comando, columna);
+        }
+
+        var posiciones = new List<int>();
+
+        await using var lector = await comando.ExecuteReaderAsync(ct);
+
+        while (await lector.ReadAsync(ct))
+        {
+            posiciones.Add(lector.GetInt32(0));
+        }
+
+        return posiciones;
+    }
+
+    /// <summary>
+    /// La validación compartida por los tres métodos de EJECUCIÓN (<see cref="PrimeraDependenciaEnUsoAsync"/>,
+    /// <see cref="TablasQueReferencianAsync"/> y <see cref="PosicionesReferenciadasAsync"/>): falla cerrado si el ancla no tiene ninguna rama
     /// ejecutable, si <paramref name="valoresDeClave"/> no trae la cuenta exacta que
     /// <paramref name="propiedades"/> exige, o si algún valor posicional es <c>null</c> (llegaría
     /// sin normalizar a <see cref="ParametrosDeComando.Agregar"/> y reventaría con un error opaco
@@ -262,6 +327,33 @@ public sealed class InspectorDeUso(IWaysDbContext db)
         IReadOnlyList<RamaDeUso> ramas, IReadOnlyList<string> propiedadesDeAncla) =>
         RenderizarUnion(ramas, propiedadesDeAncla, incluirConjuntoDeAncla: false, incluirLimite: false);
 
+    /// <summary>El mismo <c>EXISTS</c> por rama que <see cref="RenderizarReferencias"/>, evaluado una vez por fila de
+    /// un <c>unnest</c> de las anclas: <c>$1</c> son las posiciones y <c>$2</c> en adelante, un arreglo por propiedad
+    /// del ancla.</summary>
+    public static string RenderizarReferenciasEnLote(
+        IReadOnlyList<RamaDeUso> ramas, IReadOnlyList<string> propiedadesDeAncla)
+    {
+        ArgumentNullException.ThrowIfNull(ramas);
+        ArgumentNullException.ThrowIfNull(propiedadesDeAncla);
+
+        var ejecutables = ramas
+            .Where(rama => rama.Clasificacion is not ClasificacionDeDependiente.Excluido)
+            .ToList();
+
+        if (ejecutables.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No hay ninguna rama ejecutable que renderizar para el ancla pedida.");
+        }
+
+        var arreglos = string.Join(", ", Enumerable.Range(1, propiedadesDeAncla.Count + 1).Select(n => $"${n}"));
+        var columnas = string.Join(", ", Enumerable.Range(1, propiedadesDeAncla.Count).Select(n => $"c{n}"));
+        var existencias = ejecutables.Select(rama => RenderizarExistencia(
+            rama, propiedadesDeAncla, indice => $"k.c{indice}", conjuntoDeAncla: null));
+
+        return $"SELECT k.pos FROM unnest({arreglos}) AS k(pos, {columnas}) WHERE {string.Join(" OR ", existencias)}";
+    }
+
     private static string RenderizarUnion(
         IReadOnlyList<RamaDeUso> ramas,
         IReadOnlyList<string> propiedadesDeAncla,
@@ -310,6 +402,37 @@ public sealed class InspectorDeUso(IWaysDbContext db)
     private static string RenderizarRama(
         RamaDeUso rama, IReadOnlyList<string> propiedadesDeAncla, int indiceDelAncla, bool incluirConjuntoDeAncla)
     {
+        // La proyección es la ETIQUETA DE LA RAMA, no la tabla hoja pelada (judgment-day ronda 2,
+        // hallazgo R2-6): con la hoja sola, una tabla que llega al ancla por DOS caminos —hoy
+        // `parametros`, directa desde la empresa y puenteada desde sus puntos de venta— dejaba al
+        // llamador sin saber cuál de los dos disparó, y la copia del 409 afirmaba "en sus puntos de
+        // venta" incluso sobre una fila de nivel empresa. Se compone de los identificadores YA
+        // VALIDADOS, nunca de `rama.Etiqueta` en crudo: la superficie de inyección sigue cerrada.
+        var tabla = Identificador(rama.Tabla);
+        var etiqueta = rama.Puente is null
+            ? tabla
+            : $"{tabla}{RamaDeUso.SeparadorDePuente}{Identificador(rama.Puente.Tabla)}";
+
+        // ">" ESTRICTO: lo que creó el aprovisionamiento comparte el instante del ancla
+        // (ServicioDeAprovisionamiento lee el reloj una sola vez) y no debe bloquear. Va
+        // siempre sobre la HOJA, incluso con puente: es la fila que el cliente cargó.
+        // MODO REFERENCIA: incluirConjuntoDeAncla es SIEMPRE false — una FK mutable no tiene
+        // ningún instante contra el que cortar (ver el doc-comment de la clase).
+        var conjuntoDeAncla = incluirConjuntoDeAncla && rama.UsaAncla
+            ? $"d.\"{InventarioDeDependientes.ColumnaDeMarcaTemporal}\" > ${indiceDelAncla}"
+            : null;
+
+        var existencia = RenderizarExistencia(rama, propiedadesDeAncla, indice => $"${indice}", conjuntoDeAncla);
+
+        return $"SELECT '{etiqueta}' AS tabla WHERE {existencia}";
+    }
+
+    private static string RenderizarExistencia(
+        RamaDeUso rama,
+        IReadOnlyList<string> propiedadesDeAncla,
+        Func<int, string> marcador,
+        string? conjuntoDeAncla)
+    {
         var esquema = Identificador(rama.Esquema);
         var tabla = Identificador(rama.Tabla);
 
@@ -333,40 +456,23 @@ public sealed class InspectorDeUso(IWaysDbContext db)
             conjuntos = puente.ColumnasHaciaElAncla
                 .Zip(rama.PropiedadesDelPrincipal, (columna, propiedad) =>
                     $"{AliasDelPuente}.\"{Identificador(columna)}\" = " +
-                    $"${IndiceDeParametro(propiedad, propiedadesDeAncla)}")
+                    $"{marcador(IndiceDeParametro(propiedad, propiedadesDeAncla))}")
                 .ToList();
         }
         else
         {
             conjuntos = rama.Columnas
                 .Zip(rama.PropiedadesDelPrincipal, (columna, propiedad) =>
-                    $"d.\"{Identificador(columna)}\" = ${IndiceDeParametro(propiedad, propiedadesDeAncla)}")
+                    $"d.\"{Identificador(columna)}\" = {marcador(IndiceDeParametro(propiedad, propiedadesDeAncla))}")
                 .ToList();
         }
 
-        if (incluirConjuntoDeAncla && rama.UsaAncla)
+        if (conjuntoDeAncla is not null)
         {
-            // ">" ESTRICTO: lo que creó el aprovisionamiento comparte el instante del ancla
-            // (ServicioDeAprovisionamiento lee el reloj una sola vez) y no debe bloquear. Va
-            // siempre sobre la HOJA, incluso con puente: es la fila que el cliente cargó.
-            // MODO REFERENCIA: incluirConjuntoDeAncla es SIEMPRE false — una FK mutable no tiene
-            // ningún instante contra el que cortar (ver el doc-comment de la clase).
-            conjuntos.Add(
-                $"d.\"{InventarioDeDependientes.ColumnaDeMarcaTemporal}\" > ${indiceDelAncla}");
+            conjuntos.Add(conjuntoDeAncla);
         }
 
-        // La proyección es la ETIQUETA DE LA RAMA, no la tabla hoja pelada (judgment-day ronda 2,
-        // hallazgo R2-6): con la hoja sola, una tabla que llega al ancla por DOS caminos —hoy
-        // `parametros`, directa desde la empresa y puenteada desde sus puntos de venta— dejaba al
-        // llamador sin saber cuál de los dos disparó, y la copia del 409 afirmaba "en sus puntos de
-        // venta" incluso sobre una fila de nivel empresa. Se compone de los identificadores YA
-        // VALIDADOS, nunca de `rama.Etiqueta` en crudo: la superficie de inyección sigue cerrada.
-        var etiqueta = rama.Puente is null
-            ? tabla
-            : $"{tabla}{RamaDeUso.SeparadorDePuente}{Identificador(rama.Puente.Tabla)}";
-
-        return $"SELECT '{etiqueta}' AS tabla WHERE EXISTS (SELECT 1 FROM {origen} " +
-            $"WHERE {string.Join(" AND ", conjuntos)})";
+        return $"EXISTS (SELECT 1 FROM {origen} WHERE {string.Join(" AND ", conjuntos)})";
     }
 
     private static int IndiceDeParametro(string propiedad, IReadOnlyList<string> propiedadesDeAncla)

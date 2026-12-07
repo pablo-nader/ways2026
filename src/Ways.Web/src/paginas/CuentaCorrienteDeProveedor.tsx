@@ -566,10 +566,11 @@ function PantallaCuentaCorrienteDeProveedor({
  * Pantalla de estado de cuenta del proveedor (stage-15-cc-proveedores-ledger, Slice 6, design: Web
  * Composition): header (saldo) + ledger paginado con filtros desde/hasta/histórico y el modal de
  * ajuste manual (droppable pre-autorizado, tasks.md decisión 3 — el endpoint sigue sirviendo la
- * operación aunque el modal no se entregue). Entrada desde `ResumenSaldoDeProveedor` (panel de
- * `Proveedores.tsx` y header filtrado de `Compras.tsx`) — `Politicas.OperacionDePos` del lado del
- * servidor (todo rol opera), a diferencia de `/proveedores` que es admin-only: un Vendedor llega
- * acá desde `Compras.tsx`, nunca desde `Proveedores.tsx`.
+ * operación aunque el modal no se entregue). Entrada desde la grilla de `Proveedores.tsx` (enlace a
+ * una pestaña nueva, sin `location.state`) y desde `ResumenSaldoDeProveedor` (header filtrado de
+ * `Compras.tsx`) — `Politicas.OperacionDePos` del lado del servidor (todo rol opera), a diferencia de
+ * `/proveedores` que es admin-only: un Vendedor llega acá desde `Compras.tsx`, nunca desde
+ * `Proveedores.tsx`.
  */
 export function CuentaCorrienteDeProveedor() {
   const { id } = useParams<{ id: string }>()

@@ -35,7 +35,11 @@ namespace Ways.Application.Proveedores;
 /// 1 de arriba).
 /// </summary>
 public class ServicioDeProveedores(
-    IWaysDbContext db, IRelojDelSistema reloj, GuardaDeReferencias guarda, ServicioDeParametros parametros)
+    IWaysDbContext db,
+    IRelojDelSistema reloj,
+    GuardaDeReferencias guarda,
+    ServicioDeParametros parametros,
+    IUsoEnLote usoEnLote)
 {
     private const int DigitosDelCuit = 11;
 
@@ -104,8 +108,13 @@ public class ServicioDeProveedores(
             .AsNoTracking()
             .ToListAsync(ct);
 
+        // Una sola consulta para toda la página, con el mismo criterio que EliminarAsync.
+        var enUso = await usoEnLote.ReferenciadasAsync(proveedoresDeLaPagina, TablasQueSeDanDeBajaConElProveedor, ct);
+        var proyectados = await ProyectarAsync(proveedoresDeLaPagina, ct);
+
         return new PaginaDeProveedores(
-            await ProyectarAsync(proveedoresDeLaPagina, ct), total, pagina, tamanio, totalDebo, totalAFavor);
+            [.. proyectados.Zip(proveedoresDeLaPagina, (fila, proveedor) => new ProveedorDeGrilla(fila, enUso.Contains(proveedor)))],
+            total, pagina, tamanio, totalDebo, totalAFavor);
     }
 
     /// <summary>Día ISO que pide el filtro <c>diaPedido</c>: un número del 1 al 7 tal cual, u <c>hoy</c> visto en la zona

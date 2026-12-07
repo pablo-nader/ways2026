@@ -21,8 +21,9 @@ export type PedidosSolicitados = Omit<PedidosDeProveedor, 'demoraDias'> & { demo
 export type AltaProveedorConPedidos = AltaProveedor & { pedidos?: PedidosSolicitados }
 export type EdicionProveedorConPedidos = EdicionProveedor & { pedidos?: PedidosSolicitados }
 
-/** Fila del listado: el servidor agrega el saldo cacheado (positivo = se le debe, negativo = a favor) y sus pedidos. */
-export type ProveedorDeGrilla = ProveedorListado & { saldo: number; pedidos: PedidosDeProveedor }
+/** Fila del listado: el servidor agrega el saldo cacheado (positivo = se le debe, negativo = a favor), sus pedidos y
+ * `enUso` (`true` cuando algo lo referencia y su baja respondería `proveedor_en_uso`). */
+export type ProveedorDeGrilla = ProveedorListado & { saldo: number; pedidos: PedidosDeProveedor; enUso: boolean }
 
 /** Página de `GET /api/proveedores`: los totales cubren todas las filas filtradas; `totalAFavor` es una magnitud >= 0. */
 export type PaginaDeProveedores = Omit<PaginaDe<ProveedorListado>, 'items'> & {
@@ -49,30 +50,25 @@ export function esColumnaOrdenableDeProveedores(columna: string): columna is Col
   return (COLUMNAS_ORDENABLES_DE_PROVEEDORES as readonly string[]).includes(columna)
 }
 
-/** Lo que muestran los controles de filtro; cada clave es un parámetro de `GET /api/proveedores`. `busqueda` es la caja
- * general; `diaPedido` (opcional) es `'hoy'` o un día ISO `'1'` a `'7'` y deja los de cualquier día y los que lo tienen; `cuitContiene` filtra por el texto de la celda (el `cuit` del servidor es la igualdad exacta por dígitos);
- * `activo` es `'true'`, `'false'` o vacío; el margen es un rango inclusivo. */
+/** Lo que muestran los controles de filtro; cada clave es un parámetro de `GET /api/proveedores`. `razonSocial` también
+ * mira el nombre de fantasía; `cuitContiene` filtra por el texto de la celda (el `cuit` del servidor es la igualdad exacta
+ * por dígitos); `diaPedido` es `'hoy'` o un día ISO `'1'` a `'7'` y deja los de cualquier día y los que lo tienen; `saldo`
+ * es `'debo'`, `'a_favor'` o `'en_cero'`; `activo` es `'true'` o `'false'`. Un valor vacío no filtra. */
 export type FiltrosDeProveedores = {
-  busqueda: string
   razonSocial: string
   cuitContiene: string
-  telefono: string
-  email: string
-  margenDesde: number | null
-  margenHasta: number | null
+  diaPedido: string
+  saldo: string
   activo: string
-  diaPedido?: string
 }
 
-export const FILTROS_DE_PROVEEDORES_VACIOS: FiltrosDeProveedores = {
-  busqueda: '',
+/** Con lo que abre la grilla y a lo que vuelve "Limpiar": solo los activos. */
+export const FILTROS_DE_PROVEEDORES_INICIALES: FiltrosDeProveedores = {
   razonSocial: '',
   cuitContiene: '',
-  telefono: '',
-  email: '',
-  margenDesde: null,
-  margenHasta: null,
-  activo: '',
+  diaPedido: '',
+  saldo: '',
+  activo: 'true',
 }
 
 export type ConsultaDeProveedores = ConsultaDePadron<FiltrosDeProveedores, ColumnaOrdenableDeProveedores>
@@ -104,9 +100,16 @@ export const clienteDeProveedores = {
   /** `GET /api/proveedores/opciones-de-compra?idEmpresa=` — todos los proveedores vivos, en el orden del servidor. */
   opcionesDeCompra: (idEmpresa: number) =>
     api.get<OpcionesDeProveedorParaCompra>(`/proveedores/opciones-de-compra?idEmpresa=${idEmpresa}`),
-  /** El padrón: filtra, ordena y pagina en el servidor. */
-  listarGrilla: (consulta: ConsultaDeProveedores) =>
-    api.get<PaginaDeProveedores>(`/proveedores${construirQueryDePadron(consulta)}`),
+  /** El padrón: filtra, ordena y pagina en el servidor. Con `diaPedido=hoy` manda además el punto de venta, que fija la
+   * zona horaria con la que el servidor resuelve qué día es. */
+  listarGrilla: (consulta: ConsultaDeProveedores, idPuntoVenta: number | null) => {
+    const filtros =
+      consulta.filtros.diaPedido === 'hoy' && idPuntoVenta !== null
+        ? { ...consulta.filtros, idPuntoVenta }
+        : consulta.filtros
+
+    return api.get<PaginaDeProveedores>(`/proveedores${construirQueryDePadron({ ...consulta, filtros })}`)
+  },
   listar: (busqueda: string, incluirEliminados: boolean) => {
     const parametros = new URLSearchParams()
     if (busqueda) parametros.set('busqueda', busqueda)

@@ -26,7 +26,6 @@ import type {
   CompraDuplicada,
   EstadoCompra,
   OrigenCompra,
-  EstadoPago,
   PaginaDeCompras,
   PagoAplicable,
   PagosAplicables,
@@ -224,7 +223,7 @@ export const clienteDeCompras = {
   pagar: (id: number, solicitud: SolicitudDePagoDeCompra) =>
     api.post<ResultadoDePagoDeCompra>(`/pagos/de-compra/${id}`, solicitud),
   /** `GET /api/proveedores/{id}/saldo` — top-level, no dentro de `/api/proveedores` (design: API
-   * Surface). Alimenta el resumen de saldo de `Compras.tsx` (listado filtrado por un proveedor) y el panel de `Proveedores.tsx`. */
+   * Surface). Alimenta el resumen de saldo de `Compras.tsx` (listado filtrado por un proveedor). */
   obtenerSaldoDeProveedor: (idProveedor: number) => api.get<SaldoDeProveedor>(`/proveedores/${idProveedor}/saldo`),
   /** `GET /api/compras/{id}/notas-de-credito-aplicables` — `GestionDeCatalogo`: notas de crédito confirmadas del proveedor de la
    * factura con crédito disponible. */
@@ -261,29 +260,6 @@ export function etiquetaDeEstadoCompra(estado: EstadoCompra): string {
       return 'Confirmada'
     case 'Anulada':
       return 'Anulada'
-  }
-}
-
-/** Espejo de `EstadoPago` (`ServicioDeSaldoDeProveedor`) — usado por el panel de saldo de `Proveedores.tsx`. */
-export function etiquetaDeEstadoPago(estado: EstadoPago): string {
-  switch (estado) {
-    case 'Pagada':
-      return 'Pagada'
-    case 'Parcial':
-      return 'Parcial'
-    case 'Impaga':
-      return 'Impaga'
-  }
-}
-
-export function claseDeBadgeDeEstadoPago(estado: EstadoPago): string {
-  switch (estado) {
-    case 'Pagada':
-      return 'text-bg-success'
-    case 'Parcial':
-      return 'text-bg-warning'
-    case 'Impaga':
-      return 'text-bg-secondary'
   }
 }
 
