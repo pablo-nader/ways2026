@@ -41,3 +41,52 @@ export const clienteDeFaltantesPos = {
     api.post<unknown>('/pos/faltantes', solicitud, undefined, senal),
   listar: (estado: EstadoDeFaltantes) => api.get<ListadoDeFaltantes>(`/pos/faltantes?estado=${estado}`),
 }
+
+export type GrupoDeFaltantes = {
+  idEmpresa: number
+  idArticulo: number | null
+  codigo: string | null
+  descripcion: string
+  pedidos: number
+  ultimoPedido: string
+  puntosDeVenta: string[]
+  observaciones: string[]
+  pendiente: boolean
+}
+
+export type FiltrosDeFaltantes = {
+  desde: string
+  hasta: string
+  idPuntoVenta: number | null
+  estado: EstadoDeFaltantes
+  buscar: string
+}
+
+function aDia(fecha: Date): string {
+  const dos = (n: number) => String(n).padStart(2, '0')
+  return `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())}`
+}
+
+/** Período por defecto del back office: de siete días atrás a hoy, en la fecha local. */
+export function rangoDeLosUltimosSieteDias(ahora: Date = new Date()): { desde: string; hasta: string } {
+  return { desde: aDia(new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() - 7)), hasta: aDia(ahora) }
+}
+
+/** Una fecha vacía, un punto de venta sin elegir o una búsqueda en blanco no viajan. */
+export const clienteDeFaltantes = {
+  listar: ({ desde, hasta, idPuntoVenta, estado, buscar }: FiltrosDeFaltantes) => {
+    const query = new URLSearchParams()
+    if (desde) query.set('desde', desde)
+    if (hasta) query.set('hasta', hasta)
+    if (idPuntoVenta !== null) query.set('idPuntoVenta', String(idPuntoVenta))
+    query.set('estado', estado)
+    if (buscar) query.set('buscar', buscar)
+    return api.get<{ grupos: GrupoDeFaltantes[] }>(`/faltantes?${query}`)
+  },
+  /** El grupo se identifica por su artículo; sin artículo, por su texto. */
+  marcarRepuesto: ({ idEmpresa, idArticulo, descripcion }: GrupoDeFaltantes) =>
+    api.post<{ marcados: number }>(
+      '/faltantes/repuesto',
+      idArticulo !== null ? { idEmpresa, idArticulo } : { idEmpresa, texto: descripcion },
+    ),
+}
