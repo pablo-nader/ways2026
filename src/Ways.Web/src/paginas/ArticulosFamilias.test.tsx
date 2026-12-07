@@ -638,6 +638,7 @@ describe('Articulos — edición de un miembro: sacarlo de su familia', () => {
 
     const confirmacion = await pedirSalida()
     expect(confirmacion).toHaveTextContent('¿Sacar "Vainilla" de la familia "Sabores"?')
+    expect(confirmacion.querySelectorAll('p')).toHaveLength(1)
     expect(apiDeleteMock).not.toHaveBeenCalled()
     await userEvent.click(within(confirmacion).getByRole('button', { name: 'Confirmar salida' }))
 
@@ -1117,7 +1118,7 @@ describe('Articulos — edición de un artículo sin familia: unir y crear famil
     await crearDesdeLaPestana('Aguas nuevas')
     const confirmacion = await screen.findByRole('alertdialog', { name: 'Crear familia' })
 
-    expect(confirmacion).toHaveTextContent('Se descartan los cambios sin guardar.')
+    expect([...confirmacion.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['¿Crear la familia "Aguas nuevas"?', 'Se descartan los cambios sin guardar.'])
     expect(pedidosA('/familias')).toHaveLength(0)
     await userEvent.click(within(confirmacion).getByRole('button', { name: 'Cancelar' }))
     expect(pedidosA('/familias')).toHaveLength(0)

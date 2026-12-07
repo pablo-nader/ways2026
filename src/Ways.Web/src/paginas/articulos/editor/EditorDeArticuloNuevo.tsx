@@ -49,8 +49,9 @@ import '../../../estilos/editor-articulo.css'
 
 export type CatalogosDeArticulo = ReturnType<typeof useCatalogosDeArticulo>
 
-/** Lo que la pantalla necesita saber del editor para decidir si se puede cerrar. */
-export type SituacionDelEditor = { sinGuardar: boolean; ocupado: boolean }
+/** Lo que la pantalla necesita saber del editor para decidir si se puede cerrar. `pestanasSinGuardar` nombra las pestañas con
+ * cambios, separadas por coma. */
+export type SituacionDelEditor = { sinGuardar: boolean; ocupado: boolean; pestanasSinGuardar: string }
 
 type Props = {
   catalogos: CatalogosDeArticulo
@@ -147,9 +148,12 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
 
   const sinGuardar = sucias.size > 0
   const ocupado = guardando || eligiendo
+  const pestanasSinGuardar = PESTANAS_DEL_EDITOR.filter((p) => sucias.has(p.clave))
+    .map((p) => p.etiqueta)
+    .join(', ')
   useEffect(() => {
-    onSituacion({ sinGuardar, ocupado })
-  }, [sinGuardar, ocupado, onSituacion])
+    onSituacion({ sinGuardar, ocupado, pestanasSinGuardar })
+  }, [sinGuardar, ocupado, pestanasSinGuardar, onSituacion])
 
   // Recarga o cierre de la pestaña del navegador: el aviso solo mientras haya cambios.
   useEffect(() => {

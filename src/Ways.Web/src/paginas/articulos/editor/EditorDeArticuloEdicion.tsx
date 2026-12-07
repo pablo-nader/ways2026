@@ -249,9 +249,13 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     if (puedeUnirse) void recargarLista()
   }, [puedeUnirse, recargarLista])
 
+  const pestanasSinGuardar = pestanasOfrecidas(puedeOfertas)
+    .filter((p) => sucias.has(p.clave))
+    .map((p) => p.etiqueta)
+    .join(', ')
   useEffect(() => {
-    onSituacion({ sinGuardar, ocupado })
-  }, [sinGuardar, ocupado, onSituacion])
+    onSituacion({ sinGuardar, ocupado, pestanasSinGuardar })
+  }, [sinGuardar, ocupado, pestanasSinGuardar, onSituacion])
 
   // Recarga o cierre de la pestaña del navegador: el aviso solo mientras haya cambios.
   useEffect(() => {
@@ -753,7 +757,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
 
       {creacion !== null && (
         <ConfirmacionDeBaja
-          titulo={`la familia "${creacion.nombre}" con "${detalle?.nombre ?? 'el artículo'}" como referencia`}
+          titulo={`la familia "${creacion.nombre}"`}
           pregunta="Crear"
           nota="Se descartan los cambios sin guardar."
           etiquetaConfirmar="Crear familia"
@@ -771,11 +775,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         <ConfirmacionDeBaja
           titulo={`"${detalle?.nombre ?? 'el artículo'}" de ${nombreDeLaFamilia === null ? 'su familia' : `la familia "${nombreDeLaFamilia}"`}`}
           pregunta="Sacar"
-          nota={
-            sinGuardar
-              ? 'El artículo queda sin familia y conserva sus valores y sus precios. Se descartan los cambios sin guardar.'
-              : 'El artículo queda sin familia y conserva sus valores y sus precios.'
-          }
+          nota={sinGuardar ? 'Se descartan los cambios sin guardar.' : null}
           etiquetaConfirmar="Confirmar salida"
           etiquetaEnCurso="Sacando…"
           ocupado={saliendo}

@@ -400,11 +400,11 @@ async function preguntaDeDescarte() {
 }
 
 async function descartarLosCambios() {
-  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar cambios' }))
+  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar' }))
 }
 
 async function seguirEditando() {
-  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Cancelar' }))
+  await userEvent.click(within(await preguntaDeDescarte()).getByRole('button', { name: 'Seguir editando' }))
 }
 
 /** Lo que viaja en `datos` del `PUT /articulos/{id}/guardado` de la edición (la llamada `indice` de `apiPutMock`). */
@@ -1347,7 +1347,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
     const pregunta = await preguntaDeDescarte()
-    expect(pregunta).toHaveTextContent('¿Descartar los cambios sin guardar del artículo?')
+    expect(pregunta).toHaveTextContent('Hay cambios sin guardar en General.')
     expect(screen.getByRole('dialog', { name: 'Nuevo artículo', hidden: true })).toBeInTheDocument()
   })
 
@@ -1374,11 +1374,11 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('un doble clic sincrónico en Descartar cambios cierra el modal y la confirmación y deja la grilla', async () => {
+  it('un doble clic sincrónico en Descartar cierra el modal y la confirmación y deja la grilla', async () => {
     await abrirFormularioNuevo()
     await userEvent.type(screen.getByLabelText('Nombre'), 'Borrador descartado')
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
-    const descartar = within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar cambios' })
+    const descartar = within(await preguntaDeDescarte()).getByRole('button', { name: 'Descartar' })
 
     await act(async () => {
       descartar.click()

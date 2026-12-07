@@ -29,6 +29,8 @@ type Props = {
   cuerpo?: ReactNode
   /** Etiqueta del botón que confirma. */
   etiquetaConfirmar?: string
+  /** Etiqueta del botón que no hace nada y cierra la puerta. */
+  etiquetaCancelar?: string
   /** Título y nombre accesible de la puerta; sin él, la etiqueta del botón. */
   encabezado?: string
   /** Etiqueta de ese mismo botón mientras la escritura está en vuelo. */
@@ -82,6 +84,7 @@ export function ConfirmacionDeBaja({
   nota = NOTA_DE_BAJA_LOGICA,
   cuerpo,
   etiquetaConfirmar = 'Confirmar baja',
+  etiquetaCancelar = 'Cancelar',
   encabezado,
   etiquetaEnCurso = 'Dando de baja…',
   ocupado,
@@ -142,7 +145,7 @@ export function ConfirmacionDeBaja({
   )
   const botonCancelar = (
     <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
-      Cancelar
+      {etiquetaCancelar}
     </button>
   )
 

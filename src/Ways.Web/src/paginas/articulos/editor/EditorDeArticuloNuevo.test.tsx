@@ -592,11 +592,12 @@ describe('Editor de alta — cambios sin guardar', () => {
 
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cerrar' }))
     const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
-    await userEvent.click(within(pregunta).getByRole('button', { name: 'Cancelar' }))
+    expect(within(pregunta).getByText('Hay cambios sin guardar en General.')).toBeInTheDocument()
+    await userEvent.click(within(pregunta).getByRole('button', { name: 'Seguir editando' }))
     expect(within(dialogo()).getByLabelText('Nombre')).toHaveValue('Coca')
 
     await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).getByRole('button', { name: 'Descartar cambios' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).getByRole('button', { name: 'Descartar' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo artículo' })).not.toBeInTheDocument())
     expect(apiPostMock).not.toHaveBeenCalled()
   })

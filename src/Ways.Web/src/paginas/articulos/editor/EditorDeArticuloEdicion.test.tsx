@@ -585,15 +585,20 @@ describe('EditorDeArticuloEdicion — un solo Guardar', () => {
     expect(await within(d).findByText('La fecha de vigencia no puede estar en el pasado.')).toBeInTheDocument()
   })
 
-  it('cerrar con cambios sin guardar pregunta "Descartar cambios" y descartar cierra', async () => {
+  it('cerrar con cambios sin guardar nombra las pestañas con cambios, y descartar cierra', async () => {
     const d = await abrirEdicion()
 
     await userEvent.type(within(d).getByLabelText('Descripción'), 'x')
+    await irA('Códigos')
+    await userEvent.type(within(d).getAllByLabelText('Código de barra')[2], '7790895001000')
     await userEvent.click(within(d).getByRole('button', { name: 'Cancelar' }))
 
     const pregunta = await screen.findByRole('alertdialog', { name: 'Descartar cambios' })
+    expect(within(pregunta).getByText('Hay cambios sin guardar en General, Códigos.')).toBeInTheDocument()
+    expect(pregunta).not.toHaveTextContent('Cancelar vuelve a la edición')
+    expect(within(pregunta).getAllByRole('button').map((b) => b.textContent).filter(Boolean)).toEqual(['Seguir editando', 'Descartar'])
     expect(apiPutMock).not.toHaveBeenCalled()
-    await userEvent.click(within(pregunta).getByRole('button', { name: 'Descartar cambios' }))
+    await userEvent.click(within(pregunta).getByRole('button', { name: 'Descartar' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
