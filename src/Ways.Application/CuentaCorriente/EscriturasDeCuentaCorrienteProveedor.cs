@@ -85,8 +85,36 @@ public static class EscriturasDeCuentaCorrienteProveedor
         return Convert.ToInt32(resultado);
     }
 
-    /// <summary>stage-gasto-a-compra (PR4): el ÚNICO <c>UPDATE</c> de
-    /// <c>movimientos_cuenta_corriente_proveedor</c> — pone la imputación (<c>id_comprobante_compra</c>)
+    /// <summary>Hace lugar a un movimiento fechado en el pasado: el libro se lee por <c>(fecha, id)</c>, así que las filas
+    /// con fecha posterior a <paramref name="fecha"/> pasan a incluir <paramref name="importe"/> en su saldo resultante.
+    /// Devuelve el saldo resultante que le toca al movimiento nuevo (<paramref name="saldoNuevo"/> menos los importes de esas
+    /// filas); las de la misma fecha quedan antes que él. El llamador ya tiene el lock de la fila del proveedor
+    /// (<see cref="ActualizarSaldoProveedorAsync"/>), que serializa a todos los escritores del libro. Es la única excepción a
+    /// "el saldo resultante guardado no cambia".</summary>
+    public static async Task<decimal> IntercalarPorFechaAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idProveedor, DateTimeOffset fecha,
+        decimal importe, decimal saldoNuevo, CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "WITH posteriores AS (" +
+            "UPDATE movimientos_cuenta_corriente_proveedor SET saldo_resultante = saldo_resultante + $1 " +
+            "WHERE id_proveedor = $2 AND id_tenant = $3 AND fecha > $4 RETURNING importe) " +
+            "SELECT COALESCE(SUM(importe), 0) FROM posteriores";
+
+        ParametrosDeComando.Agregar(comando, importe);
+        ParametrosDeComando.Agregar(comando, idProveedor);
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, fecha);
+
+        var resultado = await comando.ExecuteScalarAsync(ct)
+            ?? throw new InvalidOperationException($"No se pudo intercalar el movimiento del proveedor {idProveedor}.");
+
+        return saldoNuevo - Convert.ToDecimal(resultado);
+    }
+
+    /// <summary>stage-gasto-a-compra (PR4): pone la imputación (<c>id_comprobante_compra</c>)
     /// en el movimiento <c>Pago</c> que un pago YA escribió al crearse (<see
     /// cref="Ways.Application.Pagos.ServicioDePagos"/>, categoría proveedor con proveedor). El
     /// saldo no cambia (el pago ya estaba contado): esto es solo trazabilidad, nunca un segundo

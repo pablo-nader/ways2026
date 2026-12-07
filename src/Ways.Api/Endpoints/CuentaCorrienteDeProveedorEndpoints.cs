@@ -25,13 +25,15 @@ public static class CuentaCorrienteDeProveedorEndpoints
         grupo.MapGet("/", async (
             ServicioDeCuentaCorrienteDeProveedor servicio, int idProveedor, DateTimeOffset? desde,
             DateTimeOffset? hasta, bool? historico, int? pagina, int? tamanio, string? orden, string? direccion,
-            CancellationToken ct) =>
+            string[]? tipos, CancellationToken ct) =>
             Results.Ok(await servicio.ObtenerEstadoDeCuentaAsync(
-                idProveedor, desde, hasta, historico ?? false, pagina ?? 1, tamanio ?? 25, orden, direccion, ct)))
+                idProveedor, desde, hasta, historico ?? false, pagina ?? 1, tamanio ?? 25, orden, direccion, tipos, ct)))
         .WithSummary(
             "Estado de cuenta del proveedor: header + movimientos paginados con saldo corrido. orden (fecha, tipo, " +
-            "referencia, detalle, importe, saldoResultante) y direccion (ascendente, descendente) ordenan los " +
-            "movimientos del rango antes de paginar; sin ellos, fecha descendente; 400 si no son válidos.");
+            "referencia, detalle, importe, debe, haber, saldoResultante) y direccion (ascendente, descendente) ordenan los " +
+            "movimientos filtrados antes de paginar; sin ellos, fecha descendente. tipos (repetible: compra, pago, " +
+            "notaDeCredito, ajuste, redondeo) recorta los movimientos, nunca el header; la apertura queda siempre. " +
+            "400 si algo no es válido.");
 
         // Slice 5 (task 5.5, mutation target #27): TOP-LEVEL sobre `app`, bajo
         // SupervisionDeCuentaDeProveedor SOLA — una policy, un gate, sin composición que razonar.
@@ -44,7 +46,9 @@ public static class CuentaCorrienteDeProveedorEndpoints
         })
         .WithTags("CuentaCorrienteDeProveedor")
         .RequireAuthorization(Politicas.SupervisionDeCuentaDeProveedor)
-        .WithSummary("Registra un ajuste manual de la cuenta corriente del proveedor — importe con signo, detalle obligatorio.");
+        .WithSummary(
+            "Registra un ajuste manual de la cuenta corriente del proveedor — importe con signo, detalle obligatorio, fecha " +
+            "opcional y no futura en la zona del punto de venta.");
 
         return app;
     }

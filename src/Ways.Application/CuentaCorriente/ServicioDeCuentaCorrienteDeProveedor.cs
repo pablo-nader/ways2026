@@ -1,15 +1,20 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
 using Ways.Application.Listados;
 using Ways.Application.Pagos;
+using Ways.Application.Parametros;
+using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
 using Ways.Domain.Common;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Organizacion;
+using Ways.Domain.Pagos;
 
 namespace Ways.Application.CuentaCorriente;
 
@@ -17,7 +22,8 @@ namespace Ways.Application.CuentaCorriente;
 /// El ledger de proveedores: lectura (design.md: Interfaces / Contracts — Application, tasks
 /// 4.3-4.4) y el ajuste manual (Slice 5, tasks 5.4, design decisiones 12-15). Header + página de
 /// movimientos en un único <c>GET</c>, sin lock (lectura pura) — <c>saldo_resultante</c> es la
-/// ÚNICA fuente de la corrida, JAMÁS re-derivada (design decisión 11). <c>historico</c> gana sobre
+/// ÚNICA fuente de la corrida, JAMÁS re-derivada al leer (design decisión 11); solo un ajuste fechado en el pasado
+/// la desplaza (<see cref="EscriturasDeCuentaCorrienteProveedor.IntercalarPorFechaAsync"/>). <c>historico</c> gana sobre
 /// <c>desde</c>/<c>hasta</c>; si ninguno de los tres viene, aplica el default de último mes —
 /// mismo criterio pinneado por <c>ServicioDeCuentaCorriente.ObtenerEstadoDeCuentaAsync</c>
 /// (cliente, stage 7). PAGINADA (design decisión 10, <c>state.yaml</c> OD9): <c>CountAsync</c> +
@@ -26,13 +32,18 @@ namespace Ways.Application.CuentaCorriente;
 /// clase sigue siendo lectura pura.
 /// </summary>
 public sealed class ServicioDeCuentaCorrienteDeProveedor(
-    IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto)
+    IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto, ServicioDeParametros parametros)
 {
+    private static readonly StringComparer ComparadorDeTextos =
+        StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+
     public async Task<PaginaDeEstadoDeCuentaDeProveedor> ObtenerEstadoDeCuentaAsync(
         int idProveedor, DateTimeOffset? desde, DateTimeOffset? hasta, bool historico,
-        int pagina, int tamanio, string? orden = null, string? direccion = null, CancellationToken ct = default)
+        int pagina, int tamanio, string? orden = null, string? direccion = null,
+        IReadOnlyCollection<string>? tipos = null, CancellationToken ct = default)
     {
         var ordenPedido = OrdenDeListado.Interpretar(orden, direccion, ClavesDeOrden);
+        var tiposPedidos = InterpretarTipos(tipos);
 
         var saldo = await ResolverSaldoDeProveedorAsync(idProveedor, ct);
 
@@ -50,17 +61,16 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         }
 
         var query = ConstruirQuery(idProveedor, desdeEfectivo, hastaEfectivo);
+        if (tiposPedidos is not null)
+        {
+            query = await FiltrarPorTipoAsync(query, tiposPedidos, ct);
+        }
 
         var total = await query.CountAsync(ct);
 
-        var filas = await Ordenar(query, ordenPedido)
-            .Skip((pagina - 1) * tamanio)
-            .Take(tamanio)
-            .Select(m => new
-            {
-                m.Id, m.Fecha, m.Tipo, m.Importe, m.SaldoResultante, m.Detalle, m.IdComprobanteCompra, m.IdPago
-            })
-            .ToListAsync(ct);
+        var (filas, textos) = ordenPedido is { } pedido && OrdenaPorTexto(pedido.Columna)
+            ? await LeerPaginaOrdenadaPorTextoAsync(query, idProveedor, pedido, pagina, tamanio, ct)
+            : await LeerPaginaAsync(query, idProveedor, ordenPedido, pagina, tamanio, ct);
 
         var saldosPendientes = await LeerSaldosPendientesDeComprasAsync(
             filas.Where(f => f.Tipo == TipoMovimientoCcProveedor.Compra && f.IdComprobanteCompra != null)
@@ -78,27 +88,39 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
                 .ToList(),
             ct);
 
-        var disponiblePorPago = await LectorDeDisponiblePorPago.LeerDisponibleAsync(
-            db,
-            filas.Where(f => f.Tipo == TipoMovimientoCcProveedor.Pago && f.IdPago != null)
-                .Select(f => f.IdPago!.Value)
-                .Distinct()
-                .ToList(),
-            ct);
+        // Un pago que pasó a otro proveedor deja su asiento en este libro: lo que le queda sin aplicar no es de este.
+        var idsDePagos = filas.Where(f => f.Tipo == TipoMovimientoCcProveedor.Pago && f.IdPago != null)
+            .Select(f => f.IdPago!.Value)
+            .Distinct()
+            .ToList();
+        var idsDePagosDelProveedor = await db.Pagos
+            .Where(p => idsDePagos.Contains(p.Id) && p.Categoria == CategoriaPago.Proveedor && p.IdProveedor == idProveedor)
+            .Select(p => p.Id)
+            .ToListAsync(ct);
+        var disponiblePorPago = await LectorDeDisponiblePorPago.LeerDisponibleAsync(db, idsDePagosDelProveedor, ct);
 
         var items = filas
-            .Select(f => new MovimientoDeCuentaDeProveedor(
-                f.Id, f.Fecha, f.Tipo, f.Importe, f.SaldoResultante, f.Detalle, f.IdComprobanteCompra, f.IdPago,
-                f.Tipo == TipoMovimientoCcProveedor.Ajuste
-                    ? CalculadorDeEstadoDeCuentaDeProveedor.EtiquetarAjuste(f.IdComprobanteCompra)
-                    : null,
-                f.Tipo == TipoMovimientoCcProveedor.Compra && f.IdComprobanteCompra is { } idCompra
-                    && idsDeLosAsientosMasNuevos.Contains(f.Id)
-                    ? saldosPendientes.GetValueOrDefault(idCompra)
-                    : null,
-                f.Tipo == TipoMovimientoCcProveedor.Pago && f.IdPago is { } idPago && disponiblePorPago.TryGetValue(idPago, out var disponible)
-                    ? disponible
-                    : null))
+            .Select(f =>
+            {
+                (decimal Pendiente, bool Parcial)? deLaCompra =
+                    f.Tipo == TipoMovimientoCcProveedor.Compra && f.IdComprobanteCompra is { } idCompra
+                        && idsDeLosAsientosMasNuevos.Contains(f.Id)
+                        ? saldosPendientes.GetValueOrDefault(idCompra)
+                        : null;
+                var texto = textos[f.Id];
+
+                return new MovimientoDeCuentaDeProveedor(
+                    f.Id, f.Fecha, f.Tipo, f.Importe, f.SaldoResultante, texto.Detalle, f.IdComprobanteCompra, f.IdPago,
+                    f.Tipo == TipoMovimientoCcProveedor.Ajuste
+                        ? CalculadorDeEstadoDeCuentaDeProveedor.EtiquetarAjuste(f.IdComprobanteCompra)
+                        : null,
+                    deLaCompra?.Pendiente,
+                    f.Tipo == TipoMovimientoCcProveedor.Pago && f.IdPago is { } idPago
+                        && disponiblePorPago.TryGetValue(idPago, out var disponible)
+                        ? disponible
+                        : null,
+                    texto.Comprobante, texto.EsNotaDeCredito, deLaCompra?.Parcial);
+            })
             .ToList();
 
         var disponibleEnPagos = await LectorDeDisponiblePorPago.LeerDisponibleDelProveedorAsync(db, idProveedor, ct);
@@ -130,10 +152,9 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         return [.. ids];
     }
 
-    /// <summary>Saldo pendiente de las compras de una página, con UNA consulta de total/estado y una
-    /// de pagado (<see cref="LectorDePagadoPorCompra"/>) para todas. Una compra que ya no es visible
-    /// no figura en el resultado.</summary>
-    private async Task<Dictionary<int, decimal>> LeerSaldosPendientesDeComprasAsync(
+    /// <summary>Saldo pendiente de las compras de una página, y si ya tiene algo cancelado, con UNA consulta de
+    /// total/estado y las de <see cref="LectorDePagadoPorCompra"/> para todas.</summary>
+    private async Task<Dictionary<int, (decimal Pendiente, bool Parcial)>> LeerSaldosPendientesDeComprasAsync(
         IReadOnlyCollection<int> idsCompras, CancellationToken ct)
     {
         if (idsCompras.Count == 0)
@@ -156,7 +177,12 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
 
         return compras.ToDictionary(
             c => c.Id,
-            c => ReglaDePagoDeCompra.SaldoPendiente(c.Estado, c.EsNotaDeCredito, c.Total, pagadoPorCompra.GetValueOrDefault(c.Id, 0m)));
+            c =>
+            {
+                var pagado = pagadoPorCompra.GetValueOrDefault(c.Id, 0m);
+                var pendiente = ReglaDePagoDeCompra.SaldoPendiente(c.Estado, c.EsNotaDeCredito, c.Total, pagado);
+                return (pendiente, pendiente > 0m && pagado > 0m);
+            });
     }
 
     /// <summary>
@@ -191,13 +217,111 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         return consulta;
     }
 
-    /// <summary>Sin orden pedido: fecha e <c>Id</c> descendentes (el orden de siempre del libro). Con orden: la
-    /// columna pedida y SIEMPRE <c>Id</c> ascendente como desempate; ordenar nunca recalcula nada, cada fila
-    /// conserva el saldo resultante guardado. "Tipo" ordena por la etiqueta de la celda y "Comprobante/Pago" por
-    /// lo que la celda muestra: ascendente va primero las compras y después los gastos, descendente primero los
-    /// gastos y después las compras; dentro de cada grupo el número ordena como número (10 después de 9), no como
-    /// texto. Los movimientos sin referencia (la celda dice un guion) van al final en las dos direcciones. Un detalle ausente
-    /// también va al final.</summary>
+    private static readonly IReadOnlyList<string> TiposFiltrables =
+        ["compra", "pago", "notaDeCredito", "ajuste", "redondeo"];
+
+    private static HashSet<string>? InterpretarTipos(IReadOnlyCollection<string>? tipos)
+    {
+        if (tipos is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        return tipos.All(TiposFiltrables.Contains)
+            ? [.. tipos]
+            : throw new ErrorDominio(
+                "tipo_invalido", $"El tipo de movimiento debe ser uno de: {string.Join(", ", TiposFiltrables)}.", 400);
+    }
+
+    /// <summary><c>compra</c> y <c>notaDeCredito</c> se reparten los asientos <c>compra</c> según el signo del tipo del
+    /// comprobante. La apertura no tiene filtro propio y queda siempre, cualesquiera sean los pedidos.</summary>
+    private async Task<IQueryable<MovimientoCuentaCorrienteProveedor>> FiltrarPorTipoAsync(
+        IQueryable<MovimientoCuentaCorrienteProveedor> query, HashSet<string> tipos, CancellationToken ct)
+    {
+        var tiposDeNotaDeCredito = await db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"])
+            .Where(t => t.Signo < 0)
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        var compra = tipos.Contains("compra");
+        var notaDeCredito = tipos.Contains("notaDeCredito");
+        var pago = tipos.Contains("pago");
+        var ajuste = tipos.Contains("ajuste");
+        var redondeo = tipos.Contains("redondeo");
+
+        return query.Where(m =>
+            m.Tipo == TipoMovimientoCcProveedor.Apertura
+            || (compra && m.Tipo == TipoMovimientoCcProveedor.Compra
+                && !db.ComprobantesCompra.Any(c =>
+                    c.Id == m.IdComprobanteCompra && tiposDeNotaDeCredito.Contains(c.IdTipoComprobante)))
+            || (notaDeCredito && m.Tipo == TipoMovimientoCcProveedor.Compra
+                && db.ComprobantesCompra.Any(c =>
+                    c.Id == m.IdComprobanteCompra && tiposDeNotaDeCredito.Contains(c.IdTipoComprobante)))
+            || (pago && m.Tipo == TipoMovimientoCcProveedor.Pago)
+            || (ajuste && m.Tipo == TipoMovimientoCcProveedor.Ajuste)
+            || (redondeo && m.Tipo == TipoMovimientoCcProveedor.Redondeo));
+    }
+
+    private sealed record Fila(
+        int Id, DateTimeOffset Fecha, TipoMovimientoCcProveedor Tipo, decimal Importe, decimal SaldoResultante,
+        string? Detalle, int? IdComprobanteCompra, int? IdPago);
+
+    private static IQueryable<Fila> Proyectar(IQueryable<MovimientoCuentaCorrienteProveedor> query) =>
+        query.Select(m => new Fila(
+            m.Id, m.Fecha, m.Tipo, m.Importe, m.SaldoResultante, m.Detalle, m.IdComprobanteCompra, m.IdPago));
+
+    private Task<IReadOnlyDictionary<int, TextosDeMovimiento>> LeerTextosAsync(
+        int idProveedor, IEnumerable<Fila> filas, CancellationToken ct) =>
+        LectorDeTextosDeCuentaDeProveedor.LeerAsync(
+            db, idProveedor,
+            [.. filas.Select(f => new MovimientoARotular(f.Id, f.Tipo, f.Detalle, f.IdComprobanteCompra, f.IdPago))],
+            ct);
+
+    private async Task<(List<Fila> Filas, IReadOnlyDictionary<int, TextosDeMovimiento> Textos)> LeerPaginaAsync(
+        IQueryable<MovimientoCuentaCorrienteProveedor> query, int idProveedor,
+        OrdenDeListado<ColumnaDeOrdenDeCuentaDeProveedor>? orden, int pagina, int tamanio, CancellationToken ct)
+    {
+        var filas = await Proyectar(Ordenar(query, orden).Skip((pagina - 1) * tamanio).Take(tamanio)).ToListAsync(ct);
+
+        return (filas, await LeerTextosAsync(idProveedor, filas, ct));
+    }
+
+    private static bool OrdenaPorTexto(ColumnaDeOrdenDeCuentaDeProveedor columna) => columna
+        is ColumnaDeOrdenDeCuentaDeProveedor.Tipo
+        or ColumnaDeOrdenDeCuentaDeProveedor.Referencia
+        or ColumnaDeOrdenDeCuentaDeProveedor.Detalle;
+
+    /// <summary>Tipo, Comprobante y Detalle son textos armados con varias tablas: para ordenar por lo que la pantalla muestra
+    /// se leen TODOS los movimientos filtrados de este proveedor, se arman sus textos y se pagina en memoria. El costo crece
+    /// con el libro de un proveedor; las demás columnas ordenan y paginan en la base. Los números dentro del texto ordenan
+    /// como números, las celdas vacías van al final en las dos direcciones y el desempate es <c>Id</c> ascendente.</summary>
+    private async Task<(List<Fila> Filas, IReadOnlyDictionary<int, TextosDeMovimiento> Textos)> LeerPaginaOrdenadaPorTextoAsync(
+        IQueryable<MovimientoCuentaCorrienteProveedor> query, int idProveedor,
+        OrdenDeListado<ColumnaDeOrdenDeCuentaDeProveedor> orden, int pagina, int tamanio, CancellationToken ct)
+    {
+        var todas = await Proyectar(query).ToListAsync(ct);
+        var textos = await LeerTextosAsync(idProveedor, todas, ct);
+
+        string? Celda(Fila f) => orden.Columna switch
+        {
+            ColumnaDeOrdenDeCuentaDeProveedor.Tipo => EtiquetasDeMovimientoDeCuenta.TextoDeTipoDeProveedor(
+                f.Tipo, f.IdComprobanteCompra, textos[f.Id].EsNotaDeCredito),
+            ColumnaDeOrdenDeCuentaDeProveedor.Referencia => textos[f.Id].Comprobante,
+            _ => textos[f.Id].Detalle,
+        };
+
+        var vaciasAlFinal = todas.OrderBy(f => Celda(f) is null);
+        var ordenadas = orden.Descendente
+            ? vaciasAlFinal.ThenByDescending(Celda, ComparadorDeTextos)
+            : vaciasAlFinal.ThenBy(Celda, ComparadorDeTextos);
+
+        return (ordenadas.ThenBy(f => f.Id).Skip((pagina - 1) * tamanio).Take(tamanio).ToList(), textos);
+    }
+
+    /// <summary>Sin orden pedido: fecha e <c>Id</c> descendentes (el orden de siempre del libro). Con orden: la columna pedida
+    /// y SIEMPRE <c>Id</c> ascendente como desempate; ordenar nunca recalcula nada, cada fila conserva el saldo resultante
+    /// guardado. Debe es el importe positivo y Haber el valor absoluto del negativo; la celda vacía va al final en las dos
+    /// direcciones. Las columnas de texto no pasan por acá (<see cref="LeerPaginaOrdenadaPorTextoAsync"/>).</summary>
     private static IOrderedQueryable<MovimientoCuentaCorrienteProveedor> Ordenar(
         IQueryable<MovimientoCuentaCorrienteProveedor> query, OrdenDeListado<ColumnaDeOrdenDeCuentaDeProveedor>? orden)
     {
@@ -210,30 +334,16 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         var ordenado = pedido.Columna switch
         {
             ColumnaDeOrdenDeCuentaDeProveedor.Fecha => OrdenarPor.Clave(query, m => m.Fecha, desc),
-            ColumnaDeOrdenDeCuentaDeProveedor.Tipo => OrdenarPor.Clave(
-                query, EtiquetasDeMovimientoDeCuenta.SelectorDeTipoDeProveedor(), desc),
-            ColumnaDeOrdenDeCuentaDeProveedor.Referencia => OrdenarPorReferencia(query, desc),
-            ColumnaDeOrdenDeCuentaDeProveedor.Detalle => OrdenarPor.ClaveConVacios(query, m => m.Detalle, desc),
             ColumnaDeOrdenDeCuentaDeProveedor.Importe => OrdenarPor.Clave(query, m => m.Importe, desc),
+            ColumnaDeOrdenDeCuentaDeProveedor.Debe => OrdenarPor.ClaveConVacios(
+                query, m => m.Importe > 0m ? (decimal?)m.Importe : null, desc),
+            ColumnaDeOrdenDeCuentaDeProveedor.Haber => OrdenarPor.ClaveConVacios(
+                query, m => m.Importe < 0m ? (decimal?)-m.Importe : null, desc),
             ColumnaDeOrdenDeCuentaDeProveedor.SaldoResultante => OrdenarPor.Clave(query, m => m.SaldoResultante, desc),
             _ => query.OrderByDescending(m => m.Fecha),
         };
 
         return ordenado.ThenBy(m => m.Id);
-    }
-
-    private static IOrderedQueryable<MovimientoCuentaCorrienteProveedor> OrdenarPorReferencia(
-        IQueryable<MovimientoCuentaCorrienteProveedor> query, bool descendente)
-    {
-        var sinReferenciaAlFinal = query.OrderBy(m => m.IdComprobanteCompra == null && m.IdPago == null);
-
-        return descendente
-            ? sinReferenciaAlFinal
-                .ThenByDescending(m => m.IdComprobanteCompra == null)
-                .ThenByDescending(m => m.IdComprobanteCompra ?? m.IdPago)
-            : sinReferenciaAlFinal
-                .ThenBy(m => m.IdComprobanteCompra == null)
-                .ThenBy(m => m.IdComprobanteCompra ?? m.IdPago);
     }
 
     public static readonly IReadOnlyDictionary<string, ColumnaDeOrdenDeCuentaDeProveedor> ClavesDeOrden =
@@ -244,6 +354,8 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
             ["referencia"] = ColumnaDeOrdenDeCuentaDeProveedor.Referencia,
             ["detalle"] = ColumnaDeOrdenDeCuentaDeProveedor.Detalle,
             ["importe"] = ColumnaDeOrdenDeCuentaDeProveedor.Importe,
+            ["debe"] = ColumnaDeOrdenDeCuentaDeProveedor.Debe,
+            ["haber"] = ColumnaDeOrdenDeCuentaDeProveedor.Haber,
             ["saldoResultante"] = ColumnaDeOrdenDeCuentaDeProveedor.SaldoResultante,
         };
 
@@ -297,15 +409,29 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         // cliente: un PV apócrifo tiene que dar 404, nunca abrir una transacción para nada).
         var puntoVenta = await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
 
+        // 4. Fecha elegida, juzgada en la zona del punto de venta; sin ella, el instante actual.
+        var fecha = solicitud.Fecha is { } elegida
+            ? ReglaDeFechaDeAjuste.Instante(elegida, momento, await ResolverZonaAsync(puntoVenta, ct))
+            : momento;
+
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
             await EjecutarAjusteAsync(
-                idTenant, idEmpleado, momento, idProveedor, puntoVenta.Id, solicitud.Importe, detalleNormalizado, ct));
+                idTenant, idEmpleado, fecha, retroactivo: fecha < momento, idProveedor, puntoVenta.Id, solicitud.Importe,
+                detalleNormalizado, ct));
+    }
+
+    private async Task<TimeZoneInfo> ResolverZonaAsync(PuntoVenta puntoVenta, CancellationToken ct)
+    {
+        var resuelto = await parametros.ResolverAsync(
+            ParametroConocido.ZonaHoraria.Clave, puntoVenta.IdEmpresa, puntoVenta.Id, ct);
+
+        return TimeZoneInfo.FindSystemTimeZoneById(JsonSerializer.Deserialize<string>(resuelto.Valor)!);
     }
 
     private async Task<MovimientoDeCuentaDeProveedor> EjecutarAjusteAsync(
-        int idTenant, int idEmpleado, DateTimeOffset momento, int idProveedor, int idPuntoVenta, decimal importe,
-        string detalle, CancellationToken ct)
+        int idTenant, int idEmpleado, DateTimeOffset fecha, bool retroactivo, int idProveedor, int idPuntoVenta,
+        decimal importe, string detalle, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
         var conexion = await ObtenerConexionAbiertaAsync(ct);
@@ -316,17 +442,22 @@ public sealed class ServicioDeCuentaCorrienteDeProveedor(
         var nuevoSaldo = await EscriturasDeCuentaCorrienteProveedor.ActualizarSaldoProveedorAsync(
             conexion, transaccionCruda, idTenant, idProveedor, importe, ct);
 
+        var saldoResultante = retroactivo
+            ? await EscriturasDeCuentaCorrienteProveedor.IntercalarPorFechaAsync(
+                conexion, transaccionCruda, idTenant, idProveedor, fecha, importe, nuevoSaldo, ct)
+            : nuevoSaldo;
+
         // 2. Movimiento — id_comprobante_compra e id_pago NULL (marca estructural: es un ajuste
         // manual, nunca un contramovimiento de anulación ni un pago).
         var idMovimiento = await EscriturasDeCuentaCorrienteProveedor.InsertarMovimientoCcProveedorAsync(
-            conexion, transaccionCruda, idTenant, idProveedor, momento, idPuntoVenta, idEmpleado,
-            TipoMovimientoCcProveedor.Ajuste, idComprobanteCompra: null, idPago: null, importe, nuevoSaldo,
+            conexion, transaccionCruda, idTenant, idProveedor, fecha, idPuntoVenta, idEmpleado,
+            TipoMovimientoCcProveedor.Ajuste, idComprobanteCompra: null, idPago: null, importe, saldoResultante,
             detalle, ct);
 
         await transaccion.CommitAsync(ct);
 
         return new MovimientoDeCuentaDeProveedor(
-            idMovimiento, momento, TipoMovimientoCcProveedor.Ajuste, importe, nuevoSaldo, detalle,
+            idMovimiento, fecha, TipoMovimientoCcProveedor.Ajuste, importe, saldoResultante, detalle,
             IdComprobanteCompra: null, IdPago: null, Etiqueta: EtiquetaDeAjuste.Manual);
     }
 

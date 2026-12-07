@@ -38,16 +38,15 @@ public class EtiquetasDeMovimientoDeCuentaTests
     }
 
     [Fact]
-    public void ElSelectorDeProveedorRotulaUnAjusteConCompraComoContramovimientoDeAnulacion()
+    public void ElTextoDeTipoDeProveedorRotulaAparteLaNotaDeCreditoYElContramovimientoDeAnulacion()
     {
-        var selector = EtiquetasDeMovimientoDeCuenta.SelectorDeTipoDeProveedor().Compile();
-
-        string Etiqueta(TipoMovimientoCcProveedor tipo, int? compra) =>
-            selector(new MovimientoCuentaCorrienteProveedor { Tipo = tipo, IdComprobanteCompra = compra });
+        static string Etiqueta(TipoMovimientoCcProveedor tipo, int? compra, bool esNotaDeCredito = false) =>
+            EtiquetasDeMovimientoDeCuenta.TextoDeTipoDeProveedor(tipo, compra, esNotaDeCredito);
 
         Assert.Equal("Ajuste manual", Etiqueta(TipoMovimientoCcProveedor.Ajuste, null));
         Assert.Equal("Contramov. de anulación", Etiqueta(TipoMovimientoCcProveedor.Ajuste, 3));
         Assert.Equal("Compra", Etiqueta(TipoMovimientoCcProveedor.Compra, 3));
+        Assert.Equal("Nota de crédito", Etiqueta(TipoMovimientoCcProveedor.Compra, 3, esNotaDeCredito: true));
         Assert.Equal("Apertura", Etiqueta(TipoMovimientoCcProveedor.Apertura, null));
         Assert.Equal("Pago", Etiqueta(TipoMovimientoCcProveedor.Pago, null));
     }
