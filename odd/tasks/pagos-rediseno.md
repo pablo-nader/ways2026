@@ -134,3 +134,8 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 ### S4: judgment-day
 - JUDGMENT: APPROVED. Ronda 1 corregida en 15f4e832, ronda 2 en a65ebc5c; el último re-juicio no encontró nada.
 - Sospechas de un solo juez, sin corregir: categoría y proveedor quedan editables en un pago con aplicaciones pero sin compra ligada (el servidor lo rechaza al guardar); las marcas vuelven al regresar al mismo proveedor; en la edición el saldo por compra recién se valida en el servidor; "Aplicar a compras" de un pago sin proveedor abre sin lista; el aviso de ajuste compensatorio se muestra aunque solo se aplique; a 400px el total se parte en dos líneas.
+
+### S5: judgment-day
+- JUDGMENT: APPROVED. Ronda 1 corregida en de5aff22; el re-juicio no encontró nada.
+- Sugerencias de los dos jueces, sin corregir: el aviso de guardado parcial informa el importe pedido y no el guardado; la confirmación de "Quitar" no suma el redondeo que se revierte.
+- Pendiente (slice aparte): el cierre en cero del pago no exige período no conciliado en el servidor.
