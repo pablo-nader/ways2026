@@ -776,6 +776,35 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         Assert.Equal(1, await AuditoriasDeRedondeoDelPagoAsync(ctx, pago.Id));
     }
 
+    /// <summary>Observa en <c>pg_locks</c> al pedido que espera el lock compartido de la marca. La clave <c>bigint</c> se ve con su
+    /// mitad alta en <c>classid</c> y la baja en <c>objid</c>, ambas sin signo.</summary>
+    private async Task EsperarAlQueAguardaLaMarcaAsync(Contexto ctx)
+    {
+        var clave = GuardaDeConciliacion.ClaveDe(ctx.IdTenant, ctx.IdEmpresa);
+        await using var poll = await fixture.AbrirConexionCrudaAsync("plataforma", null);
+
+        await ApoyoDeFamilias.EsperarAsync(
+            async () => (await ApoyoDeFamilias.CandadosAdvisoryAsync(
+                poll,
+                "NOT granted AND mode = 'ShareLock' AND objsubid = 1 AND classid::bigint = $1 AND objid::bigint = $2",
+                (long)unchecked((uint)(clave >> 32)), (long)unchecked((uint)clave))).SingleOrDefault(),
+            "Ningún pedido quedó esperando el lock de la marca de conciliación.");
+    }
+
+    [Fact]
+    public async Task AjustarElRedondeoDeUnPagoConciliadoYPasadoDeToleranciaRespondePeriodoConciliado()
+    {
+        var ctx = await PrepararAsync(nameof(AjustarElRedondeoDeUnPagoConciliadoYPasadoDeToleranciaRespondePeriodoConciliado));
+        var pago = await AltaDePagoAAplicarAsync(ctx, 600m);
+        await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+
+        var respuesta = await ctx.Admin.PostAsync($"/api/pagos/{pago.Id}/ajuste-de-redondeo", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
+        Assert.Empty(await RedondeosAsync(ctx));
+    }
+
     [Fact]
     public async Task AjustarElRedondeoDeUnPagoInexistenteEs404AunConLaEmpresaConciliada()
     {
@@ -799,14 +828,11 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         await using (var conexion = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant))
         await using (var transaccion = await conexion.BeginTransactionAsync())
         {
-            await using (var exclusivo = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", conexion, transaccion))
-            {
-                exclusivo.Parameters.Add(new NpgsqlParameter { Value = GuardaDeConciliacion.ClaveDe(ctx.IdTenant, ctx.IdEmpresa) });
-                await exclusivo.ExecuteNonQueryAsync();
-            }
+            await ApoyoDeFamilias.EjecutarAsync(
+                conexion, transaccion, "SELECT pg_advisory_xact_lock($1)", GuardaDeConciliacion.ClaveDe(ctx.IdTenant, ctx.IdEmpresa));
 
             ajuste = ctx.Admin.PostAsync($"/api/pagos/{pago.Id}/ajuste-de-redondeo", null);
-            Assert.NotSame(ajuste, await Task.WhenAny(ajuste, Task.Delay(1500)));
+            await EsperarAlQueAguardaLaMarcaAsync(ctx);
 
             await using (var fila = new NpgsqlCommand(
                 "SELECT 1 FROM pagos WHERE id_pago = $1 FOR UPDATE NOWAIT", conexion, transaccion))
@@ -823,5 +849,152 @@ public class RedondeoDePagosTests(WaysApiFixture fixture) : IClassFixture<WaysAp
         Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
         Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
         Assert.Empty(await RedondeosAsync(ctx));
+    }
+
+    // ---- pagar una compra con pagos existentes conciliados ------------------------------------------------------
+
+    private static async Task<PagoRegistrado> AltaDePagoFechadoAsync(Contexto ctx, decimal importe, DateOnly fecha)
+    {
+        var solicitud = PagoDeUnMedio.Administracion(
+            fecha, ctx.IdEmpresa, ctx.IdPuntoVenta, CategoriaPago.Proveedor, ctx.IdProveedor, null,
+            "Pago a cuenta", null, ctx.IdEfectivo, null, importe, null);
+        var respuesta = await ctx.Admin.PostAsJsonAsync("/api/pagos/administracion", solicitud);
+        return await LeerAsync<PagoRegistrado>(respuesta, HttpStatusCode.Created);
+    }
+
+    private async Task AssertNadaEscritoAsync(Contexto ctx, int idCompra, decimal total, params (int IdPago, decimal Importe)[] pagos)
+    {
+        Assert.Equal(total, await SaldoPendienteAsync(ctx, idCompra));
+        Assert.Empty(await RedondeosAsync(ctx));
+        await using var db = Db(ctx);
+        foreach (var (idPago, importe) in pagos)
+        {
+            Assert.Equal(importe, await DisponibleAsync(ctx, idPago));
+            Assert.Empty(await db.AplicacionesPago.Where(a => a.IdPago == idPago).ToListAsync());
+            Assert.Equal(0, await db.Auditoria.CountAsync(
+                a => (a.Accion == AccionAuditada.PagoAplicacion.Accion || a.Accion == AccionAuditada.PagoRedondeo.Accion)
+                    && a.IdEntidad == idPago));
+        }
+    }
+
+    /// <summary>Cláusula bajo prueba: el pago existente que absorbe el exceso no puede ser de un periodo conciliado, con límite
+    /// inclusivo. El primer pago (libre) ya se aplicó dentro de la transacción cuando salta la guarda: tampoco queda.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task PagarUnaCompraNoRedondeaUnPagoExistenteConciliado(int milisegundosDeLaMarca, bool conciliado)
+    {
+        var ctx = await PrepararAsync(nameof(PagarUnaCompraNoRedondeaUnPagoExistenteConciliado) + (conciliado ? "Si" : "No"));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var libre = await AltaDePagoFechadoAsync(ctx, 600m, Ayer());
+        var viejo = await AltaDePagoFechadoAsync(ctx, total - 500m, Ayer().AddDays(-2));
+        await SembrarMarcaAsync(ctx, (await FechaDelPagoAsync(ctx, viejo.Id)).AddMilliseconds(milisegundosDeLaMarca));
+
+        var respuesta = await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (libre.Id, 600m), (viejo.Id, total - 500m));
+
+        if (conciliado)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+            Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
+            await AssertNadaEscritoAsync(ctx, idCompra, total, (libre.Id, 600m), (viejo.Id, total - 500m));
+            return;
+        }
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(respuesta, HttpStatusCode.OK);
+        Assert.Equal((-100m, 0m), (resultado.Redondeo, resultado.SaldoPendiente));
+        var redondeo = Assert.Single(await RedondeosAsync(ctx));
+        Assert.Equal((100m, (int?)viejo.Id), (redondeo.Importe, redondeo.IdPago));
+    }
+
+    [Fact]
+    public async Task PagarUnaCompraAplicaUnPagoConciliadoQueNoAbsorbeAunqueOtroPagoLibreSiAbsorba()
+    {
+        var ctx = await PrepararAsync(nameof(PagarUnaCompraAplicaUnPagoConciliadoQueNoAbsorbeAunqueOtroPagoLibreSiAbsorba));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var viejo = await AltaDePagoFechadoAsync(ctx, 600m, Ayer().AddDays(-2));
+        var libre = await AltaDePagoFechadoAsync(ctx, total - 500m, Ayer());
+        await SembrarMarcaAsync(ctx, await FechaDelPagoAsync(ctx, viejo.Id));
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (viejo.Id, 600m), (libre.Id, total - 500m)), HttpStatusCode.OK);
+
+        Assert.Equal(0m, resultado.SaldoPendiente);
+        Assert.Equal(600m, resultado.Aplicaciones.Single(a => a.IdPago == viejo.Id).Importe);
+        Assert.Equal(libre.Id, Assert.Single(await RedondeosAsync(ctx)).IdPago);
+    }
+
+    [Fact]
+    public async Task PagarUnaCompraPerdonandoSuSaldoAplicaUnPagoConciliado()
+    {
+        var ctx = await PrepararAsync(nameof(PagarUnaCompraPerdonandoSuSaldoAplicaUnPagoConciliado));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var viejo = await AltaDePagoFechadoAsync(ctx, total - 100m, Ayer());
+        await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (viejo.Id, total - 100m)), HttpStatusCode.OK);
+
+        Assert.Equal((100m, 0m), (resultado.Redondeo, resultado.SaldoPendiente));
+        var redondeo = Assert.Single(await RedondeosAsync(ctx));
+        Assert.Equal(((int?)idCompra, (int?)null), (redondeo.IdComprobanteCompra, redondeo.IdPago));
+    }
+
+    /// <summary>Cláusula bajo prueba: la guarda mira los pagos que reciben redondeo, no los que ceden: uno sin proveedor que cede
+    /// todo queda intacto.</summary>
+    [Fact]
+    public async Task PagarUnaCompraNoFrenaPorUnPagoSinProveedorConciliadoQueCedeTodo()
+    {
+        var ctx = await PrepararAsync(nameof(PagarUnaCompraNoFrenaPorUnPagoSinProveedorConciliadoQueCedeTodo));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var primero = await AltaDePagoAAplicarAsync(ctx, total);
+        var sinProveedor = await AltaDePagoSinProveedorAsync(ctx, 100m);
+        await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+
+        var resultado = await LeerAsync<ResultadoDePagoDeCompraConLineas>(
+            await PagarSoloConAplicacionesAsync(ctx, idCompra, true, (primero.Id, total), (sinProveedor.Id, 100m)),
+            HttpStatusCode.OK);
+
+        Assert.Equal(0m, resultado.SaldoPendiente);
+        Assert.Empty(await RedondeosAsync(ctx));
+    }
+
+    /// <summary>Cláusulas bajo prueba: al cerrar en cero con pagos existentes, el lock compartido de la marca va antes que los de
+    /// la compra y el pago, y la marca se lee después de obtenerlo.</summary>
+    [Fact]
+    public async Task PagarUnaCompraCerrandoEnCeroEsperaLaMarcaSinRetenerLaCompraNiElPago()
+    {
+        var ctx = await PrepararAsync(nameof(PagarUnaCompraCerrandoEnCeroEsperaLaMarcaSinRetenerLaCompraNiElPago));
+        var (idCompra, total) = await CrearYConfirmarCompraAsync(ctx);
+        var pago = await AltaDePagoAAplicarAsync(ctx, total + 100m);
+        Task<HttpResponseMessage> pedido;
+
+        await using (var conexion = await fixture.AbrirConexionCrudaAsync("tenant", ctx.IdTenant))
+        await using (var transaccion = await conexion.BeginTransactionAsync())
+        {
+            await ApoyoDeFamilias.EjecutarAsync(
+                conexion, transaccion, "SELECT pg_advisory_xact_lock($1)", GuardaDeConciliacion.ClaveDe(ctx.IdTenant, ctx.IdEmpresa));
+
+            pedido = PagarSoloConAplicacionesAsync(ctx, idCompra, true, (pago.Id, total + 100m));
+            await EsperarAlQueAguardaLaMarcaAsync(ctx);
+
+            foreach (var (sql, id) in new[]
+            {
+                ("SELECT 1 FROM comprobantes_compra WHERE id_comprobante_compra = $1 FOR UPDATE NOWAIT", idCompra),
+                ("SELECT 1 FROM pagos WHERE id_pago = $1 FOR UPDATE NOWAIT", pago.Id)
+            })
+            {
+                await using var fila = new NpgsqlCommand(sql, conexion, transaccion);
+                fila.Parameters.Add(new NpgsqlParameter { Value = id });
+                Assert.Equal(1, await fila.ExecuteScalarAsync());
+            }
+
+            await SembrarMarcaAsync(ctx, DateTimeOffset.UtcNow.AddDays(1));
+            await transaccion.RollbackAsync();
+        }
+
+        var respuesta = await pedido;
+        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
+        Assert.Equal("periodo_conciliado", await CodigoAsync(respuesta));
+        await AssertNadaEscritoAsync(ctx, idCompra, total, (pago.Id, total + 100m));
     }
 }

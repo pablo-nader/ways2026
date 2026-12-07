@@ -355,9 +355,12 @@ conciliaciones_tesoreria (    -- [operativa — marcas append-only] una fila por
 > de pago que tiene líneas de pago o movimientos de cuenta fechados en o antes de la marca de SU empresa; el saldo inicial de una cuenta de
 > tesorería (409 `periodo_conciliado` apenas la empresa tiene alguna marca, porque el libro lo suma a todos los saldos; nombre y estado siguen
 > editables); y los ajustes manuales de efectivo y de cuenta, que van fechados "ahora" y solo pueden chocar si la marca se confirma entre su
-> reloj y su commit. Siguen editables porque no
-> cambian lo que el libro lee: compras (edición y anulación), aplicaciones y desaplicaciones, redondeos, vincular compra, reasignar
-> personal, cobros y ventas. El pago de administración fechado hoy (en la zona de la empresa) toma la hora actual como `fecha` y no la
+> reloj y su commit.
+> Además se congela lo que corrige un pago conciliado aunque no cambie los números del libro (409 `periodo_conciliado`): desaplicarlo,
+> cambiar el importe de una de sus aplicaciones y redondearlo (`ajuste-de-redondeo` del pago, o `cerrarEnCero` al pagar una compra
+> cuando ese pago absorbería el exceso). Siguen permitidos, a propósito: compras (edición y anulación), aplicar un pago existente
+> sin redondearlo, vincular compra, el redondeo del lado de la compra, reasignar personal, cobros y ventas.
+> El pago de administración fechado hoy (en la zona de la empresa) toma la hora actual como `fecha` y no la
 > medianoche local: así queda siempre posterior a una marca puesta antes durante el día; las fechas pasadas conservan la medianoche local.
 >
 > **Locks.** `GuardaDeConciliacion`: lock advisory de transacción `pg_advisory_xact_lock(bigint)` sobre una clave de `(tenant, empresa)`
