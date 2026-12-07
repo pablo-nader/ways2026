@@ -15,6 +15,7 @@ import {
   guardarPendientes,
   leerColaDeFaltantes,
   leerPendientesGuardados,
+  prepararCopiaDePendientes,
   vecesPendiente,
   type FaltanteEnCola,
 } from './faltantesOffline'
@@ -60,6 +61,7 @@ function faltante(sobrescribir: Partial<FaltanteEnCola> = {}): FaltanteEnCola {
     descripcion: 'Fernet 1 L',
     observacion: 'Pidió dos',
     cargo: 'jperez',
+    idUsuario: 4,
     ...sobrescribir,
   }
 }
@@ -125,8 +127,8 @@ describe('enviarFaltantes', () => {
     await enviarFaltantes(7, almacen)
 
     expect(registrarMock.mock.calls.map((c) => c[0])).toEqual([
-      { idLocal: 'a', idArticulo: 5, observacion: 'Pidió dos', fecha: '2026-12-07T10:00:00.000Z' },
-      { idLocal: 'b', texto: 'Leche', fecha: '2026-12-07T11:00:00.000Z' },
+      { idLocal: 'a', idArticulo: 5, observacion: 'Pidió dos', fecha: '2026-12-07T10:00:00.000Z', idUsuario: 4 },
+      { idLocal: 'b', texto: 'Leche', fecha: '2026-12-07T11:00:00.000Z', idUsuario: 4 },
     ])
     expect(registrarMock.mock.calls[0][1]).toBeInstanceOf(AbortSignal)
     expect(await idsEnCola(almacen)).toEqual([])
@@ -148,7 +150,7 @@ describe('enviarFaltantes', () => {
     expect(await idsEnCola(almacen, 8)).toEqual(['otro'])
   })
 
-  it.each([400, 404, 409])('un %i descarta el faltante y lo nombra en un error', async (estado) => {
+  it.each([400, 409])('un %i descarta el faltante y lo nombra en un error', async (estado) => {
     const almacen = almacenFake()
     await encolarFaltante(faltante(), almacen)
     registrarMock.mockRejectedValue(new ErrorApi(estado, 'error', 'No existe.'))
@@ -163,6 +165,7 @@ describe('enviarFaltantes', () => {
     ['red', new ErrorDeRed(new TypeError('x'))],
     ['401', new ErrorApi(401, 'no_autenticado', 'x')],
     ['403', new ErrorApi(403, 'error', 'x')],
+    ['404', new ErrorApi(404, 'no_encontrado', 'x')],
     ['408', new ErrorApi(408, 'error', 'x')],
     ['429', new ErrorApi(429, 'error', 'x')],
     ['503', new ErrorApi(503, 'error', 'x')],
@@ -267,6 +270,68 @@ describe('cargarPendientes', () => {
     listarMock.mockRejectedValue(new ErrorDeRed(new TypeError('x')))
     expect(await cargarPendientes(7, almacen)).toEqual(listado)
     expect(await cargarPendientes(8, almacen)).toBeNull()
+  })
+})
+
+describe('copia de pendientes frente a un envío', () => {
+  const anterior: ListadoDeFaltantes = { items: [delServidor()], pendientes: 1, repuestos: 0 }
+
+  async function conCopiaYUnoEnCola() {
+    const almacen = almacenFake()
+    await guardarPendientes(7, anterior, almacen)
+    await encolarFaltante(faltante(), almacen)
+    return almacen
+  }
+
+  async function idsEnCopia(almacen: AlmacenDeClavesMultiples) {
+    return (await leerPendientesGuardados(7, almacen))?.items.map((i) => i.idLocal)
+  }
+
+  it('una respuesta pedida antes del envío no borra de la copia lo recién enviado', async () => {
+    const almacen = await conCopiaYUnoEnCola()
+    let responder: (listado: ListadoDeFaltantes) => void = () => {}
+    listarMock.mockReturnValue(new Promise<ListadoDeFaltantes>((resolver) => (responder = resolver)))
+    const carga = cargarPendientes(7, almacen)
+
+    await enviarFaltantes(7, almacen)
+    responder(anterior)
+    await carga
+
+    expect(await idsEnCopia(almacen)).toEqual(['a', 's'])
+  })
+
+  it('una respuesta pedida después del envío sí reemplaza la copia', async () => {
+    const almacen = await conCopiaYUnoEnCola()
+    await enviarFaltantes(7, almacen)
+    listarMock.mockResolvedValue({ items: [], pendientes: 0, repuestos: 2 })
+
+    await cargarPendientes(7, almacen)
+
+    expect(await idsEnCopia(almacen)).toEqual([])
+  })
+
+  it('una escritura de la copia todavía en curso no pisa lo que se envía mientras tanto', async () => {
+    const almacen = await conCopiaYUnoEnCola()
+    const escribir = almacen.escribir.bind(almacen)
+    let soltar: () => void = () => {}
+    const retenida = new Promise<void>((resolver) => (soltar = resolver))
+    let retener = true
+    almacen.escribir = async <T,>(clave: string, valor: T) => {
+      if (retener && clave.startsWith('faltantes:pendientes:')) {
+        retener = false
+        await retenida
+      }
+      return escribir(clave, valor)
+    }
+    const escritura = prepararCopiaDePendientes(7, almacen)(anterior)
+
+    const envio = enviarFaltantes(7, almacen)
+    await vi.waitFor(() => expect(registrarMock).toHaveBeenCalled())
+    await new Promise((resolver) => setTimeout(resolver, 0))
+    soltar()
+    await Promise.all([escritura, envio])
+
+    expect(await idsEnCopia(almacen)).toEqual(['a', 's'])
   })
 })
 

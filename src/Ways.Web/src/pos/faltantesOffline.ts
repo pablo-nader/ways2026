@@ -28,6 +28,8 @@ export type FaltanteEnCola = {
   descripcion: string
   observacion: string | null
   cargo: string
+  /** Quién lo registró: el envío puede ocurrir con otro usuario en sesión. */
+  idUsuario: number
 }
 
 /** El servidor exige un UUID: sin `crypto.randomUUID` se arma uno con la misma forma (versión 4). */
@@ -80,11 +82,37 @@ export async function guardarPendientes(idPuntoVenta: number, listado: ListadoDe
   await almacen.escribir(PREFIJO_DE_PENDIENTES + idPuntoVenta, listado)
 }
 
+/** Faltantes que el servidor confirmó en esta ejecución, por punto de venta. */
+const enviosConfirmados = new Map<number, number>()
+
+let escrituraDeCopia: Promise<unknown> = Promise.resolve()
+
+/** Las escrituras de la copia de pendientes van en fila: sumar un enviado lee y reescribe la copia entera. */
+function enFila(escritura: () => Promise<void>): Promise<void> {
+  const siguiente = escrituraDeCopia.catch(() => undefined).then(escritura)
+  escrituraDeCopia = siguiente
+  return siguiente
+}
+
+/**
+ * Se llama antes de pedir los pendientes y devuelve cómo guardar la respuesta. No guarda nada si desde el pedido se
+ * confirmó un envío (la respuesta puede no traerlo) o si `vigente` dice que quien la pidió ya la descartó.
+ */
+export function prepararCopiaDePendientes(idPuntoVenta: number, almacen = almacenDeFaltantes) {
+  const enviosAlPedir = enviosConfirmados.get(idPuntoVenta)
+  return (listado: ListadoDeFaltantes, vigente: () => boolean = () => true): Promise<void> =>
+    enFila(async () => {
+      if (!vigente() || enviosConfirmados.get(idPuntoVenta) !== enviosAlPedir) return
+      await guardarPendientes(idPuntoVenta, listado, almacen)
+    })
+}
+
 /** Los pendientes del servidor; sin respuesta, la última copia guardada (o `null` si nunca hubo una). */
 export async function cargarPendientes(idPuntoVenta: number, almacen = almacenDeFaltantes): Promise<ListadoDeFaltantes | null> {
+  const guardarCopia = prepararCopiaDePendientes(idPuntoVenta, almacen)
   try {
     const listado = await conTiempoLimite(() => clienteDeFaltantesPos.listar('pendientes'))
-    await guardarPendientes(idPuntoVenta, listado, almacen)
+    await guardarCopia(listado)
     return listado
   } catch {
     return leerPendientesGuardados(idPuntoVenta, almacen)
@@ -97,10 +125,11 @@ function solicitudDe(faltante: FaltanteEnCola): SolicitudDeFaltante {
     ...(faltante.idArticulo !== null ? { idArticulo: faltante.idArticulo } : { texto: faltante.descripcion }),
     ...(faltante.observacion !== null ? { observacion: faltante.observacion } : {}),
     fecha: faltante.fecha,
+    idUsuario: faltante.idUsuario,
   }
 }
 
-function comoPendienteDelServidor({ idPuntoVenta: _, ...faltante }: FaltanteEnCola): Faltante {
+function comoPendienteDelServidor({ idPuntoVenta: _, idUsuario: __, ...faltante }: FaltanteEnCola): Faltante {
   return { ...faltante, id: 0, repuesto: false }
 }
 
@@ -118,7 +147,7 @@ async function sumarALosPendientesGuardados(faltante: FaltanteEnCola, almacen: A
 export type ResultadoDeEnvioDeFaltantes = { enviados: Set<string>; rechazados: Set<string> }
 
 function esRechazoDefinitivo(error: unknown): error is ErrorApi {
-  return error instanceof ErrorApi && (error.estado === 400 || error.estado === 404 || error.estado === 409)
+  return error instanceof ErrorApi && (error.estado === 400 || error.estado === 409)
 }
 
 /** Un 408 o un 5xx puede ser de ese faltante solo: se sigue con el resto. Lo demás cortaría igual a todos. */
@@ -141,7 +170,8 @@ async function enviarUnaPasada(idPuntoVenta: number, almacen: AlmacenDeClavesMul
       if (permiteSeguir(error)) continue
       return
     }
-    await sumarALosPendientesGuardados(faltante, almacen)
+    enviosConfirmados.set(faltante.idPuntoVenta, (enviosConfirmados.get(faltante.idPuntoVenta) ?? 0) + 1)
+    await enFila(() => sumarALosPendientesGuardados(faltante, almacen))
     await almacen.eliminar(PREFIJO_DE_COLA + faltante.idLocal)
     resultado.enviados.add(faltante.idLocal)
     avisarCambio()

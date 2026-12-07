@@ -5368,10 +5368,11 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
         />
       )}
 
-      {faltanteAbierto && puntoVentaSeleccionada && (
+      {faltanteAbierto && puntoVentaSeleccionada && usuario && (
         <ModalRegistrarFaltante
           idPuntoVenta={puntoVentaSeleccionada.id}
-          cargo={usuario?.usuario ?? ''}
+          cargo={usuario.usuario}
+          idUsuario={usuario.id}
           buscar={fuenteDeArticulos.buscar}
           restaurarFoco={false}
           alCerrar={() => {

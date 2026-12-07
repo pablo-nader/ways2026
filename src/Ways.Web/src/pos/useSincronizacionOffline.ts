@@ -761,8 +761,6 @@ export function useSincronizacionOffline(params: ParametrosDeSincronizacionOffli
     const enCurso = (async () => {
       try {
         await drenarOutbox(true)
-        // Fuera de `conSenal` y sin cortar el ciclo: los faltantes no condicionan la venta ni la rendición.
-        await enviarFaltantes(idPv, params.almacenDeFaltantes).catch(() => undefined)
         const loteYaPedido = drenadoProboElServidorRef.current
         const estabaEnLinea = enLineaRef.current
         const conSenal = await refrescarInstantaneaSiHaySenal()
@@ -772,9 +770,11 @@ export function useSincronizacionOffline(params: ParametrosDeSincronizacionOffli
           await sincronizarApartados()
           await reponerBloque(idPv)
         }
-        // Último paso del ciclo: lo que se declara tiene que reflejar el outbox YA drenado y el
+        // Último paso esperado del ciclo: lo que se declara tiene que reflejar el outbox YA drenado y el
         // bloque vivo YA rotado (el servidor rinde contra el bloque vivo).
         await rendirColaLocal()
+        // Sin esperarlo y fuera de `conSenal`: los faltantes no demoran ni condicionan la venta ni la rendición.
+        void enviarFaltantes(idPv, params.almacenDeFaltantes).catch(() => undefined)
       } finally {
         cicloEnCursoRef.current = null
         setSincronizando(false)

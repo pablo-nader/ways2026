@@ -13,6 +13,7 @@ type Props = {
   idPuntoVenta: number
   /** Quién registra, para mostrarlo mientras el faltante no se envió. */
   cargo: string
+  idUsuario: number
   buscar: FuenteDeArticulos['buscar']
   /** `false` cuando quien lo abre decide a dónde va el foco al cerrar. */
   restaurarFoco?: boolean
@@ -32,7 +33,7 @@ function InsigniaDePendiente({ veces }: { veces: number }) {
  * Registro de un faltante: un artículo del catálogo o un texto libre, con observación opcional. Guarda primero en el
  * equipo y cierra; el envío sigue por detrás y avisa con un toast, así que sirve igual sin conexión.
  */
-export function ModalRegistrarFaltante({ idPuntoVenta, cargo, buscar, restaurarFoco = true, alCerrar }: Props) {
+export function ModalRegistrarFaltante({ idPuntoVenta, cargo, idUsuario, buscar, restaurarFoco = true, alCerrar }: Props) {
   const idFormulario = useId()
   const [termino, setTermino] = useState('')
   const [busqueda, setBusqueda] = useState<Busqueda | null>(null)
@@ -103,6 +104,7 @@ export function ModalRegistrarFaltante({ idPuntoVenta, cargo, buscar, restaurarF
       descripcion: articulo?.nombre ?? texto.trim(),
       observacion: observacion.trim() || null,
       cargo,
+      idUsuario,
     }
     try {
       await encolarFaltante(faltante)

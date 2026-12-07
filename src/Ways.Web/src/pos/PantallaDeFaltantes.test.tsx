@@ -8,7 +8,7 @@ import type { PuntoVentaListado } from '../api/tipos'
 import { AuthContext } from '../auth/AuthContext'
 import { ProveedorDePuntoVentaFijo } from '../puntoVenta/ProveedorDePuntoVentaFijo'
 import { Toaster } from '../toasts/Toaster'
-import { encolarFaltante, leerColaDeFaltantes } from './faltantesOffline'
+import { encolarFaltante, leerColaDeFaltantes, leerPendientesGuardados } from './faltantesOffline'
 import { PantallaDeFaltantes } from './PantallaDeFaltantes'
 
 const apiGetMock = vi.fn()
@@ -91,6 +91,7 @@ async function encolado() {
     descripcion: 'Leche de almendras',
     observacion: 'Sin azúcar',
     cargo: 'jperez',
+    idUsuario: 9,
   })
 }
 
@@ -167,6 +168,46 @@ describe('PantallaDeFaltantes', () => {
     expect(screen.queryByText('Sin faltantes')).not.toBeInTheDocument()
   })
 
+  it('sin red ni copia no muestra ningún contador, ni siquiera con algo en cola', async () => {
+    await encolado()
+    apiGetMock.mockImplementation(SIN_RED)
+    renderPantalla()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar los faltantes.')
+    for (const nombre of ['Pendientes', 'Repuestos', 'Todos']) {
+      expect(chip(new RegExp(`^${nombre}`)).textContent?.trim()).toBe(nombre)
+    }
+  })
+
+  it('lo registrado por un usuario se envía con su id aunque haya otro en sesión', async () => {
+    apiPostMock.mockResolvedValue(undefined)
+    await encolado()
+    renderPantalla()
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalled())
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idLocal: 'local-1', idUsuario: 9 })
+  })
+
+  it('una carga que otro filtro ya reemplazó no escribe la copia', async () => {
+    let responder: (respuesta: ListadoDeFaltantes) => void = () => {}
+    const normal = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/pos/faltantes?estado=pendientes') return new Promise((resolver) => (responder = resolver))
+      return normal(ruta)
+    })
+    renderPantalla()
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalled())
+
+    await userEvent.click(chip(/^Repuestos/))
+    await screen.findByText('Pan rallado')
+    await act(async () => {
+      responder(listado)
+      await new Promise((resolver) => setTimeout(resolver, 50))
+    })
+
+    expect(await leerPendientesGuardados(7)).toBeNull()
+  })
+
   it('sin nada para mostrar dice "Sin faltantes"', async () => {
     listado = { items: [], pendientes: 0, repuestos: 0 }
     renderPantalla()
@@ -212,7 +253,7 @@ describe('Registrar faltante (modal)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(apiPostMock).toHaveBeenCalledWith(
       '/pos/faltantes',
-      { idLocal: expect.any(String), idArticulo: 5, observacion: 'Pidió dos', fecha: expect.any(String) },
+      { idLocal: expect.any(String), idArticulo: 5, observacion: 'Pidió dos', fecha: expect.any(String), idUsuario: 4 },
       undefined,
       expect.any(AbortSignal),
     )

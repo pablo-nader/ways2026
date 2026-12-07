@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto'
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { ErrorDeRed } from '../api/cliente'
 import type { PuntoVentaListado, UsuarioAutenticado } from '../api/tipos'
 import { encolarFaltante } from './faltantesOffline'
 import { ShellPos } from './ShellPos'
@@ -15,7 +14,6 @@ vi.mock('../api/cliente', async (importarOriginal) => {
 
 describe('ShellPos — Faltantes', () => {
   it('el link del header cuenta lo que espera envío y la ruta /faltantes muestra la pantalla', async () => {
-    expect(ErrorDeRed).toBeDefined()
     await encolarFaltante({
       idLocal: 'f1',
       idPuntoVenta: 7,
@@ -25,6 +23,7 @@ describe('ShellPos — Faltantes', () => {
       descripcion: 'Hielo',
       observacion: null,
       cargo: 'jperez',
+      idUsuario: 4,
     })
 
     render(

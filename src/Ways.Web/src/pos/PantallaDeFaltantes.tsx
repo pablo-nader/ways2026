@@ -15,9 +15,9 @@ import {
   conteosDeFaltantes,
   enviarFaltantes,
   filasDeFaltantes,
-  guardarPendientes,
   leerColaDeFaltantes,
   leerPendientesGuardados,
+  prepararCopiaDePendientes,
 } from './faltantesOffline'
 import type { FaltanteEnCola, FilaDeFaltante, SituacionDeFaltante } from './faltantesOffline'
 import { elegirFuenteDeArticulos } from './fuenteDeArticulos'
@@ -54,11 +54,12 @@ type Datos = {
  * La lista del filtro pedido. Sin respuesta, "Pendientes" y "Todos" muestran la última copia de pendientes; solo
  * "Pendientes" con copia se da por cargada, el resto avisa que no se pudo cargar.
  */
-async function cargarDatos(idPuntoVenta: number, filtro: EstadoDeFaltantes): Promise<Datos> {
+async function cargarDatos(idPuntoVenta: number, filtro: EstadoDeFaltantes, vigente: () => boolean): Promise<Datos> {
   const cola = await leerColaDeFaltantes(idPuntoVenta)
+  const guardarCopia = prepararCopiaDePendientes(idPuntoVenta)
   try {
     const listado = await conTiempoLimite(() => clienteDeFaltantesPos.listar(filtro))
-    if (filtro === 'pendientes') await guardarPendientes(idPuntoVenta, listado)
+    if (filtro === 'pendientes') await guardarCopia(listado, vigente)
     return { filtro, listado, listadoDeConteos: listado, cola, fallo: false }
   } catch {
     const guardados = await leerPendientesGuardados(idPuntoVenta)
@@ -88,7 +89,7 @@ export function PantallaDeFaltantes() {
   useEffect(() => {
     let vigente = true
     if (idPuntoVenta === null) return
-    void cargarDatos(idPuntoVenta, filtro).then((nuevos) => {
+    void cargarDatos(idPuntoVenta, filtro, () => vigente).then((nuevos) => {
       if (vigente) setDatos(nuevos)
     })
     return () => {
@@ -114,7 +115,8 @@ export function PantallaDeFaltantes() {
 
   const cargados = datos !== null && datos.filtro === filtro ? datos : null
   const filas = cargados ? filasDeFaltantes(cargados.listado, cargados.cola, filtro !== 'repuestos') : []
-  const conteos = datos ? conteosDeFaltantes(datos.listadoDeConteos, datos.cola) : null
+  // Sin respuesta ni copia no se conoce ningún total: la cola local sola no los da.
+  const conteos = datos?.listadoDeConteos ? conteosDeFaltantes(datos.listadoDeConteos, datos.cola) : null
   const { filas: ordenadas, orden, alternar } = useOrdenamiento(filas, COLUMNAS)
 
   if (idPuntoVenta === null) return null
@@ -202,10 +204,11 @@ export function PantallaDeFaltantes() {
         </Box>
       )}
 
-      {registrando && (
+      {registrando && usuario && (
         <ModalRegistrarFaltante
           idPuntoVenta={idPuntoVenta}
-          cargo={usuario?.usuario ?? ''}
+          cargo={usuario.usuario}
+          idUsuario={usuario.id}
           buscar={(termino) => buscarArticulos(idPuntoVenta, termino)}
           alCerrar={() => setRegistrando(false)}
         />

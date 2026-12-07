@@ -29,6 +29,7 @@ export type SolicitudDeFaltante = {
   texto?: string
   observacion?: string
   fecha?: string
+  idUsuario?: number
 }
 
 export const LARGO_MAXIMO_DE_TEXTO_DE_FALTANTE = 150
