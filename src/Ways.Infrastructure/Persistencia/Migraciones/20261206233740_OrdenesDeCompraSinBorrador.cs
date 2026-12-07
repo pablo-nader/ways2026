@@ -11,9 +11,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
     ///
     /// Mapeo, determinista y sin depender de datos de producción: borrador → pendiente numerado (en orden de creación, por
     /// punto de venta, desde el contador de la serie 'OC'; un borrador dado de baja lógica pasa a anulada sin número);
-    /// enviada → pendiente; recibida_parcial → parcial; cerrada → recibida si TODAS las compras confirmadas ligadas cubren
-    /// lo pedido, parcial si no. Una orden con 2 o más compras ligadas se resuelve con la misma regla y conserva todas sus
-    /// ligaduras: "una sola recepción" rige hacia adelante.
+    /// enviada → pendiente; recibida_parcial → parcial; cerrada → lo que proyectaría el libro de recepción: pendiente si
+    /// ninguna compra confirmada ligada recibió mercadería (cierre manual sin recepción, solo un borrador ligado o sin
+    /// líneas), recibida si las compras confirmadas ligadas cubren todo lo pedido, parcial si recibieron algo y no cubren.
+    /// Un parcial sin recepción sería un estado muerto (no se edita, no se liga y no se anula). Una orden con 2 o más
+    /// compras ligadas se resuelve con la misma regla y conserva todas sus ligaduras: "una sola recepción" rige hacia
+    /// adelante.
     /// </summary>
     public partial class OrdenesDeCompraSinBorrador : Migration
     {
@@ -69,6 +72,17 @@ $numeracion$;
 
 UPDATE ordenes_compra o
 SET estado = CASE
+    WHEN NOT EXISTS (
+        SELECT 1
+        FROM items_comprobante_compra ic
+        JOIN comprobantes_compra c
+          ON c.id_comprobante_compra = ic.id_comprobante_compra AND c.id_tenant = ic.id_tenant
+        WHERE c.id_orden_compra = o.id_orden_compra AND c.id_tenant = o.id_tenant
+          AND c.estado = 'confirmada'::estado_compra
+          AND c.deleted_at IS NULL AND ic.deleted_at IS NULL AND ic.id_articulo IS NOT NULL
+        GROUP BY ic.id_articulo
+        HAVING SUM(ic.cantidad) > 0)
+    THEN 'pendiente'
     WHEN NOT EXISTS (
         SELECT 1
         FROM (SELECT i.id_articulo, SUM(i.cantidad_pedida) AS pedida

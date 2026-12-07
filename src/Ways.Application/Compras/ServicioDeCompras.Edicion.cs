@@ -192,15 +192,23 @@ public partial class ServicioDeCompras
             .Order()
             .ToList();
 
+        // Con la ligadura intacta, la compra también pasa a ser recepción nueva cuando antes no recibía mercadería (solo
+        // conceptos, o neto cero) y ahora sí: si otra compra ya terminó la orden, una segunda recepción se rechaza. Editar la
+        // compra que YA es la recepción no cambia nada.
+        var pasaASerRecepcion =
+            !ProyectorDeEstadoDeOrden.HayRecepcion(itemsExistentes.Select(i => (i.IdArticulo, i.Cantidad)))
+            && ProyectorDeEstadoDeOrden.HayRecepcion(calculada.Items.Select(l => (l.IdArticulo, l.Cantidad)));
+
         foreach (var idOrden in ordenesAfectadas)
         {
             await EscriturasDeOrdenDeCompra.BloquearAsync(conexion, transaccionCruda, idTenant, idOrden, ct);
 
-            if (idOrden == solicitud.IdOrdenCompra && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta))
+            if (idOrden == solicitud.IdOrdenCompra
+                && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta || pasaASerRecepcion))
             {
                 await ExigirOrdenLigableAsync(
                     idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
-                    esRecepcionNueva: idOrden != idOrdenAnterior);
+                    esRecepcionNueva: idOrden != idOrdenAnterior || pasaASerRecepcion);
             }
         }
 

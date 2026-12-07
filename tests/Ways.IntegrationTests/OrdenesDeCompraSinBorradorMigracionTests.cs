@@ -45,7 +45,7 @@ public class OrdenesDeCompraSinBorradorMigracionTests(WaysApiFixture fixture) : 
     private sealed record Sembrado(
         long Borrador1, long Borrador2, long BorradorOtroPv, long BorradorDeBaja, long Enviada, long RecibidaParcial,
         long CerradaCubierta, long CerradaSinCubrir, long CerradaCubiertaPorDos, long CerradaSinCubrirPorDos,
-        long CerradaConBorradorLigado, long Anulada);
+        long CerradaConBorradorLigado, long CerradaSinCompras, long CerradaSinItems, long Anulada);
 
     [Fact]
     public async Task ElMapeoDeEstadosLaNumeracionDeBorradoresYLasDosCompras()
@@ -70,7 +70,11 @@ public class OrdenesDeCompraSinBorradorMigracionTests(WaysApiFixture fixture) : 
         Assert.Equal("parcial", await EstadoDe(owner, s.CerradaSinCubrir));
         Assert.Equal("recibida", await EstadoDe(owner, s.CerradaCubiertaPorDos));
         Assert.Equal("parcial", await EstadoDe(owner, s.CerradaSinCubrirPorDos));
-        Assert.Equal("parcial", await EstadoDe(owner, s.CerradaConBorradorLigado));
+
+        // Sin compra confirmada con mercadería recibida el libro diría pendiente: un parcial sería un estado muerto.
+        Assert.Equal("pendiente", await EstadoDe(owner, s.CerradaConBorradorLigado));
+        Assert.Equal("pendiente", await EstadoDe(owner, s.CerradaSinCompras));
+        Assert.Equal("pendiente", await EstadoDe(owner, s.CerradaSinItems));
         Assert.Equal("anulada", await EstadoDe(owner, s.Anulada));
 
         // Los borradores se numeran en orden de creación, por punto de venta, a continuación del contador de la serie 'OC'.
@@ -206,14 +210,21 @@ public class OrdenesDeCompraSinBorradorMigracionTests(WaysApiFixture fixture) : 
         await Recepcion(owner, cerradaSinCubrirPorDos, "confirmada", (1, 3m));
         await Recepcion(owner, cerradaSinCubrirPorDos, "confirmada", (1, 4m));
 
-        // Solo una compra en borrador (no cuenta como recepción) cubriría todo.
+        // Solo una compra en borrador (no cuenta como recepción) cubriría todo: pendiente, como diría el libro.
         var cerradaConBorradorLigado = await Orden(owner, 10, "cerrada", 5, Dia1.AddHours(12));
         await Pedido(owner, cerradaConBorradorLigado, articulo: 1, cantidad: 10m);
         await Recepcion(owner, cerradaConBorradorLigado, "borrador", (1, 10m));
 
+        // Cierre manual sin ninguna recepción.
+        var cerradaSinCompras = await Orden(owner, 10, "cerrada", 6, Dia1.AddHours(13));
+        await Pedido(owner, cerradaSinCompras, articulo: 1, cantidad: 10m);
+
+        // Sin líneas y sin compras.
+        var cerradaSinItems = await Orden(owner, 10, "cerrada", 12, Dia1.AddHours(14));
+
         return new Sembrado(
             borrador1, borrador2, borradorOtroPv, borradorDeBaja, enviada, parcial, cerradaCubierta, cerradaSinCubrir,
-            cerradaCubiertaPorDos, cerradaSinCubrirPorDos, cerradaConBorradorLigado, anulada);
+            cerradaCubiertaPorDos, cerradaSinCubrirPorDos, cerradaConBorradorLigado, cerradaSinCompras, cerradaSinItems, anulada);
     }
 
     private static async Task<long> Orden(

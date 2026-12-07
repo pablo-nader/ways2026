@@ -429,18 +429,144 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(HttpStatusCode.Forbidden, anular.StatusCode);
     }
 
-    /// <summary>Las rutas de enviar y de cerrar a mano ya no existen.</summary>
-    [Theory]
-    [InlineData("enviar")]
-    [InlineData("cerrar")]
-    public async Task LasRutasDeEnviarYCerrarFueronRetiradas(string accion)
+    /// <summary>El punto de venta de una orden no se edita: su número es de la serie de ese punto de venta. Lo que llega en el
+    /// cuerpo se rechaza, nunca se descarta en silencio.</summary>
+    [Fact]
+    public async Task EditarElPuntoDeVentaDeUnaOrdenEsRechazadoConOrdenCompraPuntoVentaInmutable400()
     {
-        var ctx = await PrepararAsync(nameof(LasRutasDeEnviarYCerrarFueronRetiradas) + accion);
+        var ctx = await PrepararAsync(nameof(EditarElPuntoDeVentaDeUnaOrdenEsRechazadoConOrdenCompraPuntoVentaInmutable400));
         var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
 
-        var respuesta = await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/{accion}", null);
+        var respuesta = await ctx.Admin.PutAsJsonAsync(
+            $"/api/ordenes-compra/{creada.Id}", SolicitudSimple(ctx, cantidad: 99m, idPuntoVenta: ctx.IdPuntoVenta2));
 
-        Assert.True(respuesta.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, respuesta.StatusCode.ToString());
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+        Assert.Equal(
+            "orden_compra_punto_venta_inmutable",
+            (await respuesta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        var orden = await db.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == creada.Id);
+        Assert.Equal(ctx.IdPuntoVenta, orden.IdPuntoVenta);
+        Assert.Equal(10m, (await db.ItemsOrdenCompra.AsNoTracking().FirstAsync(i => i.IdOrdenCompra == creada.Id)).CantidadPedida);
+    }
+
+    // ---- COMPATIBILIDAD_WEB_OC: la web anterior sigue funcionando; estas pruebas se retiran junto con la capa (S13-S15) ----
+
+    private static async Task<JsonElement> LeerJsonAsync(HttpResponseMessage respuesta, HttpStatusCode esperado)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == esperado, cuerpo);
+        return JsonDocument.Parse(cuerpo).RootElement;
+    }
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: `estado` viaja con el texto legado en escritura, detalle y listado, y el valor nuevo
+    /// en `estadoOc`.</summary>
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente, "Enviada")]
+    [InlineData(EstadoOrdenCompra.Parcial, "RecibidaParcial")]
+    [InlineData(EstadoOrdenCompra.Recibida, "Cerrada")]
+    [InlineData(EstadoOrdenCompra.Anulada, "Anulada")]
+    public async Task CompatibilidadWebOcElEstadoViajaConTextoLegadoYElNuevoEnEstadoOc(EstadoOrdenCompra estado, string legado)
+    {
+        var ctx = await PrepararAsync(nameof(CompatibilidadWebOcElEstadoViajaConTextoLegadoYElNuevoEnEstadoOc) + estado);
+        var creada = await ctx.Admin.PostAsJsonAsync("/api/ordenes-compra", SolicitudSimple(ctx));
+        var cuerpoCreada = await LeerJsonAsync(creada, HttpStatusCode.Created);
+        var id = cuerpoCreada.GetProperty("id").GetInt32();
+        Assert.Equal("Enviada", cuerpoCreada.GetProperty("estado").GetString());
+        Assert.Equal("Pendiente", cuerpoCreada.GetProperty("estadoOc").GetString());
+        await ForzarEstadoAsync(ctx, id, estado);
+
+        var detalle = await LeerJsonAsync(await ctx.Admin.GetAsync($"/api/ordenes-compra/{id}"), HttpStatusCode.OK);
+        Assert.Equal(legado, detalle.GetProperty("estado").GetString());
+        Assert.Equal(estado.ToString(), detalle.GetProperty("estadoOc").GetString());
+
+        var listado = await LeerJsonAsync(await ctx.Admin.GetAsync("/api/ordenes-compra"), HttpStatusCode.OK);
+        var fila = listado.GetProperty("items").EnumerateArray().Single(o => o.GetProperty("id").GetInt32() == id);
+        Assert.Equal(legado, fila.GetProperty("estado").GetString());
+        Assert.Equal(estado.ToString(), fila.GetProperty("estadoOc").GetString());
+    }
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: el filtro del listado acepta los nombres legados y los nuevos; Borrador ya no existe y no
+    /// encuentra nada; un texto desconocido es 400.</summary>
+    [Fact]
+    public async Task CompatibilidadWebOcElFiltroDeEstadoAceptaNombresLegadosYNuevos()
+    {
+        var ctx = await PrepararAsync(nameof(CompatibilidadWebOcElFiltroDeEstadoAceptaNombresLegadosYNuevos));
+        var pendiente = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        var recibida = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        await ForzarEstadoAsync(ctx, recibida.Id, EstadoOrdenCompra.Recibida);
+
+        async Task<int[]> IdsAsync(string estado)
+        {
+            var pagina = await LeerJsonAsync(await ctx.Admin.GetAsync($"/api/ordenes-compra?estado={estado}"), HttpStatusCode.OK);
+            return [.. pagina.GetProperty("items").EnumerateArray().Select(o => o.GetProperty("id").GetInt32())];
+        }
+
+        Assert.Equal([pendiente.Id], await IdsAsync("Enviada"));
+        Assert.Equal([pendiente.Id], await IdsAsync("Pendiente"));
+        Assert.Equal([recibida.Id], await IdsAsync("Cerrada"));
+        Assert.Equal([recibida.Id], await IdsAsync("Recibida"));
+        Assert.Empty(await IdsAsync("RecibidaParcial"));
+        Assert.Empty(await IdsAsync("Borrador"));
+
+        var invalido = await ctx.Admin.GetAsync("/api/ordenes-compra?estado=inventado");
+        Assert.Equal(HttpStatusCode.BadRequest, invalido.StatusCode);
+        Assert.Equal("estado_invalido", (await invalido.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+    }
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: enviar es un no-op idempotente mientras la orden está pendiente; no cambia nada.</summary>
+    [Fact]
+    public async Task CompatibilidadWebOcEnviarEsUnNoOpIdempotenteMientrasEstaPendiente()
+    {
+        var ctx = await PrepararAsync(nameof(CompatibilidadWebOcEnviarEsUnNoOpIdempotenteMientrasEstaPendiente));
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+
+        for (var i = 0; i < 2; i++)
+        {
+            var cuerpo = await LeerJsonAsync(
+                await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null), HttpStatusCode.OK);
+            Assert.Equal(creada.Id, cuerpo.GetProperty("id").GetInt32());
+            Assert.Equal("Enviada", cuerpo.GetProperty("estado").GetString());
+            Assert.Equal(creada.Numero, cuerpo.GetProperty("numero").GetInt64());
+        }
+
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, (await db.OrdenesCompra.AsNoTracking().FirstAsync(o => o.Id == creada.Id)).Estado);
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Recibida)]
+    [InlineData(EstadoOrdenCompra.Anulada)]
+    public async Task CompatibilidadWebOcEnviarUnaOrdenQueNoEstaPendienteEs409(EstadoOrdenCompra estado)
+    {
+        var ctx = await PrepararAsync(nameof(CompatibilidadWebOcEnviarUnaOrdenQueNoEstaPendienteEs409) + estado);
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+        await ForzarEstadoAsync(ctx, creada.Id, estado);
+
+        var cuerpo = await LeerJsonAsync(
+            await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null), HttpStatusCode.Conflict);
+
+        Assert.Equal("orden_compra_no_enviable", cuerpo.GetProperty("codigo").GetString());
+    }
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: el cierre manual se retiró: 409 con código claro, no 404; una orden inexistente sigue
+    /// siendo 404 y el vendedor sigue bloqueado.</summary>
+    [Fact]
+    public async Task CompatibilidadWebOcCerrarResponde409CierreManualRetirado()
+    {
+        var ctx = await PrepararAsync(nameof(CompatibilidadWebOcCerrarResponde409CierreManualRetirado));
+        var creada = await CrearAsync(ctx.Admin, SolicitudSimple(ctx));
+
+        var cuerpo = await LeerJsonAsync(
+            await ctx.Admin.PostAsync($"/api/ordenes-compra/{creada.Id}/cerrar", null), HttpStatusCode.Conflict);
+        Assert.Equal("cierre_manual_retirado", cuerpo.GetProperty("codigo").GetString());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await ctx.Admin.PostAsync("/api/ordenes-compra/987654/cerrar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ctx.Admin.PostAsync("/api/ordenes-compra/987654/enviar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ctx.Vendedor.PostAsync($"/api/ordenes-compra/{creada.Id}/cerrar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ctx.Vendedor.PostAsync($"/api/ordenes-compra/{creada.Id}/enviar", null)).StatusCode);
     }
 
     [Fact]

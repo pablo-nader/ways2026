@@ -34,7 +34,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
-    private sealed record SoloElEstado(EstadoOrdenCompra Estado);
+    private sealed record SoloElEstado(EstadoOrdenCompra EstadoOc);
 
     private sealed record Contexto(
         int IdTenant, int IdEmpresa, int IdPuntoVenta, HttpClient Admin, int IdProveedor, int IdProveedorSinCuit, int IdArticulo,
@@ -401,7 +401,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         Assert.True(leida.StatusCode == HttpStatusCode.OK, cuerpo);
         Assert.Equal(
             EstadoOrdenCompra.Parcial,
-            JsonSerializer.Deserialize<SoloElEstado>(cuerpo, OpcionesJson)!.Estado);
+            JsonSerializer.Deserialize<SoloElEstado>(cuerpo, OpcionesJson)!.EstadoOc);
     }
 
     [Fact]

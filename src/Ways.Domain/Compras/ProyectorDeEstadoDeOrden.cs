@@ -21,6 +21,15 @@ public static class ProyectorDeEstadoDeOrden
         : completa ? EstadoOrdenCompra.Recibida
         : EstadoOrdenCompra.Parcial;
 
+    /// <summary>Si las líneas de una compra, por sí solas, cuentan como recepción: algún artículo con neto positivo. Una
+    /// línea por concepto (sin artículo) o un neto en cero o negativo no recibe mercadería. Es la misma regla que aplica la
+    /// derivación del libro, aplicada a las líneas de UNA compra.</summary>
+    public static bool HayRecepcion(IEnumerable<(int? IdArticulo, decimal Cantidad)> lineas) =>
+        lineas
+            .Where(l => l.IdArticulo is not null)
+            .GroupBy(l => l.IdArticulo)
+            .Any(g => g.Sum(l => l.Cantidad) > 0m);
+
     /// <summary>Editar la orden solo tiene sentido mientras nadie recibió nada contra ella.</summary>
     public static bool AdmiteEdicion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
 

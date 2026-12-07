@@ -1,5 +1,6 @@
 using Ways.Api.Seguridad;
 using Ways.Application.Compras;
+using Ways.Domain.Common;
 using Ways.Domain.Compras;
 
 namespace Ways.Api.Endpoints;
@@ -21,7 +22,7 @@ public static class OrdenesDeCompraEndpoints
             ServicioDeOrdenesDeCompra servicio,
             int? idProveedor,
             int? idPuntoVenta,
-            EstadoOrdenCompra? estado,
+            string? estado,
             DateTimeOffset? desde,
             DateTimeOffset? hasta,
             int? pagina,
@@ -29,8 +30,8 @@ public static class OrdenesDeCompraEndpoints
             string? orden,
             string? direccion,
             CancellationToken ct) =>
-            servicio.ListarAsync(
-                idProveedor, idPuntoVenta, estado, desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
+            ListarConCompatibilidadAsync(
+                servicio, idProveedor, idPuntoVenta, estado, desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
         .WithSummary(
             "Lista órdenes de compra con filtros y paginado. orden (numero, proveedor, puntoVenta, estado, " +
             "fechaEmision, fechaEsperada) y direccion (ascendente, descendente) ordenan todo el conjunto " +
@@ -66,6 +67,45 @@ public static class OrdenesDeCompraEndpoints
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Anula una orden de compra pendiente (409 si ya tiene recepción).");
 
+        // COMPATIBILIDAD_WEB_OC: rutas retiradas que la web anterior todavía llama; se retiran en los slices web S13-S15.
+        grupo.MapPost("/{id:int}/enviar", async (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            Results.Ok(await servicio.EnviarAsync(id, ct)))
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary("COMPATIBILIDAD_WEB_OC: no-op idempotente, la orden ya nace enviada (409 si ya no está pendiente).");
+
+        grupo.MapPost("/{id:int}/cerrar", async (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+        {
+            await servicio.CerrarRetiradoAsync(id, ct);
+            return Results.NoContent();
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary("COMPATIBILIDAD_WEB_OC: el cierre manual se retiró, siempre 409 cierre_manual_retirado.");
+
         return app;
+    }
+
+    // COMPATIBILIDAD_WEB_OC: el filtro de estado acepta los nombres legados de la web anterior además de los nuevos; se retira
+    // en los slices web S13-S15.
+    private static async Task<PaginaDeOrdenesDeCompra> ListarConCompatibilidadAsync(
+        ServicioDeOrdenesDeCompra servicio, int? idProveedor, int? idPuntoVenta, string? estado, DateTimeOffset? desde,
+        DateTimeOffset? hasta, int pagina, int tamanio, string? orden, string? direccion, CancellationToken ct)
+    {
+        EstadoOrdenCompra? filtro = null;
+        if (!string.IsNullOrWhiteSpace(estado))
+        {
+            if (!CompatibilidadWebOrdenDeCompra.TryInterpretarEstado(estado, out var interpretado, out var esBorrador))
+            {
+                throw new ErrorDominio("estado_invalido", $"El estado '{estado}' no es válido.", 400);
+            }
+
+            if (esBorrador)
+            {
+                return new PaginaDeOrdenesDeCompra([], 0, Math.Max(pagina, 1), Math.Clamp(tamanio, 1, 200));
+            }
+
+            filtro = interpretado;
+        }
+
+        return await servicio.ListarAsync(idProveedor, idPuntoVenta, filtro, desde, hasta, pagina, tamanio, orden, direccion, ct);
     }
 }

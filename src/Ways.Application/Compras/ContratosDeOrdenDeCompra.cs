@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Ways.Domain.Compras;
 
 namespace Ways.Application.Compras;
@@ -40,8 +41,14 @@ public sealed record OrdenDeCompraEscrita(
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
     string? Observaciones,
+    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
     EstadoOrdenCompra Estado,
-    IReadOnlyList<ItemDeOrden> Items);
+    IReadOnlyList<ItemDeOrden> Items)
+{
+    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
+    [JsonPropertyName("estadoOc")]
+    public EstadoOrdenCompra EstadoOc => Estado;
+}
 
 /// <summary>Slice 5 (design decisión 13, task 5.1): cobertura POR ARTÍCULO, nunca por línea —
 /// agrupar por <c>id_articulo</c> en ambos lados (design decisión 3) hace que un desglose por
@@ -90,13 +97,19 @@ public sealed record OrdenDeCompraDetalle(
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
     string? Observaciones,
+    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
     EstadoOrdenCompra Estado,
     IReadOnlyList<ItemDeOrden> Items,
     IReadOnlyList<CoberturaDeArticulo> Cobertura,
     decimal? TotalEstimado,
     decimal? TotalReal,
     decimal? DesvioTotal,
-    IReadOnlyList<int> ComprobantesLigados);
+    IReadOnlyList<int> ComprobantesLigados)
+{
+    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
+    [JsonPropertyName("estadoOc")]
+    public EstadoOrdenCompra EstadoOc => Estado;
+}
 
 /// <summary>Slice 5 (design decisión 15, task 5.1/5.2) — <c>GET /api/ordenes-compra</c>, una fila
 /// del listado. Nunca lleva <c>Cobertura</c>/desvío: esos campos son costosos de derivar (dos
@@ -109,8 +122,14 @@ public sealed record OrdenDeCompraListada(
     long? Numero,
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
+    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
     EstadoOrdenCompra Estado,
-    string? NombreProveedor = null);
+    string? NombreProveedor = null)
+{
+    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
+    [JsonPropertyName("estadoOc")]
+    public EstadoOrdenCompra EstadoOc => Estado;
+}
 
 /// <summary>Slice 5 (design decisión 15, task 5.2) — mismo shape que
 /// <c>PaginaDeEstadoDeCuentaDeProveedor</c>/<c>PaginaDeCompras</c>: <c>CountAsync</c> +

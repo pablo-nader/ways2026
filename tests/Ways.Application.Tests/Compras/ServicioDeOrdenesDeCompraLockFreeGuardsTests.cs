@@ -64,4 +64,20 @@ public class ServicioDeOrdenesDeCompraLockFreeGuardsTests
         Assert.DoesNotContain("FOR SHARE", metodo, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("FOR UPDATE", metodo, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>La lectura de compras ligadas vigentes del cambio de proveedor corre bajo el lock de la orden: tampoco toma lock
+    /// de fila, por el mismo orden de locks de la confirmación.</summary>
+    [Fact]
+    public void TieneComprobanteLigadoVigenteAsyncEsUnExistsLockFreeSinForShareNiForUpdate()
+    {
+        var fuente = LeerFuente();
+        var metodo = ExtraerMetodo(
+            fuente,
+            "private static async Task<bool> TieneComprobanteLigadoVigenteAsync(",
+            "/// <summary>EXISTS de un comprobante ligado todavía en <c>borrador</c>");
+
+        Assert.Contains("SELECT EXISTS (", metodo, StringComparison.Ordinal);
+        Assert.DoesNotContain("FOR SHARE", metodo, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("FOR UPDATE", metodo, StringComparison.OrdinalIgnoreCase);
+    }
 }

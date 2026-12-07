@@ -817,4 +817,157 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         var respuesta = await ctx.Admin.PostAsJsonAsync("/api/compras", SolicitudDeCompraSimple(ctx, idOrdenCompra: 999_999_999));
         Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
     }
+
+    // ================================================================================================
+    // Una sola recepción: editar sin cambiar la ligadura, y guardar un borrador ya ligado
+    // ================================================================================================
+
+    private static SolicitudDeCompra SolicitudSoloConcepto(Contexto ctx, int idOrdenCompra) =>
+        SolicitudDeCompraSimple(ctx, idOrdenCompra: idOrdenCompra) with
+        {
+            Items = [new LineaDeCompraSolicitada(null, "Flete", 1m, null, null, 500m, 0m, ctx.IdAlicuotaIva21, false)]
+        };
+
+    private static async Task<JsonElement> CodigoDeProblemaAsync(HttpResponseMessage respuesta, HttpStatusCode esperado)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == esperado, cuerpo);
+        return JsonDocument.Parse(cuerpo).RootElement;
+    }
+
+    /// <summary>Una compra confirmada solo por concepto ligada a la orden no la termina (sigue pendiente). Si otra compra la
+    /// recibe, agregarle líneas de artículo a la primera, sin tocar la ligadura, sería una segunda recepción: 409.</summary>
+    [Fact]
+    public async Task EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEs409()
+    {
+        var ctx = await PrepararAsync(nameof(EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEs409));
+        var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
+        var (_, conceptual, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudSoloConcepto(ctx, orden.Id));
+        var confirmadaConceptual = await ConfirmarCompraAsync(ctx, conceptual!.Id);
+        Assert.Equal(EstadoOrdenCompra.Pendiente, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+        await CrearYConfirmarRecepcionAsync(ctx, orden.Id, unidades: 100m);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+
+        var edicion = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{conceptual.Id}",
+            SolicitudDeCompraSimple(ctx, unidades: 5m, idOrdenCompra: orden.Id) with { NumeroExterno = confirmadaConceptual.NumeroExterno });
+
+        var problema = await CodigoDeProblemaAsync(edicion, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+        Assert.Equal(0, await db.ItemsComprobanteCompra.CountAsync(i => i.IdComprobanteCompra == conceptual.Id && i.IdArticulo != null));
+    }
+
+    /// <summary>La compra que YA es la recepción puede editarse con la ligadura intacta aunque la orden ya no esté pendiente.</summary>
+    [Fact]
+    public async Task EditarLaCompraConfirmadaQueYaEsLaRecepcionConLaLigaduraIntactaSigueSiendoPosible()
+    {
+        var ctx = await PrepararAsync(nameof(EditarLaCompraConfirmadaQueYaEsLaRecepcionConLaLigaduraIntactaSigueSiendoPosible));
+        var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
+        var recepcion = await CrearYConfirmarRecepcionAsync(ctx, orden.Id, unidades: 40m);
+        Assert.Equal(EstadoOrdenCompra.Parcial, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+
+        var edicion = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{recepcion.Id}",
+            SolicitudDeCompraSimple(ctx, unidades: 100m, idOrdenCompra: orden.Id) with { NumeroExterno = recepcion.NumeroExterno });
+
+        Assert.True(edicion.IsSuccessStatusCode, await edicion.Content.ReadAsStringAsync());
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+    }
+
+    /// <summary>Un borrador ya ligado puede guardarse aunque otra compra haya movido la orden a parcial; confirmarlo sigue siendo
+    /// 409 (una sola recepción).</summary>
+    [Fact]
+    public async Task GuardarUnBorradorYaLigadoConLaOrdenYaRecibidaPorOtraCompraEsPosibleYConfirmarloEs409()
+    {
+        var ctx = await PrepararAsync(nameof(GuardarUnBorradorYaLigadoConLaOrdenYaRecibidaPorOtraCompraEsPosibleYConfirmarloEs409));
+        var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
+        var (_, primera, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 40m, idOrdenCompra: orden.Id));
+        var (_, segunda, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 60m, idOrdenCompra: orden.Id));
+        await ConfirmarCompraAsync(ctx, primera!.Id);
+        Assert.Equal(EstadoOrdenCompra.Parcial, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+
+        var guardado = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{segunda!.Id}",
+            SolicitudDeCompraSimple(ctx, unidades: 60m, idOrdenCompra: orden.Id) with
+            {
+                NumeroExterno = segunda.NumeroExterno, Observaciones = "nota nueva"
+            });
+        Assert.True(guardado.IsSuccessStatusCode, await guardado.Content.ReadAsStringAsync());
+
+        var confirmacion = await ConfirmarCompraHttpAsync(ctx, segunda.Id);
+        var problema = await CodigoDeProblemaAsync(confirmacion, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+    }
+
+    /// <summary>Cambiar la ligadura de un borrador hacia una orden ya recibida sigue siendo 409: ahí sí es una recepción nueva.</summary>
+    [Fact]
+    public async Task LigarUnBorradorExistenteAOtraOrdenYaRecibidaSigueSiendo409()
+    {
+        var ctx = await PrepararAsync(nameof(LigarUnBorradorExistenteAOtraOrdenYaRecibidaSigueSiendo409));
+        var ordenRecibida = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
+        await CrearYConfirmarRecepcionAsync(ctx, ordenRecibida.Id, unidades: 100m);
+        var (_, borrador, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx));
+
+        var guardado = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{borrador!.Id}",
+            SolicitudDeCompraSimple(ctx, idOrdenCompra: ordenRecibida.Id) with { NumeroExterno = borrador.NumeroExterno });
+
+        var problema = await CodigoDeProblemaAsync(guardado, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+    }
+
+    // ================================================================================================
+    // Editar el proveedor de una orden pendiente con compras ligadas
+    // ================================================================================================
+
+    private static SolicitudDeOrdenDeCompra SolicitudDeOrdenConProveedor(Contexto ctx, int idProveedor, decimal cantidad = 10m) =>
+        SolicitudDeOrdenSimple(ctx, cantidad: cantidad, idProveedor: idProveedor);
+
+    /// <summary>Una orden pendiente con una compra ligada, borrador o confirmada solo por concepto, no puede cambiar de proveedor:
+    /// la compra exige el mismo proveedor que la orden. Lo demás de la orden sí se edita.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CambiarElProveedorDeUnaOrdenPendienteConComprasLigadasEs409(bool compraConfirmada)
+    {
+        var ctx = await PrepararAsync(nameof(CambiarElProveedorDeUnaOrdenPendienteConComprasLigadasEs409) + compraConfirmada);
+        var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 10m);
+        var (_, compra, _) = await CrearBorradorDeCompraAsync(
+            ctx, compraConfirmada ? SolicitudSoloConcepto(ctx, orden.Id) : SolicitudDeCompraSimple(ctx, idOrdenCompra: orden.Id));
+        if (compraConfirmada)
+        {
+            await ConfirmarCompraAsync(ctx, compra!.Id);
+        }
+
+        var cambio = await ctx.Admin.PutAsJsonAsync(
+            $"/api/ordenes-compra/{orden.Id}", SolicitudDeOrdenConProveedor(ctx, ctx.IdProveedor2, cantidad: 77m));
+        var problema = await CodigoDeProblemaAsync(cambio, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_proveedor_con_compras_ligadas", problema.GetProperty("codigo").GetString());
+
+        var persistida = await LeerOrdenAsync(ctx, orden.Id);
+        Assert.Equal(ctx.IdProveedor, persistida.IdProveedor);
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
+        {
+            Assert.Equal(10m, (await db.ItemsOrdenCompra.AsNoTracking().FirstAsync(i => i.IdOrdenCompra == orden.Id)).CantidadPedida);
+        }
+
+        var mismoProveedor = await ctx.Admin.PutAsJsonAsync(
+            $"/api/ordenes-compra/{orden.Id}", SolicitudDeOrdenConProveedor(ctx, ctx.IdProveedor, cantidad: 77m));
+        Assert.True(mismoProveedor.IsSuccessStatusCode, await mismoProveedor.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CambiarElProveedorDeUnaOrdenPendienteSinComprasLigadasSigueSiendoPosible()
+    {
+        var ctx = await PrepararAsync(nameof(CambiarElProveedorDeUnaOrdenPendienteSinComprasLigadasSigueSiendoPosible));
+        var orden = await CrearYEnviarOrdenAsync(ctx);
+
+        var cambio = await ctx.Admin.PutAsJsonAsync(
+            $"/api/ordenes-compra/{orden.Id}", SolicitudDeOrdenConProveedor(ctx, ctx.IdProveedor2));
+
+        Assert.True(cambio.IsSuccessStatusCode, await cambio.Content.ReadAsStringAsync());
+        Assert.Equal(ctx.IdProveedor2, (await LeerOrdenAsync(ctx, orden.Id)).IdProveedor);
+    }
 }

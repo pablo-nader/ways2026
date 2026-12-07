@@ -449,6 +449,17 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                 400);
         }
 
+        // Una compra ligada (borrador o confirmada) exige el mismo proveedor que la orden: cambiarlo rompería esa
+        // invariante, que ExigirOrdenLigableAsync solo verifica al ligar o editar la compra. Se lee bajo el lock de la orden:
+        // una compra que liga después espera ese lock y ve el proveedor ya cambiado. Sin ligadas, el cambio es libre.
+        if (solicitud.IdProveedor != bloqueada.IdProveedor
+            && await TieneComprobanteLigadoVigenteAsync(conexion, transaccionCruda, id, idTenant, ct))
+        {
+            throw new ErrorDominio(
+                "orden_compra_proveedor_con_compras_ligadas",
+                "El proveedor de una orden de compra con compras ligadas no se puede cambiar.", 409);
+        }
+
         // El lock de fila crudo de arriba ya serializa cualquier escritor concurrente sobre este header: esta es la ÚNICA
         // lectura de la entidad, nacida después del lock (single-read-under-lock).
         var orden = await db.OrdenesCompra.FirstAsync(o => o.Id == id, ct);
@@ -535,6 +546,41 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         return await ObtenerParaRespuestaAsync(id, ct);
     }
 
+    // ---- COMPATIBILIDAD_WEB_OC: rutas retiradas que la web anterior todavía llama (se retira en S13-S15) ----------
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: la orden ya nace enviada, así que enviar es un no-op idempotente que devuelve la orden
+    /// mientras está pendiente; en cualquier otro estado, 409. Se retira en los slices web S13-S15.</summary>
+    public async Task<OrdenDeCompraEscrita> EnviarAsync(int id, CancellationToken ct = default)
+    {
+        var orden = await ObtenerParaRespuestaOpcionalAsync(id, ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
+
+        if (orden.Estado != EstadoOrdenCompra.Pendiente)
+        {
+            throw new ErrorDominio(
+                "orden_compra_no_enviable", "La orden de compra ya no está pendiente: no hay nada que enviar.", 409);
+        }
+
+        return orden;
+    }
+
+    /// <summary>COMPATIBILIDAD_WEB_OC: el cierre manual se retiró; responde 409 con un código claro en vez de 404. Se retira en
+    /// los slices web S13-S15.</summary>
+    public async Task CerrarRetiradoAsync(int id, CancellationToken ct = default)
+    {
+        if (!await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct))
+        {
+            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
+        }
+
+        throw new ErrorDominio(
+            "cierre_manual_retirado",
+            "El cierre manual de órdenes de compra ya no existe: el estado lo define la recepción de la compra ligada.", 409);
+    }
+
+    private async Task<OrdenDeCompraEscrita?> ObtenerParaRespuestaOpcionalAsync(int id, CancellationToken ct) =>
+        await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct) ? await ObtenerParaRespuestaAsync(id, ct) : null;
+
     // ---- statements crudos (sibling raw SQL, mismo criterio que ServicioDeCompras) ----------------
 
     /// <summary>El ÚNICO <c>FOR UPDATE</c> de los métodos de edición y anulación. <c>null</c> ⇒ la fila no existe para este
@@ -545,7 +591,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         await using var comando = conexion.CreateCommand();
         comando.Transaction = transaccion;
         comando.CommandText =
-            "SELECT estado::text, id_punto_venta FROM ordenes_compra " +
+            "SELECT estado::text, id_punto_venta, id_proveedor FROM ordenes_compra " +
             "WHERE id_orden_compra = $1 AND id_tenant = $2 FOR UPDATE";
 
         ParametrosDeComando.Agregar(comando, id);
@@ -557,10 +603,31 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             return null;
         }
 
-        return new EstadoOrdenBloqueado(lector.GetString(0), lector.GetInt32(1));
+        return new EstadoOrdenBloqueado(lector.GetString(0), lector.GetInt32(1), lector.GetInt32(2));
     }
 
-    private readonly record struct EstadoOrdenBloqueado(string Estado, int IdPuntoVenta);
+    private readonly record struct EstadoOrdenBloqueado(string Estado, int IdPuntoVenta, int IdProveedor);
+
+    /// <summary>EXISTS de una compra ligada borrador o confirmada (la anulada es historia y no ata el proveedor) — SIN lock de
+    /// fila, por la misma razón que <see cref="TieneComprobanteLigadoEnBorradorAsync"/>: el orden de locks de la confirmación
+    /// es comprobante primero y orden después.</summary>
+    private static async Task<bool> TieneComprobanteLigadoVigenteAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idOrdenCompra, int idTenant, CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "SELECT EXISTS (" +
+            "    SELECT 1 FROM comprobantes_compra " +
+            "    WHERE id_orden_compra = $1 AND id_tenant = $2 " +
+            "      AND estado IN ('borrador'::estado_compra, 'confirmada'::estado_compra) AND deleted_at IS NULL" +
+            ")";
+
+        ParametrosDeComando.Agregar(comando, idOrdenCompra);
+        ParametrosDeComando.Agregar(comando, idTenant);
+
+        return (bool)(await comando.ExecuteScalarAsync(ct))!;
+    }
 
     /// <summary>EXISTS de un comprobante ligado todavía en <c>borrador</c> — SIN lock de fila, a propósito: agregar
     /// <c>FOR SHARE</c> acá cierra el ciclo de deadlock contra <c>EjecutarConfirmarAsync</c>, que toma

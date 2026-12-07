@@ -562,9 +562,13 @@ public partial class ServicioDeCompras(
         // el FOR SHARE de ExigirOrdenLigableAsync SÍ es un guard TOCTOU real contra una anulación
         // concurrente de la OC (la anulación toma su propio lock EXCLUSIVO como primer statement,
         // slice 4). Unlink permitido mientras borrador (solicitud.IdOrdenCompra == null).
+        // Un borrador cuya ligadura no cambia no es una recepción nueva: que otra compra ya haya movido la orden a parcial o
+        // recibida no le impide guardar (confirmar sigue exigiendo la orden pendiente).
         if (solicitud.IdOrdenCompra is { } idOrdenCompraSolicitada)
         {
-            await ExigirOrdenLigableAsync(idOrdenCompraSolicitada, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct);
+            await ExigirOrdenLigableAsync(
+                idOrdenCompraSolicitada, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
+                esRecepcionNueva: idOrdenCompraSolicitada != comprobante.IdOrdenCompra);
         }
 
         var itemsExistentes = await db.ItemsComprobanteCompra.Where(i => i.IdComprobanteCompra == id).ToListAsync(ct);

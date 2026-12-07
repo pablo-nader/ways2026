@@ -57,4 +57,15 @@ public class ProyectorDeEstadoDeOrdenTests
             [EstadoOrdenCompra.Pendiente, EstadoOrdenCompra.Parcial, EstadoOrdenCompra.Recibida, EstadoOrdenCompra.Anulada],
             Enum.GetValues<EstadoOrdenCompra>());
     }
+
+    [Fact]
+    public void HayRecepcionExigeNetoPositivoEnAlgunArticuloYNoCuentaConceptosNiNetosEnCeroONegativos()
+    {
+        Assert.True(ProyectorDeEstadoDeOrden.HayRecepcion([(1, 5m)]));
+        Assert.True(ProyectorDeEstadoDeOrden.HayRecepcion([(1, 5m), (2, -3m)]));
+        Assert.False(ProyectorDeEstadoDeOrden.HayRecepcion([]));
+        Assert.False(ProyectorDeEstadoDeOrden.HayRecepcion([(null, 1m)]));
+        Assert.False(ProyectorDeEstadoDeOrden.HayRecepcion([(1, 5m), (1, -5m)]));
+        Assert.False(ProyectorDeEstadoDeOrden.HayRecepcion([(1, -2m)]));
+    }
 }
