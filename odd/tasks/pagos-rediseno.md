@@ -119,6 +119,12 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Observado y sin cambiar: `POST /api/pagos/{id}/ajuste-de-redondeo` no tiene guarda de período conciliado (la web no lo ofrece, el servidor lo aceptaría).
 - Límite: "Pendiente de la compra" mientras se escribe es una proyección; al bajar un importe no suma un redondeo previo de la compra que el servidor revertiría.
 
+### S5: judgment-day, ronda 1
+- F1: el modal relee el pago al abrir (hasta entonces no se edita ni se quita) y otra vez antes de que "Guardar cambios" envíe algo; si cambiaron aplicaciones, disponible o conciliación no envía nada y muestra lo vigente.
+- F2: quitar una compra (con éxito o rechazo) conserva lo escrito en las filas que siguen con el mismo importe guardado, y el cierre en cero solo si el sobrante es el mismo.
+- F3: tras un guardado fallido, parcial o frenado por la comprobación, y tras un "Reintentar" exitoso, el foco va explícitamente al cuerpo del diálogo.
+- Evidencia: RED observado (15 fallando); `tsc -b` limpio, lint sin avisos en los archivos tocados, vitest completo 413 archivos / 12327 correctas.
+
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.

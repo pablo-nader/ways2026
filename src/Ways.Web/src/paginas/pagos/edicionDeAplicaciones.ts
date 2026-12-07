@@ -6,6 +6,32 @@ export type PagoConAplicaciones = Pick<PagoDeAdministracionListado, 'importe' | 
 /** Importe escrito de cada aplicación tocada, por id de aplicación (`null` = campo vacío). */
 export type Borradores = Readonly<Record<number, number | null>>
 
+/** Lo escrito junto con el importe guardado sobre el que se escribió: si el guardado cambia, deja de valer. */
+export type Escritos = Readonly<Record<number, { base: number; valor: number | null }>>
+
+export function borradoresVigentes(aplicaciones: readonly AplicacionDePagoListada[], escritos: Escritos): Borradores {
+  return Object.fromEntries(
+    aplicaciones.flatMap((a) => {
+      const escrito = escritos[a.idAplicacion]
+      return escrito && escrito.base === a.importe ? [[a.idAplicacion, escrito.valor]] : []
+    }),
+  )
+}
+
+/** `true` si lo que decide qué se puede guardar (aplicaciones, disponible o conciliación) ya no es lo que se está mostrando. */
+export function elPagoCambio(
+  mostrado: Pick<PagoDeAdministracionListado, 'aplicaciones' | 'disponible' | 'conciliado'>,
+  actual: Pick<PagoDeAdministracionListado, 'aplicaciones' | 'disponible' | 'conciliado'>,
+): boolean {
+  const huella = (p: typeof mostrado) =>
+    JSON.stringify([
+      (p.aplicaciones ?? []).map((a) => [a.idAplicacion, a.importe]).sort(([a], [b]) => a - b),
+      p.disponible ?? null,
+      p.conciliado ?? false,
+    ])
+  return huella(mostrado) !== huella(actual)
+}
+
 export type DatosParaPlanear = {
   /** Por id de compra: lo que le falta pagar y la tolerancia de redondeo de su punto de venta. */
   compras: Readonly<Record<number, { saldo: number; tolerancia: number }>>

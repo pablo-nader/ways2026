@@ -35,43 +35,41 @@ type Estado = {
   pago: PagoDeAdministracionListado
   datos: DatosDeComprasDelPago | null
   error: string
-  /** Hubo una escritura y la relectura falló: lo que se ve puede no ser lo guardado. */
+  /** La última relectura falló: lo que se ve puede no ser lo guardado. */
   desactualizado: boolean
 }
 
-/** El pago abierto y lo que se lee de sus compras. `releer` vuelve a pedir todo, pago incluido; solo la última lectura pedida
- * se aplica. `alLeer` corre junto con cada relectura aplicada, para descartar lo escrito sobre los importes anteriores. */
-export function useDatosDeComprasDelPago(inicial: PagoDeAdministracionListado, alLeer: () => void) {
+/**
+ * El pago abierto y lo que se lee de sus compras. La fila de la grilla (`inicial`) solo sirve para dibujar mientras llega la
+ * lectura de apertura: hasta entonces `datos` es `null`. `releer` vuelve a pedir todo, pago incluido, y responde si se aplicó;
+ * solo la última lectura pedida se aplica.
+ */
+export function useDatosDeComprasDelPago(inicial: PagoDeAdministracionListado) {
   const [estado, setEstado] = useState<Estado>({ pago: inicial, datos: null, error: '', desactualizado: false })
   const generacion = useRef(0)
 
-  useEffect(() => {
-    const propia = ++generacion.current
-    leerDatos(inicial)
-      .then((datos) => {
-        if (generacion.current === propia) setEstado((prev) => ({ ...prev, datos, error: '' }))
-      })
-      .catch(() => {
-        if (generacion.current !== propia) return
-        setEstado((prev) => ({ ...prev, error: 'No se pudieron cargar las compras del pago.' }))
-      })
-    // Solo la lectura de apertura: el llamador remonta el modal por id de pago.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const releer = useCallback(async () => {
+  const releer = useCallback(async (): Promise<boolean> => {
     const propia = ++generacion.current
     try {
       const pago = await clienteDePagosDeAdministracion.obtener(inicial.id)
       const datos = await leerDatos(pago)
-      if (generacion.current !== propia) return
+      if (generacion.current !== propia) return false
       setEstado({ pago, datos, error: '', desactualizado: false })
-      alLeer()
+      return true
     } catch {
-      if (generacion.current !== propia) return
-      setEstado((prev) => ({ ...prev, error: 'No se pudo actualizar la vista.', desactualizado: true }))
+      if (generacion.current !== propia) return false
+      setEstado((prev) => ({
+        ...prev,
+        error: prev.datos === null ? 'No se pudieron cargar las compras del pago.' : 'No se pudo actualizar la vista.',
+        desactualizado: true,
+      }))
+      return false
     }
-  }, [inicial.id, alLeer])
+  }, [inicial.id])
+
+  useEffect(() => {
+    void releer()
+  }, [releer])
 
   return { ...estado, releer }
 }

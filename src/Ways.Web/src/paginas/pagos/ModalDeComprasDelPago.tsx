@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { ConfirmacionDeBaja } from '../../componentes/ConfirmacionDeBaja'
@@ -14,7 +14,14 @@ import { clienteDePagosDeAdministracion } from '../../api/registroDePagos'
 import type { AplicacionDePagoListada, PagoDeAdministracionListado } from '../../api/tipos'
 import { toast } from '../../toasts/toasts'
 import { esRechazoCierto } from '../cuentaDePersonalErrores'
-import { numeroDeAplicacion, planearCambios, type Borradores, type PlanDeCambios } from './edicionDeAplicaciones'
+import {
+  borradoresVigentes,
+  elPagoCambio,
+  numeroDeAplicacion,
+  planearCambios,
+  type Escritos,
+  type PlanDeCambios,
+} from './edicionDeAplicaciones'
 import { useDatosDeComprasDelPago } from './useDatosDeComprasDelPago'
 import { motivoDeBloqueoDelPago } from './utilidadesGrillaDePagos'
 
@@ -82,13 +89,15 @@ type Props = {
  * Compras a las que está aplicado un pago, con el importe de cada una editable, la opción de quitarlo y la de cerrar en cero lo
  * que queda sin aplicar. Un pago conciliado o de personal queda en solo lectura.
  *
- * Guardar son varios pedidos, en el orden de `planearCambios` y el cierre en cero al final. Ante el primer fallo se corta, se
- * dice qué quedó guardado y se relee: lo escrito se descarta, así que ningún pedido se repite sin una edición nueva (reenviar un
- * importe que el servidor ya recortó sería un aumento nuevo).
+ * Guardar son varios pedidos, en el orden de `planearCambios` y el cierre en cero al final. Antes del primero se relee el pago:
+ * si cambiaron sus aplicaciones, lo disponible o la conciliación, no se envía nada. Ante el primer fallo se corta, se dice qué
+ * quedó guardado y se relee: lo escrito se descarta, así que ningún pedido se repite sin una edición nueva (reenviar un importe
+ * que el servidor ya recortó sería un aumento nuevo). Quitar una compra, en cambio, conserva lo escrito en las demás.
  */
 export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }: Props) {
-  const [borradores, setBorradores] = useState<Borradores>({})
-  const [perdonar, setPerdonar] = useState(false)
+  const [escritos, setEscritos] = useState<Escritos>({})
+  /** Sobrante que se tildó para cerrar en cero: si el sobrante pasa a ser otro, la casilla queda sin tildar. */
+  const [perdonado, setPerdonado] = useState<number | null>(null)
   const [aviso, setAviso] = useState('')
   const [ocupado, setOcupado] = useState<'guardando' | 'quitando' | null>(null)
   const [aQuitar, setAQuitar] = useState<{ aplicacion: AplicacionDePagoListada; disparador: HTMLElement } | null>(null)
@@ -97,17 +106,15 @@ export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }:
   const huboEscriturasRef = useRef(false)
   const cuerpoRef = useRef<HTMLDivElement>(null)
 
-  const descartarEdicion = useCallback(() => {
-    setBorradores({})
-    setPerdonar(false)
-  }, [])
-  const { pago, datos, error: errorDeLectura, desactualizado, releer } = useDatosDeComprasDelPago(inicial, descartarEdicion)
+  const { pago, datos, error: errorDeLectura, desactualizado, releer } = useDatosDeComprasDelPago(inicial)
 
   const aplicaciones = pago.aplicaciones ?? []
   const bloqueo = motivoDeBloqueoDelPago(pago)
+  const borradores = borradoresVigentes(aplicaciones, escritos)
   const plan = planearCambios(pago, borradores, datos)
-  const perdonarElegido = perdonar && plan.puedePerdonar
-  const inerte = ocupado !== null || desactualizado
+  const perdonarElegido = plan.puedePerdonar && perdonado === plan.sinAplicar
+  // Sin `datos` todavía no llegó la lectura de apertura: lo que se ve es la fila de la grilla.
+  const inerte = ocupado !== null || desactualizado || datos === null
   const hayQueGuardar = bloqueo === null && !desactualizado && plan.error === null && (plan.cambios.length > 0 || perdonarElegido)
 
   const { filas, orden, alternar } = useOrdenamiento<Fila>(
@@ -124,25 +131,53 @@ export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }:
     // El blur reenvía el mismo número: no cuenta como una edición.
     if (valor === (actual === undefined ? aplicacion.importe : actual)) return
     setAviso('')
-    setPerdonar(false)
-    setBorradores((prev) => ({ ...prev, [aplicacion.idAplicacion]: valor }))
+    setPerdonado(null)
+    setEscritos((prev) => ({ ...prev, [aplicacion.idAplicacion]: { base: aplicacion.importe, valor } }))
+  }
+
+  function descartarEdicion() {
+    setEscritos({})
+    setPerdonado(null)
+  }
+
+  // El botón que se usó queda deshabilitado o desaparece: sin un destino explícito el foco cae fuera del diálogo.
+  function enfocarElCuerpo() {
+    cuerpoRef.current?.focus()
   }
 
   async function guardar() {
     if (escribiendoRef.current) return
     escribiendoRef.current = true
-    huboEscriturasRef.current = true
     setOcupado('guardando')
     setAviso('')
 
     const pasos = pasosDelPlan(pago.id, plan, perdonarElegido)
     try {
+      let actual: PagoDeAdministracionListado
+      try {
+        actual = await clienteDePagosDeAdministracion.obtener(pago.id)
+      } catch {
+        setAviso('No se pudo comprobar el pago: no se guardó nada.')
+        enfocarElCuerpo()
+        return
+      }
+      huboEscriturasRef.current = true
+      if (elPagoCambio(pago, actual)) {
+        descartarEdicion()
+        setAviso('El pago cambió: no se guardó nada.')
+        await releer()
+        enfocarElCuerpo()
+        return
+      }
+
       for (const [indice, paso] of pasos.entries()) {
         try {
           await paso.enviar()
         } catch (e) {
           setAviso(avisoDeFallo(pasos, indice, e))
+          descartarEdicion()
           await releer()
+          enfocarElCuerpo()
           return
         }
       }
@@ -261,7 +296,7 @@ export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }:
                           <CampoImporte
                             aria-label={`Importe aplicado a ${numero}`}
                             className="form-control"
-                            disabled={inerte || datos === null}
+                            disabled={inerte}
                             valor={importe}
                             onChange={(valor) => escribir(aplicacion, valor)}
                           />
@@ -325,11 +360,11 @@ export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }:
                 <input
                   type="checkbox"
                   className="form-check-input m-0"
-                  checked={perdonar}
+                  checked={perdonarElegido}
                   disabled={inerte}
                   onChange={(e) => {
                     setAviso('')
-                    setPerdonar(e.target.checked)
+                    setPerdonado(e.target.checked ? plan.sinAplicar : null)
                   }}
                 />
                 Cerrar en cero{' '}
@@ -349,7 +384,16 @@ export function ModalDeComprasDelPago({ pago: inicial, destinatario, onCerrar }:
             {errorDeLectura && (
               <div role="alert" className="alert alert-danger d-flex justify-content-between align-items-center gap-2 py-2 px-3 mb-0">
                 <span>{errorDeLectura}</span>
-                <button type="button" className="btn btn-sm btn-outline-danger" disabled={ocupado !== null} onClick={() => void releer()}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-danger"
+                  disabled={ocupado !== null}
+                  onClick={() =>
+                    void releer().then((leido) => {
+                      if (leido) enfocarElCuerpo()
+                    })
+                  }
+                >
                   Reintentar
                 </button>
               </div>

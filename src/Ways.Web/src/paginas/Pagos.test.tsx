@@ -204,6 +204,9 @@ function mockearRutas(opciones: {
       const items = opciones.personal ?? []
       return Promise.resolve({ items, total: items.length, pagina: 1, tamanio: 200 })
     }
+    const uno = /^\/pagos\/administracion\/(\d+)$/.exec(ruta)
+    const pago = uno && (opciones.pagina ?? paginaFixture()).items.find((p) => p.id === Number(uno[1]))
+    if (pago) return Promise.resolve(pago)
     if (ruta.startsWith('/pagos/administracion')) return Promise.resolve(opciones.pagina ?? paginaFixture())
     // Modal «Compras de este pago»: cada compra aplicada y la tolerancia de redondeo.
     const compra = /^\/compras\/(\d+)$/.exec(ruta)

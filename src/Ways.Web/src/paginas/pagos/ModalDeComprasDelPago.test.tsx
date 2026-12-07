@@ -97,6 +97,9 @@ async function montar(
 
 type Dialogo = Awaited<ReturnType<typeof montar>>
 
+const lecturasDelPago = () => apiGetMock.mock.calls.filter(([ruta]) => ruta === '/pagos/administracion/60').length
+const cuerpo = () => document.querySelector<HTMLElement>('.ws-compras-del-pago')!
+
 const campo = (dialogo: Dialogo, numero: string) => dialogo.getByLabelText(`Importe aplicado a ${numero}`)
 const chip = (dialogo: Dialogo) => dialogo.getByText('Sin aplicar del pago').parentElement!
 const fila = (dialogo: Dialogo, numero: string) => dialogo.getByText(numero).closest('tr')!
@@ -285,23 +288,26 @@ describe('ModalDeComprasDelPago — guardar', () => {
       boton.click()
     })
 
-    expect(apiPutMock).toHaveBeenCalledTimes(1)
     expect(dialogo.getByRole('button', { name: 'Guardando…' })).toBeDisabled()
     expect(dialogo.getByRole('button', { name: 'Cerrar' })).toBeDisabled()
     expect(dialogo.getByRole('button', { name: 'Cerrar las compras' })).toBeDisabled()
     expect(campo(dialogo, 'FC-1')).toBeDisabled()
     expect(dialogo.getByRole('button', { name: 'Quitar el pago de la compra FC-1' })).toBeDisabled()
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(lecturasDelPago()).toBe(2)
   })
 
   it('fallo parcial: dice qué se guardó y qué no, relee y no reintenta', async () => {
     const dialogo = await montar(pagoDe(1000, [A(), B()]))
     apiPutMock
-      .mockImplementationOnce(() => Promise.resolve({}))
+      .mockImplementationOnce(() => {
+        servidor.pago = pagoDe(1000, [A(), aplicacion(2, 200, 'FC-2')])
+        return Promise.resolve({})
+      })
       .mockImplementationOnce(() => Promise.reject(new ErrorApi(409, 'aplicacion_excede_saldo', 'Supera el saldo de la compra.')))
     await escribir(dialogo, 'FC-1', '650')
     await escribir(dialogo, 'FC-2', '200')
     await userEvent.click(dialogo.getByRole('checkbox'))
-    servidor.pago = pagoDe(1000, [A(), aplicacion(2, 200, 'FC-2')])
 
     await userEvent.click(guardar(dialogo)!)
 
@@ -316,6 +322,7 @@ describe('ModalDeComprasDelPago — guardar', () => {
     expect(apiPutMock).toHaveBeenCalledTimes(2)
     expect(apiPostMock).not.toHaveBeenCalled()
     expect(onCerrar).not.toHaveBeenCalled()
+    expect(cuerpo()).toHaveFocus()
 
     await userEvent.click(dialogo.getByRole('button', { name: 'Cerrar' }))
     expect(onCerrar).toHaveBeenCalledWith(true)
@@ -334,13 +341,17 @@ describe('ModalDeComprasDelPago — guardar', () => {
     expect(await dialogo.findByRole('alert')).toHaveTextContent('No se sabe si se guardó la compra FC-1')
     await waitFor(() => expect(campo(dialogo, 'FC-1')).toHaveValue('600,00'))
     expect(apiPutMock).toHaveBeenCalledTimes(1)
-    expect(apiGetMock.mock.calls.filter(([ruta]) => ruta === '/pagos/administracion/60')).toHaveLength(1)
+    // Apertura, comprobación previa y relectura posterior al fallo.
+    expect(lecturasDelPago()).toBe(3)
+    expect(cuerpo()).toHaveFocus()
   })
 
   it('si la relectura falla, lo dice aparte y deja todo inerte hasta reintentar', async () => {
     const dialogo = await montar(pagoDe(1000, [A()]))
-    apiPutMock.mockImplementationOnce(() => Promise.reject(new ErrorApi(409, 'periodo_conciliado', 'El período está conciliado.')))
-    apiGetMock.mockImplementation(() => Promise.reject(new TypeError('sin red')))
+    apiPutMock.mockImplementationOnce(() => {
+      apiGetMock.mockImplementation(() => Promise.reject(new TypeError('sin red')))
+      return Promise.reject(new ErrorApi(409, 'periodo_conciliado', 'El período está conciliado.'))
+    })
     await escribir(dialogo, 'FC-1', '500')
 
     await userEvent.click(guardar(dialogo)!)
@@ -356,6 +367,7 @@ describe('ModalDeComprasDelPago — guardar', () => {
 
     await waitFor(() => expect(dialogo.queryByRole('textbox')).not.toBeInTheDocument())
     expect(dialogo.queryByText('No se pudo actualizar la vista.')).not.toBeInTheDocument()
+    expect(cuerpo()).toHaveFocus()
   })
 })
 
@@ -420,5 +432,153 @@ describe('ModalDeComprasDelPago — quitar', () => {
     expect(await dialogo.findByRole('alert')).toHaveTextContent('No se sabe si se quitó el pago de la compra FC-1')
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(apiDeleteMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ModalDeComprasDelPago — datos vigentes', () => {
+  async function montarConFilaVieja(fila: PagoDeAdministracionListado, actual: PagoDeAdministracionListado) {
+    servidor = { pago: actual, saldos: { 11: 1000, 12: 1000 }, tolerancia: '500' }
+    responderLecturas()
+    render(
+      <MemoryRouter>
+        <ModalDeComprasDelPago pago={fila} destinatario="X" onCerrar={onCerrar} />
+        <Toaster />
+      </MemoryRouter>,
+    )
+    const dialogo = within(screen.getByRole('dialog'))
+    await dialogo.findByText('11/11/2026')
+    return dialogo
+  }
+
+  it('al abrir relee el pago: importes, sin aplicar y bloqueo no salen de la fila de la grilla', async () => {
+    const dialogo = await montarConFilaVieja(pagoDe(1000, [A()]), pagoDe(1000, [aplicacion(1, 450, 'FC-1')]))
+
+    expect(campo(dialogo, 'FC-1')).toHaveValue('450,00')
+    expect(chip(dialogo)).toHaveTextContent(/\$\s550,00/)
+    await userEvent.click(dialogo.getByRole('button', { name: 'Quitar el pago de la compra FC-1' }))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(/\$\s450,00/)
+  })
+
+  it('un pago conciliado después de listarse abre en solo lectura', async () => {
+    const dialogo = await montarConFilaVieja(pagoDe(1000, [A()]), pagoDe(1000, [A()], { conciliado: true }))
+
+    expect(dialogo.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('hasta que la relectura llega no se puede editar ni quitar', () => {
+    apiGetMock.mockImplementation(() => new Promise(() => {}))
+    render(
+      <MemoryRouter>
+        <ModalDeComprasDelPago pago={pagoDe(1000, [A()])} destinatario="X" onCerrar={onCerrar} />
+      </MemoryRouter>,
+    )
+    const dialogo = within(screen.getByRole('dialog'))
+
+    expect(campo(dialogo, 'FC-1')).toBeDisabled()
+    expect(dialogo.getByRole('button', { name: 'Quitar el pago de la compra FC-1' })).toBeDisabled()
+  })
+
+  it.each([
+    ['las aplicaciones', () => pagoDe(1000, [aplicacion(1, 450, 'FC-1')])],
+    ['lo disponible', () => pagoDe(1000, [A()], { disponible: 350 })],
+    ['la conciliación', () => pagoDe(1000, [A()], { conciliado: true })],
+  ])('si cambiaron %s antes de guardar, no envía nada y muestra lo vigente', async (_caso, cambiado) => {
+    const dialogo = await montar(pagoDe(1000, [A()]))
+    await escribir(dialogo, 'FC-1', '700')
+    servidor.pago = cambiado()
+
+    await userEvent.click(guardar(dialogo)!)
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent('El pago cambió: no se guardó nada.')
+    await waitFor(() => expect(guardar(dialogo)).not.toBeInTheDocument())
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(apiPostMock).not.toHaveBeenCalled()
+    expect(cuerpo()).toHaveFocus()
+    await userEvent.click(dialogo.getByRole('button', { name: 'Cerrar' }))
+    expect(onCerrar).toHaveBeenCalledWith(true)
+  })
+
+  it('cerrar en cero no se envía si lo disponible cambió', async () => {
+    const dialogo = await montar(pagoDe(1000, [aplicacion(1, 999, 'FC-1')]))
+    await userEvent.click(dialogo.getByRole('checkbox'))
+    servidor.pago = pagoDe(1000, [aplicacion(1, 600, 'FC-1')])
+
+    await userEvent.click(guardar(dialogo)!)
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent('El pago cambió')
+    expect(apiPostMock).not.toHaveBeenCalled()
+  })
+
+  it('si no se puede comprobar el pago, no envía nada y conserva lo escrito', async () => {
+    const dialogo = await montar(pagoDe(1000, [A()]))
+    await escribir(dialogo, 'FC-1', '700')
+    apiGetMock.mockImplementation(() => Promise.reject(new TypeError('sin red')))
+
+    await userEvent.click(guardar(dialogo)!)
+
+    expect(await dialogo.findByRole('alert')).toHaveTextContent('No se pudo comprobar el pago: no se guardó nada.')
+    expect(apiPutMock).not.toHaveBeenCalled()
+    expect(campo(dialogo, 'FC-1')).toHaveValue('700,00')
+    expect(cuerpo()).toHaveFocus()
+  })
+})
+
+describe('ModalDeComprasDelPago — quitar no pierde lo escrito en las otras filas', () => {
+  async function quitarFC1(dialogo: Dialogo) {
+    await userEvent.click(dialogo.getByRole('button', { name: 'Quitar el pago de la compra FC-1' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Quitar' }))
+  }
+
+  it('conserva el importe escrito en una fila que no cambió', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    const dialogo = await montar(pagoDe(1000, [A(), B()]))
+    await escribir(dialogo, 'FC-2', '350')
+    servidor.pago = pagoDe(1000, [B()])
+
+    await quitarFC1(dialogo)
+
+    await waitFor(() => expect(dialogo.queryByText('FC-1')).not.toBeInTheDocument())
+    expect(campo(dialogo, 'FC-2')).toHaveValue('350,00')
+    expect(guardar(dialogo)).toBeInTheDocument()
+  })
+
+  it('descarta el de una fila cuyo importe guardado cambió', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    const dialogo = await montar(pagoDe(1000, [A(), B()]))
+    await escribir(dialogo, 'FC-2', '350')
+    servidor.pago = pagoDe(1000, [aplicacion(2, 320, 'FC-2')])
+
+    await quitarFC1(dialogo)
+
+    await waitFor(() => expect(campo(dialogo, 'FC-2')).toHaveValue('320,00'))
+    expect(guardar(dialogo)).not.toBeInTheDocument()
+  })
+
+  it('un rechazo conserva lo escrito y el cierre en cero', async () => {
+    apiDeleteMock.mockImplementation(() => Promise.reject(new ErrorApi(409, 'periodo_conciliado', 'No.')))
+    const dialogo = await montar(pagoDe(1000, [A(), B()]))
+    await escribir(dialogo, 'FC-2', '350')
+    await userEvent.click(dialogo.getByRole('checkbox'))
+
+    await quitarFC1(dialogo)
+    await within(screen.getByRole('alertdialog')).findByRole('alert')
+    await waitFor(() => expect(lecturasDelPago()).toBe(2))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
+
+    expect(campo(dialogo, 'FC-2')).toHaveValue('350,00')
+    expect(dialogo.getByRole('checkbox')).toBeChecked()
+  })
+
+  it('destilda el cierre en cero si cambió lo que sobraba', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    const dialogo = await montar(pagoDe(1000, [aplicacion(1, 100, 'FC-1'), aplicacion(2, 850, 'FC-2')]))
+    await userEvent.click(dialogo.getByRole('checkbox'))
+    servidor.pago = pagoDe(1000, [aplicacion(2, 850, 'FC-2')])
+
+    await quitarFC1(dialogo)
+
+    await waitFor(() => expect(dialogo.queryByText('FC-1')).not.toBeInTheDocument())
+    expect(dialogo.getByRole('checkbox')).not.toBeChecked()
+    expect(guardar(dialogo)).not.toBeInTheDocument()
   })
 })
