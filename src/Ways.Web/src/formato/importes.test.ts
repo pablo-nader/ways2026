@@ -4,6 +4,7 @@ import {
   formatearImporte,
   formatearImporteConSigno,
   parsearImporte,
+  productoAlPesoHaciaArriba,
   productoAPeso,
   productoDeDiferenciaAPeso,
   productoDeDiferenciasAPeso,
@@ -420,5 +421,25 @@ describe('diferenciaDeProductoAPeso', () => {
 
   it('NaN si algún operando no es finito', () => {
     expect(diferenciaDeProductoAPeso(1, Number.POSITIVE_INFINITY, 0)).toBeNaN()
+  })
+})
+
+describe('productoAlPesoHaciaArriba', () => {
+  it('sube al peso siguiente aunque la fracción sea chica: 3 × 2750,10 = 8250,30 → 8251', () => {
+    expect(productoAlPesoHaciaArriba([3, 2750.1])).toBe(8251)
+  })
+
+  it('un producto entero queda como está', () => {
+    expect(productoAlPesoHaciaArriba([1, 2750])).toBe(2750)
+    expect(productoAlPesoHaciaArriba([2, 1375.5])).toBe(2751)
+  })
+
+  it('usa aritmética decimal exacta: 0,7 × 1,15 no cae por ruido de punto flotante', () => {
+    expect(productoAlPesoHaciaArriba([100, 0.7, 1.15])).toBe(81)
+    expect(productoAlPesoHaciaArriba([10, 0.3])).toBe(3)
+  })
+
+  it('NaN si algún factor no es finito', () => {
+    expect(productoAlPesoHaciaArriba([1, Number.NaN])).toBeNaN()
   })
 })

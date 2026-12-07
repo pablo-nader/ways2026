@@ -67,6 +67,7 @@ import { INTERVALO_DE_SINCRONIZACION_MS } from './intervaloDeSincronizacion'
 import { conTiempoLimite, ErrorDeTiempoAgotado } from './tiempoLimite'
 import { crearDisparadorDeLote, ventaNecesitaElLote } from './loteDeFacturacion'
 import { mensajeDeRechazoDeAjusteManualAlDrenar } from '../api/ajusteManual'
+import { calcularTotalesDeLineaConCombo } from '../api/combos'
 import { clienteDePos } from '../api/pos'
 import { clienteDeFacturacionFiscal } from '../api/facturacionFiscal'
 import { clienteDeVentas } from '../api/ventas'
@@ -311,8 +312,20 @@ function enriquecerLineasConPrecioOffline(lineas: LineaDeVenta[], instantanea: I
     if (!precios) return null
     // La línea por importe viaja con su importe y con el precio que cobró la caja (el importe con el porcentaje de la lista
     // derivada): el servidor no lo re-deriva con la lista de hoy. Sin descuento ni combo: no hay oferta sobre un importe.
+    // El piso que cobró el dispositivo viaja como importe de línea (`ajustePorPiso`): el servidor lo graba tal cual y no lo recalcula
+    // con el costo de hoy. La cuenta es la de la vista previa (`calcularTotalesDeLineaConCombo`), así que lo cobrado y lo mostrado coinciden.
+    const { piso } = calcularTotalesDeLineaConCombo({
+      cantidad: linea.cantidad,
+      precioOriginal: precios.precioOriginal,
+      descuentoUnitario: linea.importe !== undefined ? 0 : precios.descuentoUnitario,
+      porcentaje: linea.ajusteManualPorcentaje,
+      combo: precios.combo,
+      descuentoDeLinea: precios.descuentoDeLinea,
+      precioMinimoUnitario: precios.precioMinimoUnitario,
+    })
+    const conPiso = piso > 0 ? { ajustePorPiso: piso } : {}
     if (linea.importe !== undefined) {
-      enriquecidas.push({ ...linea, precioUnitario: precios.precioOriginal })
+      enriquecidas.push({ ...linea, precioUnitario: precios.precioOriginal, ...conPiso })
       continue
     }
     // El backend trata `precioUnitario` como precio de LISTA (bruto) y resta `descuentoUnitario`
@@ -332,6 +345,7 @@ function enriquecerLineasConPrecioOffline(lineas: LineaDeVenta[], instantanea: I
       ...(precios.combo
         ? { unidadesConsumidasPorCombo: precios.combo.unidadesConsumidas, ahorroDeCombo: precios.combo.ahorro, idCombo: precios.combo.idCombo }
         : {}),
+      ...conPiso,
     })
   }
   return enriquecidas

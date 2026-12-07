@@ -28,7 +28,7 @@ describe('calcularTotalesDeLineaConCombo', () => {
       combo: { unidadesConsumidas: 1, ahorro: 382 },
     })
 
-    expect(totales).toEqual({ bruto: 6000, descuento: 882, neto: 5118, ajuste: 0, total: 5118 })
+    expect(totales).toEqual({ bruto: 6000, descuento: 882, neto: 5118, ajuste: 0, piso: 0, total: 5118 })
   })
 
   it('con todas las unidades consumidas la oferta no cuenta: solo el ahorro del combo', () => {
@@ -53,7 +53,7 @@ describe('calcularTotalesDeLineaConCombo', () => {
     })
 
     // 15 g a precio de lista (150) más los 200 g del combo (2000 − 333).
-    expect(totales).toEqual({ bruto: 2150, descuento: 333, neto: 1817, ajuste: 0, total: 1817 })
+    expect(totales).toEqual({ bruto: 2150, descuento: 333, neto: 1817, ajuste: 0, piso: 0, total: 1817 })
   })
 
   it('el ajuste manual se calcula sobre el neto que ya incluye el combo, con redondeo decimal exacto', () => {

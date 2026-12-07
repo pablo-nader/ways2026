@@ -317,7 +317,7 @@ describe('Parametros — alcance por sucursal o por caja', () => {
       await usuario.selectOptions(screen.getByLabelText('Clave'), clave)
       expect(screen.getByLabelText('Sucursal')).toBeInTheDocument()
     }
-    for (const clave of ['tolerancia_pago', 'importe_envio', 'slots_tickets_espera', 'comision_porcentaje']) {
+    for (const clave of ['tolerancia_pago', 'importe_envio', 'slots_tickets_espera', 'comision_porcentaje', 'margen_minimo_costo_porcentaje']) {
       await usuario.selectOptions(screen.getByLabelText('Clave'), clave)
       expect(screen.getByLabelText('Punto de venta')).toBeInTheDocument()
     }

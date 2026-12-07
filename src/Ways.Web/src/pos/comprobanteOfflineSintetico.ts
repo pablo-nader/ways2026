@@ -86,6 +86,7 @@ export function construirComprobanteOfflineSintetico(params: ParametrosDeComprob
       porcentaje: linea.ajusteManualPorcentaje,
       combo: precios.combo,
       descuentoDeLinea: precios.descuentoDeLinea,
+      precioMinimoUnitario: precios.precioMinimoUnitario,
     })
     subtotal += bruto
     descuentoTotal += descuento
