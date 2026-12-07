@@ -132,3 +132,7 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   mismos datos."
 - El aviso sin cajón de F1 ya no manda a los pagos del turno actual: "Ya existía un pago del {fecha} por {importe}, quizá de
   un turno anterior: no se registró nada nuevo ni se abrió el cajón. Registralo de nuevo solo si es otro pago."
+
+## Judgment-day de la web: resultado
+- JUDGMENT: APPROVED (dos rondas; re-juicio final sin críticos ni advertencias).
+- Sugerencia de ambos jueces, sin cambiar: el aviso de pago sin confirmar solo pide reintentar; si no se puede (sin conexión) no manda a revisar los pagos del turno antes de cargarlo de nuevo.
