@@ -8,6 +8,8 @@ type Props = {
   anulando: boolean
   /** Motivo del rechazo; se muestra dentro del modal, que sigue abierto. */
   error: string
+  /** El servidor dijo que la orden ya no existe o no se puede anular: reintentar repetiría el error, así que solo queda cerrar. */
+  rechazada: boolean
   onConfirmar: () => void
   onCancelar: () => void
   /** Destino del foco al cerrar cuando el botón que abrió el diálogo ya no sirve (la fila quedó anulada). */
@@ -15,7 +17,7 @@ type Props = {
 }
 
 /** Confirmación de la anulación de una orden de compra: `alertdialog` con el foco inicial en "Cancelar". */
-export function ModalDeAnulacionDeOrden({ numero, proveedor, anulando, error, onConfirmar, onCancelar, focoDeReserva }: Props) {
+export function ModalDeAnulacionDeOrden({ numero, proveedor, anulando, error, rechazada, onConfirmar, onCancelar, focoDeReserva }: Props) {
   const confirmandoRef = useRef(false)
   const idDescripcion = useId()
 
@@ -41,7 +43,7 @@ export function ModalDeAnulacionDeOrden({ numero, proveedor, anulando, error, on
           <button type="button" className="btn btn-outline-secondary" autoFocus disabled={anulando} onClick={onCancelar}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-outline-danger" disabled={anulando} onClick={alConfirmar}>
+          <button type="button" className="btn btn-outline-danger" disabled={anulando || rechazada} onClick={alConfirmar}>
             {anulando ? 'Anulando…' : 'Anular orden'}
           </button>
         </>

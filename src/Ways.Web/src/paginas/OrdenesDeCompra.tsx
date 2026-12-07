@@ -8,7 +8,6 @@ import {
   esColumnaOrdenableDeOrdenesDeCompra,
   ESTADOS_OC,
   estadoDePrecargaDeFaltantes,
-  etiquetaDeEstadoOc,
   filtrosDeOrdenesDeCompraVacios,
   type FiltrosDeOrdenesDeCompra,
   type OrdenDeOrdenesDeCompra,
@@ -39,8 +38,9 @@ import {
   textoDeSinRecibir,
 } from './ordenesDeCompra/reglasDeAccionesDeOrden'
 
+// Día de calendario con el que se emitió la orden (la parte de fecha del ISO), no el del huso horario del navegador.
 function formatearFecha(iso: string): string {
-  return new Date(iso).toLocaleDateString('es-AR')
+  return fechaDeCalendarioATexto(iso.slice(0, 10))
 }
 
 function formatearMoneda(valor: number | null): string {
@@ -155,6 +155,7 @@ export function OrdenesDeCompra() {
   function alternarOrden(columna: string) {
     if (!esColumnaOrdenableDeOrdenesDeCompra(columna)) return
     setAviso('')
+    setErrorDeAccion('')
     setOrden((actual) => {
       const siguiente = siguienteOrden(actual, columna)
       return siguiente === null ? null : { columna, direccion: siguiente.direccion }
@@ -170,11 +171,13 @@ export function OrdenesDeCompra() {
 
   function cambiarFiltro(cambios: Partial<Omit<FiltrosDeOrdenesDeCompra, 'pagina' | 'tamanio'>>) {
     setAviso('')
+    setErrorDeAccion('')
     setFiltros((prev) => ({ ...prev, ...cambios, pagina: 1 }))
   }
 
   function cambiarPagina(delta: number) {
     setAviso('')
+    setErrorDeAccion('')
     setFiltros((prev) => ({ ...prev, pagina: Math.max(1, prev.pagina + delta) }))
   }
 
@@ -186,6 +189,7 @@ export function OrdenesDeCompra() {
   const [anulacion, setAnulacion] = useState<OrdenDeCompraListada | null>(null)
   const [anulando, setAnulando] = useState(false)
   const [errorAnular, setErrorAnular] = useState('')
+  const [anulacionRechazada, setAnulacionRechazada] = useState(false)
   const [pidiendoFaltantes, setPidiendoFaltantes] = useState(false)
   // Reentrada síncrona: dos clics en el mismo tick leen el mismo estado del render, la ref no.
   const anulandoRef = useRef(false)
@@ -208,12 +212,14 @@ export function OrdenesDeCompra() {
     setAviso('')
     setErrorDeAccion('')
     setErrorAnular('')
+    setAnulacionRechazada(false)
     setAnulacion(orden)
   }
 
   function cerrarAnulacion() {
     setAnulacion(null)
     setErrorAnular('')
+    setAnulacionRechazada(false)
   }
 
   async function anular() {
@@ -232,10 +238,13 @@ export function OrdenesDeCompra() {
       setAnulacion(null)
     } catch (e) {
       setErrorAnular(
-        e instanceof ErrorApi ? textoDeErrorDeAnulacion(e.estado, e.codigo, e.message) : 'No se pudo anular la orden de compra.',
+        e instanceof ErrorApi ? textoDeErrorDeAnulacion(e.estado, e.message) : 'No se pudo anular la orden de compra.',
       )
       // Un rechazo por estado o por orden inexistente quiere decir que el listado quedó viejo.
-      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) void cargar()
+      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) {
+        setAnulacionRechazada(true)
+        void cargar()
+      }
     } finally {
       anulandoRef.current = false
       setAnulando(false)
@@ -360,7 +369,7 @@ export function OrdenesDeCompra() {
               <option value="">Todos</option>
               {ESTADOS_OC.map((estado) => (
                 <option key={estado} value={estado}>
-                  {etiquetaDeEstadoOc(estado)}
+                  {estado}
                 </option>
               ))}
             </select>
@@ -439,7 +448,7 @@ export function OrdenesDeCompra() {
                         <td>{o.nombreProveedor ?? `Proveedor #${o.idProveedor}`}</td>
                         <td>{o.nombrePuntoVenta ?? puntoVentaPorId[o.idPuntoVenta]?.nombre ?? `PV #${o.idPuntoVenta}`}</td>
                         <td>
-                          <span className={`badge ${claseDeBadgeDeEstadoOc(o.estadoOc)}`}>{etiquetaDeEstadoOc(o.estadoOc)}</span>
+                          <span className={`badge ${claseDeBadgeDeEstadoOc(o.estadoOc)}`}>{o.estadoOc}</span>
                         </td>
                         <td className="text-nowrap">{formatearFecha(o.fechaEmision)}</td>
                         <td className="text-nowrap">
@@ -548,6 +557,7 @@ export function OrdenesDeCompra() {
           proveedor={anulacion.nombreProveedor ?? `Proveedor #${anulacion.idProveedor}`}
           anulando={anulando}
           error={errorAnular}
+          rechazada={anulacionRechazada}
           focoDeReserva={botonNuevoProveedorRef}
           onConfirmar={() => void anular()}
           onCancelar={cerrarAnulacion}

@@ -84,10 +84,12 @@ describe('mostrarComoAtrasada', () => {
 })
 
 describe('mensajes de error', () => {
-  it('anular traduce los rechazos conocidos y deja pasar el resto', () => {
-    expect(textoDeErrorDeAnulacion(409, 'orden_compra_con_recepciones', 'x')).toBe('La orden ya no se puede anular: ya no está pendiente.')
-    expect(textoDeErrorDeAnulacion(404, 'no_encontrado', 'x')).toBe('La orden de compra ya no existe.')
-    expect(textoDeErrorDeAnulacion(409, 'otro', 'Mensaje del servidor')).toBe('Mensaje del servidor')
+  it('anular traduce el 404 y muestra tal cual el mensaje del servidor en el resto, 409 incluido', () => {
+    expect(textoDeErrorDeAnulacion(404, 'x')).toBe('La orden de compra ya no existe.')
+    expect(textoDeErrorDeAnulacion(409, 'La orden de compra tiene un comprobante ligado todavía en borrador.')).toBe(
+      'La orden de compra tiene un comprobante ligado todavía en borrador.',
+    )
+    expect(textoDeErrorDeAnulacion(500, 'Mensaje del servidor')).toBe('Mensaje del servidor')
   })
 
   it('volver a pedir traduce el rechazo de una orden que no es parcial', () => {

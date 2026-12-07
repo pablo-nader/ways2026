@@ -109,10 +109,6 @@ export const clienteDeOrdenesDeCompra = {
 
 export const ESTADOS_OC: readonly EstadoOc[] = ['Pendiente', 'Parcial', 'Recibida', 'Anulada']
 
-export function etiquetaDeEstadoOc(estado: EstadoOc): string {
-  return estado
-}
-
 export function claseDeBadgeDeEstadoOc(estado: EstadoOc): string {
   switch (estado) {
     case 'Pendiente':

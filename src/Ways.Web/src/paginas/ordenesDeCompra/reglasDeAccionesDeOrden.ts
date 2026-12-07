@@ -83,10 +83,10 @@ export function mostrarComoAtrasada(orden: Pick<OrdenDeCompraListada, 'estadoOc'
   return orden.estadoOc === 'Pendiente' && orden.atrasada
 }
 
-export function textoDeErrorDeAnulacion(estado: number, codigo: string, mensaje: string): string {
-  if (estado === 404) return 'La orden de compra ya no existe.'
-  if (codigo === 'orden_compra_con_recepciones') return 'La orden ya no se puede anular: ya no está pendiente.'
-  return mensaje
+// El servidor usa orden_compra_con_recepciones tanto para una orden que ya no está pendiente como para una pendiente con un
+// comprobante en borrador: solo su mensaje distingue la causa.
+export function textoDeErrorDeAnulacion(estado: number, mensaje: string): string {
+  return estado === 404 ? 'La orden de compra ya no existe.' : mensaje
 }
 
 export function textoDeErrorDeFaltantes(estado: number, codigo: string, mensaje: string): string {

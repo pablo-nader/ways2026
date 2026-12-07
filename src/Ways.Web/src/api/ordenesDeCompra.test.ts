@@ -9,7 +9,6 @@ import {
   ESTADOS_OC,
   encabezadoDeOrdenVacio,
   estadoDePrecargaDeFaltantes,
-  etiquetaDeEstadoOc,
   etiquetaDeEstadoOrdenCompra,
   filtrosDeOrdenesDeCompraVacios,
   formatearCantidadNullable,
@@ -227,17 +226,24 @@ describe('aSolicitudDeOrdenDeCompra', () => {
 })
 
 describe('estados del ciclo vigente', () => {
-  it('cada estado tiene su etiqueta y una clase de badge propias y distintas', () => {
-    expect(ESTADOS_OC.map(etiquetaDeEstadoOc)).toEqual(['Pendiente', 'Parcial', 'Recibida', 'Anulada'])
-    expect(new Set(ESTADOS_OC.map(claseDeBadgeDeEstadoOc)).size).toBe(4)
+  it('ofrece los cuatro estados vigentes, cada uno con su clase de badge', () => {
+    expect([...ESTADOS_OC]).toEqual(['Pendiente', 'Parcial', 'Recibida', 'Anulada'])
+    expect(ESTADOS_OC.map(claseDeBadgeDeEstadoOc)).toEqual(['text-bg-primary', 'text-bg-warning', 'text-bg-success', 'text-bg-danger'])
   })
 })
 
 describe('columnas ordenables', () => {
-  it('incluyen las dos de importe que ordena el servidor', () => {
-    expect(COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA).toEqual(
-      expect.arrayContaining(['numero', 'proveedor', 'puntoVenta', 'estado', 'fechaEmision', 'fechaEsperada', 'totalEstimado', 'sinRecibir']),
-    )
+  it('son exactamente las claves que ordena el servidor, las dos de importe incluidas', () => {
+    expect([...COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA]).toEqual([
+      'numero',
+      'proveedor',
+      'puntoVenta',
+      'estado',
+      'fechaEmision',
+      'fechaEsperada',
+      'totalEstimado',
+      'sinRecibir',
+    ])
   })
 })
 

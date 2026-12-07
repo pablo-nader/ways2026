@@ -149,6 +149,15 @@ function paginaFixture(sobrescribir: Partial<PaginaDeOrdenesDeCompra> = {}): Pag
   }
 }
 
+/** Cada columna ordena distinto: número 1-2-3, fecha 3-1-2, estado 2-3-1 y total 1-3-2, así un encabezado mal cableado falla. */
+function comprasConOrdenesDistintas(): CompraLigadaAOrden[] {
+  return [
+    { id: 71, numeroExterno: 'A-0001', fechaComprobante: '2026-08-09', fechaRecepcion: null, estado: 'Confirmada', total: 100 },
+    { id: 72, numeroExterno: 'A-0002', fechaComprobante: '2026-08-10', fechaRecepcion: null, estado: 'Anulada', total: 300 },
+    { id: 73, numeroExterno: 'A-0003', fechaComprobante: '2026-08-08', fechaRecepcion: null, estado: 'Borrador', total: 200 },
+  ]
+}
+
 function comprasFixture(): CompraLigadaAOrden[] {
   return [
     { id: 70, numeroExterno: 'A-0002', fechaComprobante: '2026-08-10', fechaRecepcion: null, estado: 'Confirmada', total: 900 },
@@ -269,11 +278,32 @@ describe('OrdenesDeCompra — listado', () => {
       'Proveedor Uno SA',
       'Local Centro',
       'Pendiente',
-      new Date('2026-08-01T12:00:00Z').toLocaleDateString('es-AR'),
+      '01/08/2026',
       '15/08/2026',
       '$ 1.500,50',
       '$ 1.500,50',
     ])
+  })
+
+  it('Emitida muestra el día de calendario que trae el ISO, sin pasar por la zona horaria del navegador', async () => {
+    mockearRutasBase((ruta) =>
+      ruta.startsWith('/ordenes-compra?')
+        ? Promise.resolve(
+            paginaFixture({
+              items: [
+                ordenFixture({ id: 1, numero: 12, fechaEmision: '2026-08-01T23:30:00-03:00', fechaEsperada: '2026-08-01' }),
+                ordenFixture({ id: 2, numero: 13, fechaEmision: '2026-08-02T00:30:00+09:00', fechaEsperada: '2026-08-02' }),
+              ],
+              total: 2,
+            }),
+          )
+        : undefined,
+    )
+    renderPantalla()
+
+    await screen.findByText('12')
+    expect(within(fila('12')).getAllByRole('cell')[4]).toHaveTextContent('01/08/2026')
+    expect(within(fila('13')).getAllByRole('cell')[4]).toHaveTextContent('02/08/2026')
   })
 
   it('un proveedor fuera de la lista de referencia igual muestra el nombre que manda el servidor', async () => {
@@ -346,10 +376,10 @@ describe('OrdenesDeCompra — estado y atraso', () => {
     renderPantalla()
 
     await screen.findByText('12')
-    expect(within(fila('12')).getByText('Pendiente')).toHaveClass('badge')
-    expect(within(fila('13')).getByText('Parcial')).toHaveClass('badge')
-    expect(within(fila('14')).getByText('Recibida')).toHaveClass('badge')
-    expect(within(fila('15')).getByText('Anulada')).toHaveClass('badge')
+    expect(within(fila('12')).getByText('Pendiente')).toHaveClass('badge', 'text-bg-primary')
+    expect(within(fila('13')).getByText('Parcial')).toHaveClass('badge', 'text-bg-warning')
+    expect(within(fila('14')).getByText('Recibida')).toHaveClass('badge', 'text-bg-success')
+    expect(within(fila('15')).getByText('Anulada')).toHaveClass('badge', 'text-bg-danger')
     for (const legado of ['Enviada', 'RecibidaParcial', 'Recibida parcial', 'Cerrada', 'Borrador']) {
       expect(screen.queryByText(legado)).not.toBeInTheDocument()
     }
@@ -803,6 +833,43 @@ describe('OrdenesDeCompra — volver a pedir faltantes', () => {
     expect(screen.queryByTestId('sonda-nueva')).not.toBeInTheDocument()
   })
 
+  describe('el error de la acción se limpia al cambiar la vista', () => {
+    const MENSAJE = 'Solo una orden parcial puede volver a pedirse por lo que le faltó.'
+
+    async function mostrarErrorDeFaltantes(paginaDelListado: PaginaDeOrdenesDeCompra = paginaConUnaDeCadaEstado()) {
+      const rechazo = await errorDeApi(409, 'orden_compra_no_parcial', 'mensaje técnico')
+      mockearRutasBase((ruta) => {
+        if (ruta.startsWith('/ordenes-compra?')) return Promise.resolve(paginaDelListado)
+        if (ruta === '/ordenes-compra/2/faltantes') return Promise.reject(rechazo)
+        return undefined
+      })
+      const usuario = userEvent.setup()
+      renderPantalla()
+      await screen.findByText('12')
+      await usuario.click(within(fila('13')).getByRole('button', { name: /^Volver a pedir/ }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(MENSAJE)
+      return usuario
+    }
+
+    it('un filtro nuevo lo limpia', async () => {
+      const usuario = await mostrarErrorDeFaltantes()
+      await usuario.selectOptions(screen.getByLabelText('Estado'), 'Parcial')
+      await waitFor(() => expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument())
+    })
+
+    it('un orden nuevo lo limpia', async () => {
+      const usuario = await mostrarErrorDeFaltantes()
+      await usuario.click(screen.getByRole('button', { name: /^Número/ }))
+      await waitFor(() => expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument())
+    })
+
+    it('cambiar de página lo limpia', async () => {
+      const usuario = await mostrarErrorDeFaltantes({ ...paginaConUnaDeCadaEstado(), total: 60 })
+      await usuario.click(screen.getByRole('button', { name: 'Siguiente' }))
+      await waitFor(() => expect(screen.queryByText(MENSAJE)).not.toBeInTheDocument())
+    })
+  })
+
   it('dos clics en el mismo instante piden los faltantes una sola vez', async () => {
     let resolver: (v: PrecargaDeOrdenFaltante) => void = () => {}
     mockearParcial((ruta) =>
@@ -826,10 +893,10 @@ describe('OrdenesDeCompra — volver a pedir faltantes', () => {
 })
 
 describe('OrdenesDeCompra — ver compras', () => {
-  function mockearCompras() {
+  function mockearCompras(compras: CompraLigadaAOrden[] = comprasFixture()) {
     mockearRutasBase((ruta) => {
       if (ruta.startsWith('/ordenes-compra?')) return Promise.resolve(paginaConUnaDeCadaEstado())
-      if (ruta === '/ordenes-compra/2/compras') return Promise.resolve(comprasFixture())
+      if (ruta === '/ordenes-compra/2/compras') return Promise.resolve(compras)
       return undefined
     })
   }
@@ -856,12 +923,12 @@ describe('OrdenesDeCompra — ver compras', () => {
   })
 
   it.each([
-    ['Número', ['A-0001', 'A-0002']],
-    ['Fecha', ['A-0001', 'A-0002']],
-    ['Estado', ['A-0001', 'A-0002']],
-    ['Total', ['A-0002', 'A-0001']],
-  ])('cada columna de datos ordena: %s', async (titulo, esperadoAscendente) => {
-    mockearCompras()
+    ['Número', ['A-0001', 'A-0002', 'A-0003']],
+    ['Fecha', ['A-0003', 'A-0001', 'A-0002']],
+    ['Estado', ['A-0002', 'A-0003', 'A-0001']],
+    ['Total', ['A-0001', 'A-0003', 'A-0002']],
+  ])('cada columna de datos ordena con su propio criterio: %s', async (titulo, esperadoAscendente) => {
+    mockearCompras(comprasConOrdenesDistintas())
     const usuario = userEvent.setup()
     renderPantalla()
     await screen.findByText('12')
@@ -927,8 +994,8 @@ describe('OrdenesDeCompra — ver compras', () => {
 })
 
 describe('OrdenesDeCompra — anular', () => {
-  async function abrirAnulacion(usuario: ReturnType<typeof userEvent.setup>) {
-    mockearRutasBase((ruta) => (ruta.startsWith('/ordenes-compra?') ? Promise.resolve(paginaConUnaDeCadaEstado()) : undefined))
+  async function abrirAnulacion(usuario: ReturnType<typeof userEvent.setup>, pagina: PaginaDeOrdenesDeCompra = paginaConUnaDeCadaEstado()) {
+    mockearRutasBase((ruta) => (ruta.startsWith('/ordenes-compra?') ? Promise.resolve(pagina) : undefined))
     renderPantalla()
     await screen.findByText('12')
     await usuario.click(within(fila('12')).getByRole('button', { name: 'Anular orden 12' }))
@@ -962,17 +1029,58 @@ describe('OrdenesDeCompra — anular', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Orden anulada.')
   })
 
-  it('un 409 se muestra dentro del diálogo, que sigue abierto, y el listado se vuelve a leer', async () => {
-    apiPostMock.mockRejectedValue(await errorDeApi(409, 'orden_compra_con_recepciones', 'mensaje técnico'))
+  it('un 409 por una orden que ya no está pendiente muestra el mensaje del servidor, relee el listado y deja solo cancelar', async () => {
+    apiPostMock.mockRejectedValue(await errorDeApi(409, 'orden_compra_con_recepciones', 'Solo una orden de compra pendiente puede anularse.'))
     const usuario = userEvent.setup()
     const dialogo = await abrirAnulacion(usuario)
     const antes = llamadasAlListado().length
 
     await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
 
-    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('La orden ya no se puede anular: ya no está pendiente.')
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('Solo una orden de compra pendiente puede anularse.')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     await waitFor(() => expect(llamadasAlListado().length).toBeGreaterThan(antes))
+    expect(within(dialogo).getByRole('button', { name: 'Anular orden' })).toBeDisabled()
+    expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeEnabled()
+  })
+
+  it('un 409 de una pendiente con un comprobante en borrador muestra el mensaje del servidor, no que ya no está pendiente', async () => {
+    const mensaje = 'La orden de compra tiene un comprobante ligado todavía en borrador.'
+    apiPostMock.mockRejectedValue(await errorDeApi(409, 'orden_compra_con_recepciones', mensaje))
+    const usuario = userEvent.setup()
+    const pagina = paginaFixture({ items: [ordenFixture({ id: 1, numero: 12, estadoOc: 'Pendiente', cantidadDeCompras: 1 })] })
+    const dialogo = await abrirAnulacion(usuario, pagina)
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
+
+    const alerta = await within(dialogo).findByRole('alert')
+    expect(alerta).toHaveTextContent(mensaje)
+    expect(alerta).not.toHaveTextContent('ya no está pendiente')
+  })
+
+  it('un 404 dice que la orden ya no existe, relee el listado y deja solo cancelar', async () => {
+    apiPostMock.mockRejectedValue(await errorDeApi(404, 'no_encontrado', 'No existe la orden de compra 1.'))
+    const usuario = userEvent.setup()
+    const dialogo = await abrirAnulacion(usuario)
+    const antes = llamadasAlListado().length
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('La orden de compra ya no existe.')
+    await waitFor(() => expect(llamadasAlListado().length).toBeGreaterThan(antes))
+    expect(within(dialogo).getByRole('button', { name: 'Anular orden' })).toBeDisabled()
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('un fallo que no es 404 ni 409 deja el diálogo para reintentar', async () => {
+    apiPostMock.mockRejectedValue(new Error('caída'))
+    const usuario = userEvent.setup()
+    const dialogo = await abrirAnulacion(usuario)
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('No se pudo anular la orden de compra.')
     expect(within(dialogo).getByRole('button', { name: 'Anular orden' })).toBeEnabled()
   })
 
@@ -983,7 +1091,12 @@ describe('OrdenesDeCompra — anular', () => {
     const dialogo = await abrirAnulacion(usuario)
     const confirmar = within(dialogo).getByRole('button', { name: 'Anular orden' })
 
-    await usuario.dblClick(confirmar)
+    // Dos activaciones antes de que React vuelva a pintar. Cada guarda se prueba por separado: la del modal en
+    // ModalDeAnulacionDeOrden.test.tsx y la de la pantalla en OrdenesDeCompra.reentrada.test.tsx.
+    act(() => {
+      fireEvent.click(confirmar)
+      fireEvent.click(confirmar)
+    })
 
     expect(apiPostMock).toHaveBeenCalledTimes(1)
     expect(within(dialogo).getByRole('button', { name: 'Anulando…' })).toBeDisabled()
