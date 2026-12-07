@@ -1552,6 +1552,18 @@ public class ManejadorDeErrores(
                     "Una orden de compra que no está anulada tiene que tener número.",
                     "orden_compra_sin_numero"),
 
+            // Lote recurrente: server-derivadas (días y rango ya los valida el servicio con 400), así que acá solo llegan por
+            // una escritura cruda.
+            "ck_ordenes_compra_recurrentes_dias" =>
+                (StatusCodes.Status400BadRequest,
+                    "Los días de un lote recurrente son de lunes a domingo y tiene que haber al menos uno.",
+                    "lote_dias_invalidos"),
+
+            "ck_ordenes_compra_recurrentes_rango" =>
+                (StatusCodes.Status400BadRequest,
+                    "La fecha desde de un lote recurrente no puede ser posterior a la fecha hasta.",
+                    "lote_rango_invalido"),
+
             "ck_items_orden_compra_cantidad_positiva" =>
                 (StatusCodes.Status400BadRequest,
                     "La cantidad pedida de un ítem de orden de compra tiene que ser positiva.",

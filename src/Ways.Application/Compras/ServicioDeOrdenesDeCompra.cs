@@ -29,7 +29,7 @@ namespace Ways.Application.Compras;
 /// helper compartido: mismo criterio que <c>ServicioDePagos</c> ya aplica frente a
 /// <c>ServicioDeCompras</c> para el mismo par de resoluciones.
 /// </summary>
-public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto)
+public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj, IContextoDeUsuario contexto)
 {
     // ---- lectura: listado paginado (design decisión 15, task 5.2) ---------------------------------
 
@@ -53,6 +53,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         int tamanio = 25,
         string? orden = null,
         string? direccion = null,
+        int? idLoteRecurrente = null,
         CancellationToken ct = default)
     {
         var puedeVerCostos = PuedeVerCostos;
@@ -62,12 +63,12 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         pagina = Math.Max(pagina, 1);
         tamanio = Math.Clamp(tamanio, 1, 200);
 
-        var query = ConstruirQuery(idProveedor, idPuntoVenta, estado, desde, hasta);
+        var query = ConstruirQuery(idProveedor, idPuntoVenta, estado, desde, hasta, idLoteRecurrente);
         var idsDelFiltro = query.Select(o => o.Id);
 
         var cabeceras = await query
             .Select(o => new CabeceraDeListado(
-                o.Id, o.IdProveedor, o.IdPuntoVenta, o.Numero, o.FechaEmision, o.FechaEsperada, o.Estado))
+                o.Id, o.IdProveedor, o.IdPuntoVenta, o.Numero, o.FechaEmision, o.FechaEsperada, o.Estado, o.IdOrdenCompraRecurrente))
             .ToListAsync(ct);
 
         var items = await db.ItemsOrdenCompra.AsNoTracking()
@@ -85,8 +86,11 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             .Select(g => new { IdOrden = g.Key, Cantidad = g.Count() })
             .ToDictionaryAsync(g => g.IdOrden, g => g.Cantidad, ct);
 
+        var lotes = await LeerResumenesDeLotesAsync(
+            cabeceras.Where(c => c.IdLote is not null).Select(c => c.IdLote!.Value).Distinct().ToList(), ct);
         var proveedores = await ReferenciasDeListado.ProveedoresVisiblesAsync(
-            db, contexto, cabeceras.Select(c => c.IdProveedor).Distinct().ToList(), ct);
+            db, contexto,
+            cabeceras.Select(c => c.IdProveedor).Concat(lotes.Values.Select(l => l.IdProveedor)).Distinct().ToList(), ct);
         var idsPuntoVenta = cabeceras.Select(c => c.IdPuntoVenta).Distinct().ToList();
         var puntosVenta = await db.PuntosVenta.AsNoTracking()
             .Where(pv => idsPuntoVenta.Contains(pv.Id))
@@ -111,7 +115,13 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
                         puedeVerCostos ? metricas.Totales.Faltante : null,
                         metricas.Totales.FaltanteUnidades,
                         CalculadorDeOrdenDeCompra.EstaAtrasada(c.Estado, c.FechaEsperada, hoy),
-                        comprasPorOrden.GetValueOrDefault(c.Id)));
+                        comprasPorOrden.GetValueOrDefault(c.Id),
+                        c.IdLote,
+                        c.IdLote is { } idLote && lotes.TryGetValue(idLote, out var lote)
+                            ? new ResumenDeLoteRecurrente(
+                                lote.Id, lote.Desde, lote.Hasta, PlanificadorDeOrdenRecurrente.DecodificarDias(lote.Mascara),
+                                proveedores.GetValueOrDefault(lote.IdProveedor))
+                            : null));
             })
             .ToList();
 
@@ -140,7 +150,20 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
     private sealed record CabeceraDeListado(
         int Id, int IdProveedor, int IdPuntoVenta, long? Numero, DateTimeOffset FechaEmision, DateOnly? FechaEsperada,
-        EstadoOrdenCompra Estado);
+        EstadoOrdenCompra Estado, int? IdLote);
+
+    private sealed record LoteDeListado(int Id, int IdProveedor, DateOnly Desde, DateOnly Hasta, short Mascara);
+
+    /// <summary>Los lotes de las órdenes de la consulta, en una sola lectura. Un lote dado de baja lógica igual se muestra:
+    /// la orden sigue siendo de él.</summary>
+    private async Task<IReadOnlyDictionary<int, LoteDeListado>> LeerResumenesDeLotesAsync(
+        IReadOnlyList<int> idsLote, CancellationToken ct) =>
+        idsLote.Count == 0
+            ? new Dictionary<int, LoteDeListado>()
+            : await db.OrdenesCompraRecurrentes.AsNoTracking()
+                .Where(l => idsLote.Contains(l.Id))
+                .Select(l => new LoteDeListado(l.Id, l.IdProveedor, l.Desde, l.Hasta, l.DiasDeLaSemana))
+                .ToDictionaryAsync(l => l.Id, ct);
 
     private sealed record FilaDeListado(int Id, DateTimeOffset FechaEmision, OrdenDeCompraListada Fila);
 
@@ -209,7 +232,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     ///                                                                          devuelve de más, en silencio
     /// </summary>
     private IQueryable<OrdenCompra> ConstruirQuery(
-        int? idProveedor, int? idPuntoVenta, EstadoOrdenCompra? estado, DateTimeOffset? desde, DateTimeOffset? hasta)
+        int? idProveedor, int? idPuntoVenta, EstadoOrdenCompra? estado, DateTimeOffset? desde, DateTimeOffset? hasta,
+        int? idLoteRecurrente = null)
     {
         var query = db.OrdenesCompra.AsQueryable();
 
@@ -236,6 +260,11 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         if (hasta is { } h)
         {
             query = query.Where(o => o.FechaEmision <= h);
+        }
+
+        if (idLoteRecurrente is { } lote)
+        {
+            query = query.Where(o => o.IdOrdenCompraRecurrente == lote);
         }
 
         return query;
@@ -306,7 +335,8 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
             orden.Id, orden.IdProveedor, orden.IdPuntoVenta, orden.Numero, orden.FechaEmision,
             orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura,
             comprobantesLigados, lineas, totales,
-            CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy));
+            CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy),
+            orden.IdOrdenCompraRecurrente);
     }
 
     /// <summary>Todo el dinero de la orden es del back-office: el vendedor la lee para saber qué se

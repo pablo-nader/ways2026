@@ -113,7 +113,8 @@ public sealed record OrdenDeCompraDetalle(
     IReadOnlyList<int> ComprobantesLigados,
     IReadOnlyList<LineaDeOrdenDetalle> Lineas,
     TotalesDeOrden Totales,
-    bool Atrasada);
+    bool Atrasada,
+    int? IdLoteRecurrente = null);
 
 /// <summary>La recepción de UNA línea de la orden, en el orden de <see cref="ItemDeOrden.Orden"/>. Lo recibido de un artículo
 /// se reparte entre sus líneas en ese orden (<c>CalculadorDeOrdenDeCompra.Cubrir</c>); una línea por concepto va toda en
@@ -182,7 +183,8 @@ public sealed record PrecargaDeOrdenFaltante(
 /// pendiente (igual a <see cref="TotalEstimado"/>, líneas por concepto incluidas), en una parcial el total estimado menos lo
 /// recibido de las líneas de artículo a costo estimado (los conceptos siguen faltando), 0 en una recibida o anulada — y <see cref="SinRecibirUnidades"/> son esas mismas unidades. <see cref="Atrasada"/>: pendiente
 /// con fecha esperada anterior al día de hoy en la zona del punto de venta. Los importes van <c>null</c> para quien no ve
-/// costos.</summary>
+/// costos. <see cref="IdLoteRecurrente"/> y <see cref="Lote"/> son <c>null</c> en una orden común; en una orden de un lote
+/// recurrente traen el id y lo que la grilla muestra en el tooltip.</summary>
 public sealed record OrdenDeCompraListada(
     int Id,
     int IdProveedor,
@@ -198,7 +200,9 @@ public sealed record OrdenDeCompraListada(
     decimal? SinRecibir = null,
     decimal SinRecibirUnidades = 0m,
     bool Atrasada = false,
-    int CantidadDeCompras = 0);
+    int CantidadDeCompras = 0,
+    int? IdLoteRecurrente = null,
+    ResumenDeLoteRecurrente? Lote = null);
 
 /// <summary>Slice 5 (design decisión 15, task 5.2) — mismo shape que
 /// <c>PaginaDeEstadoDeCuentaDeProveedor</c>/<c>PaginaDeCompras</c>: <c>CountAsync</c> +
@@ -217,3 +221,42 @@ public sealed record TotalesDeListadoDeOrdenes(
     decimal? TotalEstimado,
     decimal? SinRecibir,
     decimal SinRecibirUnidades);
+
+/// <summary>Lo que la grilla necesita del lote de una orden recurrente: <see cref="Dias"/> son los días ISO elegidos (1 = lunes
+/// ... 7 = domingo, ascendente) y <see cref="Hasta"/> el último día del rango. <see cref="NombreProveedor"/> es el del
+/// proveedor del lote, <c>null</c> si el rol no ve proveedores.</summary>
+public sealed record ResumenDeLoteRecurrente(
+    int Id,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? NombreProveedor);
+
+/// <summary>Cuerpo de <c>POST /api/ordenes-compra/recurrentes</c>. Crea una orden por cada día elegido dentro de
+/// <see cref="Desde"/>..<see cref="Hasta"/> (extremos incluidos), todas pendientes, con su propio número y la misma lista de
+/// <see cref="Items"/>. <see cref="Dias"/> son números ISO de 1 (lunes) a 7 (domingo); un día repetido cuenta una vez.
+/// <see cref="Desde"/> no puede ser anterior a hoy en la zona del punto de venta. La fecha esperada de cada orden es su día.</summary>
+public sealed record SolicitudDeLoteRecurrente(
+    int IdProveedor,
+    int IdPuntoVenta,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? Observaciones,
+    IReadOnlyList<LineaDeOrdenSolicitada> Items);
+
+/// <summary>Una orden generada por el lote. <see cref="TotalEstimado"/> es el total con IVA de sus líneas, <c>null</c> si
+/// ninguna está cotizada.</summary>
+public sealed record OrdenDeLoteCreada(int Id, long? Numero, DateOnly FechaEsperada, decimal? TotalEstimado);
+
+/// <summary>Respuesta de <c>POST /api/ordenes-compra/recurrentes</c>: el lote y sus órdenes en orden cronológico (número
+/// ascendente).</summary>
+public sealed record LoteRecurrenteCreado(
+    int IdLote,
+    int IdProveedor,
+    int IdPuntoVenta,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? Observaciones,
+    IReadOnlyList<OrdenDeLoteCreada> Ordenes);

@@ -36,6 +36,7 @@ namespace Ways.IntegrationTests;
 public class OrdenesDeCompraLineasDeCompraMigracionTests(WaysApiFixture fixture) : IClassFixture<WaysApiFixture>
 {
     private const string MigracionAnterior = "20261206233740_OrdenesDeCompraSinBorrador";
+    private const string MigracionAnteriorALotes = "20261207003751_OrdenesDeCompraLineasDeCompra";
     private const string PrefijoDelGuc = "SET LOCAL app.acceso = 'plataforma';";
 
     private static readonly DateTimeOffset Dia1 = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
@@ -146,6 +147,68 @@ public class OrdenesDeCompraLineasDeCompraMigracionTests(WaysApiFixture fixture)
             0L, await Escalar<long>(owner, "SELECT count(*) FROM items_orden_compra WHERE id_alicuota_iva IS NULL OR porcentaje_iva IS NULL"));
         Assert.Equal((s.Iva105, 10.5m), await AlicuotaDe(owner, s.ConArticulo));
         Assert.Equal((s.Iva21, 21m), await AlicuotaDe(owner, s.SinArticulo));
+    }
+
+    /// <summary>Migración <c>OrdenesDeCompraRecurrentes</c>: aditiva y sin backfill. Una orden que ya existía queda sin lote, la tabla
+    /// nueva nace con RLS forzado y su política, las dos CHECKs y la FK compuesta sin cascada, y Down y Up de nuevo siguen andando.</summary>
+    [Fact]
+    public async Task LaMigracionDeLotesDejaLasOrdenesViejasSinLoteYCreaLaTablaConRlsChecksYFk()
+    {
+        await using var entorno = await EntornoAislado.CrearAsync(fixture);
+        await using var owner = new NpgsqlConnection(entorno.CadenaOwner);
+        await owner.OpenAsync();
+
+        await entorno.MigrarAsync(MigracionAnteriorALotes);
+        await Ejecutar(owner, "ALTER TABLE ordenes_compra DISABLE TRIGGER ALL;");
+        var orden = await Insertar(
+            owner, "ordenes_compra",
+            new()
+            {
+                ["id_tenant"] = 1, ["id_punto_venta"] = 10, ["id_proveedor"] = 1, ["id_empleado"] = 1, ["numero"] = 1L,
+                ["fecha_emision"] = Dia1, ["estado"] = new Enumerado("pendiente", "estado_orden_compra"),
+                ["created_at"] = Dia1, ["updated_at"] = Dia1
+            },
+            "id_orden_compra");
+
+        await entorno.MigrarAsync();
+
+        async Task VerificarAsync()
+        {
+            Assert.Equal(
+                1L, await Escalar<long>(owner, "SELECT count(*) FROM ordenes_compra WHERE id_orden_compra = $1 AND id_orden_compra_recurrente IS NULL", orden));
+            Assert.Equal(
+                (true, true),
+                await TuplaAsync(owner, "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'ordenes_compra_recurrentes'"));
+            Assert.True(
+                await Escalar<long>(owner, "SELECT count(*) FROM pg_policies WHERE tablename = 'ordenes_compra_recurrentes'") >= 1);
+            Assert.Equal(
+                2L,
+                await Escalar<long>(
+                    owner,
+                    "SELECT count(*) FROM pg_constraint WHERE contype = 'c' AND conname IN " +
+                    "('ck_ordenes_compra_recurrentes_dias', 'ck_ordenes_compra_recurrentes_rango')"));
+            Assert.Equal(
+                "r",
+                await Escalar<string>(
+                    owner, "SELECT confdeltype::text FROM pg_constraint WHERE conname = 'fk_ordenes_compra_orden_compra_recurrente'"));
+        }
+
+        await VerificarAsync();
+
+        await entorno.MigrarAsync(MigracionAnteriorALotes);
+        Assert.Equal(
+            0L, await Escalar<long>(owner, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'ordenes_compra_recurrentes'"));
+        await entorno.MigrarAsync();
+        await VerificarAsync();
+    }
+
+    private static async Task<(bool, bool)> TuplaAsync(NpgsqlConnection conexion, string sql)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.CommandText = sql;
+        await using var lector = await comando.ExecuteReaderAsync();
+        await lector.ReadAsync();
+        return (lector.GetBoolean(0), lector.GetBoolean(1));
     }
 
     // ---- sembrado -------------------------------------------------------------------------------------

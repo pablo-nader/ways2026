@@ -160,6 +160,7 @@ public interface IWaysDbContext
     // Application de estos 2 — Slice 1 solo adelanta el modelo a la migración (proposal §B/§C).
     DbSet<OrdenCompra> OrdenesCompra { get; }
     DbSet<ItemOrdenCompra> ItemsOrdenCompra { get; }
+    DbSet<OrdenCompraRecurrente> OrdenesCompraRecurrentes { get; }
 
     // stage-17-presupuestos-y-remitos, Slice 1 (task 1.17, design.md:448): expuestos desde esta
     // slice — a diferencia del "modelo adelantado a la migración" de OrdenCompra/ItemOrdenCompra

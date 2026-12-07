@@ -835,7 +835,8 @@ ordenes_compra (               -- [operativa]
     fecha_emision          timestamptz NOT NULL,   -- IRelojDelSistema, sin DEFAULT now()
     fecha_esperada         date        NULL,       -- ETA declarada
     observaciones,
-    estado estado_orden_compra NOT NULL            -- enum: pendiente | parcial | recibida | anulada
+    estado estado_orden_compra NOT NULL,           -- enum: pendiente | parcial | recibida | anulada
+    id_orden_compra_recurrente NULL                -- lote de una orden recurrente; NULL = orden común (S16)
 );
 
 items_orden_compra (
@@ -851,7 +852,29 @@ items_orden_compra (
     porcentaje_iva          numeric(5,2) NOT NULL              -- snapshot al guardar
     -- SIN cantidad_recibida: siempre se deriva del libro de recepción, nunca se cachea.
 );
+
+ordenes_compra_recurrentes (   -- [operativa] el LOTE de una orden recurrente (S16)
+    id_orden_compra_recurrente, id_tenant, id_punto_venta,
+    id_proveedor, id_empleado,                   -- quién lo creó
+    desde                  date     NOT NULL,   -- primer día del rango, inclusive (fecha local del PV)
+    hasta                  date     NOT NULL,   -- último día, inclusive
+    dias_semana            smallint NOT NULL,   -- máscara de bits: bit (n - 1) = día ISO n (1 lunes ... 7 domingo)
+    observaciones          text     NULL
+);
 ```
+
+**Orden recurrente (S16).** `POST /api/ordenes-compra/recurrentes` genera POR ADELANTADO, sin tarea en segundo plano, una orden
+`pendiente` y numerada (serie `'OC'` del punto de venta) por cada día de la semana elegido dentro de `desde`..`hasta` (extremos
+incluidos), con `fecha_esperada` = ese día, las líneas copiadas y `id_orden_compra_recurrente` = el lote nuevo. Los días viajan
+como números ISO 1 a 7. Topes: al menos un día y una orden (`lote_sin_dias`, `lote_sin_ordenes`), `desde <= hasta`
+(`lote_rango_invalido`), `desde` no anterior a hoy en la zona del PV (`lote_desde_en_el_pasado`) y como máximo 120 órdenes
+(`lote_demasiado_grande`), todos 400. Atomicidad: lote, órdenes y líneas se escriben en UNA transacción; los números se reservan
+antes, en un bloque consecutivo comprometido aparte (como una orden común), así que un fallo de la escritura no deja nada y el
+bloque queda como hueco de la serie. FK compuesta `(id_orden_compra_recurrente, id_tenant)` nullable, sin cascada
+(`fk_ordenes_compra_orden_compra_recurrente`, RESTRICT); el lote tiene baja lógica (`deleted_at`), nunca física. CHECKs
+`ck_ordenes_compra_recurrentes_dias` (`dias_semana BETWEEN 1 AND 127`) y `ck_ordenes_compra_recurrentes_rango` (`desde <= hasta`),
+backstops 400 `lote_dias_invalidos` y `lote_rango_invalido`. Sin unique nuevo. Migración `OrdenesDeCompraRecurrentes`: aditiva, sin
+backfill (las órdenes existentes quedan con lote NULL), RLS de tenant.
 
 **Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
 recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,
