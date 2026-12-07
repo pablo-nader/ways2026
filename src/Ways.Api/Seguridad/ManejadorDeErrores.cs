@@ -1064,11 +1064,11 @@ public class ManejadorDeErrores(
             return ("arqueo_duplicado", "Ya existe un arqueo para ese medio de pago en este turno.");
         }
 
-        // proveedores_dias_pedido: un día de pedido figura una vez por proveedor. El servicio edita el conjunto bajo el
+        // proveedores_dias_pedido: un par (pedido, entrega) figura una vez por proveedor. El servicio edita el conjunto bajo el
         // FOR UPDATE del proveedor, así que solo una escritura fuera de banda llega acá; igual por nombre exacto.
-        if (nombreDeIndice == "ux_proveedores_dias_pedido_proveedor_dia")
+        if (nombreDeIndice == "ux_proveedores_dias_pedido_proveedor_dia_entrega")
         {
-            return ("dia_pedido_repetido", "Un día de pedido no puede figurar dos veces para el mismo proveedor.");
+            return ("dia_pedido_repetido", "Un pedido y entrega no puede figurar dos veces para el mismo proveedor.");
         }
 
         // stage-2-clientes-proveedores (task 1.12, backstop map): ux_proveedores_cuit —

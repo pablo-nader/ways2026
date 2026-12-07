@@ -70,7 +70,7 @@ public class ProveedoresPedidosMigracionTests(WaysApiFixture fixture) : IClassFi
             1L,
             await EscalarAsync<long>(
                 owner,
-                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_proveedores_dias_pedido_proveedor_dia' " +
+                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_proveedores_dias_pedido_proveedor_dia_entrega' " +
                 "AND indexdef LIKE '%deleted_at IS NULL%'"));
 
         await entorno.MigrarAsync(MigracionAnterior);

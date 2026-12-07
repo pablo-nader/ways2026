@@ -136,11 +136,38 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toHaveFocus()
   })
 
-  it('con los siete días cargados no se puede agregar otro', () => {
+  it('con los siete días cargados todavía se puede agregar otra entrega', () => {
     const dias = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ diaPedido: d, diaEntrega: d }))
     montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias } })
 
+    expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toBeEnabled()
+  })
+
+  it('con los 49 pares cargados no se puede agregar otro', () => {
+    const dias = [1, 2, 3, 4, 5, 6, 7].flatMap((p) => [1, 2, 3, 4, 5, 6, 7].map((e) => ({ diaPedido: p, diaEntrega: e })))
+    montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias } })
+
     expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toBeDisabled()
+  })
+
+  it('un mismo día de pedido con dos entregas distintas es válido y se guarda', async () => {
+    const usuario = montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias: [{ diaPedido: 3, diaEntrega: 4 }] } })
+    await usuario.click(screen.getByRole('button', { name: '+ Agregar día de pedido' }))
+    await usuario.selectOptions(screen.getByLabelText('Día de pedido 2'), '3')
+    await usuario.selectOptions(screen.getByLabelText('Día de entrega 2'), '5')
+
+    expect(screen.getByLabelText('Día de pedido 2')).not.toHaveAttribute('aria-invalid')
+    expect(grupo('Pedidos y entregas')).not.toHaveTextContent('no puede figurar dos veces')
+    await guardar(usuario)
+
+    expect(pedidosGuardados()).toEqual({
+      cualquierDia: false,
+      demoraDias: 1,
+      dias: [
+        { diaPedido: 3, diaEntrega: 4 },
+        { diaPedido: 3, diaEntrega: 5 },
+      ],
+    })
   })
 
   it('sin ningún renglón avisa y no guarda', async () => {
@@ -155,13 +182,13 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toHaveFocus()
   })
 
-  it('con un día de pedido repetido avisa y no guarda', async () => {
+  it('con un pedido y entrega repetido avisa y no guarda', async () => {
     const usuario = montar()
     await usuario.click(screen.getByLabelText('Se le puede pedir cualquier día'))
     await usuario.click(screen.getByRole('button', { name: '+ Agregar día de pedido' }))
     await usuario.selectOptions(screen.getByLabelText('Día de pedido 2'), '1')
 
-    expect(grupo('Pedidos y entregas')).toHaveTextContent('Un día de pedido no puede figurar dos veces.')
+    expect(grupo('Pedidos y entregas')).toHaveTextContent('Un pedido y entrega no puede figurar dos veces.')
     await guardar(usuario)
 
     expect(onGuardar).not.toHaveBeenCalled()
@@ -176,11 +203,11 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).toHaveFocus()
   })
 
-  it('un día repetido marca y describe los dos selects, y al guardar enfoca el primero', async () => {
+  it('un pedido y entrega repetido marca y describe los dos selects, y al guardar enfoca el primero', async () => {
     const dias = [
       { diaPedido: 2, diaEntrega: 3 },
       { diaPedido: 4, diaEntrega: 5 },
-      { diaPedido: 4, diaEntrega: 6 },
+      { diaPedido: 4, diaEntrega: 5 },
     ]
     const usuario = montar({ pedidos: { cualquierDia: false, demoraDias: 1, dias } })
     const sano = screen.getByLabelText('Día de pedido 1')
@@ -190,7 +217,7 @@ describe('ModalDeProveedor — pedidos y entregas', () => {
     for (const etiqueta of ['Día de pedido 2', 'Día de pedido 3']) {
       const repetido = screen.getByLabelText(etiqueta)
       expect(repetido).toHaveAttribute('aria-invalid', 'true')
-      expect(repetido).toHaveAccessibleDescription('Un día de pedido no puede figurar dos veces.')
+      expect(repetido).toHaveAccessibleDescription('Un pedido y entrega no puede figurar dos veces.')
     }
     expect(screen.getByRole('button', { name: '+ Agregar día de pedido' })).not.toHaveAttribute('aria-describedby')
 

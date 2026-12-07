@@ -348,6 +348,28 @@ describe('PedidosYEntregas — entregas que ya pasaron', () => {
   })
 })
 
+describe('PedidosYEntregas — un proveedor con dos entregas el mismo día', () => {
+  it('muestra una tarjeta por entrega, cada una con su fecha, sin repetir la clave', async () => {
+    const semana = semanaFixture()
+    semana.dias[3].pedidos = [
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-04', orden: { id: 50, numero: 50 } },
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-05', orden: null },
+    ]
+    semanaMock.mockResolvedValue(semana)
+    const errores = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    render(arbol(centro))
+    await cargada()
+
+    expect(columna('jueves 3').getAllByText('Fiambres')).toHaveLength(2)
+    expect(columna('jueves 3').getByRole('link', { name: /^Pedido a Fiambres hecho: .*vie 4/ })).toBeInTheDocument()
+    expect(columna('jueves 3').getByRole('link', { name: /^Pedir a Fiambres, .*sáb 5/ })).toBeInTheDocument()
+    expect(panel().getAllByText('Fiambres')).toHaveLength(2)
+    expect(errores).not.toHaveBeenCalled()
+    errores.mockRestore()
+  })
+})
+
 describe('PedidosYEntregas — relectura', () => {
   const volverALaVentana = () => act(async () => void window.dispatchEvent(new Event('focus')))
   const cambiarVisibilidad = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))

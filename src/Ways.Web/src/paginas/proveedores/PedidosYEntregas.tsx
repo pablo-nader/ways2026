@@ -10,6 +10,8 @@ import {
   DEMORAS_ADMITIDAS,
   DIAS_DE_LA_SEMANA,
   errorDePedidos,
+  esRenglonRepetido,
+  MAXIMO_DE_RENGLONES,
   quitarDiaDePedido,
 } from './pedidosDeProveedor'
 
@@ -115,7 +117,7 @@ export function PedidosYEntregas({
               <SelectorDeDia
                 etiqueta={`Día de pedido ${i + 1}`}
                 valor={r.diaPedido}
-                invalido={valor.dias.some((otro, j) => j !== i && otro.diaPedido === r.diaPedido)}
+                invalido={esRenglonRepetido(valor.dias, i)}
                 deshabilitado={bloqueado}
                 onCambio={(dia) => onCambio(cambiarDiaDePedido(valor, i, dia))}
               />
@@ -149,7 +151,7 @@ export function PedidosYEntregas({
             type="button"
             className="btn btn-link btn-sm p-0 fw-semibold text-decoration-none"
             aria-describedby={valor.dias.length === 0 ? ID_ERROR_DE_PEDIDOS : undefined}
-            disabled={bloqueado || valor.dias.length >= DIAS_DE_LA_SEMANA.length}
+            disabled={bloqueado || valor.dias.length >= MAXIMO_DE_RENGLONES}
             onClick={() => onCambio(agregarDiaDePedido(valor))}
           >
             + Agregar día de pedido

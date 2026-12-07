@@ -54,7 +54,8 @@ proveedores_dias_pedido (     -- [catálogo] hijo de proveedores: pedidos y entr
                                              -- después del pedido, y el mismo día significa entrega el mismo día
     created_at, updated_at, deleted_at       -- EntidadBase
 );
--- UNIQUE (id_proveedor, id_tenant, dia_pedido) WHERE deleted_at IS NULL;  -- ux_proveedores_dias_pedido_proveedor_dia
+-- UNIQUE (id_proveedor, id_tenant, dia_pedido, dia_entrega) WHERE deleted_at IS NULL;
+--   ux_proveedores_dias_pedido_proveedor_dia_entrega: un día de pedido admite varias entregas distintas
 -- CHECK (dia_pedido BETWEEN 1 AND 7)  -- ck_proveedores_dias_pedido_dia_pedido; ídem dia_entrega (..._dia_entrega)
 -- RLS por id_tenant con FORCE, como el resto de las tablas de tenant.
 
@@ -79,9 +80,9 @@ personal (                    -- [catálogo]
 
 **Pedidos y entregas de un proveedor.** `ReglaDePedidos` (dominio puro) valida el conjunto: con `se_pide_cualquier_dia`
 no hay filas y la demora es una de 0, 1, 2, 3, 5 o 7 (`demora_entrega_invalida`, `dias_pedido_no_corresponden`); sin él
-hay al menos una fila, ningún `dia_pedido` repetido y todos los días entre 1 y 7 (`dias_pedido_requeridos`,
+hay al menos una fila, ningún par (`dia_pedido`, `dia_entrega`) repetido (un `dia_pedido` admite varias entregas) y todos los días entre 1 y 7 (`dias_pedido_requeridos`,
 `dia_pedido_repetido`, `dia_invalido`). La edición reemplaza el conjunto en una transacción bajo el `FOR UPDATE` del
-proveedor: da de baja las filas que ya no están, corrige el `dia_entrega` de las que siguen y agrega las nuevas. Un
+proveedor: da de baja los pares que ya no están y agrega los nuevos; los que siguen conservan su fila. Un
 proveedor coincide con el día D (filtro `diaPedido` del listado) si se le pide cualquier día o tiene una fila viva con
 `dia_pedido = D`; `hoy` es el día ISO en la zona horaria de la empresa. La baja del proveedor no se bloquea por sus días:
 los da de baja con él.

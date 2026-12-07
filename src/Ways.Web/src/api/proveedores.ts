@@ -11,7 +11,7 @@ import type { AltaProveedor, EdicionProveedor, OpcionDeProveedor, PaginaDe, Prov
 export type DiaDePedido = { diaPedido: number; diaEntrega: number }
 
 /** Pedidos y entregas. Con `cualquierDia` se le pide cualquier día, entrega a `demoraDias` (0, 1, 2, 3, 5 o 7) y `dias`
- * va vacío; sin `cualquierDia`, `dias` trae al menos un renglón (sin `diaPedido` repetido). */
+ * va vacío; sin `cualquierDia`, `dias` trae al menos un renglón (un `diaPedido` admite varias entregas, sin repetir el par). */
 export type PedidosDeProveedor = { cualquierDia: boolean; demoraDias: number; dias: DiaDePedido[] }
 
 /** `pedidos` del cuerpo: `demoraDias` omitida = 1 (un 0 explícito es entrega el mismo día). */

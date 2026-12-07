@@ -36,8 +36,8 @@ public class ProveedorDiaPedidoConfiguration : IEntityTypeConfiguration<Proveedo
 
         builder.Ignore(d => d.EstaEliminada);
 
-        builder.HasIndex(d => new { d.IdProveedor, d.IdTenant, d.DiaPedido })
-            .HasDatabaseName("ux_proveedores_dias_pedido_proveedor_dia")
+        builder.HasIndex(d => new { d.IdProveedor, d.IdTenant, d.DiaPedido, d.DiaEntrega })
+            .HasDatabaseName("ux_proveedores_dias_pedido_proveedor_dia_entrega")
             .HasFilter("deleted_at IS NULL")
             .IsUnique();
 

@@ -15,8 +15,9 @@ public static class ReglaDePedidos
 
     public static bool EsDiaIso(int dia) => dia is >= 1 and <= 7;
 
-    /// <summary>Valida el conjunto y lo devuelve ordenado por día de pedido. <c>cualquierDia</c> exige que no haya
-    /// renglones; sin <c>cualquierDia</c> exige al menos uno, sin día de pedido repetido y con días entre 1 y 7. La
+    /// <summary>Valida el conjunto y lo devuelve ordenado por día de pedido y de entrega. <c>cualquierDia</c> exige que no haya
+    /// renglones; sin <c>cualquierDia</c> exige al menos uno, sin el mismo par (pedido, entrega) repetido y con días entre 1 y 7. Un
+    /// día de pedido puede tener varias entregas distintas. La
     /// demora tiene que ser una de <see cref="DemorasAdmitidas"/> en los dos casos: es lo que la base acepta.</summary>
     public static IReadOnlyList<DiaDePedidoValidado> Validar(
         bool cualquierDia, int demoraDias, IReadOnlyList<(int DiaPedido, int DiaEntrega)>? dias)
@@ -56,13 +57,13 @@ public static class ReglaDePedidos
             }
         }
 
-        if (renglones.Select(r => r.DiaPedido).Distinct().Count() != renglones.Count)
+        if (renglones.Distinct().Count() != renglones.Count)
         {
             throw new ErrorDominio(
-                "dia_pedido_repetido", "Un día de pedido no puede figurar dos veces.", 400);
+                "dia_pedido_repetido", "Un pedido y entrega no puede figurar dos veces.", 400);
         }
 
-        return [.. renglones.OrderBy(r => r.DiaPedido).Select(r => new DiaDePedidoValidado(r.DiaPedido, r.DiaEntrega))];
+        return [.. renglones.OrderBy(r => r.DiaPedido).ThenBy(r => r.DiaEntrega).Select(r => new DiaDePedidoValidado(r.DiaPedido, r.DiaEntrega))];
     }
 
     /// <summary>Día ISO de la semana (1 = lunes … 7 = domingo) del <paramref name="instante"/> visto en la zona.</summary>

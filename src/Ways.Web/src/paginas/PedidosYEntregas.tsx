@@ -103,7 +103,7 @@ function ColumnaDelDia({ dia, hoy, elegido, puedeCrear, alElegir }: PropsDeColum
       </button>
       <div className="ws-cal-chips">
         {dia.pedidos.map((pedido) => (
-          <ChipDePedido key={pedido.idProveedor} pedido={pedido} fecha={dia.fecha} hoy={hoy} puedeCrear={puedeCrear} />
+          <ChipDePedido key={`${pedido.idProveedor}-${pedido.fechaEntrega}`} pedido={pedido} fecha={dia.fecha} hoy={hoy} puedeCrear={puedeCrear} />
         ))}
         {dia.entregas.map((entrega) => (
           <ChipDeEntrega key={entrega.id} entrega={entrega} fecha={dia.fecha} hoy={hoy} />

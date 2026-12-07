@@ -120,7 +120,7 @@ public class ProveedoresPedidosServicioTests
     [InlineData("dias_pedido_requeridos", false, 1, new int[0])]
     [InlineData("dia_invalido", false, 1, new[] { 0, 2 })]
     [InlineData("dia_invalido", false, 1, new[] { 1, 8 })]
-    [InlineData("dia_pedido_repetido", false, 1, new[] { 1, 2, 1, 3 })]
+    [InlineData("dia_pedido_repetido", false, 1, new[] { 1, 2, 3, 4, 1, 2 })]
     public async Task UnAltaConPedidosInvalidosSeRechazaYNoDejaNada(
         string codigoEsperado, bool cualquierDia, int demora, int[] paresPedidoEntrega)
     {

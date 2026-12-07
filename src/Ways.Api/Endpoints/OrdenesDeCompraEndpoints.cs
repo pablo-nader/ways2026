@@ -55,8 +55,8 @@ public static class OrdenesDeCompraEndpoints
             ServicioDeOrdenesDeCompra servicio, int? idPuntoVenta, CancellationToken ct) =>
             servicio.ContarPedidosPorHacerHoyAsync(idPuntoVenta, ct))
         .WithSummary(
-            "Cantidad de pedidos de días fijos que tocan hoy y no tienen orden (los de cualquier día no cuentan), con el " +
-            "mismo alcance que /calendario.");
+            "Cantidad de proveedores de días fijos con pedido hoy y sin orden (con varias entregas el pedido está hecho " +
+            "apenas una tiene orden; los de cualquier día no cuentan), con el mismo alcance que /calendario.");
 
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))

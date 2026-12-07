@@ -67,14 +67,14 @@ public class ManejadorDeErroresProveedoresDiasPedidoTests
         return (contexto.Response.StatusCode, problema.Extensions["codigo"] as string);
     }
 
-    /// <summary>Cláusula: el brazo de nombre exacto de <c>ux_proveedores_dias_pedido_proveedor_dia</c> en
+    /// <summary>Cláusula: el brazo de nombre exacto de <c>ux_proveedores_dias_pedido_proveedor_dia_entrega</c> en
     /// <c>ClasificarUnicidad</c>. Sin él, ningún brazo genérico lo reconoce (no contiene <c>_cuit</c>, <c>_numero</c>,
     /// <c>_nombre</c> ni <c>_codigo</c>) y la violación terminaría en un 500.</summary>
     [Fact]
     public async Task UxProveedoresDiasPedidoSeTraduceA409DiaPedidoRepetido()
     {
         var (estado, codigo) = await ManejarAsync(
-            new DbUpdateException("dup", CrearExcepcion("23505", "ux_proveedores_dias_pedido_proveedor_dia")));
+            new DbUpdateException("dup", CrearExcepcion("23505", "ux_proveedores_dias_pedido_proveedor_dia_entrega")));
 
         Assert.Equal(StatusCodes.Status409Conflict, estado);
         Assert.Equal("dia_pedido_repetido", codigo);

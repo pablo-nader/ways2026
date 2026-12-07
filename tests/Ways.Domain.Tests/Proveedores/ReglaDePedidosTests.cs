@@ -61,9 +61,18 @@ public class ReglaDePedidosTests
     }
 
     [Fact]
-    public void UnDiaDePedidoRepetidoSeRechazaAunqueLaEntregaDifiera()
+    public void UnMismoPedidoYEntregaRepetidoSeRechaza()
     {
-        Assert.Equal("dia_pedido_repetido", Rechazo(false, 1, [(1, 2), (3, 4), (1, 5)]).Codigo);
+        Assert.Equal("dia_pedido_repetido", Rechazo(false, 1, [(1, 2), (3, 4), (1, 2)]).Codigo);
+    }
+
+    [Fact]
+    public void UnDiaDePedidoAdmiteVariasEntregasDistintas()
+    {
+        var dias = ReglaDePedidos.Validar(false, 1, [(3, 5), (3, 4), (1, 2)]);
+
+        Assert.Equal(
+            [new DiaDePedidoValidado(1, 2), new DiaDePedidoValidado(3, 4), new DiaDePedidoValidado(3, 5)], dias);
     }
 
     [Fact]

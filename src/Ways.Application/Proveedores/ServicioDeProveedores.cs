@@ -389,31 +389,23 @@ public class ServicioDeProveedores(
     }
 
     /// <summary>Deja los días vivos del proveedor iguales a <paramref name="nuevos"/> tocando lo mínimo: da de baja los
-    /// que ya no están, corrige el día de entrega de los que cambian y agrega los nuevos. Se lee bajo el lock del
-    /// proveedor, así que es el estado ya comiteado por la escritura anterior.</summary>
+    /// pares (pedido, entrega) que ya no están y agrega los nuevos. Se lee bajo el lock del proveedor, así que es el
+    /// estado ya comiteado por la escritura anterior.</summary>
     private async Task ReemplazarDiasAsync(Proveedor proveedor, IReadOnlyList<DiaDePedidoValidado> nuevos, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
         var vivos = await db.ProveedoresDiasPedido.Where(d => d.IdProveedor == proveedor.Id).ToListAsync(ct);
-        var pedidoPorDia = nuevos.ToDictionary(d => d.DiaPedido);
+        var pedidos = nuevos.ToHashSet();
 
-        foreach (var vivo in vivos)
+        foreach (var vivo in vivos.Where(v => !pedidos.Contains(new DiaDePedidoValidado(v.DiaPedido, v.DiaEntrega))))
         {
-            if (!pedidoPorDia.TryGetValue(vivo.DiaPedido, out var nuevo))
-            {
-                vivo.DeletedAt = ahora;
-                vivo.UpdatedAt = ahora;
-            }
-            else if (vivo.DiaEntrega != nuevo.DiaEntrega)
-            {
-                vivo.DiaEntrega = nuevo.DiaEntrega;
-                vivo.UpdatedAt = ahora;
-            }
+            vivo.DeletedAt = ahora;
+            vivo.UpdatedAt = ahora;
         }
 
-        var existentes = vivos.Select(d => d.DiaPedido).ToHashSet();
+        var existentes = vivos.Select(d => new DiaDePedidoValidado(d.DiaPedido, d.DiaEntrega)).ToHashSet();
 
-        foreach (var nuevo in nuevos.Where(n => !existentes.Contains(n.DiaPedido)))
+        foreach (var nuevo in nuevos.Where(n => !existentes.Contains(n)))
         {
             db.ProveedoresDiasPedido.Add(new ProveedorDiaPedido
             {
@@ -684,6 +676,7 @@ public class ServicioDeProveedores(
             .AsNoTracking()
             .Where(d => ids.Contains(d.IdProveedor))
             .OrderBy(d => d.DiaPedido)
+            .ThenBy(d => d.DiaEntrega)
             .Select(d => new { d.IdProveedor, d.DiaPedido, d.DiaEntrega })
             .ToListAsync(ct);
 

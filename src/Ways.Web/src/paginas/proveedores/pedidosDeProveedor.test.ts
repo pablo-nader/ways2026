@@ -62,10 +62,23 @@ describe('renglones', () => {
     expect(agregarDiaDePedido(porDias([1, 2], [3, 4]))).toEqual(porDias([1, 2], [3, 4], [2, 3]))
   })
 
-  it('con los siete días cargados no agrega nada', () => {
+  it('con los siete días cargados propone otra entrega para el primer día, no un renglón repetido', () => {
     const semana = porDias([1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7])
 
-    expect(agregarDiaDePedido(semana)).toEqual(semana)
+    expect(agregarDiaDePedido(semana)).toEqual(porDias(...semana.dias.map((r): [number, number] => [r.diaPedido, r.diaEntrega]), [1, 2]))
+  })
+
+  it('un día con entrega ya usada propone la siguiente entrega libre de ese día', () => {
+    const semana = porDias([1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 1], [1, 3])
+
+    expect(agregarDiaDePedido(semana).dias.at(-1)).toEqual({ diaPedido: 1, diaEntrega: 4 })
+  })
+
+  it('con los 49 pares cargados no agrega nada', () => {
+    const todos = [1, 2, 3, 4, 5, 6, 7].flatMap((p) => [1, 2, 3, 4, 5, 6, 7].map((e): [number, number] => [p, e]))
+    const completo = porDias(...todos)
+
+    expect(agregarDiaDePedido(completo)).toBe(completo)
   })
 })
 
@@ -78,8 +91,12 @@ describe('errorDePedidos', () => {
     expect(errorDePedidos(porDias())).toBe('Indicá al menos un día de pedido o marcá cualquier día.')
   })
 
-  it('no admite un día de pedido repetido', () => {
-    expect(errorDePedidos(porDias([1, 2], [1, 3]))).toBe('Un día de pedido no puede figurar dos veces.')
+  it('no admite el mismo pedido y entrega repetido', () => {
+    expect(errorDePedidos(porDias([1, 2], [3, 4], [1, 2]))).toBe('Un pedido y entrega no puede figurar dos veces.')
+  })
+
+  it('un día de pedido admite varias entregas distintas', () => {
+    expect(errorDePedidos(porDias([3, 4], [3, 5]))).toBeNull()
   })
 
   it('repetir solo el día de entrega está permitido', () => {

@@ -105,7 +105,7 @@ export function sugeridosDelDia(
 ): SugeridoDelDia[] {
   const fechaLarga = (fecha: string) => `${nombreLargoDeDia(fecha)} ${numeroDeDia(fecha)}`
   const fijos = dia.pedidos.map((pedido) => ({
-    clave: `fijo-${pedido.idProveedor}`,
+    clave: `fijo-${pedido.idProveedor}-${pedido.fechaEntrega}`,
     idProveedor: pedido.idProveedor,
     proveedor: pedido.proveedor,
     fechaEntrega: pedido.fechaEntrega,

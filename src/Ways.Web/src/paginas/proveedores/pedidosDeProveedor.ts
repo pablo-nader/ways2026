@@ -26,11 +26,29 @@ export function alternarCualquierDia(pedidos: PedidosDeProveedor): PedidosDeProv
   return { ...pedidos, cualquierDia, dias }
 }
 
-/** Propone el primer día de pedido sin usar; con los siete cargados no cambia nada. */
+export const MAXIMO_DE_RENGLONES = DIAS_DE_LA_SEMANA.length * DIAS_DE_LA_SEMANA.length
+
+const mismoPar = (a: DiaDePedido, b: DiaDePedido) => a.diaPedido === b.diaPedido && a.diaEntrega === b.diaEntrega
+
+/** Propone el primer día de pedido sin usar; con los siete cargados, la primera entrega sin usar de cada día (la del
+ * día siguiente primero). Con los 49 pares cargados no cambia nada. */
 export function agregarDiaDePedido(pedidos: PedidosDeProveedor): PedidosDeProveedor {
   const libre = DIAS_DE_LA_SEMANA.find((d) => pedidos.dias.every((r) => r.diaPedido !== d.valor))
+  if (libre) return { ...pedidos, dias: [...pedidos.dias, renglon(libre.valor)] }
 
-  return libre ? { ...pedidos, dias: [...pedidos.dias, renglon(libre.valor)] } : pedidos
+  for (const { valor: diaPedido } of DIAS_DE_LA_SEMANA) {
+    for (let desplazamiento = 1; desplazamiento <= DIAS_DE_LA_SEMANA.length; desplazamiento++) {
+      const candidato = { diaPedido, diaEntrega: ((diaPedido + desplazamiento - 1) % 7) + 1 }
+      if (!pedidos.dias.some((r) => mismoPar(r, candidato))) return { ...pedidos, dias: [...pedidos.dias, candidato] }
+    }
+  }
+
+  return pedidos
+}
+
+/** Si el renglón `indice` repite el pedido y la entrega de otro. */
+export function esRenglonRepetido(dias: DiaDePedido[], indice: number): boolean {
+  return dias.some((otro, j) => j !== indice && mismoPar(otro, dias[indice]))
 }
 
 /** Elegir el día de pedido propone la entrega al día siguiente. */
@@ -49,7 +67,7 @@ export function quitarDiaDePedido(pedidos: PedidosDeProveedor, indice: number): 
 export function errorDePedidos({ cualquierDia, dias }: PedidosDeProveedor): string | null {
   if (cualquierDia) return null
   if (dias.length === 0) return 'Indicá al menos un día de pedido o marcá cualquier día.'
-  if (new Set(dias.map((r) => r.diaPedido)).size !== dias.length) return 'Un día de pedido no puede figurar dos veces.'
+  if (dias.some((_, i) => esRenglonRepetido(dias, i))) return 'Un pedido y entrega no puede figurar dos veces.'
 
   return null
 }

@@ -55,6 +55,7 @@ public partial class ServicioDeOrdenesDeCompra
                         p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null))
                     .OrderBy(p => p.Proveedor, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(p => p.IdProveedor)
+                    .ThenBy(p => p.FechaEntrega)
                     .ToList();
 
                 var delDia = entregas
@@ -85,8 +86,8 @@ public partial class ServicioDeOrdenesDeCompra
             alcance.Hoy, lunes, domingo, puedeVerCostos ? dias.Sum(d => d.APagar ?? 0m) : null, dias, deCualquierDia);
     }
 
-    /// <summary>Los pedidos de días fijos que tocan hoy y todavía no tienen orden. Los proveedores a los que se les pide
-    /// cualquier día no cuentan.</summary>
+    /// <summary>Los proveedores de días fijos con pedido hoy y todavía sin orden: con varias entregas el pedido está hecho
+    /// apenas una tiene orden. Los proveedores a los que se les pide cualquier día no cuentan.</summary>
     public async Task<PedidosPorHacerHoy> ContarPedidosPorHacerHoyAsync(int? idPuntoVenta = null, CancellationToken ct = default)
     {
         var alcance = await ResolverAlcanceDeCalendarioAsync(idPuntoVenta, ct);
@@ -113,7 +114,8 @@ public partial class ServicioDeOrdenesDeCompra
                 && o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value)),
             ct);
 
-        var cantidad = CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes).Count(p => p.Orden is null);
+        var cantidad = CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(
+            CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes));
 
         return new PedidosPorHacerHoy(alcance.Hoy, cantidad);
     }

@@ -86,7 +86,7 @@ public static class ProveedoresEndpoints
             "cualquier día, entrega a 1 día) lleva cualquierDia, demoraDias (0, 1, 2, 3, 5 o 7; omitida = 1, un 0 " +
             "explícito es entrega el mismo día) y dias " +
             "[{ diaPedido, diaEntrega }] de 1 a 7: con cualquierDia dias va vacío, sin cualquierDia trae al menos un " +
-            "día y ningún diaPedido repetido (400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
+            "día y ningún par diaPedido/diaEntrega repetido (un diaPedido admite varias entregas; 400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
             "dias_pedido_requeridos, dia_invalido, dia_pedido_repetido).");
 
         grupo.MapPut("/{id:int}", (
