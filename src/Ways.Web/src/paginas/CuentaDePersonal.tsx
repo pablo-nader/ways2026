@@ -69,6 +69,8 @@ import {
   type FormularioDePago,
 } from './cuentaDePersonalFormularios'
 import { pluralizar } from '../formato/pluralizar'
+import { avisoDelEnvio } from './pagos/avisosDelAlta'
+import { enviarConClave } from './pagos/claveDeAlta'
 
 const clienteMediosPago = clienteDeCatalogo<MedioPagoListado, MedioPagoAlta>('medios-pago')
 
@@ -96,6 +98,8 @@ type Operacion = {
   mensajeOk: string
   /** Origen de fondos enviado, o `null` si la escritura no lleva dinero. */
   origenDelPago: OrigenFondosPago | null
+  /** Lo completa el pago cuando el servidor respondió sin crearlo: reemplaza al toast de éxito. */
+  avisoSinPago?: string
 }
 
 function SinEmpleado() {
@@ -123,13 +127,15 @@ function SinEmpleado() {
  * la escritura no lleva generación: nada puede reemplazar ni reabrir lo que escribe y no navega. Un refresco
  * fallido nunca convierte en error una escritura ya confirmada.
  *
- * Las escrituras no llevan clave de idempotencia: reintentar a ciegas una que quizá se hizo puede registrar
- * dos veces el mismo pago (y sus pagos, el egreso de caja o tesorería y el descuento al cliente). Por eso un
- * resultado incierto (red cortada, cualquier 5xx) cierra la modal y descarta el formulario, relee la cuenta,
- * el saldo y la deuda, y agrega una entrada a `avisosInciertos` (su propio estado: cada una es una precondición
- * vigente). Ninguna otra escritura, refresco, paginado ni filtro las borra: solo las quita el "Ya lo revisé"
- * de cada una, inerte mientras hay una escritura en vuelo. Mandan a revisar los movimientos antes de volver
- * a cargarla. Solo un rechazo cierto (4xx) deja la modal abierta con el error en su campo.
+ * Solo el pago lleva clave de idempotencia (`enviarConClave`); en las demás escrituras reintentar a ciegas una
+ * que quizá se hizo puede registrarla dos veces. En todas, un resultado incierto (red cortada, cualquier 5xx)
+ * cierra la modal y descarta el formulario, relee la cuenta, el saldo y la deuda, y agrega una entrada a `avisos`
+ * que manda a revisar los movimientos antes de volver a cargarla. Ninguna otra escritura, refresco, paginado ni
+ * filtro la borra: solo la quita su "Ya lo revisé", inerte mientras hay una escritura en vuelo. Solo un rechazo
+ * cierto (4xx) deja la modal abierta con el error en su campo.
+ *
+ * Un pago que el servidor respondió sin crear (`repetido` o clave ya usada) también cierra la modal y deja su
+ * aviso en `avisos`, con `sinPago`: además del "Ya lo revisé", lo quita un pago posterior que sí se crea.
  */
 function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
   const { usuario } = useAuth()
@@ -169,9 +175,9 @@ function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
   const [disparadorDeCorreccion, setDisparadorDeCorreccion] = useState<HTMLElement | null>(null)
   /** Persistente: tras una escritura confirmada la vista pudo quedar vieja y un toast se iría antes de que se lea. */
   const [avisoDeRefrescoFallido, setAvisoDeRefrescoFallido] = useState(false)
-  /** Una entrada por escritura de resultado incierto. Solo se agregan y solo las quita su propio "Ya lo revisé". */
-  const [avisosInciertos, setAvisosInciertos] = useState<{ id: number; texto: string }[]>([])
-  const ultimoAvisoIncierto = useRef(0)
+  /** Una entrada por escritura de resultado incierto, y las de pagos no creados (`sinPago`). */
+  const [avisos, setAvisos] = useState<{ id: number; texto: string; sinPago?: boolean }[]>([])
+  const ultimoAviso = useRef(0)
   const [escribiendo, setEscribiendo] = useState(false)
   const contenedorRef = useRef<HTMLDivElement>(null)
 
@@ -321,14 +327,14 @@ function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
   /** El POST no se pudo dar por hecho ni por no hecho: la modal se cierra con su formulario, la cuenta se relee
    * y queda el aviso persistente. Reabrir arranca de cero, así repetir la operación exige volver a cargarla. */
   async function resolverResultadoIncierto(operacion: Operacion) {
-    const id = ++ultimoAvisoIncierto.current
+    const id = ++ultimoAviso.current
     setModal(null)
-    setAvisosInciertos((previos) => [...previos, { id, texto: avisoDeResultadoIncierto(operacion.descripcion, true) }])
+    setAvisos((previos) => [...previos, { id, texto: avisoDeResultadoIncierto(operacion.descripcion, true) }])
 
     const { ampliado, fallo } = await releerTrasEscribir(operacion.fecha)
     const nota = ampliado ? ` ${notaDeRangoAmpliado(operacion.fecha)}` : ''
     const texto = `${avisoDeResultadoIncierto(operacion.descripcion, !fallo)}${nota}`
-    setAvisosInciertos((previos) => previos.map((a) => (a.id === id ? { id, texto } : a)))
+    setAvisos((previos) => previos.map((a) => (a.id === id ? { id, texto } : a)))
   }
 
   async function escribir(operacion: Operacion, accion: () => Promise<unknown>) {
@@ -352,7 +358,14 @@ function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
       }
 
       setModal(null)
-      toast.exito(operacion.mensajeOk)
+      const { avisoSinPago } = operacion
+      if (avisoSinPago) {
+        const id = ++ultimoAviso.current
+        setAvisos((previos) => [...previos.filter((a) => a.texto !== avisoSinPago), { id, texto: avisoSinPago, sinPago: true }])
+      } else {
+        toast.exito(operacion.mensajeOk)
+        if (operacion.escritura === 'pago') setAvisos((previos) => previos.filter((a) => !a.sinPago))
+      }
       const { ampliado, fallo } = await releerTrasEscribir(operacion.fecha)
       if (ampliado) toast.exito(notaDeRangoAmpliado(operacion.fecha))
       setAvisoDeRefrescoFallido(fallo)
@@ -401,7 +414,18 @@ function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
       mensajeOk: 'Pago registrado.',
       origenDelPago: f.lineas.length > 0 && f.origen !== '' ? f.origen : null,
     }
-    void escribir(operacion, () => clienteDeCuentaDePersonal.pagar(idPersonal, aSolicitudDePago(f, ctx)))
+    const destino = {
+      idTenant: usuario?.idTenant ?? null,
+      idUsuario: usuario?.id ?? null,
+      rutaDePersonal: 'personal',
+      idPersonal,
+    } as const
+    void escribir(operacion, async () => {
+      const resultado = await enviarConClave(destino, (claveDeIdempotencia) =>
+        clienteDeCuentaDePersonal.pagar(idPersonal, { ...aSolicitudDePago(f, ctx), claveDeIdempotencia }),
+      )
+      operacion.avisoSinPago = avisoDelEnvio(resultado, true)
+    })
   }
 
   function enviarCorreccionDeMedios(lineas: LineaDePagoEditable[]) {
@@ -490,10 +514,10 @@ function PantallaDeCuentaDePersonal({ idPersonal }: { idPersonal: number }) {
   return (
     <div ref={contenedorRef} tabIndex={-1} style={{ outline: 'none' }} className="container-fluid py-4">
       <Box titulo={`Cuenta de ${cuenta?.encabezado.nombre ?? empleado?.nombre ?? 'personal'}`} variante="inverse" herramientas={volver}>
-        {avisosInciertos.map((a) => (
+        {avisos.map((a) => (
           <div key={a.id} role="alert" className="alert alert-warning border border-warning d-flex justify-content-between align-items-center gap-3">
             <span className="fw-semibold">{a.texto}</span>
-            <button type="button" className="btn btn-sm btn-outline-secondary flex-shrink-0" disabled={bloqueado} onClick={() => setAvisosInciertos((previos) => previos.filter((x) => x.id !== a.id))}>
+            <button type="button" className="btn btn-sm btn-outline-secondary flex-shrink-0" disabled={bloqueado} onClick={() => setAvisos((previos) => previos.filter((x) => x.id !== a.id))}>
               Ya lo revisé
             </button>
           </div>

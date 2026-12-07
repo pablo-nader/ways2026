@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { COPIA_RESULTADO_INCIERTO } from '../../api/bajas'
-import { AVISO_CLAVE_REUTILIZADA, AVISO_PAGO_REPETIDO, avisoTrasElAlta } from './avisosDelAlta'
+import {
+  AVISO_CLAVE_REUTILIZADA,
+  AVISO_CLAVE_REUTILIZADA_DE_PERSONAL,
+  AVISO_PAGO_REPETIDO,
+  avisoTrasElAlta,
+} from './avisosDelAlta'
 
 describe('avisoTrasElAlta', () => {
   it.each([
     ['repetido', AVISO_PAGO_REPETIDO],
     ['de clave reutilizada', AVISO_CLAVE_REUTILIZADA],
+    ['de clave reutilizada en un pago de personal', AVISO_CLAVE_REUTILIZADA_DE_PERSONAL],
   ])('un pago creado borra el aviso %s', (_caso, vigente) => {
     expect(avisoTrasElAlta(vigente, '')).toBe('')
   })

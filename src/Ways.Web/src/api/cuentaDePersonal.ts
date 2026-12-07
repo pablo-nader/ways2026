@@ -120,7 +120,7 @@ export const clienteDeCuentaDePersonal = {
   registrarAjuste: (id: number, solicitud: SolicitudDeAjusteDePersonal) =>
     api.post<MovimientoDePersonal>(`/personal/${id}/ajustes`, solicitud),
   pagar: (id: number, solicitud: SolicitudDePagoDePersonal) =>
-    api.post<MovimientoDePersonal>(`/personal/${id}/pagos`, solicitud),
+    api.post<MovimientoDePersonal & { repetido?: boolean }>(`/personal/${id}/pagos`, solicitud),
   /** `PUT /api/pagos/administracion/{idGasto}/lineas-de-personal` (Admin): reemplaza los medios de un pago del
    * libro del personal sin cambiar su total. La respuesta es el pago; la pantalla relee la cuenta. */
   corregirMedios: (idGasto: number, solicitud: SolicitudDeCorreccionDeMedios) =>

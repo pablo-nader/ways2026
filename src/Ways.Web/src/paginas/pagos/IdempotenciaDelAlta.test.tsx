@@ -40,6 +40,8 @@ const AVISO_INCIERTO = 'No se pudo confirmar el resultado: verificá el listado 
 const AVISO_CLAVE_USADA =
   'Este pago no se registró: un intento anterior ya se había guardado (puede haberse eliminado). Revisá el listado de pagos.'
 const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
+const AVISO_CLAVE_USADA_DE_PERSONAL =
+  'Este pago no se registró: un intento anterior ya se había guardado (puede haberse anulado o reasignado). Revisá la cuenta del empleado.'
 
 const claveReutilizada = () => new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.')
 
@@ -242,28 +244,84 @@ describe('Nuevo pago — clave de idempotencia', () => {
 
     expect(clave(1)).not.toBe(clave(0))
   })
+})
 
-  it('un pago de personal no lleva clave ni suelta la que está pendiente', async () => {
+describe('Nuevo pago con empleado — clave de idempotencia', () => {
+  async function registrarAEmpleado(importe: string) {
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
+    const d = within(await screen.findByRole('dialog', { name: 'Nuevo pago' }))
+    await userEvent.selectOptions(d.getByLabelText('Categoría'), 'Sueldos')
+    await d.findByRole('option', { name: 'Ana Pérez' })
+    await userEvent.selectOptions(d.getByLabelText('Empleado'), '5')
+    await cargar(d, importe)
+    await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+  }
+
+  it('viaja con un GUID guardado bajo el empleado, y tras un resultado desconocido lo repite aunque cambie el importe', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ idMovimiento: 1, repetido: false })
+    montarPagos()
+
+    await registrarAEmpleado('100')
+    await sinDialogo()
+    expect(apiPostMock.mock.calls[0][0]).toBe('/personal/5/pagos')
+    expect(sessionStorage.getItem('ways.pagos.claveDeAlta:-:-:personal:5')).toBe(clave(0))
+    await registrarAEmpleado('250')
+    await envios(2)
+    await sinDialogo()
+    await registrarAEmpleado('250')
+    await envios(3)
+
+    expect(clave(1)).toBe(clave(0))
+    expect(clave(2)).not.toBe(clave(0))
+  })
+
+  it('no toma ni suelta la clave pendiente de un proveedor', async () => {
     apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ id: 99 })
     montarPagos()
     await registrarDesdePagos('100')
     await sinDialogo()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Nuevo pago' }))
-    const d = within(await screen.findByRole('dialog', { name: 'Nuevo pago' }))
-    await userEvent.selectOptions(d.getByLabelText('Categoría'), 'Sueldos')
-    await d.findByRole('option', { name: 'Ana Pérez' })
-    await userEvent.selectOptions(d.getByLabelText('Empleado'), '5')
-    await cargar(d, '100')
-    await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+    await registrarAEmpleado('100')
     await envios(2)
     await sinDialogo()
     await registrarDesdePagos('100')
     await envios(3)
 
-    expect(apiPostMock.mock.calls[1][0]).toBe('/personal/5/pagos')
-    expect(enviado(1)).not.toHaveProperty('claveDeIdempotencia')
+    expect(clave(1)).not.toBe(clave(0))
     expect(clave(2)).toBe(clave(0))
+  })
+
+  it.each([
+    ['un 200 repetido', () => Promise.resolve({ idMovimiento: 1, repetido: true }), AVISO_REPETIDO],
+    ['un 409 de clave reutilizada', () => Promise.reject(claveReutilizada()), AVISO_CLAVE_USADA_DE_PERSONAL],
+  ])('%s cierra el alta con su aviso, sin toast de éxito, suelta la clave y un pago posterior lo borra', async (_caso, respuesta, aviso) => {
+    apiPostMock.mockImplementationOnce(respuesta).mockResolvedValue({ idMovimiento: 2, repetido: false })
+    montarPagos()
+
+    await registrarAEmpleado('100')
+
+    expect(await screen.findByText(aviso)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
+
+    await registrarAEmpleado('100')
+    await envios(2)
+
+    expect(await screen.findByText('Pago registrado.')).toBeInTheDocument()
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument()
+    expect(clave(1)).not.toBe(clave(0))
+  })
+
+  it('un pago posterior no borra el aviso de resultado incierto', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ idMovimiento: 2, repetido: false })
+    montarPagos()
+    await registrarAEmpleado('100')
+    expect(await screen.findByText(AVISO_INCIERTO)).toBeInTheDocument()
+
+    await registrarAEmpleado('100')
+    expect(await screen.findByText('Pago registrado.')).toBeInTheDocument()
+
+    expect(screen.getByText(AVISO_INCIERTO)).toBeInTheDocument()
   })
 })
 

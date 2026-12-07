@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { claveDelProximoEnvio, reiniciarClaveDeAlta, retirarClave, type DestinoDelAlta } from './claveDeAlta'
+import { ErrorApi } from '../../api/cliente'
+import { claveDelProximoEnvio, enviarConClave, reiniciarClaveDeAlta, retirarClave, type DestinoDelAlta } from './claveDeAlta'
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const destino: DestinoDelAlta = { idTenant: 1, idUsuario: 9, idProveedor: 4 }
 const ALMACEN = 'ways.pagos.claveDeAlta:1:9:4'
 
 beforeEach(() => reiniciarClaveDeAlta())
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('clave de idempotencia del alta de pago', () => {
   it('es un GUID y se repite hasta que se la retira', () => {
@@ -75,5 +79,72 @@ describe('clave de idempotencia del alta de pago', () => {
     expect(claveDelProximoEnvio(destino)).toBe(primera)
     retirarClave(destino, primera)
     expect(claveDelProximoEnvio(destino)).not.toBe(primera)
+  })
+})
+
+describe('clave de idempotencia del pago de personal', () => {
+  const empleado: DestinoDelAlta = { idTenant: 1, idUsuario: 9, rutaDePersonal: 'personal', idPersonal: 4 }
+
+  it.each<[string, DestinoDelAlta]>([
+    ['el proveedor del mismo id', destino],
+    ['la ruta del POS para el mismo empleado', { ...empleado, rutaDePersonal: 'pos-personal' }],
+    ['otro empleado', { ...empleado, idPersonal: 5 }],
+    ['otro tenant', { ...empleado, idTenant: 2 }],
+    ['otro usuario', { ...empleado, idUsuario: 10 }],
+  ])('no comparte la clave con %s', (_caso, otro) => {
+    const primera = claveDelProximoEnvio(empleado)
+
+    const segunda = claveDelProximoEnvio(otro)
+
+    expect(segunda).not.toBe(primera)
+    retirarClave(otro, segunda)
+    expect(claveDelProximoEnvio(empleado)).toBe(primera)
+  })
+
+  it('sin crypto.randomUUID ni almacenamiento sigue siendo un GUID que se repite', () => {
+    vi.stubGlobal('crypto', {})
+    vi.stubGlobal('sessionStorage', undefined)
+
+    const primera = claveDelProximoEnvio(empleado)
+
+    expect(primera).toMatch(GUID)
+    expect(claveDelProximoEnvio(empleado)).toBe(primera)
+  })
+})
+
+describe('enviarConClave', () => {
+  it.each<[string, () => Promise<{ repetido?: boolean }>, string]>([
+    ['un pago creado', () => Promise.resolve({ repetido: false }), 'creado'],
+    ['un 200 repetido', () => Promise.resolve({ repetido: true }), 'repetido'],
+    ['un 409 de clave reutilizada', () => Promise.reject(new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'x')), 'claveUsada'],
+  ])('%s suelta la clave', async (_caso, respuesta, esperado) => {
+    let enviada = ''
+
+    await expect(
+      enviarConClave(destino, (clave) => {
+        enviada = clave
+        return respuesta()
+      }),
+    ).resolves.toBe(esperado)
+
+    expect(enviada).toMatch(GUID)
+    expect(claveDelProximoEnvio(destino)).not.toBe(enviada)
+  })
+
+  it.each([
+    ['un fallo de red', new Error('red')],
+    ['un 503', new ErrorApi(503, 'resultado_incierto', 'x')],
+    ['otro 409', new ErrorApi(409, 'periodo_conciliado', 'x')],
+  ])('%s se propaga y conserva la clave', async (_caso, fallo) => {
+    let enviada = ''
+
+    await expect(
+      enviarConClave(destino, (clave) => {
+        enviada = clave
+        return Promise.reject(fallo)
+      }),
+    ).rejects.toBe(fallo)
+
+    expect(claveDelProximoEnvio(destino)).toBe(enviada)
   })
 })

@@ -30,9 +30,9 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
 - [x] B3: doc 10, verificación, mutaciones y commit.
 
 ### Web (slice posterior)
-- [ ] W1: un GUID por alta en el pago de personal del back office (cuenta del empleado y pantalla Pagos con empleado elegido).
-- [ ] W2: un GUID por alta en el pago de personal del POS.
-- [ ] W3: avisos de `repetido: true` y de 409 `clave_de_idempotencia_reutilizada`.
+- [x] W1: un GUID por alta en el pago de personal del back office (cuenta del empleado y pantalla Pagos con empleado elegido).
+- [x] W2: un GUID por alta en el pago de personal del POS.
+- [x] W3: avisos de `repetido: true` y de 409 `clave_de_idempotencia_reutilizada`.
 
 ## Verificaciones
 - `dotnet test tests/Ways.Application.Tests`
@@ -76,3 +76,26 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
 - Sospechas de un solo juez, sin cambiar:
   - Doc 10 y el resumen del endpoint del POS dicen que la clave de una ruta da 409 en la otra; si los permisos de la ruta rechazan antes, responde 403.
   - La guarda de campos de la huella no recorre `LineaDeSolicitudDePago`.
+
+## Web
+- Ruta: delegada (un escritor). Puertas cubiertas: `CuentaDePersonal` (Registrar pago) y `Pagos` con empleado (`useAltaDePago`)
+  sobre `/api/personal/{id}/pagos`; `PagosDelTurno` (POS web y escritorio) sobre `/api/pos/personal/{id}/pagos`. Asignar un
+  empleado al editar un sueldo es un `PUT`, no un alta, y no lleva clave.
+- `paginas/pagos/claveDeAlta.ts`: una clave por tenant, usuario y destino (proveedor, o empleado por ruta); `enviarConClave`
+  la suelta solo con 201, 200 `repetido` o 409 `clave_de_idempotencia_reutilizada`.
+- Visible: con `repetido` y con la clave ya usada no hay toast de éxito; queda un aviso con "Ya lo revisé" (en el POS y en
+  la cuenta del empleado el formulario o la modal se vacían y cierran). Un pago posterior creado los quita; el de resultado
+  incierto queda. En el POS, `repetido` abre el cajón y la clave ya usada no.
+- Sin `crypto.randomUUID` se usa el respaldo con `Math.random`; sin `sessionStorage` la clave queda en memoria. Sin conexión
+  el pago a un empleado sigue deshabilitado en el POS.
+- Límites: cerrar la pestaña o la app de escritorio pierde la clave pendiente (también recargar, sin `sessionStorage`); cada
+  ruta tiene su clave, así que un resultado desconocido en el POS no protege un reintento desde el back office; el cajero no
+  puede abrir la cuenta del empleado que menciona el aviso. Sin verificación visual en navegador ni release del escritorio.
+- Evidencia: RED observado antes de implementar (28 casos fallando de 286 en los cinco archivos de prueba). `tsc -b` limpio y
+  `oxlint` de los archivos tocados sin avisos. vitest completo: 419 archivos, 12617 correctas y 1 fallo por carga
+  (`ModalDeNuevaFamilia`, más de 100 artículos), que pasa solo (56 correctas).
+- Mutaciones (revertidas), 23, cada una en rojo: ruta fuera de la entrada; entrada del empleado igual a la del proveedor; no
+  soltar en éxito; soltar ante cualquier fallo; no tratar el 409; ignorar `repetido`; no borrar el aviso de clave usada del
+  personal; usar el texto del proveedor; en cada una de las tres puertas, no enviar la clave o guardarla en otra entrada;
+  tratar `repetido` como éxito; no borrar o borrar de más los avisos; y abrir o no abrir el cajón del POS donde no corresponde.
+

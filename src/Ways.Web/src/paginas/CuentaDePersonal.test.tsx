@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CuentaDePersonal } from './CuentaDePersonal'
+import { reiniciarClaveDeAlta } from './pagos/claveDeAlta'
 import { Toaster } from '../toasts/Toaster'
 import { fechaDeHoyParaPago } from '../api/compras'
 import { ROL } from '../api/tipos'
@@ -262,6 +263,7 @@ async function abrir(evento: Evento, boton: string) {
 }
 
 beforeEach(() => {
+  reiniciarClaveDeAlta()
   rolActual = ROL.Admin
   puntoVentaActual = PUNTO_DE_VENTA
   apiGetMock.mockReset()
@@ -1125,6 +1127,7 @@ describe('CuentaDePersonal — pago', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(apiPostMock).toHaveBeenCalledTimes(1)
     expect(apiPostMock).toHaveBeenCalledWith('/personal/1/pagos', {
+      claveDeIdempotencia: expect.any(String),
       fecha: HOY,
       origenFondos: 'Tesoreria',
       idEmpresa: 3,
@@ -1150,6 +1153,7 @@ describe('CuentaDePersonal — pago', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/1/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: HOY,
         origenFondos: 'CajaTurno',
         idPuntoVenta: 9,
@@ -1185,6 +1189,7 @@ describe('CuentaDePersonal — pago', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/1/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: HOY,
         descuentoDeCuentaCorriente: 750,
         idPuntoVenta: 9,
@@ -1390,6 +1395,7 @@ describe('CuentaDePersonal — pago', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/1/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: HOY,
         descuentoDeCuentaCorriente: 500,
         origenFondos: 'Tesoreria',
@@ -1422,6 +1428,7 @@ describe('CuentaDePersonal — pago', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenCalledWith('/personal/1/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: HOY,
         origenFondos: 'CajaTurno',
         idPuntoVenta: 9,
@@ -1518,6 +1525,7 @@ describe('CuentaDePersonal — pago', () => {
 
     await waitFor(() =>
       expect(apiPostMock).toHaveBeenLastCalledWith('/personal/1/pagos', {
+        claveDeIdempotencia: expect.any(String),
         fecha: HOY,
         origenFondos: 'CajaTurno',
         idPuntoVenta: 9,
@@ -2492,5 +2500,143 @@ describe('CuentaDePersonal — corrección de pagos', () => {
 
       expect(await within(puerta).findByText(/fue dado de baja/)).toBeInTheDocument()
     })
+  })
+})
+
+describe('CuentaDePersonal — clave de idempotencia del pago', () => {
+  const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
+  const AVISO_CLAVE_USADA =
+    'Este pago no se registró: un intento anterior ya se había guardado (puede haberse anulado o reasignado). Revisá la cuenta del empleado.'
+  const INCIERTO = /^No se pudo confirmar si se registró esta operación/
+
+  async function registrar(evento: Evento, importe = '500') {
+    await esperarCuenta()
+    await screen.findByText('Deuda: $ 750,00')
+    const dialogo = await abrir(evento, 'Registrar pago')
+    await evento.type(within(dialogo).getByLabelText(/^Descuento de la cuenta corriente/), importe)
+    await evento.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+  }
+
+  const libre = () => waitFor(() => expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeEnabled())
+  const sinDialogo = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  const envios = (n: number) => waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(n))
+  function clave(n: number): string {
+    const valor = (apiPostMock.mock.calls[n][1] as { claveDeIdempotencia?: string }).claveDeIdempotencia
+    expect(valor).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+    return valor!
+  }
+
+  it.each([
+    ['una respuesta perdida', () => new Error('red')],
+    ['un 500', () => new ErrorApi(500, 'error', 'x')],
+  ])('tras %s repite la clave aunque cambie el contenido, y tras el éxito usa otra', async (_caso, fallo) => {
+    apiPostMock.mockRejectedValueOnce(fallo()).mockResolvedValue({ ...MOV_PAGO, repetido: false })
+    const evento = userEvent.setup()
+    renderCuenta()
+
+    await registrar(evento, '500')
+    await sinDialogo()
+    await libre()
+    expect(sessionStorage.getItem('ways.pagos.claveDeAlta:1:1:personal:1')).toBe(clave(0))
+    await registrar(evento, '600')
+    await envios(2)
+    await sinDialogo()
+    await libre()
+    await registrar(evento, '600')
+    await envios(3)
+
+    expect(clave(1)).toBe(clave(0))
+    expect(clave(2)).not.toBe(clave(0))
+  })
+
+  it('un rechazo deja la modal abierta y conserva la clave', async () => {
+    apiPostMock
+      .mockRejectedValueOnce(new ErrorApi(409, 'periodo_conciliado', 'El período está conciliado.'))
+      .mockResolvedValue({ ...MOV_PAGO, repetido: false })
+    const evento = userEvent.setup()
+    renderCuenta()
+
+    await registrar(evento)
+    const dialogo = await screen.findByRole('dialog')
+    expect(await within(dialogo).findByText('El período está conciliado.')).toBeInTheDocument()
+    await evento.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
+    await envios(2)
+
+    expect(clave(1)).toBe(clave(0))
+  })
+
+  it.each([
+    ['un 200 repetido', () => Promise.resolve({ ...MOV_PAGO, repetido: true }), AVISO_REPETIDO],
+    [
+      'un 409 de clave reutilizada',
+      () => Promise.reject(new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.')),
+      AVISO_CLAVE_USADA,
+    ],
+  ])('%s cierra la modal, relee la cuenta y deja un aviso persistente sin toast de éxito', async (_caso, respuesta, aviso) => {
+    apiPostMock.mockImplementationOnce(respuesta).mockResolvedValue({ ...MOV_PAGO, repetido: false })
+    const evento = userEvent.setup()
+    renderCuenta()
+    await esperarCuenta()
+    const antes = lecturasDeCuenta().length
+
+    await registrar(evento)
+
+    expect((await screen.findByText(aviso)).closest('[role="alert"]')).not.toBeNull()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await libre()
+    expect(lecturasDeCuenta()).toHaveLength(antes + 1)
+    expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
+    expect(screen.queryByText(INCIERTO)).not.toBeInTheDocument()
+
+    await registrar(evento)
+    await envios(2)
+    await toastDeExito('Pago registrado.')
+
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument()
+    expect(clave(1)).not.toBe(clave(0))
+  })
+
+  it('"Ya lo revisé" quita el aviso de pago repetido', async () => {
+    apiPostMock.mockResolvedValue({ ...MOV_PAGO, repetido: true })
+    const evento = userEvent.setup()
+    renderCuenta()
+    await registrar(evento)
+    await screen.findByText(AVISO_REPETIDO)
+    await libre()
+
+    await evento.click(screen.getByRole('button', { name: 'Ya lo revisé' }))
+
+    expect(screen.queryByText(AVISO_REPETIDO)).not.toBeInTheDocument()
+  })
+
+  it('un pago posterior no borra el aviso de resultado incierto', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ ...MOV_PAGO, repetido: false })
+    const evento = userEvent.setup()
+    renderCuenta()
+    await registrar(evento)
+    await screen.findByText(INCIERTO)
+    await libre()
+
+    await registrar(evento)
+    await toastDeExito('Pago registrado.')
+
+    expect(screen.getByText(INCIERTO)).toBeInTheDocument()
+  })
+
+  it('una carga de horas no borra el aviso de pago repetido ni lleva clave', async () => {
+    apiPostMock.mockResolvedValueOnce({ ...MOV_PAGO, repetido: true }).mockResolvedValue(MOV_HORAS)
+    const evento = userEvent.setup()
+    renderCuenta()
+    await registrar(evento)
+    await screen.findByText(AVISO_REPETIDO)
+    await libre()
+
+    const dialogo = await abrir(evento, 'Cargar horas')
+    await evento.type(within(dialogo).getByLabelText('Horas'), '2')
+    await evento.click(within(dialogo).getByRole('button', { name: 'Cargar horas' }))
+    await toastDeExito('Horas cargadas.')
+
+    expect(screen.getByText(AVISO_REPETIDO)).toBeInTheDocument()
+    expect(apiPostMock.mock.calls[1][1]).not.toHaveProperty('claveDeIdempotencia')
   })
 })

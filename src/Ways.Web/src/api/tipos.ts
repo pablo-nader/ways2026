@@ -4466,6 +4466,8 @@ export type SolicitudDePagoDePersonal = {
   descuentoDeCuentaCorriente?: number
   lineas?: LineaDeSolicitudDePagoDePersonal[]
   detalle?: string
+  /** GUID por pago, no por envío: lo agrega quien envía (`enviarConClave`). */
+  claveDeIdempotencia?: string
 }
 
 /** Espejo de `SolicitudDePagoDePersonal` en `POST /api/pos/personal/{id}/pagos`: el cajero no manda fecha (el servidor usa
@@ -4480,6 +4482,8 @@ export type ReciboDePagoDePersonalDelPos = {
   idMovimiento: number
   fecha: string
   importe: number
+  /** `true` si la clave de idempotencia ya había creado el pago. */
+  repetido?: boolean
 }
 
 /** Espejo de `Ways.Application.Plantel.OpcionDePersonal` (`GET /api/pos/personal/opciones`, `OperacionDePos`): solo id y
