@@ -3793,6 +3793,10 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
  * (`design.md`: "member order = native type order"). */
 export type EstadoOrdenCompra = 'Borrador' | 'Enviada' | 'RecibidaParcial' | 'Cerrada' | 'Anulada'
 
+/** El ciclo de vida vigente de una orden (`estadoOc` de las respuestas): `estado` conserva los nombres legados
+ * para el editor hasta que se actualice, y las pantallas nuevas leen este. */
+export type EstadoOc = 'Pendiente' | 'Parcial' | 'Recibida' | 'Anulada'
+
 /** Una línea del cuerpo de `POST`/`PUT /api/ordenes-compra` (espejo de `LineaDeOrdenSolicitada`).
  * `orden` NO viaja: es server-asignado 1..N dentro del replace-set. `costoUnitarioEstimado` es
  * intención de precio, jamás un hecho — `null` = no cotizado. */
@@ -3878,6 +3882,9 @@ export type OrdenDeCompraDetalle = {
   totalReal: number | null
   desvioTotal: number | null
   comprobantesLigados: number[]
+  /** Estado vigente; el editor actual todavía lee `estado`. */
+  estadoOc?: EstadoOc
+  atrasada?: boolean
 }
 
 /** Fila de `GET /api/ordenes-compra` — shape reducido, sin cobertura ni desvío (espejo de
@@ -3890,12 +3897,60 @@ export type OrdenDeCompraListada = {
   fechaEmision: string
   fechaEsperada: string | null
   estado: EstadoOrdenCompra
+  estadoOc: EstadoOc
   /** Razón social que resuelve el servidor; `null` si el proveedor fue dado de baja. */
   nombreProveedor?: string | null
+  nombrePuntoVenta?: string | null
+  /** Total con IVA de lo pedido; `null` sin ninguna línea cotizada o para quien no ve costos. */
+  totalEstimado: number | null
+  /** Importe con IVA de lo pedido y todavía no recibido; `null` para quien no ve costos. */
+  sinRecibir: number | null
+  sinRecibirUnidades: number
+  /** Pendiente con fecha esperada anterior a hoy en la zona del punto de venta. */
+  atrasada: boolean
+  cantidadDeCompras: number
 }
 
+/** Pie de la grilla: la suma sobre todo el conjunto filtrado, no solo la página (`TotalesDeListadoDeOrdenes`). */
+export type TotalesDeListadoDeOrdenes = { totalEstimado: number | null; sinRecibir: number | null; sinRecibirUnidades: number }
+
 /** Página de `GET /api/ordenes-compra` (espejo de `PaginaDeOrdenesDeCompra`). */
-export type PaginaDeOrdenesDeCompra = { items: OrdenDeCompraListada[]; total: number; pagina: number; tamanio: number }
+export type PaginaDeOrdenesDeCompra = {
+  items: OrdenDeCompraListada[]
+  total: number
+  pagina: number
+  tamanio: number
+  totales?: TotalesDeListadoDeOrdenes | null
+}
+
+/** Una compra ligada a la orden, de `GET /api/ordenes-compra/{id}/compras` (`CompraLigadaAOrden`); `total` es `null` para quien no ve costos. */
+export type CompraLigadaAOrden = {
+  id: number
+  numeroExterno: string | null
+  fechaComprobante: string | null
+  fechaRecepcion: string | null
+  estado: EstadoCompra
+  total: number | null
+}
+
+/** Una línea de `GET /api/ordenes-compra/{id}/faltantes`: cantidad ya en unidades y costo sin IVA. `idArticulo` nulo es una línea por concepto. */
+export type LineaDeOrdenFaltante = {
+  idArticulo: number | null
+  descripcion: string
+  cantidadPedida: number
+  costoUnitarioEstimado: number | null
+  descuentoPorcentaje: number | null
+  idAlicuotaIva: number
+}
+
+/** Precarga de una orden nueva desde una parcial (`PrecargaDeOrdenFaltante`): no crea nada. */
+export type PrecargaDeOrdenFaltante = {
+  idOrdenOrigen: number
+  numeroOrdenOrigen: number | null
+  idProveedor: number
+  idPuntoVenta: number
+  items: LineaDeOrdenFaltante[]
+}
 
 // --- Presupuestos (stage-17-presupuestos-y-remitos, Slice 7) — espejo de
 // `Ways.Application.Ventas.ContratosDePresupuesto` / `Ways.Domain.Ventas.EstadoPresupuesto` -------

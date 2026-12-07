@@ -102,6 +102,8 @@ describe('claves de orden de los listados de documentos', () => {
       'estado',
       'fechaEmision',
       'fechaEsperada',
+      'totalEstimado',
+      'sinRecibir',
     ])
   })
 

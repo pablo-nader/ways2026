@@ -1,49 +1,62 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { useNavigate } from 'react-router'
 import { api, ErrorApi } from '../api/cliente'
 import {
-  claseDeBadgeDeEstadoOrdenCompra,
+  claseDeBadgeDeEstadoOc,
   clienteDeOrdenesDeCompra,
   esColumnaOrdenableDeOrdenesDeCompra,
-  etiquetaDeEstadoOrdenCompra,
+  ESTADOS_OC,
+  estadoDePrecargaDeFaltantes,
+  etiquetaDeEstadoOc,
   filtrosDeOrdenesDeCompraVacios,
   type FiltrosDeOrdenesDeCompra,
   type OrdenDeOrdenesDeCompra,
 } from '../api/ordenesDeCompra'
 import { ROL } from '../api/tipos'
-import type { EstadoOrdenCompra, OrdenDeCompraListada, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
+import type { EstadoOc, OrdenDeCompraListada, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
+import { Icono } from '../componentes/BotonIcono'
 import { Cargando } from '../componentes/Cargando'
 import { EncabezadoOrdenable } from '../componentes/grilla'
 import { siguienteOrden } from '../componentes/grilla/ordenamiento'
 import { CampoFecha } from '../componentes/CampoFecha'
+import { formatearImporte } from '../formato/importes'
 import { pluralizar } from '../formato/pluralizar'
+import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
+import { AltaRapidaProveedor } from './articulos/AltaRapidaProveedor'
+import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
+import { AccionesDeOrdenDeCompra } from './ordenesDeCompra/AccionesDeOrdenDeCompra'
+import { ModalDeAnulacionDeOrden } from './ordenesDeCompra/ModalDeAnulacionDeOrden'
+import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
+import {
+  accionesDeOrden,
+  etiquetaDeOrden,
+  mostrarComoAtrasada,
+  textoDeErrorDeAnulacion,
+  textoDeErrorDeFaltantes,
+  textoDeSinRecibir,
+} from './ordenesDeCompra/reglasDeAccionesDeOrden'
 
-const OPCIONES_ESTADO: { valor: EstadoOrdenCompra | ''; etiqueta: string }[] = [
-  { valor: '', etiqueta: 'Todos' },
-  { valor: 'Borrador', etiqueta: 'Borrador' },
-  { valor: 'Enviada', etiqueta: 'Enviada' },
-  { valor: 'RecibidaParcial', etiqueta: 'Recibida parcial' },
-  { valor: 'Cerrada', etiqueta: 'Cerrada' },
-  { valor: 'Anulada', etiqueta: 'Anulada' },
-]
+function formatearFecha(iso: string): string {
+  return new Date(iso).toLocaleDateString('es-AR')
+}
 
-function formatearFecha(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString('es-AR') : '—'
+function formatearMoneda(valor: number | null): string {
+  return formatearImporte(valor, { simbolo: true })
 }
 
 /**
- * Listado de órdenes de compra (stage-16-ordenes-de-compra, Slice 6; design: Web composition,
- * decisión 16): filtros proveedor/punto de venta/estado/fecha + pager (mismo shape que
- * `CuentaCorrienteDeProveedor.tsx`/`Compras.tsx`), entrada al editor de borrador. La ruta sigue
- * `Politicas.OperacionDePos` (el gate de lectura, `RutaProtegida` con los tres roles operativos) —
- * `puedeEscribir` oculta "Nueva orden" como defensa en profundidad cosmética, la política de
- * escritura real es `GestionDeCatalogo` del lado del servidor.
+ * Listado de órdenes de compra: filtros proveedor/punto de venta/estado/fecha, columnas ordenadas en el servidor, pie con
+ * los totales del conjunto filtrado y las acciones de cada fila. La ruta sigue `Politicas.OperacionDePos` (la lectura
+ * queda abierta a los tres roles operativos); escribir y ver importes son decisiones aparte: `puedeEscribir` es del Admin
+ * (en el servidor, `GestionDeCatalogo`) y los importes los ve el Admin y el Supervisor, que es lo que el servidor devuelve.
  */
 export function OrdenesDeCompra() {
   const { usuario } = useAuth()
   const puedeEscribir = usuario !== null && usuario.rolId === ROL.Admin
+  const veCostos = usuario !== null && usuario.rolId !== ROL.Vendedor
   const navigate = useNavigate()
 
   const [proveedores, setProveedores] = useState<ProveedorListado[] | null>(null)
@@ -60,20 +73,36 @@ export function OrdenesDeCompra() {
   const [error, setError] = useState('')
   const generacionRef = useRef(0)
 
-  useEffect(() => {
-    let vigente = true
+  // Token de la lectura de proveedores: "Nuevo proveedor" la repite y una respuesta vieja no puede pisar la nueva.
+  const proveedoresTokenRef = useRef(0)
+  // Proveedores creados en esta pantalla: el listado de 200 puede no incluirlos, y el filtro tiene que ofrecerlos igual.
+  const proveedoresCreadosRef = useRef<ProveedorListado[]>([])
+
+  const cargarProveedores = useCallback(() => {
+    const token = (proveedoresTokenRef.current += 1)
     api
       .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
       .then((p) => {
-        if (!vigente) return
-        setProveedores(p.items)
+        if (proveedoresTokenRef.current !== token) return
+        const propios = proveedoresCreadosRef.current.filter((c) => !p.items.some((i) => i.id === c.id))
+        setProveedores(ordenarProveedoresPorEtiqueta([...p.items, ...propios]))
       })
       .catch((e) => {
-        if (!vigente) return
-        setProveedores([])
+        if (proveedoresTokenRef.current !== token) return
+        setProveedores((previos) => previos ?? [])
         setErrorReferencia((prev) => (prev ? prev : e instanceof ErrorApi ? e.message : 'No se pudieron cargar los proveedores.'))
       })
+  }, [])
 
+  useEffect(() => {
+    cargarProveedores()
+    return () => {
+      proveedoresTokenRef.current += 1
+    }
+  }, [cargarProveedores])
+
+  useEffect(() => {
+    let vigente = true
     api
       .get<PuntoVentaListado[]>('/puntos-venta')
       .then((lista) => {
@@ -91,23 +120,25 @@ export function OrdenesDeCompra() {
     }
   }, [])
 
-  // regla 2: cada cambio de filtro/página dispara una nueva consulta — una respuesta
-  // desactualizada nunca puede pisar la más reciente.
-  const cargar = useCallback(() => {
+  // Cada cambio de filtro, orden o página dispara una nueva consulta: una respuesta desactualizada nunca puede pisar la
+  // más reciente. Resuelve `true` si la lectura llegó (o la reemplazó otra más nueva) y `false` si falló: nunca rechaza.
+  const cargar = useCallback((): Promise<boolean> => {
     const miGeneracion = (generacionRef.current += 1)
     setCargando(true)
     setError('')
 
-    clienteDeOrdenesDeCompra
+    return clienteDeOrdenesDeCompra
       .listar(filtros, orden)
       .then((datos) => {
-        if (generacionRef.current !== miGeneracion) return
+        if (generacionRef.current !== miGeneracion) return true
         setPagina(datos)
+        return true
       })
       .catch((e) => {
-        if (generacionRef.current !== miGeneracion) return
+        if (generacionRef.current !== miGeneracion) return true
         setPagina(null)
         setError(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las órdenes de compra.')
+        return false
       })
       .finally(() => {
         if (generacionRef.current !== miGeneracion) return
@@ -116,13 +147,14 @@ export function OrdenesDeCompra() {
   }, [filtros, orden])
 
   useEffect(() => {
-    cargar()
+    void cargar()
   }, [cargar])
 
   // Ascendente → descendente → orden de siempre. Cambiar el orden vuelve a la página 1 y conserva los filtros; los dos
   // setState se agrupan en un solo render, es decir en una sola consulta.
   function alternarOrden(columna: string) {
     if (!esColumnaOrdenableDeOrdenesDeCompra(columna)) return
+    setAviso('')
     setOrden((actual) => {
       const siguiente = siguienteOrden(actual, columna)
       return siguiente === null ? null : { columna, direccion: siguiente.direccion }
@@ -130,26 +162,134 @@ export function OrdenesDeCompra() {
     setFiltros((prev) => (prev.pagina === 1 ? prev : { ...prev, pagina: 1 }))
   }
 
-  const puntoVentaPorId: Record<number, PuntoVentaListado> = {}
-  for (const pv of puntosVenta ?? []) puntoVentaPorId[pv.id] = pv
+  const puntoVentaPorId = useMemo(() => {
+    const indice: Record<number, PuntoVentaListado> = {}
+    for (const pv of puntosVenta ?? []) indice[pv.id] = pv
+    return indice
+  }, [puntosVenta])
 
   function cambiarFiltro(cambios: Partial<Omit<FiltrosDeOrdenesDeCompra, 'pagina' | 'tamanio'>>) {
+    setAviso('')
     setFiltros((prev) => ({ ...prev, ...cambios, pagina: 1 }))
   }
 
   function cambiarPagina(delta: number) {
+    setAviso('')
     setFiltros((prev) => ({ ...prev, pagina: Math.max(1, prev.pagina + delta) }))
   }
 
+  // ---- acciones: nuevo proveedor, recepción, volver a pedir, ver compras y anular ----------------------------------
+  const [aviso, setAviso] = useState('')
+  const [errorDeAccion, setErrorDeAccion] = useState('')
+  const [proveedorNuevoAbierto, setProveedorNuevoAbierto] = useState(false)
+  const [verCompras, setVerCompras] = useState<OrdenDeCompraListada | null>(null)
+  const [anulacion, setAnulacion] = useState<OrdenDeCompraListada | null>(null)
+  const [anulando, setAnulando] = useState(false)
+  const [errorAnular, setErrorAnular] = useState('')
+  const [pidiendoFaltantes, setPidiendoFaltantes] = useState(false)
+  // Reentrada síncrona: dos clics en el mismo tick leen el mismo estado del render, la ref no.
+  const anulandoRef = useRef(false)
+  const pidiendoFaltantesRef = useRef(false)
+  const montadoRef = useRef(true)
+  const botonNuevoProveedorRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    montadoRef.current = true
+    return () => {
+      montadoRef.current = false
+    }
+  }, [])
+
+  // Mientras una escritura (o la lectura que termina en otra pantalla) está en vuelo ninguna fila responde, así que nada
+  // puede reemplazar ni reabrir lo que su respuesta escribe.
+  const bloqueado = anulando || pidiendoFaltantes
+
+  function abrirAnulacion(orden: OrdenDeCompraListada) {
+    setAviso('')
+    setErrorDeAccion('')
+    setErrorAnular('')
+    setAnulacion(orden)
+  }
+
+  function cerrarAnulacion() {
+    setAnulacion(null)
+    setErrorAnular('')
+  }
+
+  async function anular() {
+    if (anulacion === null || anulandoRef.current) return
+    anulandoRef.current = true
+    setAnulando(true)
+    setErrorAnular('')
+    try {
+      await clienteDeOrdenesDeCompra.anular(anulacion.id)
+      setAviso('Orden anulada.')
+      // El diálogo se cierra recién con el listado ya refrescado: si la fila desapareció por los filtros, el foco vuelve
+      // al destino de reserva. Este lo descarta si está inerte, y el modal lo lee en el mismo commit que lo desmonta,
+      // así que `anulando` se levanta antes en un commit propio (nada puede ocurrir entre ambos: es síncrono).
+      await cargar()
+      flushSync(() => setAnulando(false))
+      setAnulacion(null)
+    } catch (e) {
+      setErrorAnular(
+        e instanceof ErrorApi ? textoDeErrorDeAnulacion(e.estado, e.codigo, e.message) : 'No se pudo anular la orden de compra.',
+      )
+      // Un rechazo por estado o por orden inexistente quiere decir que el listado quedó viejo.
+      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) void cargar()
+    } finally {
+      anulandoRef.current = false
+      setAnulando(false)
+    }
+  }
+
+  async function volverAPedirFaltantes(orden: OrdenDeCompraListada) {
+    if (pidiendoFaltantesRef.current) return
+    pidiendoFaltantesRef.current = true
+    setPidiendoFaltantes(true)
+    setAviso('')
+    setErrorDeAccion('')
+    try {
+      const precarga = await clienteDeOrdenesDeCompra.faltantes(orden.id)
+      if (!montadoRef.current) return
+      navigate('/ordenes-compra/nueva', { state: estadoDePrecargaDeFaltantes(precarga) })
+    } catch (e) {
+      if (!montadoRef.current) return
+      setErrorDeAccion(
+        e instanceof ErrorApi ? textoDeErrorDeFaltantes(e.estado, e.codigo, e.message) : 'No se pudieron leer los faltantes de la orden.',
+      )
+      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) void cargar()
+    } finally {
+      pidiendoFaltantesRef.current = false
+      if (montadoRef.current) setPidiendoFaltantes(false)
+    }
+  }
+
+  function alCrearProveedor(creado: ProveedorListado) {
+    proveedoresCreadosRef.current = [...proveedoresCreadosRef.current.filter((c) => c.id !== creado.id), creado]
+    setProveedores((previos) => ordenarProveedoresPorEtiqueta([...(previos ?? []).filter((p) => p.id !== creado.id), creado]))
+    setProveedorNuevoAbierto(false)
+    setAviso('Proveedor creado.')
+    cargarProveedores()
+  }
+
   const totalPaginas = pagina ? Math.max(1, Math.ceil(pagina.total / pagina.tamanio)) : 1
+  const columnasDeLaTabla = veCostos ? 9 : 7
 
   const herramientas = puedeEscribir ? (
     <nav className="p-2 d-flex gap-2">
       <button
+        ref={botonNuevoProveedorRef}
         type="button"
-        className="btn btn-sm btn-success text-nowrap"
-        onClick={() => navigate('/ordenes-compra/nueva')}
+        className="btn btn-sm btn-outline-secondary text-nowrap"
+        disabled={bloqueado}
+        onClick={() => {
+          setAviso('')
+          setProveedorNuevoAbierto(true)
+        }}
       >
+        Nuevo proveedor
+      </button>
+      <button type="button" className="btn btn-sm btn-success text-nowrap" onClick={() => navigate('/ordenes-compra/nueva')}>
         Nueva orden de compra
       </button>
     </nav>
@@ -159,7 +299,16 @@ export function OrdenesDeCompra() {
     <div className="container-fluid py-4">
       <Box titulo="Órdenes de compra" variante="inverse" herramientas={herramientas}>
         {error && <div className="alert alert-danger">{error}</div>}
+        {errorDeAccion && (
+          <div className="alert alert-danger" role="alert">
+            {errorDeAccion}
+          </div>
+        )}
         {errorReferencia && <div className="alert alert-warning py-1 px-2 small">{errorReferencia}</div>}
+        {/* La región en vivo está siempre montada: un texto que aparece junto con su región no se anuncia. */}
+        <div role="status" className={aviso ? 'alert alert-success py-2 px-3 small' : undefined}>
+          {aviso}
+        </div>
 
         <div className="row g-2 align-items-end mb-3">
           <div className="col-md-3">
@@ -175,7 +324,7 @@ export function OrdenesDeCompra() {
               <option value="">Todos</option>
               {(proveedores ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.razonSocial}
+                  {etiquetaDeProveedor(p)}
                 </option>
               ))}
             </select>
@@ -206,11 +355,12 @@ export function OrdenesDeCompra() {
               id="oc-filtro-estado"
               className="form-select"
               value={filtros.estado ?? ''}
-              onChange={(e) => cambiarFiltro({ estado: e.target.value === '' ? null : (e.target.value as EstadoOrdenCompra) })}
+              onChange={(e) => cambiarFiltro({ estado: e.target.value === '' ? null : (e.target.value as EstadoOc) })}
             >
-              {OPCIONES_ESTADO.map((o) => (
-                <option key={o.valor} value={o.valor}>
-                  {o.etiqueta}
+              <option value="">Todos</option>
+              {ESTADOS_OC.map((estado) => (
+                <option key={estado} value={estado}>
+                  {etiquetaDeEstadoOc(estado)}
                 </option>
               ))}
             </select>
@@ -254,46 +404,101 @@ export function OrdenesDeCompra() {
                       Proveedor
                     </EncabezadoOrdenable>
                     <EncabezadoOrdenable columna="puntoVenta" orden={orden} onAlternar={alternarOrden}>
-                      Punto de venta
+                      PV
                     </EncabezadoOrdenable>
                     <EncabezadoOrdenable columna="estado" orden={orden} onAlternar={alternarOrden}>
                       Estado
                     </EncabezadoOrdenable>
                     <EncabezadoOrdenable columna="fechaEmision" orden={orden} onAlternar={alternarOrden}>
-                      Fecha de emisión
+                      Emitida
                     </EncabezadoOrdenable>
                     <EncabezadoOrdenable columna="fechaEsperada" orden={orden} onAlternar={alternarOrden}>
-                      Fecha esperada
+                      Esperada
                     </EncabezadoOrdenable>
+                    {veCostos && (
+                      <>
+                        <EncabezadoOrdenable columna="totalEstimado" orden={orden} onAlternar={alternarOrden} className="text-end">
+                          Total estimado
+                        </EncabezadoOrdenable>
+                        <EncabezadoOrdenable columna="sinRecibir" orden={orden} onAlternar={alternarOrden} className="text-end">
+                          Sin recibir
+                        </EncabezadoOrdenable>
+                      </>
+                    )}
+                    <th scope="col" className="text-end">
+                      Acciones
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pagina.items.map((o: OrdenDeCompraListada) => (
-                    <tr key={o.id}>
-                      <td>
-                        <Link className="link-underline-opacity-0" to={`/ordenes-compra/${o.id}`}>
-                          {o.numero ?? `#${o.id}`}
-                        </Link>
-                      </td>
-                      <td>{o.nombreProveedor ?? `Proveedor #${o.idProveedor}`}</td>
-                      <td>{puntoVentaPorId[o.idPuntoVenta]?.nombre ?? `PV #${o.idPuntoVenta}`}</td>
-                      <td>
-                        <span className={`badge ${claseDeBadgeDeEstadoOrdenCompra(o.estado)}`}>
-                          {etiquetaDeEstadoOrdenCompra(o.estado)}
-                        </span>
-                      </td>
-                      <td>{formatearFecha(o.fechaEmision)}</td>
-                      <td>{formatearFecha(o.fechaEsperada)}</td>
-                    </tr>
-                  ))}
+                  {pagina.items.map((o: OrdenDeCompraListada) => {
+                    const atrasada = mostrarComoAtrasada(o)
+                    return (
+                      <tr key={o.id}>
+                        <td className="text-nowrap">{etiquetaDeOrden(o)}</td>
+                        <td>{o.nombreProveedor ?? `Proveedor #${o.idProveedor}`}</td>
+                        <td>{o.nombrePuntoVenta ?? puntoVentaPorId[o.idPuntoVenta]?.nombre ?? `PV #${o.idPuntoVenta}`}</td>
+                        <td>
+                          <span className={`badge ${claseDeBadgeDeEstadoOc(o.estadoOc)}`}>{etiquetaDeEstadoOc(o.estadoOc)}</span>
+                        </td>
+                        <td className="text-nowrap">{formatearFecha(o.fechaEmision)}</td>
+                        <td className="text-nowrap">
+                          <span className={atrasada ? 'text-danger fw-semibold' : undefined}>
+                            {fechaDeCalendarioATexto(o.fechaEsperada)}
+                          </span>
+                          {atrasada && (
+                            <span
+                              role="img"
+                              aria-label={`Atrasada, esperada el ${fechaDeCalendarioATexto(o.fechaEsperada)}`}
+                              title="Atrasada"
+                              className="ms-2 text-danger"
+                            >
+                              <Icono icono="reloj" />
+                            </span>
+                          )}
+                        </td>
+                        {veCostos && (
+                          <>
+                            <td className="text-end text-nowrap">{formatearMoneda(o.totalEstimado)}</td>
+                            <td className="text-end text-nowrap">{textoDeSinRecibir(o.sinRecibir)}</td>
+                          </>
+                        )}
+                        <td className="text-end text-nowrap">
+                          <AccionesDeOrdenDeCompra
+                            acciones={accionesDeOrden(o, puedeEscribir)}
+                            bloqueado={bloqueado}
+                            onRecepcion={() => navigate(`/compras/nueva?idOrdenCompra=${o.id}`)}
+                            onRepetir={() => void volverAPedirFaltantes(o)}
+                            onVerCompras={() => {
+                              setAviso('')
+                              setVerCompras(o)
+                            }}
+                            onAnular={() => abrirAnulacion(o)}
+                          />
+                        </td>
+                      </tr>
+                    )
+                  })}
                   {pagina.items.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center text-muted py-4">
+                      <td colSpan={columnasDeLaTabla} className="text-center text-muted py-4">
                         No hay órdenes de compra que coincidan con los filtros.
                       </td>
                     </tr>
                   )}
                 </tbody>
+                {veCostos && (
+                  <tfoot>
+                    <tr className="fw-bold">
+                      <th scope="row" colSpan={6}>
+                        Totales
+                      </th>
+                      <td className="text-end text-nowrap">{formatearMoneda(pagina.totales?.totalEstimado ?? null)}</td>
+                      <td className="text-end text-nowrap">{textoDeSinRecibir(pagina.totales?.sinRecibir ?? null)}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
 
@@ -323,6 +528,31 @@ export function OrdenesDeCompra() {
           </>
         )}
       </Box>
+
+      {proveedorNuevoAbierto && (
+        <AltaRapidaProveedor variante="completa" onCreado={alCrearProveedor} onCancelar={() => setProveedorNuevoAbierto(false)} />
+      )}
+
+      {verCompras && (
+        <ModalDeComprasDeLaOrden
+          idOrden={verCompras.id}
+          numero={etiquetaDeOrden(verCompras)}
+          veCostos={veCostos}
+          onCerrar={() => setVerCompras(null)}
+        />
+      )}
+
+      {anulacion && (
+        <ModalDeAnulacionDeOrden
+          numero={etiquetaDeOrden(anulacion)}
+          proveedor={anulacion.nombreProveedor ?? `Proveedor #${anulacion.idProveedor}`}
+          anulando={anulando}
+          error={errorAnular}
+          focoDeReserva={botonNuevoProveedorRef}
+          onConfirmar={() => void anular()}
+          onCancelar={cerrarAnulacion}
+        />
+      )}
     </div>
   )
 }

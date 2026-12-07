@@ -2,9 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   aLineaDeOrdenSolicitada,
   aSolicitudDeOrdenDeCompra,
+  claseDeBadgeDeEstadoOc,
   claseDeBadgeDeEstadoOrdenCompra,
+  COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA,
   construirQueryDeOrdenesDeCompra,
+  ESTADOS_OC,
   encabezadoDeOrdenVacio,
+  estadoDePrecargaDeFaltantes,
+  etiquetaDeEstadoOc,
   etiquetaDeEstadoOrdenCompra,
   filtrosDeOrdenesDeCompraVacios,
   formatearCantidadNullable,
@@ -33,10 +38,10 @@ describe('filtrosDeOrdenesDeCompraVacios / construirQueryDeOrdenesDeCompra', () 
   })
 
   it('idProveedor, idPuntoVenta y estado viajan tal cual', () => {
-    const query = construirQueryDeOrdenesDeCompra({ ...filtrosDeOrdenesDeCompraVacios(), idProveedor: 8, idPuntoVenta: 3, estado: 'Enviada' })
+    const query = construirQueryDeOrdenesDeCompra({ ...filtrosDeOrdenesDeCompraVacios(), idProveedor: 8, idPuntoVenta: 3, estado: 'Pendiente' })
     expect(query).toContain('idProveedor=8')
     expect(query).toContain('idPuntoVenta=3')
-    expect(query).toContain('estado=Enviada')
+    expect(query).toContain('estado=Pendiente')
   })
 
   it('desde/hasta expanden a los bordes del día con el offset horario local', () => {
@@ -218,5 +223,32 @@ describe('aSolicitudDeOrdenDeCompra', () => {
       { clave: 2, idArticulo: '', descripcion: '', cantidadPedida: '', costoUnitarioEstimado: '' },
     ])
     expect(solicitud.items).toHaveLength(1)
+  })
+})
+
+describe('estados del ciclo vigente', () => {
+  it('cada estado tiene su etiqueta y una clase de badge propias y distintas', () => {
+    expect(ESTADOS_OC.map(etiquetaDeEstadoOc)).toEqual(['Pendiente', 'Parcial', 'Recibida', 'Anulada'])
+    expect(new Set(ESTADOS_OC.map(claseDeBadgeDeEstadoOc)).size).toBe(4)
+  })
+})
+
+describe('columnas ordenables', () => {
+  it('incluyen las dos de importe que ordena el servidor', () => {
+    expect(COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA).toEqual(
+      expect.arrayContaining(['numero', 'proveedor', 'puntoVenta', 'estado', 'fechaEmision', 'fechaEsperada', 'totalEstimado', 'sinRecibir']),
+    )
+  })
+})
+
+describe('estadoDePrecargaDeFaltantes', () => {
+  it('conserva las claves de la precarga de Reposición y suma el origen y las líneas completas', () => {
+    const items = [
+      { idArticulo: 5, descripcion: 'Yerba', cantidadPedida: 4, costoUnitarioEstimado: 10, descuentoPorcentaje: null, idAlicuotaIva: 2 },
+      { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: null, descuentoPorcentaje: 5, idAlicuotaIva: 2 },
+    ]
+    expect(
+      estadoDePrecargaDeFaltantes({ idOrdenOrigen: 9, numeroOrdenOrigen: 31, idProveedor: 3, idPuntoVenta: 7, items }),
+    ).toEqual({ idProveedor: 3, idPuntoVenta: 7, idOrdenOrigen: 9, numeroOrdenOrigen: 31, items })
   })
 })

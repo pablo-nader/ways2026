@@ -9,12 +9,15 @@ import { agregarOrdenAlQuery, type OrdenDeServidor } from './reportes'
 import { esTextoDeCantidadValido } from './cantidadPorUnidad'
 import { formatearImporte } from '../formato/importes'
 import type {
+  CompraLigadaAOrden,
+  EstadoOc,
   EstadoOrdenCompra,
   ItemDeOrden,
   LineaDeOrdenSolicitada,
   OrdenDeCompraBorrador,
   OrdenDeCompraDetalle,
   PaginaDeOrdenesDeCompra,
+  PrecargaDeOrdenFaltante,
   SolicitudDeOrdenDeCompra,
   UnidadVenta,
 } from './tipos'
@@ -41,7 +44,7 @@ function fechaIsoConOffset(fechaIso: string, horaLimite: string): string {
 export type FiltrosDeOrdenesDeCompra = {
   idProveedor: number | null
   idPuntoVenta: number | null
-  estado: EstadoOrdenCompra | null
+  estado: EstadoOc | null
   desde: string
   hasta: string
   pagina: number
@@ -60,6 +63,8 @@ export const COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA = [
   'estado',
   'fechaEmision',
   'fechaEsperada',
+  'totalEstimado',
+  'sinRecibir',
 ] as const
 
 export type ColumnaOrdenableDeOrdenesDeCompra = (typeof COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA)[number]
@@ -98,6 +103,47 @@ export const clienteDeOrdenesDeCompra = {
   enviar: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/enviar`),
   cerrar: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/cerrar`),
   anular: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/anular`),
+  compras: (id: number) => api.get<CompraLigadaAOrden[]>(`/ordenes-compra/${id}/compras`),
+  faltantes: (id: number) => api.get<PrecargaDeOrdenFaltante>(`/ordenes-compra/${id}/faltantes`),
+}
+
+export const ESTADOS_OC: readonly EstadoOc[] = ['Pendiente', 'Parcial', 'Recibida', 'Anulada']
+
+export function etiquetaDeEstadoOc(estado: EstadoOc): string {
+  return estado
+}
+
+export function claseDeBadgeDeEstadoOc(estado: EstadoOc): string {
+  switch (estado) {
+    case 'Pendiente':
+      return 'text-bg-primary'
+    case 'Parcial':
+      return 'text-bg-warning'
+    case 'Recibida':
+      return 'text-bg-success'
+    case 'Anulada':
+      return 'text-bg-danger'
+  }
+}
+
+/** `location.state` con el que "Volver a pedir faltantes" abre `/ordenes-compra/nueva`: la forma de la precarga de
+ * Reposición (`idProveedor`, `idPuntoVenta`, `items`) más el origen y las líneas con descuento, IVA y concepto. */
+export type EstadoDePrecargaDeFaltantes = {
+  idProveedor: number
+  idPuntoVenta: number
+  idOrdenOrigen: number
+  numeroOrdenOrigen: number | null
+  items: PrecargaDeOrdenFaltante['items']
+}
+
+export function estadoDePrecargaDeFaltantes(precarga: PrecargaDeOrdenFaltante): EstadoDePrecargaDeFaltantes {
+  return {
+    idProveedor: precarga.idProveedor,
+    idPuntoVenta: precarga.idPuntoVenta,
+    idOrdenOrigen: precarga.idOrdenOrigen,
+    numeroOrdenOrigen: precarga.numeroOrdenOrigen,
+    items: precarga.items,
+  }
 }
 
 export function etiquetaDeEstadoOrdenCompra(estado: EstadoOrdenCompra): string {
