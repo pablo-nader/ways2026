@@ -32,7 +32,9 @@ public class HuellaDePagoDeAdministracionTests
     };
 
     /// <summary>Un campo nuevo del comando sin su variante acá rompe este test: hay que sumarlo a la huella o justificar por qué
-    /// no cambia lo que se escribe.</summary>
+    /// no cambia lo que se escribe. La huella guardada no tiene versión: el campo nuevo se agrega al final del texto y solo cuando
+    /// difiere de su valor por defecto, para que un reintento que cruza un despliegue conserve su huella
+    /// (ver <see cref="LaHuellaDeUnaSolicitudFijaNoCambiaEntreVersiones"/>).</summary>
     [Fact]
     public void CadaCampoDelComandoSalvoLaClaveTieneSuVariante() =>
         Assert.Equal(
@@ -54,6 +56,39 @@ public class HuellaDePagoDeAdministracionTests
     [InlineData(nameof(ComandoDePagoDeAdministracion.IdComprobanteCompra))]
     [InlineData(nameof(ComandoDePagoDeAdministracion.Aplicaciones))]
     public void CambiarUnCampoCambiaLaHuella(string campo) => Assert.NotEqual(Huella(Base), Huella(Variantes[campo]));
+
+    private static readonly Dictionary<string, ComandoDePagoDeAdministracion> VariantesDeUnSubcampo = new()
+    {
+        ["medio de una línea"] = Base with { Lineas = [new LineaDePago(55, 100m, "A"), Base.Lineas[1]] },
+        ["importe de una línea"] = Base with { Lineas = [new LineaDePago(5, 100.01m, "A"), Base.Lineas[1]] },
+        ["referencia de una línea"] = Base with { Lineas = [new LineaDePago(5, 100m, "B"), Base.Lineas[1]] },
+        // La compra 7 sigue ordenando antes que la 9: solo cambia el id, no el orden de los importes.
+        ["compra de una aplicación"] = Base with { Aplicaciones = [new AplicacionSolicitada(7, 10m), new AplicacionSolicitada(9, 20m)] },
+        ["importe de una aplicación"] = Base with { Aplicaciones = [new AplicacionSolicitada(8, 10m), new AplicacionSolicitada(9, 20.01m)] }
+    };
+
+    [Theory]
+    [InlineData("medio de una línea")]
+    [InlineData("importe de una línea")]
+    [InlineData("referencia de una línea")]
+    [InlineData("compra de una aplicación")]
+    [InlineData("importe de una aplicación")]
+    public void CambiarUnSubcampoCambiaLaHuella(string subcampo) =>
+        Assert.NotEqual(Huella(Base), Huella(VariantesDeUnSubcampo[subcampo]));
+
+    /// <summary>Valor literal: las huellas ya guardadas tienen que seguir coincidiendo. Si este test falla, un reintento de un alta
+    /// anterior al cambio recibiría 409; no se actualiza el literal, se corrige el cálculo. Un campo nuevo queda en su valor por
+    /// defecto en esta solicitud.</summary>
+    [Fact]
+    public void LaHuellaDeUnaSolicitudFijaNoCambiaEntreVersiones()
+    {
+        var solicitud = new ComandoDePagoDeAdministracion(
+            new DateOnly(2026, 1, 2), 1, 2, CategoriaPago.Proveedor, 3, null, "Pago", null,
+            [new LineaDePago(4, 150.50m, "TR-1"), new LineaDePago(5, 50m, null)], "A-1", null,
+            [new AplicacionSolicitada(6, 200.50m)]);
+
+        Assert.Equal("d6dc113f0754d2b430e9db46fe352729cfa023fe82cfe606f64f97d492c85cad", Huella(solicitud));
+    }
 
     [Fact]
     public void LoQueEscribeLoMismoDaLaMismaHuella()

@@ -415,8 +415,9 @@ public class PagosIdempotenciaTests(WaysApiFixture fixture) : IClassFixture<Ways
 
     // ---- concurrencia -----------------------------------------------------------------------------
 
-    /// <summary>Justo antes de abrir la primera transacción ejecuta <paramref name="competidor"/>: un alta completa y comprometida.
-    /// El pedido en curso ya buscó su clave sin encontrarla y todavía no tomó ningún lock, así que su INSERT choca con el índice único.</summary>
+    /// <summary>Justo antes de abrir la primera transacción ejecuta <paramref name="competidor"/>, que compromete sus cambios. El pedido
+    /// en curso ya buscó su clave sin encontrarla y todavía no tomó ningún lock: si el competidor solo dio de alta con la misma clave,
+    /// el INSERT choca con el índice único; si además cambió el estado, un chequeo de la transacción puede rechazar antes.</summary>
     private sealed class InterceptorQueCompiteAntesDeLaTransaccion(Func<Task> competidor) : DbTransactionInterceptor
     {
         private int transacciones;
@@ -517,5 +518,92 @@ public class PagosIdempotenciaTests(WaysApiFixture fixture) : IClassFixture<Ways
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         var postgres = Assert.IsType<PostgresException>(error.InnerException);
         Assert.Equal(("23505", "ux_pagos_clave"), (postgres.SqlState, postgres.ConstraintName));
+    }
+
+    /// <summary>El perdedor no llega al INSERT: un chequeo de su transacción lo rechaza primero, así que el 200 solo puede venir de
+    /// volver a buscar la clave después de ese <c>ErrorDominio</c>.</summary>
+    [Theory]
+    [InlineData("periodo_conciliado")]
+    [InlineData("compra_anulada")]
+    public async Task ElPerdedorRechazadoPorElEstadoActualRecibeElPagoDelGanador(string cambio)
+    {
+        var ctx = await PrepararAsync($"IdemRechazado{cambio.Replace("_", "")}");
+        var idCompra = await CrearCompraAsync(ctx, 200m);
+        var solicitud = PagoCompleto(ctx, NuevaClave(), idCompra, await CrearCompraAsync(ctx, 400m));
+        PagoConLineas? ganador = null;
+        Escrituras? tras = null;
+        var interceptor = new InterceptorQueCompiteAntesDeLaTransaccion(async () =>
+        {
+            ganador = await LeerAsync(await AltaAsync(ctx, solicitud), HttpStatusCode.Created);
+            if (cambio == "periodo_conciliado")
+            {
+                await ConciliarHastaMananaAsync(ctx);
+            }
+            else
+            {
+                var anular = await ctx.Admin.PostAsync($"/api/compras/{idCompra}/anular", null);
+                Assert.True(anular.IsSuccessStatusCode, await anular.Content.ReadAsStringAsync());
+            }
+
+            tras = await ContarAsync(ctx);
+        });
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await AltaAsync(ctx, solicitud);
+        }
+
+        var perdedor = await LeerAsync(respuesta, HttpStatusCode.OK);
+
+        Assert.True(perdedor.Repetido);
+        Assert.Equal(ganador!.Id, perdedor.Id);
+        Assert.Equal(tras, await ContarAsync(ctx));
+        Assert.Equal(1, tras!.Pagos);
+    }
+
+    [Theory]
+    [InlineData("otra_solicitud")]
+    [InlineData("pago_eliminado")]
+    public async Task ElPerdedorRechazadoRecibe409SiElPagoDeLaClaveNoEsElSuyoOYaNoExiste(string caso)
+    {
+        var ctx = await PrepararAsync($"IdemRechazado409{caso.Replace("_", "")}");
+        var clave = NuevaClave();
+        var interceptor = new InterceptorQueCompiteAntesDeLaTransaccion(async () =>
+        {
+            var ganador = await LeerAsync(await AltaAsync(ctx, Gasto(ctx, clave, 100m)), HttpStatusCode.Created);
+            if (caso == "pago_eliminado")
+            {
+                var baja = await ctx.Admin.DeleteAsync($"/api/pagos/administracion/{ganador.Id}");
+                Assert.True(baja.StatusCode == HttpStatusCode.NoContent, await baja.Content.ReadAsStringAsync());
+            }
+
+            await ConciliarHastaMananaAsync(ctx);
+        });
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await AltaAsync(ctx, Gasto(ctx, clave, caso == "otra_solicitud" ? 101m : 100m));
+        }
+
+        await RechazadaAsync(respuesta, HttpStatusCode.Conflict, "clave_de_idempotencia_reutilizada");
+        Assert.Equal(1, (await ContarAsync(ctx)).Pagos);
+    }
+
+    [Fact]
+    public async Task SinPagoConEsaClaveElRechazoDeLaTransaccionSaleSinCambios()
+    {
+        var ctx = await PrepararAsync("IdemRechazoSinGanador");
+        var interceptor = new InterceptorQueCompiteAntesDeLaTransaccion(() => ConciliarHastaMananaAsync(ctx));
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await AltaAsync(ctx, Gasto(ctx, NuevaClave()));
+        }
+
+        await RechazadaAsync(respuesta, HttpStatusCode.Conflict, "periodo_conciliado");
+        Assert.Equal(0, (await ContarAsync(ctx)).Pagos);
     }
 }

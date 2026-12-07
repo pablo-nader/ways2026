@@ -33,6 +33,8 @@ public static class HuellaDePagoDeAdministracion
     /// ordenadas por compra (cada compra figura una vez y su orden no cambia lo aplicado; ninguna y lista vacía son lo mismo). Las
     /// líneas van EN ORDEN: la primera es el medio de compatibilidad del pago. Concepto, detalle y número de factura se guardan tal
     /// cual llegan, así que se comparan tal cual.
+    /// La huella guardada no tiene versión: un campo nuevo se agrega al final del texto y solo cuando difiere de su valor por
+    /// defecto. Agregado siempre, cambiaría la huella de toda solicitud anterior y un reintento que cruce el despliegue recibiría 409.
     /// </summary>
     public static string Calcular(
         ComandoDePagoDeAdministracion solicitud, PlanDeLineasDePago plan, IReadOnlyList<AplicacionSolicitada> aplicaciones)

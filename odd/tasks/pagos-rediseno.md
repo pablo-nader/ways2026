@@ -105,8 +105,13 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Motivo: en producción un reintento tras una respuesta perdida registró el pago dos veces.
 - Ruta: delegada (un escritor). Migración `PagosIdempotencia`: `pagos.clave_de_idempotencia` y `pagos.huella_de_solicitud` nullable,
   índice único `ux_pagos_clave (id_tenant, clave_de_idempotencia)`. Contrato y precedencia en doc 10 §5.
-- Web (slice posterior): generar un GUID por intento de alta, reenviarlo en cada reintento del mismo formulario y generar otro cuando
-  cambia el contenido o después de un alta; tratar 200 `repetido: true` como éxito.
+- Web (slice posterior): un GUID por alta. Mientras el resultado del envío anterior sea desconocido (error de red, timeout, 5xx
+  incluido 503 `resultado_incierto`) se reenvía la MISMA clave, aunque cambie el contenido. Se genera otra solo después de un éxito
+  (201, o 200 `repetido: true`) o de un rechazo definitivo: un 4xx distinto de `clave_de_idempotencia_reutilizada` a una clave sin
+  ningún envío de resultado desconocido. Con un envío desconocido previo ningún 4xx habilita el cambio: los 400 de forma, 401 y 403
+  salen antes de buscar la clave, y el envío anterior puede seguir en curso. Conservar la clave tras un rechazo siempre es seguro (un
+  intento fallido no la toma). 409 `clave_de_idempotencia_reutilizada` significa que algo SÍ se escribió con esa clave (pago vigente
+  o ya eliminado): mandar al usuario a revisar el listado de pagos antes de registrar otro.
 - Evidencia: RED observado antes de implementar; `PagosIdempotenciaTests` y el respaldo en `ManejadorDeErroresOrdenesDeCompraTests`
   22 correctas; Ways.Application.Tests 1930 y Ways.Domain.Tests 2954 correctas; integración filtrada (clases que tocan `pagos`,
   `SuperficieDeAutorizacion`, `AislamientoDeTenant` y `ManejadorDeErrores`) 779 correctas.
@@ -115,6 +120,13 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - Pendiente: sin clave siguen `POST /api/pagos`, `/api/pagos/de-compra/{idCompra}`, `/api/compras/{id}/pagos`,
   `/api/personal/{id}/pagos` y `/api/pos/personal/{id}/pagos`. El alta de la pantalla Pagos con un empleado elegido
   usa `/api/personal/{id}/pagos`, así que ese caso sigue sin protección.
+- Judgment-day, ronda 1 (4 hallazgos confirmados):
+  - F1: un caso por subcampo de líneas y aplicaciones en la huella; quitar cada uno del cálculo hace fallar su caso.
+  - F2: corregido el contrato de la web (arriba): cambiar la clave al cambiar el contenido recreaba el duplicado.
+  - F3: la huella no tiene versión; un campo nuevo se agrega solo si difiere de su valor por defecto. Valor literal fijado en un test.
+  - F4: con clave, un `ErrorDominio` de la transacción también vuelve a buscarla. RED: 4 casos fallaban con `periodo_conciliado` /
+    `compra_anulada` antes del cambio. Los chequeos previos a la transacción no repiten la búsqueda.
+  - Verificación: Ways.Application.Tests 1936 correctas; integración `PagosIdempotenciaTests`, `RedondeoDePagosTests` y `PagosApi` 90 correctas.
 
 ### S5 (web: modal "Ver compras" con edición)
 - Ruta: delegada (un escritor). Sin migración ni cambios de backend.

@@ -284,7 +284,8 @@ public sealed record SolicitudDePagoConLineas(
 /// aplicaciones_con_compra_ligada</c>, que ya aplica el pago a esa compra); cada una pasa las reglas de
 /// <c>POST /api/pagos/{id}/aplicaciones</c>, salvo que lo que excede el saldo de una compra se absorbe como redondeo si
 /// entra en la tolerancia (es por pago: lo absorbido en todas las compras juntas no puede superarla), y cualquier fallo deshace también el pago. Lo que no se aplica queda como sin aplicar.
-/// <see cref="ClaveDeIdempotencia"/> es opcional: un GUID que el cliente genera por intento de alta y repite al reintentar (<c>400
+/// <see cref="ClaveDeIdempotencia"/> es opcional: un GUID que el cliente genera por alta (no por envío) y repite mientras no conozca
+/// el resultado, aunque cambie el contenido (<c>400
 /// clave_de_idempotencia_invalida</c> si viene y no es un GUID, o es el vacío). Sin clave, cada pedido crea un pago.</summary>
 public sealed record SolicitudDePagoDeAdministracionConLineas(
     DateOnly Fecha,

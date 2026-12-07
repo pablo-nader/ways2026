@@ -99,8 +99,11 @@ public partial class ServicioDePagos(
     /// <see cref="PagoRegistrado.Repetido"/>, o 409 <c>clave_de_idempotencia_reutilizada</c> si se eliminó o la huella es otra— sin
     /// escribir nada y sin que vuelvan a regir los chequeos de estado (referencias, saldos, fecha, conciliación); 4) si no existe,
     /// el alta de siempre. El árbitro de dos pedidos simultáneos con la misma clave es el índice único <c>ux_pagos_clave</c>: el que
-    /// pierde recibe 23505 al insertar el pago, antes de que se calculen los topes de sus aplicaciones, deshace su transacción,
-    /// relee el pago del ganador y responde igual que en 3. Un intento que falla no deja la clave tomada.</summary>
+    /// pierde recibe 23505 al insertar el pago, antes de que se calculen los topes de sus aplicaciones, o un
+    /// <see cref="ErrorDominio"/> de un chequeo de su transacción previo a ese INSERT (conciliación, compra anulada). En los dos
+    /// casos, con la transacción ya deshecha, vuelve a buscar la clave: si el pago está responde igual que en 3 y si no propaga el
+    /// error original. Los chequeos anteriores a la transacción no repiten la búsqueda. Un intento que falla no deja la clave
+    /// tomada.</summary>
     public async Task<PagoRegistrado> RegistrarDeAdministracionAsync(
         ComandoDePagoDeAdministracion solicitud, CancellationToken ct = default)
     {
@@ -156,7 +159,8 @@ public partial class ServicioDePagos(
 
             return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
         }
-        catch (DbUpdateException ex) when (idempotencia is not null && EsChoqueDelInsertDelPago(ex))
+        catch (Exception ex) when (idempotencia is not null
+            && (ex is ErrorDominio || ex is DbUpdateException choque && EsChoqueDelInsertDelPago(choque)))
         {
             db.ChangeTracker.Clear();
             var ganador = await LeerPagoDeLaClaveAsync(idTenant, idempotencia.Clave, ct);
