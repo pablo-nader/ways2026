@@ -25,16 +25,24 @@ import { etiquetaDeTipo } from '../paginas/cuentaDePersonalFormularios'
 // cambia, las dos tienen que cambiar.
 describe('etiquetas de la columna Tipo que el servidor replica para ordenar', () => {
   it('proveedor es la lista que fija LasEtiquetasDeProveedorSonExactamenteLaListaFijada', () => {
+    const rotulo = (
+      tipo: Parameters<typeof etiquetaDeTipoDeMovimiento>[0]['tipo'],
+      etiqueta: Parameters<typeof etiquetaDeTipoDeMovimiento>[0]['etiqueta'] = null,
+      esNotaDeCredito = false,
+    ) => etiquetaDeTipoDeMovimiento({ tipo, etiqueta, esNotaDeCredito })
+
     expect([
-      ['Apertura', etiquetaDeTipoDeMovimiento({ tipo: 'Apertura', etiqueta: null })],
-      ['Compra', etiquetaDeTipoDeMovimiento({ tipo: 'Compra', etiqueta: null })],
-      ['Pago', etiquetaDeTipoDeMovimiento({ tipo: 'Pago', etiqueta: null })],
-      ['Ajuste', etiquetaDeTipoDeMovimiento({ tipo: 'Ajuste', etiqueta: 'Manual' })],
-      ['AjusteConCompra', etiquetaDeTipoDeMovimiento({ tipo: 'Ajuste', etiqueta: 'AnulacionContramovimiento' })],
-      ['Redondeo', etiquetaDeTipoDeMovimiento({ tipo: 'Redondeo', etiqueta: null })],
+      ['Apertura', rotulo('Apertura')],
+      ['Compra', rotulo('Compra')],
+      ['NotaDeCredito', rotulo('Compra', null, true)],
+      ['Pago', rotulo('Pago')],
+      ['Ajuste', rotulo('Ajuste', 'Manual')],
+      ['AjusteConCompra', rotulo('Ajuste', 'AnulacionContramovimiento')],
+      ['Redondeo', rotulo('Redondeo')],
     ]).toEqual([
       ['Apertura', 'Apertura'],
       ['Compra', 'Compra'],
+      ['NotaDeCredito', 'Nota de crédito'],
       ['Pago', 'Pago'],
       ['Ajuste', 'Ajuste manual'],
       ['AjusteConCompra', 'Contramov. de anulación'],

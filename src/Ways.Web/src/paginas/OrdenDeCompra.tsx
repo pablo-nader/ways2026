@@ -1,268 +1,110 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { clienteDeArticulos } from '../api/articulos'
-import { atributosDeCampoDeCantidad, esFraccionDeArticuloPorUnidad, MENSAJE_DE_CANTIDAD_ENTERA, restriccionDeCantidad } from '../api/cantidadPorUnidad'
-import { api, ErrorApi } from '../api/cliente'
+import { clienteDeCatalogosFiscales } from '../api/catalogos'
+import { fechaDeHoyParaPago } from '../api/compras'
+import { ErrorApi } from '../api/cliente'
+import { completarConArticulo, normalizarFilas, type LineaDeCompraFormulario } from '../api/lineaDeCompra'
 import {
   aSolicitudDeOrdenDeCompra,
-  claseDeBadgeDeEstadoOrdenCompra,
+  claseDeBadgeDeEstadoOc,
   clienteDeOrdenesDeCompra,
   encabezadoDeOrdenVacio,
-  etiquetaDeEstadoOrdenCompra,
-  formatearCantidadNullable,
-  formatearDesvio,
-  formatearMonedaNullable,
+  estadoDePrecargaDeFaltantes,
   itemDeOrdenAFormulario,
-  lineaDeOrdenCompletaParaEnvio,
-  lineaDeOrdenVacia,
+  lineaDeOrdenDesdePrecarga,
+  totalesDeOrdenEnPantalla,
   type EncabezadoDeOrdenFormulario,
-  type LineaDeOrdenFormulario,
 } from '../api/ordenesDeCompra'
+import { clienteDeOrganizacion } from '../api/organizacion'
+import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../api/proveedores'
 import { ROL } from '../api/tipos'
-import type {
-  ArticuloListado,
-  CoberturaDeArticulo,
-  LineaDeOrdenSolicitada,
-  OrdenDeCompraDetalle,
-  PaginaDe,
-  ProveedorListado,
-  PuntoVentaListado,
-} from '../api/tipos'
+import type { AlcanceDeEdicionDeOrden, AlicuotaIvaListado, OrdenDeCompraDetalle, PropagacionDeLote, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
-import { Cargando } from '../componentes/Cargando'
-import { ConfirmacionDeBaja } from '../componentes/ConfirmacionDeBaja'
-import { useUnidadesDeVentaDeLineas } from './useUnidadesDeVentaDeLineas'
 import { CampoFecha } from '../componentes/CampoFecha'
-import { fechaHoraATexto } from '../formato/fechas'
+import { Cargando } from '../componentes/Cargando'
+import { pluralizar } from '../formato/pluralizar'
+import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../toasts/toasts'
-import { atributosDeCampoDecimal } from '../formato/numeros'
+import { DesgloseDeIvaDeCompra } from './DesgloseDeIvaDeCompra'
+import { useUnidadesDeVentaDeLineas } from './useUnidadesDeVentaDeLineas'
+import { useMontado } from './familias/useMontado'
+import { BloqueDeImpuestos, BloqueDeTotales } from './compras/BloquesDeImpuestosYTotales'
+import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
+import { proveedoresOfrecidos } from './compras/proveedorDeCompra'
+import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
+import { BloqueDeTotalesDeOrden } from './ordenesDeCompra/BloqueDeTotalesDeOrden'
+import { DialogoDeAlcanceDeEdicion } from './ordenesDeCompra/DialogoDeAlcanceDeEdicion'
+import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
+import { fechaEsperadaDePrecarga, precargaDeOrdenDesdeEstado, type PrecargaDeOrden } from './ordenesDeCompra/precargaDeOrden'
+import { ordenCambioDeEstado, textoDeErrorDeGuardadoDeOrden } from './ordenesDeCompra/erroresDeOrden'
+import { etiquetaDeOrden, textoDeErrorDeFaltantes } from './ordenesDeCompra/reglasDeAccionesDeOrden'
+import { TablaDeLineasDeOrden } from './ordenesDeCompra/TablaDeLineasDeOrden'
+import { mensajeDeLoQueImpideGuardarOrden } from './ordenesDeCompra/validacionDeOrden'
+import { conRecepcion, filasDeOrden } from './ordenesDeCompra/vistaDeOrden'
 
-function formatearFechaHora(iso: string | null): string {
-  return iso ? fechaHoraATexto(iso) : '—'
-}
+type PropsPantalla = { idOrden: number | null; precarga: PrecargaDeOrden | null }
 
-/** `location.state` que llega desde `Reposicion.tsx` — un `Link`/`navigate` de entrada con datos
- * ya resueltos, nunca un fetch decorativo en esta pantalla para recuperarlos (lección de la Slice
- * 6 de la etapa 15). */
-type EstadoDePrecarga = { idProveedor: number; idPuntoVenta: number; items: LineaDeOrdenSolicitada[] }
-
-// ---- Selector de artículo por búsqueda (search-as-you-type) — mismo shape que el de
-// CompraEditor.tsx, propio de cada fila -----------------------------------------------------------
-
-type PropsSelectorDeArticulo = {
-  descripcion: string
-  disabled: boolean
-  onElegir: (articulo: ArticuloListado) => void
-}
-
-function SelectorDeArticulo({ descripcion, disabled, onElegir }: PropsSelectorDeArticulo) {
-  const [termino, setTermino] = useState('')
-  const [resultados, setResultados] = useState<ArticuloListado[]>([])
-  const [buscando, setBuscando] = useState(false)
-  const generacionRef = useRef(0)
-
-  useEffect(() => {
-    if (termino.trim().length < 2) {
-      setResultados([])
-      return
-    }
-
-    let vigente = true
-    const miGeneracion = (generacionRef.current += 1)
-    setBuscando(true)
-
-    const temporizador = setTimeout(() => {
-      clienteDeArticulos
-        .listar(termino, false)
-        .then((pagina) => {
-          if (!vigente || generacionRef.current !== miGeneracion) return
-          setResultados(pagina.items)
-        })
-        .catch(() => {
-          if (!vigente || generacionRef.current !== miGeneracion) return
-          setResultados([])
-        })
-        .finally(() => {
-          if (!vigente || generacionRef.current !== miGeneracion) return
-          setBuscando(false)
-        })
-    }, 300)
-
-    return () => {
-      vigente = false
-      clearTimeout(temporizador)
-    }
-  }, [termino])
-
+function ValorDeCabecera({ etiqueta, children }: { etiqueta: string; children: string }) {
   return (
-    <div className="position-relative">
-      <input
-        type="text"
-        className="form-control form-control-sm"
-        placeholder="Buscar artículo…"
-        value={termino}
-        disabled={disabled}
-        onChange={(e) => setTermino(e.target.value)}
-      />
-      {descripcion && <div className="small text-muted">Elegido: {descripcion}</div>}
-      {buscando && <div className="small text-muted">Buscando…</div>}
-      {!buscando && resultados.length > 0 && (
-        <div className="list-group position-absolute w-100" style={{ zIndex: 10 }}>
-          {resultados.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              className="list-group-item list-group-item-action py-1 px-2 small"
-              onClick={() => {
-                onElegir(a)
-                setTermino('')
-                setResultados([])
-              }}
-            >
-              {a.codigoInterno} — {a.nombre}
-            </button>
-          ))}
-        </div>
-      )}
+    <div className="col-md-3">
+      <div className="small text-muted">{etiqueta}</div>
+      <div>{children}</div>
     </div>
   )
 }
 
-// ---- Fila editable del grid de items -------------------------------------------------------------
+// Una línea cuyo artículo cambió ya no es la que el servidor devolvió: no hereda su costo cargado ni su marca de manual.
+const SIN_COSTO_CARGADO: Partial<LineaDeCompraFormulario> = { costoEstimadoCargado: undefined, costoEstimadoManual: false }
 
-type PropsFilaDeItem = {
-  linea: LineaDeOrdenFormulario
-  disabled: boolean
-  onCambio: (clave: number, cambios: Partial<LineaDeOrdenFormulario>) => void
-  onQuitar: (clave: number) => void
+function cambiaElArticulo(linea: LineaDeCompraFormulario, cambios: Partial<LineaDeCompraFormulario>): boolean {
+  return 'idArticulo' in cambios && cambios.idArticulo !== linea.idArticulo
 }
 
-function FilaDeItem({ linea, disabled, onCambio, onQuitar }: PropsFilaDeItem) {
-  const incompleta = !lineaDeOrdenCompletaParaEnvio(linea)
-  const restriccion = restriccionDeCantidad(linea.unidadVenta)
-  const fraccionEnUnidad = esFraccionDeArticuloPorUnidad(linea.unidadVenta, linea.cantidadPedida)
-
-  return (
-    <tr className={incompleta ? 'table-warning text-muted' : undefined}>
-      <td style={{ minWidth: 220 }}>
-        <SelectorDeArticulo
-          descripcion={linea.descripcion}
-          disabled={disabled}
-          onElegir={(a) => onCambio(linea.clave, { idArticulo: a.id, descripcion: a.nombre, unidadVenta: a.unidadVenta })}
-        />
-        {incompleta && (
-          <div className="small text-warning-emphasis">
-            {fraccionEnUnidad ? `${MENSAJE_DE_CANTIDAD_ENTERA} No se va a guardar.` : 'Línea incompleta — no se va a guardar.'}
-          </div>
-        )}
-      </td>
-      <td style={{ width: 120 }}>
-        <input
-          {...atributosDeCampoDeCantidad(restriccion)}
-          className={`form-control form-control-sm${fraccionEnUnidad ? ' is-invalid' : ''}`}
-          aria-label="Cantidad pedida"
-          value={linea.cantidadPedida}
-          disabled={disabled}
-          onChange={(e) => onCambio(linea.clave, { cantidadPedida: e.target.value })}
-        />
-      </td>
-      <td style={{ width: 140 }}>
-        <input
-          {...atributosDeCampoDecimal({ decimales: 4 })}
-          className="form-control form-control-sm"
-          aria-label="Costo estimado"
-          value={linea.costoUnitarioEstimado}
-          disabled={disabled}
-          onChange={(e) => onCambio(linea.clave, { costoUnitarioEstimado: e.target.value })}
-        />
-      </td>
-      <td>
-        <button type="button" className="btn btn-outline-danger btn-sm" disabled={disabled} onClick={() => onQuitar(linea.clave)}>
-          Quitar
-        </button>
-      </td>
-    </tr>
-  )
+function textoDePropagacion({ actualizadas, omitidas }: PropagacionDeLote): string {
+  // El estado va con el mismo texto que el badge de la grilla; el número solo, sin "N°", no se distingue de un id.
+  const omitidasTexto = omitidas.map((o) => `${o.numero === null ? `#${o.id}` : `N° ${o.numero}`} (${o.estadoOc})`).join(', ')
+  return `Cambios aplicados a ${pluralizar(actualizadas.length, 'orden', 'órdenes')}. No se tocaron: ${omitidasTexto}.`
 }
 
-// ---- Tabla de cobertura por artículo (solo lectura) ----------------------------------------------
-
-function TablaDeCobertura({ cobertura, descripcionPorArticulo }: { cobertura: CoberturaDeArticulo[]; descripcionPorArticulo: Record<number, string> }) {
-  return (
-    <div className="table-responsive">
-      <table className="table table-sm table-bordered align-middle">
-        <thead>
-          <tr>
-            <th>Artículo</th>
-            <th className="text-end">Pedida</th>
-            <th className="text-end">Recibida</th>
-            <th className="text-end">Pendiente</th>
-            <th className="text-end">Costo estimado</th>
-            <th className="text-end">Costo real</th>
-            <th className="text-end">Desvío</th>
-          </tr>
-        </thead>
-        <tbody>
-          {cobertura.map((c) => (
-            <tr key={c.idArticulo}>
-              <td>{descripcionPorArticulo[c.idArticulo] ?? `Artículo #${c.idArticulo}`}</td>
-              <td className="text-end">{formatearCantidadNullable(c.pedida)}</td>
-              <td className="text-end">{formatearCantidadNullable(c.recibida)}</td>
-              <td className="text-end">{formatearCantidadNullable(c.pendiente)}</td>
-              <td className="text-end">{formatearMonedaNullable(c.costoEstimado)}</td>
-              <td className="text-end">{formatearMonedaNullable(c.costoReal)}</td>
-              <td className="text-end">{formatearDesvio(c.desvio)}</td>
-            </tr>
-          ))}
-          {cobertura.length === 0 && (
-            <tr>
-              <td colSpan={7} className="text-center text-muted py-3">
-                Sin artículos pedidos.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-// ---- Pantalla principal -----------------------------------------------------------------------
-
-type PropsPantalla = { idOrden: number | null; precarga: EstadoDePrecarga | null }
-
-/** Remontada por `key={idOrden ?? 'nueva-' + ...}` (react-async-state regla 8) — ningún estado de
- * acá (borrador en edición, avisos, paneles) sobrevive a un cambio de orden. */
+/** Remontada por `key` (react-async-state regla 8): ningún estado de acá (formulario, avisos, modales) sobrevive a un cambio de orden
+ * ni a una nueva precarga. */
 function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const navigate = useNavigate()
   const { usuario } = useAuth()
+  const montado = useMontado()
   const puedeEscribir = usuario !== null && usuario.rolId === ROL.Admin
-
+  const veCostos = usuario !== null && usuario.rolId !== ROL.Vendedor
   const esNuevo = idOrden === null
+  const hoy = fechaDeHoyParaPago()
 
-  // ---- referencia (proveedores/puntos de venta) ------------------------------------------------
-  const [proveedores, setProveedores] = useState<ProveedorListado[] | null>(null)
+  // ---- referencia: alícuotas y puntos de venta; los proveedores dependen de la empresa del punto de venta ------------------------
+  const [alicuotas, setAlicuotas] = useState<AlicuotaIvaListado[] | null>(null)
   const [puntosVenta, setPuntosVenta] = useState<PuntoVentaListado[] | null>(null)
+  const [proveedores, setProveedores] = useState<OpcionDeProveedorDeCompra[] | null>(null)
   const [errorReferencia, setErrorReferencia] = useState('')
+  const [errorProveedores, setErrorProveedores] = useState('')
 
   useEffect(() => {
     let vigente = true
-    api
-      .get<PaginaDe<ProveedorListado>>('/proveedores?tamanio=200')
-      .then((p) => vigente && setProveedores(p.items))
-      .catch((e) => {
-        setProveedores([])
-        setErrorReferencia((prev) => (prev ? prev : e instanceof ErrorApi ? e.message : 'No se pudieron cargar los proveedores.'))
+    const marcarError = (mensaje: string) => {
+      if (vigente) setErrorReferencia((prev) => (prev ? `${prev} ${mensaje}` : mensaje))
+    }
+
+    clienteDeCatalogosFiscales
+      .alicuotasIva()
+      .then((lista) => vigente && setAlicuotas(lista))
+      .catch(() => {
+        if (vigente) setAlicuotas([])
+        marcarError('No se pudieron cargar las alícuotas de IVA.')
       })
 
-    api
-      .get<PuntoVentaListado[]>('/puntos-venta')
+    clienteDeOrganizacion
+      .listarPuntosVenta()
       .then((lista) => vigente && setPuntosVenta(lista))
-      .catch((e) => {
-        setPuntosVenta([])
-        setErrorReferencia((prev) => (prev ? prev : e instanceof ErrorApi ? e.message : 'No se pudieron cargar los puntos de venta.'))
+      .catch(() => {
+        if (vigente) setPuntosVenta([])
+        marcarError('No se pudieron cargar los puntos de venta.')
       })
 
     return () => {
@@ -270,17 +112,26 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     }
   }, [])
 
-  const referenciaLista = proveedores !== null && puntosVenta !== null
-  const referenciaOk = referenciaLista && errorReferencia === ''
+  const referenciaOk = alicuotas !== null && puntosVenta !== null && errorReferencia === '' && errorProveedores === ''
 
-  // ---- detalle (lectura, GET /{id} — es la única fuente que trae cobertura/desvío/estado real) --
+  const porcentajePorAlicuota = useMemo(() => {
+    const indice: Record<number, number> = {}
+    for (const a of alicuotas ?? []) indice[a.id] = a.porcentaje
+    return indice
+  }, [alicuotas])
+  const nombrePorAlicuota = useMemo(
+    () => Object.fromEntries((alicuotas ?? []).map((a) => [a.id, a.nombre])) as Record<number, string>,
+    [alicuotas],
+  )
+
+  // ---- detalle (edición y solo lectura): GET /{id}, la única fuente de recepción, desvío y estado ----------------------------------
   const [detalle, setDetalle] = useState<OrdenDeCompraDetalle | null>(null)
   const [cargandoDetalle, setCargandoDetalle] = useState(!esNuevo)
   const [errorDetalle, setErrorDetalle] = useState('')
   const generacionRef = useRef(0)
 
   const cargarDetalle = useCallback(() => {
-    if (esNuevo || idOrden === null) return
+    if (idOrden === null) return
     const miGeneracion = (generacionRef.current += 1)
     setCargandoDetalle(true)
     setErrorDetalle('')
@@ -293,44 +144,37 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
       })
       .catch((e) => {
         if (generacionRef.current !== miGeneracion) return
-        // regla 6: un refetch posterior a una escritura 2xx (enviar/cerrar/anular/guardar) NUNCA
-        // vacía la pantalla a un error total — `detalle` queda como estaba (stale, mejor que
-        // nada) y solo el mensaje se muestra; el toast de éxito de la escritura ya salió. Solo la carga
-        // INICIAL (detalle todavía null) llega al error bloqueante de abajo.
-        setErrorDetalle(
-          e instanceof ErrorApi
-            ? e.message
-            : 'No se pudo actualizar la orden de compra — los datos mostrados pueden estar desactualizados.',
-        )
+        // Un refetch posterior a una escritura nunca vacía la pantalla: `detalle` queda como estaba y solo se muestra el aviso.
+        setErrorDetalle(e instanceof ErrorApi ? e.message : 'No se pudo cargar la orden de compra.')
       })
       .finally(() => {
         if (generacionRef.current !== miGeneracion) return
         setCargandoDetalle(false)
       })
-  }, [esNuevo, idOrden])
+  }, [idOrden])
 
   useEffect(() => {
     cargarDetalle()
   }, [cargarDetalle])
 
-  // ---- formulario editable (nuevo — opcionalmente precargado desde Reposición — o borrador
-  // existente) -------------------------------------------------------------------------------------
+  // ---- formulario: orden nueva (con o sin precarga) u orden pendiente abierta ------------------------------------------------------
   const proximaClaveRef = useRef(1)
-  const [encabezado, setEncabezado] = useState<EncabezadoDeOrdenFormulario>(() =>
-    precarga ? { ...encabezadoDeOrdenVacio(), idProveedor: precarga.idProveedor, idPuntoVenta: precarga.idPuntoVenta } : encabezadoDeOrdenVacio(),
-  )
-  const [lineas, setLineas] = useState<LineaDeOrdenFormulario[]>(() =>
-    precarga
-      ? precarga.items.map((item) => ({
-          clave: proximaClaveRef.current++,
-          idArticulo: item.idArticulo,
-          descripcion: item.descripcion,
-          cantidadPedida: String(item.cantidadPedida),
-          costoUnitarioEstimado: item.costoUnitarioEstimado === null ? '' : String(item.costoUnitarioEstimado),
-        }))
-      : [],
-  )
-  useUnidadesDeVentaDeLineas(lineas, setLineas, esNuevo || detalle?.estado === 'Borrador')
+  const [encabezado, setEncabezado] = useState<EncabezadoDeOrdenFormulario>(() => ({
+    ...encabezadoDeOrdenVacio(),
+    idProveedor: precarga?.idProveedor ?? '',
+    idPuntoVenta: precarga?.idPuntoVenta ?? '',
+    fechaEsperada: fechaEsperadaDePrecarga(precarga, fechaDeHoyParaPago()),
+  }))
+  const [lineas, setLineas] = useState<LineaDeCompraFormulario[]>(() => {
+    const filas = (precarga?.items ?? []).map((item) => lineaDeOrdenDesdePrecarga(proximaClaveRef.current++, item))
+    return normalizarFilas(filas, proximaClaveRef.current++)
+  })
+
+  const fechaOriginal = detalle?.fechaEsperada ?? ''
+  const editable = puedeEscribir && (esNuevo || detalle?.estadoOc === 'Pendiente')
+  // El proveedor de una orden recurrente es el de su lote, y guardar pregunta a qué órdenes del lote alcanza el cambio.
+  const esDeLote = detalle?.idLoteRecurrente != null
+  useUnidadesDeVentaDeLineas(lineas, setLineas, editable, completarConArticulo)
 
   useEffect(() => {
     if (detalle === null) return
@@ -340,163 +184,204 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
       fechaEsperada: detalle.fechaEsperada ?? '',
       observaciones: detalle.observaciones ?? '',
     })
-    setLineas(detalle.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item)))
+    const filas = detalle.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item))
+    setLineas(normalizarFilas(filas, proximaClaveRef.current++))
   }, [detalle])
 
-  const descripcionPorArticulo: Record<number, string> = {}
-  for (const item of detalle?.items ?? []) descripcionPorArticulo[item.idArticulo] = item.descripcion
+  // La lista de proveedores sale con la empresa del punto de venta elegido; sin uno elegido, solo si todos son de la misma empresa.
+  const idEmpresaDeProveedores = useMemo(() => {
+    const lista = puntosVenta ?? []
+    const elegido = lista.find((pv) => pv.id === encabezado.idPuntoVenta)
+    if (elegido) return elegido.idEmpresa
+    const empresas = new Set(lista.map((pv) => pv.idEmpresa))
+    return empresas.size === 1 ? [...empresas][0] : null
+  }, [puntosVenta, encabezado.idPuntoVenta])
 
-  // ---- escrituras: guardar/enviar/cerrar/anular — cada una con su propio guard de reentrancia
-  // (react-async-state regla 9) y su propio flag de "en vuelo" (regla 5: por acción, no una sola
-  // bandera de página) -----------------------------------------------------------------------------
+  const encabezadoRef = useRef(encabezado)
+  encabezadoRef.current = encabezado
+  const [proveedorPrecargadoQuitado, setProveedorPrecargadoQuitado] = useState(false)
+  const empresaDeProveedoresRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (idEmpresaDeProveedores === null) return
+    if (empresaDeProveedoresRef.current !== null && empresaDeProveedoresRef.current !== idEmpresaDeProveedores) setProveedores(null)
+    empresaDeProveedoresRef.current = idEmpresaDeProveedores
+    let vigente = true
+
+    clienteDeProveedores
+      .opcionesDeCompra(idEmpresaDeProveedores)
+      .then((respuesta) => {
+        if (!vigente) return
+        setProveedores(respuesta.items)
+        setErrorProveedores('')
+        // Nunca se envía un proveedor que el selector no muestra: en una orden nueva, el que la lista de la empresa no ofrece se quita.
+        if (esNuevo) {
+          const actual = encabezadoRef.current.idProveedor
+          const sinOferta = actual !== '' && !respuesta.items.some((p) => p.id === actual)
+          setProveedorPrecargadoQuitado(sinOferta)
+          if (sinOferta) setEncabezado((prev) => (prev.idProveedor === actual ? { ...prev, idProveedor: '' } : prev))
+        }
+      })
+      .catch(() => {
+        if (!vigente) return
+        setProveedores((previos) => previos ?? [])
+        setErrorProveedores('No se pudieron cargar los proveedores.')
+      })
+
+    return () => {
+      vigente = false
+    }
+  }, [idEmpresaDeProveedores, esNuevo])
+
+  // El punto de venta de la sesión (o el único que haya) se preselecciona UNA vez, si la orden nueva todavía no trae uno.
+  const idPuntoVentaDeSesion = useIdDePuntoVentaDeSesion()
+  const puntoVentaPreseleccionadoRef = useRef(false)
+  useEffect(() => {
+    if (!esNuevo || puntoVentaPreseleccionadoRef.current || puntosVenta === null) return
+    puntoVentaPreseleccionadoRef.current = true
+    const elegido = puntosVenta.find((pv) => pv.id === idPuntoVentaDeSesion) ?? (puntosVenta.length === 1 ? puntosVenta[0] : null)
+    if (elegido === null) return
+    setEncabezado((prev) => (prev.idPuntoVenta === '' ? { ...prev, idPuntoVenta: elegido.id } : prev))
+  }, [esNuevo, puntosVenta, idPuntoVentaDeSesion])
+
+  // ---- escrituras: guardar y volver a pedir faltantes, cada una con su reentrada síncrona y su propio "en vuelo" -------------------
   const [guardando, setGuardando] = useState(false)
   const guardandoRef = useRef(false)
   const [error, setError] = useState('')
+  const [intentoFallido, setIntentoFallido] = useState(false)
+  const [consultando, setConsultando] = useState(false)
+  const [creandoArticulo, setCreandoArticulo] = useState(false)
+  const [cambiosDeProveedor, setCambiosDeProveedor] = useState(0)
 
-  const [enviando, setEnviando] = useState(false)
-  const enviandoRef = useRef(false)
-  const [errorEnviar, setErrorEnviar] = useState('')
+  const [pidiendoFaltantes, setPidiendoFaltantes] = useState(false)
+  const pidiendoFaltantesRef = useRef(false)
+  const [errorDeAccion, setErrorDeAccion] = useState('')
+  const [verCompras, setVerCompras] = useState(false)
+  const [eligiendoAlcance, setEligiendoAlcance] = useState(false)
+  const [propagacion, setPropagacion] = useState<PropagacionDeLote | null>(null)
 
-  const [cerrando, setCerrando] = useState(false)
-  const cerrandoRef = useRef(false)
-  const [errorCerrar, setErrorCerrar] = useState('')
+  const ocupado = guardando || pidiendoFaltantes
 
-  const [anulando, setAnulando] = useState(false)
-  const anulandoRef = useRef(false)
-  const [errorAnular, setErrorAnular] = useState('')
-  const [confirmandoAnular, setConfirmandoAnular] = useState(false)
-  const [disparadorDeAnular, setDisparadorDeAnular] = useState<HTMLElement | null>(null)
-
-  const ocupado = guardando || enviando || cerrando || anulando
-
-  function cambiarLinea(clave: number, cambios: Partial<LineaDeOrdenFormulario>) {
+  function cambiarLinea(clave: number, cambios: Partial<LineaDeCompraFormulario>) {
     if (ocupado) return
-    // regla 1: updater funcional, nunca lee `lineas` del cierre.
-    setLineas((prev) => prev.map((l) => (l.clave === clave ? { ...l, ...cambios } : l)))
-  }
-
-  function agregarLinea() {
-    if (ocupado) return
-    setLineas((prev) => [...prev, lineaDeOrdenVacia(proximaClaveRef.current++)])
+    // Updater funcional: nunca lee `lineas` del cierre. La clave de la fila vacía que `normalizarFilas` puede necesitar se toma acá.
+    const claveNueva = proximaClaveRef.current++
+    setLineas((prev) =>
+      normalizarFilas(
+        prev.map((l) => (l.clave === clave ? { ...l, ...cambios, ...(cambiaElArticulo(l, cambios) ? SIN_COSTO_CARGADO : {}) } : l)),
+        claveNueva,
+      ),
+    )
   }
 
   function quitarLinea(clave: number) {
     if (ocupado) return
-    setLineas((prev) => prev.filter((l) => l.clave !== clave))
+    const claveNueva = proximaClaveRef.current++
+    setLineas((prev) => normalizarFilas(prev.filter((l) => l.clave !== clave), claveNueva))
   }
 
-  const encabezadoCompleto = encabezado.idProveedor !== '' && encabezado.idPuntoVenta !== ''
-  const puedeGuardar = referenciaOk && puedeEscribir && encabezadoCompleto && !ocupado
+  function cambiarProveedor(valor: string) {
+    if (ocupado || esDeLote) return
+    setEncabezado((prev) => ({ ...prev, idProveedor: valor === '' ? '' : Number(valor) }))
+    setCambiosDeProveedor((n) => n + 1)
+  }
 
-  async function guardarBorrador() {
-    // regla 9: guard de reentrancia de primera línea.
+  const filasDeLaOrden = useMemo(() => (detalle === null ? [] : filasDeOrden(detalle)), [detalle])
+  const totales = useMemo(() => totalesDeOrdenEnPantalla(lineas, porcentajePorAlicuota), [lineas, porcentajePorAlicuota])
+  const puedeGuardar = referenciaOk && !ocupado && !consultando && !creandoArticulo
+
+  /** Una orden de un lote pregunta el alcance antes de guardar; el resto guarda directo. */
+  function pedirGuardado() {
     if (guardandoRef.current) return
-    if (!puedeGuardar) return
+    if (idOrden === null || !esDeLote) {
+      void guardar()
+      return
+    }
+    setIntentoFallido(true)
+    const impedimento = mensajeDeLoQueImpideGuardarOrden({ encabezado, lineas, hoy, fechaOriginal })
+    if (impedimento !== null) {
+      setError(impedimento)
+      return
+    }
+    setEligiendoAlcance(true)
+  }
+
+  function elegirAlcance(alcance: AlcanceDeEdicionDeOrden) {
+    setEligiendoAlcance(false)
+    void guardar(alcance)
+  }
+
+  async function guardar(alcance?: AlcanceDeEdicionDeOrden) {
+    if (guardandoRef.current) return
+    setIntentoFallido(true)
+    const impedimento = mensajeDeLoQueImpideGuardarOrden({ encabezado, lineas, hoy, fechaOriginal })
+    if (impedimento !== null) {
+      setError(impedimento)
+      return
+    }
 
     guardandoRef.current = true
     setGuardando(true)
     setError('')
-    // regla 3: bumpear la generación de carga ANTES de la escritura.
+    setPropagacion(null)
+    // Una lectura en vuelo no puede pisar el formulario mientras se escribe.
     generacionRef.current += 1
 
+    // La pantalla se va con la escritura confirmada, salvo que un guardado con alcance "todas" haya omitido órdenes: ahí se queda a decirlo.
+    let confirmada = false
     try {
-      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas)
-      if (esNuevo) {
+      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, alcance)
+      if (idOrden === null) {
         const creada = await clienteDeOrdenesDeCompra.crear(solicitud)
-        guardandoRef.current = false
-        setGuardando(false)
-        // Remontaje completo vía cambio de `key` (regla 8): navega a la ruta real de la orden
-        // recién creada, nunca reutiliza este estado de "nueva" para simular la edición.
-        navigate(`/ordenes-compra/${creada.id}`, { replace: true })
-      } else if (idOrden !== null) {
-        await clienteDeOrdenesDeCompra.actualizar(idOrden, solicitud)
-        guardandoRef.current = false
-        setGuardando(false)
-        toast.exito('Borrador guardado.')
-        // regla 6: el refetch posterior vive aislado de este try/catch.
-        cargarDetalle()
+        confirmada = true
+        toast.exito(creada.numero === null ? 'Orden creada.' : `Orden ${creada.numero} creada.`)
+      } else {
+        const escrita = await clienteDeOrdenesDeCompra.actualizar(idOrden, solicitud)
+        const alcanzadas = escrita.propagacion
+        if (alcanzadas && alcanzadas.omitidas.length > 0) {
+          if (montado.current) {
+            setPropagacion(alcanzadas)
+            // El costo cargado de cada línea sale de lo que se acaba de escribir: no depende de que la relectura funcione.
+            const filas = escrita.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item))
+            setLineas(normalizarFilas(filas, proximaClaveRef.current++))
+            cargarDetalle()
+          }
+          return
+        }
+        confirmada = true
+        toast.exito(alcanzadas ? `Cambios aplicados a ${pluralizar(alcanzadas.actualizadas.length, 'orden', 'órdenes')}.` : 'Cambios guardados.')
       }
+      if (montado.current) navigate('/ordenes-compra')
     } catch (e) {
+      if (!montado.current) return
+      setError(textoDeErrorDeGuardadoDeOrden(e))
+      // La orden cambió de estado desde que se abrió: se vuelve a leer para que la pantalla diga lo que hay.
+      if (idOrden !== null && ordenCambioDeEstado(e)) cargarDetalle()
+    } finally {
       guardandoRef.current = false
-      setGuardando(false)
-      setError(e instanceof ErrorApi ? e.message : 'No se pudo guardar el borrador.')
+      // Con la escritura confirmada la pantalla se va: queda inerte hasta que se desmonta.
+      if (montado.current && !confirmada) setGuardando(false)
     }
   }
 
-  async function enviar() {
-    if (ocupado) return
-    if (enviandoRef.current || idOrden === null) return
-
-    enviandoRef.current = true
-    setEnviando(true)
-    setErrorEnviar('')
-    generacionRef.current += 1
-
+  async function volverAPedirFaltantes() {
+    if (pidiendoFaltantesRef.current || idOrden === null) return
+    pidiendoFaltantesRef.current = true
+    setPidiendoFaltantes(true)
+    setErrorDeAccion('')
     try {
-      await clienteDeOrdenesDeCompra.enviar(idOrden)
-      enviandoRef.current = false
-      setEnviando(false)
-      toast.exito('Orden enviada.')
-      cargarDetalle()
+      const precargaDeFaltantes = await clienteDeOrdenesDeCompra.faltantes(idOrden)
+      if (!montado.current) return
+      navigate('/ordenes-compra/nueva', { state: estadoDePrecargaDeFaltantes(precargaDeFaltantes) })
     } catch (e) {
-      enviandoRef.current = false
-      setEnviando(false)
-      setErrorEnviar(e instanceof ErrorApi ? e.message : 'No se pudo enviar la orden.')
-    }
-  }
-
-  async function cerrar() {
-    if (ocupado) return
-    if (cerrandoRef.current || idOrden === null) return
-
-    cerrandoRef.current = true
-    setCerrando(true)
-    setErrorCerrar('')
-    generacionRef.current += 1
-
-    try {
-      await clienteDeOrdenesDeCompra.cerrar(idOrden)
-      cerrandoRef.current = false
-      setCerrando(false)
-      toast.exito('Orden cerrada.')
-      cargarDetalle()
-    } catch (e) {
-      cerrandoRef.current = false
-      setCerrando(false)
-      setErrorCerrar(e instanceof ErrorApi ? e.message : 'No se pudo cerrar la orden.')
-    }
-  }
-
-  function pedirAnular(evento: MouseEvent<HTMLButtonElement>) {
-    setDisparadorDeAnular(evento.currentTarget)
-    setErrorAnular('')
-    setConfirmandoAnular(true)
-  }
-
-  function cancelarAnular() {
-    setConfirmandoAnular(false)
-    setErrorAnular('')
-  }
-
-  async function anular() {
-    if (ocupado || anulandoRef.current || idOrden === null) return
-
-    anulandoRef.current = true
-    setAnulando(true)
-    setErrorAnular('')
-    generacionRef.current += 1
-
-    try {
-      await clienteDeOrdenesDeCompra.anular(idOrden)
-      anulandoRef.current = false
-      setAnulando(false)
-      setConfirmandoAnular(false)
-      toast.exito('Orden anulada.')
-      cargarDetalle()
-    } catch (e) {
-      anulandoRef.current = false
-      setAnulando(false)
-      setErrorAnular(e instanceof ErrorApi ? e.message : 'No se pudo anular la orden.')
+      if (!montado.current) return
+      setErrorDeAccion(
+        e instanceof ErrorApi ? textoDeErrorDeFaltantes(e.estado, e.codigo, e.message) : 'No se pudieron leer los faltantes de la orden.',
+      )
+      // Un rechazo por estado o por orden inexistente quiere decir que la pantalla quedó vieja.
+      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) cargarDetalle()
+    } finally {
+      pidiendoFaltantesRef.current = false
+      if (montado.current) setPidiendoFaltantes(false)
     }
   }
 
@@ -521,280 +406,235 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     )
   }
 
-  const esBorrador = esNuevo || detalle?.estado === 'Borrador'
-  const puedeEnviar = puedeEscribir && !esNuevo && detalle?.estado === 'Borrador'
-  const puedeCerrar = puedeEscribir && (detalle?.estado === 'Enviada' || detalle?.estado === 'RecibidaParcial')
-  const puedeAnular = puedeEscribir && (detalle?.estado === 'Borrador' || detalle?.estado === 'Enviada')
-  const puedeRecepcionar = puedeEscribir && detalle !== null && (detalle.estado === 'Enviada' || detalle.estado === 'RecibidaParcial' || detalle.estado === 'Cerrada')
+  const numeroDeLaOrden = detalle === null ? `#${idOrden}` : etiquetaDeOrden({ id: detalle.id, numero: detalle.numero })
+  const titulo = esNuevo ? (
+    'Nueva orden de compra'
+  ) : (
+    <>
+      Orden de compra {numeroDeLaOrden}
+      {detalle && <span className={`badge ms-2 ${claseDeBadgeDeEstadoOc(detalle.estadoOc)}`}>{detalle.estadoOc}</span>}
+    </>
+  )
+
+  const hayCompras = (detalle?.comprobantesLigados.length ?? 0) > 0
+  const puedeVolverAPedir = puedeEscribir && detalle?.estadoOc === 'Parcial'
+  const herramientas = (
+    <nav className="p-2 d-flex gap-2">
+      {!editable && detalle && (
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-secondary text-nowrap"
+          aria-disabled={!hayCompras || ocupado ? true : undefined}
+          title={hayCompras ? undefined : 'Todavía no tiene compras'}
+          onClick={() => {
+            if (hayCompras && !ocupado) setVerCompras(true)
+          }}
+        >
+          Ver compras
+        </button>
+      )}
+      {puedeVolverAPedir && (
+        <button
+          type="button"
+          className="btn btn-sm btn-primary text-nowrap"
+          aria-disabled={ocupado ? true : undefined}
+          onClick={() => void volverAPedirFaltantes()}
+        >
+          Volver a pedir faltantes
+        </button>
+      )}
+      <Link className="btn btn-sm btn-outline-secondary text-nowrap" to="/ordenes-compra" aria-disabled={ocupado ? true : undefined}>
+        Volver a órdenes de compra
+      </Link>
+    </nav>
+  )
+
+  const proveedorDeLaOrden = proveedores?.find((p) => p.id === detalle?.idProveedor)?.etiqueta ?? `Proveedor #${detalle?.idProveedor}`
+  const puntoVentaDeLaOrden = puntosVenta?.find((pv) => pv.id === detalle?.idPuntoVenta)?.nombre ?? `Punto de venta #${detalle?.idPuntoVenta}`
+  const conRecibido = detalle !== null && conRecepcion(detalle.estadoOc)
 
   return (
     <div className="container-fluid py-4">
-      <Box
-        titulo={esNuevo ? 'Nueva orden de compra' : `Orden de compra ${detalle?.numero ?? `#${idOrden}`}`}
-        variante="inverse"
-        herramientas={
-          <Link className="btn btn-sm btn-outline-secondary" to="/ordenes-compra">
-            Volver a órdenes de compra
-          </Link>
-        }
-      >
-        {error && <div className="alert alert-danger">{error}</div>}
-        {errorReferencia && (
-          <div className="alert alert-warning py-1 px-2 small">
-            {errorReferencia} No se pueden registrar operaciones de orden de compra hasta que esto se resuelva.
+      <Box titulo={titulo} variante="inverse" herramientas={herramientas}>
+        {error && (
+          <div className="alert alert-danger py-1 px-2 small" role="alert">
+            {error}
           </div>
         )}
-        {/* regla 6: un refetch fallido posterior a una escritura ya exitosa nunca se disfraza de
-            error de la escritura — se muestra chico, sin ocultar el resto
-            de la pantalla (que sigue mostrando el último `detalle` conocido). */}
-        {errorDetalle && detalle && <div className="alert alert-warning py-1 px-2 small">{errorDetalle}</div>}
-
-        {!esNuevo && detalle && (
-          <div className="mb-3">
-            <span className={`badge me-2 ${claseDeBadgeDeEstadoOrdenCompra(detalle.estado)}`}>
-              {etiquetaDeEstadoOrdenCompra(detalle.estado)}
-            </span>
-            {detalle.fechaEnvio && <span className="small text-muted me-2">Enviada: {formatearFechaHora(detalle.fechaEnvio)}</span>}
-            {detalle.fechaCierre && <span className="small text-muted">Cerrada: {formatearFechaHora(detalle.fechaCierre)}</span>}
-          </div>
-        )}
-
-        <div className="row g-2 mb-3">
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="oc-proveedor">
-              Proveedor
-            </label>
-            <select
-              id="oc-proveedor"
-              className="form-select"
-              value={encabezado.idProveedor}
-              disabled={!esBorrador || ocupado || !referenciaOk || !puedeEscribir}
-              onChange={(e) => setEncabezado((prev) => ({ ...prev, idProveedor: e.target.value === '' ? '' : Number(e.target.value) }))}
-            >
-              <option value="">Elegir…</option>
-              {(proveedores ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.razonSocial}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="col-md-3">
-            <label className="form-label" htmlFor="oc-punto-venta">
-              Punto de venta
-            </label>
-            <select
-              id="oc-punto-venta"
-              className="form-select"
-              value={encabezado.idPuntoVenta}
-              disabled={!esBorrador || ocupado || !referenciaOk || !puedeEscribir}
-              onChange={(e) => setEncabezado((prev) => ({ ...prev, idPuntoVenta: e.target.value === '' ? '' : Number(e.target.value) }))}
-            >
-              <option value="">Elegir…</option>
-              {(puntosVenta ?? []).map((pv) => (
-                <option key={pv.id} value={pv.id}>
-                  {pv.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="oc-fecha-esperada">
-              Fecha esperada
-            </label>
-            <CampoFecha
-              id="oc-fecha-esperada"
-              className="form-control"
-              value={encabezado.fechaEsperada}
-              disabled={!esBorrador || ocupado || !puedeEscribir}
-              onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaEsperada: valor }))}
-            />
-          </div>
-          <div className="col-12">
-            <label className="form-label" htmlFor="oc-observaciones">
-              Observaciones
-            </label>
-            <input
-              id="oc-observaciones"
-              type="text"
-              className="form-control"
-              value={encabezado.observaciones}
-              disabled={!esBorrador || ocupado || !puedeEscribir}
-              onChange={(e) => setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))}
-            />
-          </div>
+        {/* La región en vivo está siempre montada: un texto que aparece junto con su región no se anuncia. */}
+        <div role="status" className={propagacion ? 'alert alert-warning py-1 px-2 small' : undefined}>
+          {propagacion && textoDePropagacion(propagacion)}
         </div>
+        {errorDeAccion && (
+          <div className="alert alert-danger py-1 px-2 small" role="alert">
+            {errorDeAccion}
+          </div>
+        )}
+        {editable && (errorReferencia || errorProveedores) && (
+          <div className="alert alert-warning py-1 px-2 small" role="alert">
+            {[errorReferencia, errorProveedores].filter(Boolean).join(' ')}
+          </div>
+        )}
+        {errorDetalle && detalle && <div className="alert alert-warning py-1 px-2 small">{errorDetalle}</div>}
+        {esNuevo && precarga !== null && precarga.lineasDescartadas > 0 && (
+          <div className="alert alert-warning py-1 px-2 small" role="alert">
+            {precarga.lineasDescartadas === 1 ? 'No se cargó 1 línea inválida' : `No se cargaron ${precarga.lineasDescartadas} líneas inválidas`}
+          </div>
+        )}
+        {esNuevo && precarga?.origen && <div className="small text-muted mb-2">Faltantes de la orden {precarga.origen.numero ?? `#${precarga.origen.idOrden}`}</div>}
 
-        {esBorrador ? (
+        {esNuevo && !puedeEscribir && <p className="text-muted">Solo un administrador puede crear órdenes de compra.</p>}
+
+        {editable ? (
           <>
-            <div className="table-responsive">
-              <table className="table table-sm table-bordered align-middle">
-                <thead>
-                  <tr>
-                    <th>Artículo</th>
-                    <th>Cantidad pedida</th>
-                    <th>Costo estimado</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lineas.map((l) => (
-                    <FilaDeItem
-                      key={l.clave}
-                      linea={l}
-                      disabled={ocupado || !referenciaOk || !puedeEscribir}
-                      onCambio={cambiarLinea}
-                      onQuitar={quitarLinea}
-                    />
+            <div className="row g-2 mb-3">
+              <div className="col-md-4">
+                <label className="form-label" htmlFor="oc-proveedor">
+                  Proveedor
+                </label>
+                <select
+                  id="oc-proveedor"
+                  className="form-select"
+                  value={encabezado.idProveedor}
+                  disabled={ocupado || esDeLote || !referenciaOk || proveedores === null}
+                  onChange={(e) => cambiarProveedor(e.target.value)}
+                >
+                  <option value="">{idEmpresaDeProveedores === null && puntosVenta !== null ? 'Elegí un punto de venta' : 'Elegir…'}</option>
+                  {proveedoresOfrecidos(proveedores ?? [], encabezado.idProveedor).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.etiqueta}
+                    </option>
                   ))}
-                  {lineas.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="text-center text-muted py-3">
-                        Todavía no hay items cargados.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                  {!esNuevo &&
+                    encabezado.idProveedor !== '' &&
+                    proveedores !== null &&
+                    !proveedores.some((p) => p.id === encabezado.idProveedor) && (
+                      <option value={encabezado.idProveedor}>{`Proveedor #${encabezado.idProveedor}`}</option>
+                    )}
+                </select>
+                {proveedorPrecargadoQuitado && encabezado.idProveedor === '' && (
+                  <div className="form-text text-warning">El proveedor no pertenece a la empresa del punto de venta</div>
+                )}
+              </div>
+              <div className="col-md-3">
+                <label className="form-label" htmlFor="oc-punto-venta">
+                  Punto de venta
+                </label>
+                <select
+                  id="oc-punto-venta"
+                  className="form-select"
+                  value={encabezado.idPuntoVenta}
+                  // El número de la orden es de la serie de su punto de venta: no se cambia.
+                  disabled={!esNuevo || ocupado || !referenciaOk}
+                  onChange={(e) => {
+                    const valor = e.target.value
+                    setEncabezado((prev) => ({ ...prev, idPuntoVenta: valor === '' ? '' : Number(valor) }))
+                  }}
+                >
+                  <option value="">Elegir…</option>
+                  {(puntosVenta ?? []).map((pv) => (
+                    <option key={pv.id} value={pv.id}>
+                      {pv.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-md-2">
+                <label className="form-label" htmlFor="oc-fecha-esperada">
+                  Fecha esperada
+                </label>
+                <CampoFecha
+                  id="oc-fecha-esperada"
+                  className="form-control"
+                  value={encabezado.fechaEsperada}
+                  min={fechaOriginal !== '' && fechaOriginal < hoy ? fechaOriginal : hoy}
+                  disabled={ocupado}
+                  onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaEsperada: valor }))}
+                />
+              </div>
+              <div className="col-md-3">
+                <label className="form-label" htmlFor="oc-observaciones">
+                  Observaciones
+                </label>
+                <input
+                  id="oc-observaciones"
+                  type="text"
+                  className="form-control"
+                  value={encabezado.observaciones}
+                  disabled={ocupado}
+                  onChange={(e) => setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))}
+                />
+              </div>
             </div>
 
-            {puedeEscribir && (
-              <button
-                type="button"
-                className="btn btn-outline-secondary btn-sm mb-3"
-                disabled={ocupado || !referenciaOk}
-                onClick={agregarLinea}
-              >
-                + Agregar línea
+            <GrillaDeItemsDeCompra
+              variante="orden"
+              lineas={lineas}
+              alicuotas={alicuotas ?? []}
+              disabled={ocupado || !referenciaOk}
+              discriminaIva
+              preciosFinales={false}
+              porcentajePorAlicuota={porcentajePorAlicuota}
+              idProveedor={encabezado.idProveedor === '' ? null : encabezado.idProveedor}
+              puedeCrearArticulos={puedeEscribir}
+              marcarFaltantes={intentoFallido}
+              cambiosDeProveedor={cambiosDeProveedor}
+              onConsultando={setConsultando}
+              onCreandoArticulo={setCreandoArticulo}
+              onCambio={cambiarLinea}
+              onQuitar={quitarLinea}
+            />
+
+            <BloqueDeImpuestos ivaTotal={totales.ivaTotal} impuestosInternos={0}>
+              <DesgloseDeIvaDeCompra filas={totales.alicuotas} nombrePorAlicuota={nombrePorAlicuota} />
+            </BloqueDeImpuestos>
+
+            <BloqueDeTotales subtotal={totales.subtotal} descuento={totales.descuentoTotal} total={totales.total} etiquetaDeTotal="Total estimado" />
+
+            <div className="d-flex gap-2 mb-1">
+              <button type="button" className="btn btn-outline-secondary" disabled={ocupado} onClick={() => navigate('/ordenes-compra')}>
+                Cancelar
               </button>
-            )}
-
-            <div className="d-flex gap-2 mb-3">
-              {puedeEscribir && (
-                <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={guardarBorrador}>
-                  {guardando ? 'Guardando…' : esNuevo ? 'Crear borrador' : 'Guardar borrador'}
-                </button>
-              )}
-              {puedeEnviar && (
-                <button type="button" className="btn btn-success" disabled={ocupado} onClick={enviar}>
-                  {enviando ? 'Enviando…' : 'Enviar'}
-                </button>
-              )}
-              {puedeAnular && (
-                <button type="button" className="btn btn-danger" disabled={ocupado} onClick={pedirAnular}>
-                  Anular
-                </button>
-              )}
+              <button type="button" className="btn btn-primary" disabled={!puedeGuardar} onClick={pedirGuardado}>
+                {guardando ? (esNuevo ? 'Creando…' : 'Guardando…') : esNuevo ? 'Crear orden' : 'Guardar'}
+              </button>
             </div>
-            {errorEnviar && <div className="alert alert-danger py-1 px-2 small">{errorEnviar}</div>}
           </>
         ) : (
           detalle && (
             <>
-              <h6>Items pedidos</h6>
-              <div className="table-responsive mb-3">
-                <table className="table table-sm table-bordered align-middle">
-                  <thead>
-                    <tr>
-                      <th>Artículo</th>
-                      <th className="text-end">Cantidad pedida</th>
-                      <th className="text-end">Costo estimado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detalle.items.map((item) => (
-                      <tr key={item.orden}>
-                        <td>{item.descripcion}</td>
-                        <td className="text-end">{formatearCantidadNullable(item.cantidadPedida)}</td>
-                        <td className="text-end">{formatearMonedaNullable(item.costoUnitarioEstimado)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="row g-3 mb-3">
+                <ValorDeCabecera etiqueta="Proveedor">{proveedorDeLaOrden}</ValorDeCabecera>
+                <ValorDeCabecera etiqueta="Punto de venta">{puntoVentaDeLaOrden}</ValorDeCabecera>
+                <ValorDeCabecera etiqueta="Fecha esperada">{fechaDeCalendarioATexto(detalle.fechaEsperada)}</ValorDeCabecera>
+                <ValorDeCabecera etiqueta="Observaciones">{detalle.observaciones?.trim() ? detalle.observaciones : '—'}</ValorDeCabecera>
               </div>
 
-              <h6>Cobertura por artículo</h6>
-              <TablaDeCobertura cobertura={detalle.cobertura} descripcionPorArticulo={descripcionPorArticulo} />
+              <TablaDeLineasDeOrden filas={filasDeLaOrden} conRecepcion={conRecibido} veCostos={veCostos} />
 
-              <div className="row g-3 my-3">
-                <div className="col-md-4">
-                  <div className="small text-muted">Total estimado</div>
-                  <div>{formatearMonedaNullable(detalle.totalEstimado)}</div>
-                </div>
-                <div className="col-md-4">
-                  <div className="small text-muted">Total real</div>
-                  <div>{formatearMonedaNullable(detalle.totalReal)}</div>
-                </div>
-                <div className="col-md-4">
-                  <div className="small text-muted">Desvío total</div>
-                  <div>{formatearDesvio(detalle.desvioTotal)}</div>
-                </div>
-              </div>
-
-              {detalle.comprobantesLigados.length > 0 && (
-                <div className="mb-3">
-                  <div className="small text-muted">Comprobantes de compra ligados</div>
-                  <div className="d-flex gap-2 flex-wrap">
-                    {detalle.comprobantesLigados.map((idComprobante) => (
-                      <Link key={idComprobante} className="btn btn-sm btn-outline-secondary" to={`/compras/${idComprobante}`}>
-                        #{idComprobante}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
+              {veCostos && (
+                <>
+                  <BloqueDeImpuestos ivaTotal={detalle.totales.iva} impuestosInternos={0} />
+                  <BloqueDeTotalesDeOrden totales={detalle.totales} conRecepcion={conRecibido} />
+                </>
               )}
-
-              <div className="d-flex gap-2 mb-3">
-                {puedeRecepcionar && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => navigate(`/compras/nueva?idOrdenCompra=${detalle.id}`)}
-                  >
-                    Registrar recepción
-                  </button>
-                )}
-                {puedeCerrar && (
-                  <button type="button" className="btn btn-success" disabled={ocupado} onClick={cerrar}>
-                    {cerrando ? 'Cerrando…' : 'Cerrar'}
-                  </button>
-                )}
-                {puedeAnular && (
-                  <button type="button" className="btn btn-danger" disabled={ocupado} onClick={pedirAnular}>
-                    Anular
-                  </button>
-                )}
-              </div>
-              {errorCerrar && <div className="alert alert-danger py-1 px-2 small">{errorCerrar}</div>}
             </>
           )
         )}
       </Box>
-      {confirmandoAnular && (
-        <ConfirmacionDeBaja
-          titulo={`la orden de compra ${detalle?.numero ?? `#${idOrden}`}`}
-          pregunta="Anular"
-          nota={null}
-          etiquetaConfirmar="Confirmar anulación"
-          etiquetaEnCurso="Anulando…"
-          ocupado={anulando}
-          disparador={disparadorDeAnular}
-          error={errorAnular}
-          onConfirmar={anular}
-          onCancelar={cancelarAnular}
-        />
+      {eligiendoAlcance && <DialogoDeAlcanceDeEdicion numero={numeroDeLaOrden} onElegir={elegirAlcance} onCancelar={() => setEligiendoAlcance(false)} />}
+      {verCompras && detalle && (
+        <ModalDeComprasDeLaOrden idOrden={detalle.id} numero={numeroDeLaOrden} veCostos={veCostos} onCerrar={() => setVerCompras(false)} />
       )}
     </div>
   )
 }
 
 /**
- * Órdenes de compra — borrador/detalle (stage-16-ordenes-de-compra, Slice 6; design: Web
- * composition): `/ordenes-compra/nueva` crea un borrador desde cero (opcionalmente precargado
- * desde `Reposicion.tsx` vía `location.state`) o `/ordenes-compra/:id` lo edita (borrador), lo
- * envía/cierra/anula, o solo lo muestra con la cobertura por artículo y el desvío de precio. Mismo
- * gate de lectura que `/ordenes-compra` (`RutaProtegida`, App.tsx) — `puedeEscribir` oculta las
- * acciones de escritura, `GestionDeCatalogo` es la autoridad real del lado del servidor.
+ * Orden de compra: alta (`/ordenes-compra/nueva`), edición de una pendiente y vista de solo lectura del resto. El alta toma lo que
+ * trae `location.state` — el proveedor y la fecha del calendario de Proveedores, la precarga de Reposición o la de "Volver a pedir
+ * faltantes" — y el editor es la misma grilla de líneas de las compras, con el costo estimado sin IVA. Escribir es del Admin
+ * (`GestionDeCatalogo` en el servidor): el resto de los roles ve la orden.
  */
 export function OrdenDeCompra() {
   const { id } = useParams<{ id: string }>()
@@ -803,7 +643,7 @@ export function OrdenDeCompra() {
   const idNumerico = esNuevo ? null : Number(id)
   const idValido = esNuevo || Number.isFinite(idNumerico)
 
-  const precarga = esNuevo ? ((location.state as EstadoDePrecarga | null) ?? null) : null
+  const precarga = useMemo(() => (esNuevo ? precargaDeOrdenDesdeEstado(location.state) : null), [esNuevo, location.state])
 
   if (!idValido) {
     return (
@@ -818,5 +658,6 @@ export function OrdenDeCompra() {
     )
   }
 
-  return <PantallaOrdenDeCompra key={idNumerico ?? `nueva-${precarga?.idProveedor ?? 's'}`} idOrden={idNumerico} precarga={precarga} />
+  // Cada navegación a "nueva" (con otra precarga) arranca de cero: la clave de la ubicación la distingue de la anterior.
+  return <PantallaOrdenDeCompra key={idNumerico ?? `nueva-${location.key}`} idOrden={idNumerico} precarga={precarga} />
 }

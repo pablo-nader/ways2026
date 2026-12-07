@@ -42,6 +42,7 @@ Empresa | numeraciones_comprobante via puntos_venta | id_punto_venta,id_tenant |
 Empresa | numeraciones_fiscales via puntos_venta | id_punto_venta,id_tenant | sinmarca
 Empresa | ofertas | id_empresa,id_tenant | marcado
 Empresa | ordenes_compra via puntos_venta | id_punto_venta,id_tenant | marcado
+Empresa | ordenes_compra_recurrentes via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | pagos via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | pagos | id_empresa,id_tenant | marcado
 Empresa | parametros via puntos_venta | id_punto_venta,id_tenant | marcado
@@ -88,6 +89,7 @@ Proveedor | codigos_proveedor | id_proveedor,id_tenant | marcado
 Proveedor | comprobantes_compra | id_proveedor,id_tenant | marcado
 Proveedor | movimientos_cuenta_corriente_proveedor | id_proveedor,id_tenant | sinmarca
 Proveedor | ordenes_compra | id_proveedor,id_tenant | marcado
+Proveedor | ordenes_compra_recurrentes | id_proveedor,id_tenant | marcado
 Proveedor | pagos | id_proveedor,id_tenant | marcado
 Proveedor | proveedores_dias_pedido | id_proveedor,id_tenant | marcado
 PuntoVenta | auditoria | id_punto_venta,id_tenant | excluido
@@ -104,6 +106,7 @@ PuntoVenta | movimientos_tesoreria | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | numeraciones_comprobante | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | numeraciones_fiscales | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | ordenes_compra | id_punto_venta,id_tenant | marcado
+PuntoVenta | ordenes_compra_recurrentes | id_punto_venta,id_tenant | marcado
 PuntoVenta | pagos | id_punto_venta,id_tenant | marcado
 PuntoVenta | parametros | id_punto_venta,id_tenant | marcado
 PuntoVenta | presupuestos | id_punto_venta,id_tenant | marcado
@@ -126,6 +129,7 @@ Sucursal | movimientos_tesoreria via puntos_venta | id_punto_venta,id_tenant | s
 Sucursal | numeraciones_comprobante via puntos_venta | id_punto_venta,id_tenant | sinmarca
 Sucursal | numeraciones_fiscales via puntos_venta | id_punto_venta,id_tenant | sinmarca
 Sucursal | ordenes_compra via puntos_venta | id_punto_venta,id_tenant | marcado
+Sucursal | ordenes_compra_recurrentes via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | pagos via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | parametros via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | parametros | id_sucursal,id_empresa,id_tenant | marcado
@@ -197,6 +201,7 @@ Tenant | numeraciones_fiscales | id_tenant | sinmarca
 Tenant | ofertas | id_tenant | marcado
 Tenant | ofertas_listas | id_tenant | sinmarca
 Tenant | ordenes_compra | id_tenant | marcado
+Tenant | ordenes_compra_recurrentes | id_tenant | marcado
 Tenant | pagos | id_tenant | marcado
 Tenant | parametros | id_tenant | marcado
 Tenant | percepciones_comprobante_compra | id_tenant | marcado
@@ -235,7 +240,7 @@ Usuario | movimientos_personal | id_empleado | sinmarca
 Usuario | movimientos_stock | id_empleado | sinmarca
 Usuario | movimientos_tesoreria | id_empleado | sinmarca
 Usuario | ordenes_compra | id_empleado | marcado
-Usuario | ordenes_compra | id_empleado_cierre | marcado
+Usuario | ordenes_compra_recurrentes | id_empleado | marcado
 Usuario | pagos | id_empleado | marcado
 Usuario | personal | id_usuario | marcado
 Usuario | presupuestos | id_empleado | marcado

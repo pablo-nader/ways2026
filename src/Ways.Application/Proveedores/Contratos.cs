@@ -38,11 +38,21 @@ public record ProveedorListado(
     decimal Saldo,
     PedidosDeProveedor Pedidos);
 
+/// <summary>Fila de <c>GET /api/proveedores</c>: el proveedor más <see cref="EnUso"/>, que es <c>true</c> cuando alguna
+/// fila lo referencia según el guard de la baja, así que su <c>DELETE</c> respondería <c>proveedor_en_uso</c>.</summary>
+public sealed record ProveedorDeGrilla : ProveedorListado
+{
+    public ProveedorDeGrilla(ProveedorListado proveedor, bool enUso)
+        : base(proveedor) => EnUso = enUso;
+
+    public bool EnUso { get; init; }
+}
+
 /// <summary>Página de <c>GET /api/proveedores</c>. Los totales cubren todas las filas filtradas, no solo la
 /// página: <see cref="TotalDebo"/> suma los saldos positivos y <see cref="TotalAFavor"/> la magnitud de los
 /// negativos (siempre &gt;= 0).</summary>
 public sealed record PaginaDeProveedores(
-    IReadOnlyList<ProveedorListado> Items, int Total, int Pagina, int Tamanio, decimal TotalDebo, decimal TotalAFavor);
+    IReadOnlyList<ProveedorDeGrilla> Items, int Total, int Pagina, int Tamanio, decimal TotalDebo, decimal TotalAFavor);
 
 /// <summary><see cref="Cuit"/> es único por tenant cuando se lo provee (spec: cuit Uniqueness
 /// Is Scoped Per Tenant) — <c>NULL</c> permitido y nunca comparado contra otra fila.

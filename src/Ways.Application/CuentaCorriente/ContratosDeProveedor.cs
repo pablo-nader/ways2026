@@ -9,16 +9,19 @@ namespace Ways.Application.CuentaCorriente;
 /// (task 4.18). Distinta de <c>Ways.Application.Compras.SaldoDeProveedor</c> (Slice 4, /saldo):
 /// esta es la lectura PAGINADA del ledger completo, aquella el resumen por-compra
 /// (design decisión 9 — dos read models a propósito, ninguno amplía al otro).
-/// </summary>
 ///
-/// <see cref="SaldoPendienteDeLaCompra"/> solo viene en las filas de tipo <c>compra</c>: lo que falta
-/// pagar de ESA compra hoy (cero si está anulada), para ofrecer "Pagar" sobre la fila. En el resto de
-/// los tipos, y en el movimiento que devuelve un ajuste recién escrito, es <c>null</c>.
-/// </summary>
+/// <see cref="SaldoPendienteDeLaCompra"/> viene en el asiento <c>compra</c> más nuevo de cada compra: lo que falta
+/// pagar de ESA compra hoy (cero si está anulada o es nota de crédito); <see cref="PagoParcialDeLaCompra"/> viene con él y
+/// dice si queda un pendiente con algo ya cancelado. <see cref="DisponibleDelPago"/> viene en las filas <c>pago</c> cuyo pago
+/// sigue siendo de este proveedor. <see cref="Comprobante"/> es el texto de esa columna (<c>null</c> sin referencia) y
+/// <see cref="Detalle"/> el motivo guardado del movimiento o, si no tiene, uno armado desde la compra o el pago.
+/// <see cref="EsNotaDeCredito"/> marca los asientos <c>compra</c> de un comprobante de signo negativo. En el movimiento que
+/// devuelve un ajuste recién escrito los campos opcionales de compra y pago no vienen.</summary>
 public sealed record MovimientoDeCuentaDeProveedor(
     int IdMovimiento, DateTimeOffset Fecha, TipoMovimientoCcProveedor Tipo, decimal Importe,
     decimal SaldoResultante, string? Detalle, int? IdComprobanteCompra, [property: JsonPropertyName("idGasto")] int? IdPago,
-    EtiquetaDeAjuste? Etiqueta, decimal? SaldoPendienteDeLaCompra = null, decimal? DisponibleDelPago = null);
+    EtiquetaDeAjuste? Etiqueta, decimal? SaldoPendienteDeLaCompra = null, decimal? DisponibleDelPago = null,
+    string? Comprobante = null, bool EsNotaDeCredito = false, bool? PagoParcialDeLaCompra = null);
 
 /// <summary><see cref="Saldo"/> viene de <c>proveedores.saldo</c> (la caché de
 /// <c>EscriturasDeCuentaCorrienteProveedor</c>) — NUNCA re-derivado de los movimientos de esta
@@ -43,6 +46,7 @@ public sealed record PaginaDeEstadoDeCuentaDeProveedor(
 /// <c>RETURNING</c> del writer, nunca aceptado del cliente (ningún endpoint de esta etapa acepta
 /// un saldo o un delta ya calculado). <see cref="Importe"/> viaja con signo, decidido por el
 /// llamador (spec: Manual Ajuste — importe con signo); <see cref="Detalle"/> es obligatorio
-/// (<see cref="Domain.CuentaCorriente.ReglaDeAjusteDeCuenta"/>).
+/// (<see cref="Domain.CuentaCorriente.ReglaDeAjusteDeCuenta"/>). <see cref="Fecha"/> es opcional: sin ella el ajuste lleva el
+/// instante actual (<see cref="Domain.CuentaCorriente.ReglaDeFechaDeAjuste"/>).
 /// </summary>
-public sealed record SolicitudDeAjusteDeProveedor(int IdPuntoVenta, decimal Importe, string? Detalle);
+public sealed record SolicitudDeAjusteDeProveedor(int IdPuntoVenta, decimal Importe, string? Detalle, DateOnly? Fecha = null);

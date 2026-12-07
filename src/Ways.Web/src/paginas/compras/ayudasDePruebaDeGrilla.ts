@@ -55,3 +55,40 @@ export async function cargarConcepto(
 ): Promise<void> {
   await cargarFila(usuario, 0, { detalle, cantidad: '1', importe, iva })
 }
+
+/** La respuesta de `GET /api/proveedores/opciones-de-compra` para unos proveedores de prueba (todos con los datos fiscales completos). */
+export function respuestaDeOpcionesDeCompra(
+  proveedores: {
+    id: number
+    razonSocial: string
+    nombreFantasia: string | null
+    activo: boolean
+    percibeIva: boolean
+    percibeIibb: boolean
+    preciosIncluyenIva: boolean
+  }[],
+  sobrescribir: {
+    tieneDatosFiscales?: boolean
+    /** Alícuotas de percepción de la empresa: el servidor las da por defecto solo a los proveedores que percibe ese impuesto. */
+    alicuotasDeLaEmpresa?: { iva: number | null; iibb: number | null }
+  } = {},
+) {
+  const empresa = sobrescribir.alicuotasDeLaEmpresa ?? { iva: null, iibb: null }
+  return {
+    items: proveedores.map((p) => ({
+      id: p.id,
+      etiqueta: p.nombreFantasia?.trim() ? p.nombreFantasia.trim() : p.razonSocial,
+      razonSocial: p.razonSocial,
+      nombreFantasia: p.nombreFantasia,
+      activo: p.activo,
+      percibeIva: p.percibeIva,
+      percibeIibb: p.percibeIibb,
+      preciosIncluyenIva: p.preciosIncluyenIva,
+      tieneDatosFiscales: sobrescribir.tieneDatosFiscales ?? true,
+      alicuotaPercepcionIvaPorDefecto: p.percibeIva ? empresa.iva : null,
+      alicuotaPercepcionIibbPorDefecto: p.percibeIibb ? empresa.iibb : null,
+    })),
+    alicuotaPercepcionIvaDeLaEmpresa: empresa.iva,
+    alicuotaPercepcionIibbDeLaEmpresa: empresa.iibb,
+  }
+}

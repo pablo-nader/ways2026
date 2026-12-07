@@ -27,6 +27,8 @@ type Props = {
   disabled?: boolean
 }
 
+const peligro = (valor: number | null) => (valor !== null && valor < 0 ? ' text-danger' : '')
+
 function moneda(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
 }
@@ -73,8 +75,8 @@ export function DesgloseDeIvaDeCompra({ filas, nombrePorAlicuota, onCambiarIva, 
             return (
               <tr key={fila.idAlicuotaIva}>
                 <td>{nombre}</td>
-                <td className="text-end">{moneda(fila.neto)}</td>
-                <td className="text-end">
+                <td className={`text-end${peligro(fila.neto)}`}>{moneda(fila.neto)}</td>
+                <td className={`text-end${peligro(fila.iva)}`}>
                   {onCambiarIva && fila.porcentaje !== 0 && fila.iva !== null ? (
                     <>
                       <CampoImporte

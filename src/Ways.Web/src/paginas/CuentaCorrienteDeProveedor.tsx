@@ -23,7 +23,7 @@ import type {
   PuntoVentaListado,
 } from '../api/tipos'
 import { puedeGestionarCatalogos, puedeSupervisarCuentaDeProveedor } from '../api/tipos'
-import { textoDePagoRegistrado } from '../api/compras'
+import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
 import { CampoImporte } from '../componentes/CampoImporte'
@@ -238,6 +238,31 @@ function PantallaCuentaCorrienteDeProveedor({
   // Pagar crea un pago de tesorería: el servidor lo exige con `GestionDeCatalogo` (Admin).
   const puedePagar = usuario !== null && puedeGestionarCatalogos(usuario.rolId)
 
+  // Crédito de notas de crédito confirmadas aún sin aplicar (misma política Admin que el pago). Es un enriquecimiento del
+  // encabezado: si la lectura falla, el dato no se muestra y el resto de la pantalla sigue igual. Se relee tras cada pago, que
+  // puede haber consumido crédito sin mover el saldo.
+  const [creditoDeNotas, setCreditoDeNotas] = useState<number | null>(null)
+  const [versionDelCredito, setVersionDelCredito] = useState(0)
+  useEffect(() => {
+    setCreditoDeNotas(null)
+    if (!puedePagar) return
+    let vigente = true
+
+    clienteDeCompras
+      .obtenerNotasDeCreditoDisponiblesDeProveedor(idProveedor)
+      .then((respuesta) => {
+        if (!vigente) return
+        setCreditoDeNotas(respuesta.notas.reduce((suma, n) => suma + n.disponible, 0))
+      })
+      .catch(() => {
+        if (vigente) setCreditoDeNotas(null)
+      })
+
+    return () => {
+      vigente = false
+    }
+  }, [idProveedor, puedePagar, versionDelCredito])
+
   // regla 2: cada cambio de filtro/página dispara una nueva consulta — una respuesta
   // desactualizada nunca puede pisar la más reciente.
   const cargar = useCallback(() => {
@@ -347,6 +372,11 @@ function PantallaCuentaCorrienteDeProveedor({
                 {!!pagina.header.disponibleEnPagos && pagina.header.disponibleEnPagos > 0 && (
                   <div className="small text-muted">
                     Disponible en pagos sin aplicar: {formatearMoneda(pagina.header.disponibleEnPagos)}
+                  </div>
+                )}
+                {creditoDeNotas !== null && creditoDeNotas > 0 && (
+                  <div className="small text-muted">
+                    Disponible en notas de crédito sin aplicar: {formatearMoneda(creditoDeNotas)}
                   </div>
                 )}
               </div>
@@ -504,6 +534,7 @@ function PantallaCuentaCorrienteDeProveedor({
           onPagado={(resultado) => {
             setCompraAPagar(null)
             toast.exito(textoDePagoRegistrado(resultado, formatearMoneda))
+            setVersionDelCredito((v) => v + 1)
             cargar()
           }}
         />
@@ -535,10 +566,11 @@ function PantallaCuentaCorrienteDeProveedor({
  * Pantalla de estado de cuenta del proveedor (stage-15-cc-proveedores-ledger, Slice 6, design: Web
  * Composition): header (saldo) + ledger paginado con filtros desde/hasta/histórico y el modal de
  * ajuste manual (droppable pre-autorizado, tasks.md decisión 3 — el endpoint sigue sirviendo la
- * operación aunque el modal no se entregue). Entrada desde `ResumenSaldoDeProveedor` (panel de
- * `Proveedores.tsx` y header filtrado de `Compras.tsx`) — `Politicas.OperacionDePos` del lado del
- * servidor (todo rol opera), a diferencia de `/proveedores` que es admin-only: un Vendedor llega
- * acá desde `Compras.tsx`, nunca desde `Proveedores.tsx`.
+ * operación aunque el modal no se entregue). Entrada desde la grilla de `Proveedores.tsx` (enlace a
+ * una pestaña nueva, sin `location.state`) y desde `ResumenSaldoDeProveedor` (header filtrado de
+ * `Compras.tsx`) — `Politicas.OperacionDePos` del lado del servidor (todo rol opera), a diferencia de
+ * `/proveedores` que es admin-only: un Vendedor llega acá desde `Compras.tsx`, nunca desde
+ * `Proveedores.tsx`.
  */
 export function CuentaCorrienteDeProveedor() {
   const { id } = useParams<{ id: string }>()

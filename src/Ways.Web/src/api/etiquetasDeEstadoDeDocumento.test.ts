@@ -8,7 +8,6 @@ import {
 import {
   COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA,
   construirQueryDeOrdenesDeCompra,
-  etiquetaDeEstadoOrdenCompra,
   filtrosDeOrdenesDeCompraVacios,
 } from './ordenesDeCompra'
 import {
@@ -23,7 +22,7 @@ import {
   etiquetaDeEstadoRemito,
   filtrosDeRemitosVacios,
 } from './remitos'
-import type { EstadoCompra, EstadoOrdenCompra, EstadoPresupuesto, EstadoRemito } from './tipos'
+import type { EstadoCompra, EstadoPresupuesto, EstadoRemito } from './tipos'
 
 // El servidor ordena por estas mismas etiquetas (lo que se ve es lo que se ordena). Cada lista literal es idéntica a la de su
 // test espejo del backend, `EtiquetasDeEstadoDeDocumentoTests` (tests/Ways.Application.Tests/Listados). Si una cambia, las dos
@@ -55,17 +54,6 @@ describe('etiquetas de estado que el servidor replica para ordenar', () => {
       ['Emitido', 'Emitido'],
       ['Facturado', 'Facturado'],
       ['Anulado', 'Anulado'],
-    ])
-  })
-
-  it('orden de compra es la lista que fija LasEtiquetasDeOrdenDeCompraSonExactamenteLaListaFijada', () => {
-    const estados: EstadoOrdenCompra[] = ['Borrador', 'Enviada', 'RecibidaParcial', 'Cerrada', 'Anulada']
-    expect(estados.map((e) => [e, etiquetaDeEstadoOrdenCompra(e)])).toEqual([
-      ['Borrador', 'Borrador'],
-      ['Enviada', 'Enviada'],
-      ['RecibidaParcial', 'Recibida parcial'],
-      ['Cerrada', 'Cerrada'],
-      ['Anulada', 'Anulada'],
     ])
   })
 })
@@ -102,6 +90,8 @@ describe('claves de orden de los listados de documentos', () => {
       'estado',
       'fechaEmision',
       'fechaEsperada',
+      'totalEstimado',
+      'sinRecibir',
     ])
   })
 

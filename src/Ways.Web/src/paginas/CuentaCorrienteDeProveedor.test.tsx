@@ -112,6 +112,8 @@ function movimientoFixture(sobrescribir: Partial<MovimientoDeCuentaDeProveedor> 
     idGasto: null,
     etiqueta: null,
     saldoPendienteDeLaCompra: null,
+    comprobante: `Compra #${sobrescribir.idComprobanteCompra ?? 10}`,
+    esNotaDeCredito: false,
     ...sobrescribir,
   }
 }
@@ -185,6 +187,36 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
     expect(screen.getByText(/Página 1 de 1/)).toBeInTheDocument()
   })
 
+  it('muestra el comprobante del servidor, el rótulo de nota de crédito y un guion sin comprobante', async () => {
+    mockearRutasBase((ruta) => {
+      if (ruta.includes('/cuenta-corriente')) {
+        return Promise.resolve<PaginaDeEstadoDeCuentaDeProveedor>(
+          paginaFixture({
+            items: [
+              movimientoFixture({ comprobante: 'NC-A 00003-00000412', esNotaDeCredito: true, detalle: 'Devolución' }),
+              movimientoFixture({
+                idMovimiento: 2,
+                tipo: 'Ajuste',
+                etiqueta: 'Manual',
+                idComprobanteCompra: null,
+                comprobante: null,
+                detalle: 'Diferencia de lista',
+              }),
+            ],
+            total: 2,
+          }),
+        )
+      }
+      return undefined
+    })
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    const nota = (await screen.findByText('NC-A 00003-00000412')).closest('tr')!
+    expect(within(nota).getByText('Nota de crédito')).toBeInTheDocument()
+    expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+    expect(within(screen.getByText('Diferencia de lista').closest('tr')!).getByText('—')).toBeInTheDocument()
+  })
+
   it('un saldo negativo en el header y en una fila muestra "(saldo a favor)", nunca clampeado a cero', async () => {
     mockearRutasBase((ruta) => {
       if (ruta.includes('/cuenta-corriente')) {
@@ -230,6 +262,55 @@ describe('CuentaCorrienteDeProveedor — header y ledger', () => {
 
     expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
     expect(screen.queryByText(/Disponible en pagos sin aplicar/)).not.toBeInTheDocument()
+  })
+
+  describe('crédito de notas de crédito sin aplicar', () => {
+    const RUTA_NOTAS = '/proveedores/1/notas-de-credito-disponibles'
+    const nota = (idNotaDeCredito: number, disponible: number) => ({
+      idNotaDeCredito,
+      idProveedor: 1,
+      numeroExterno: `NC-${idNotaDeCredito}`,
+      fechaComprobante: '2026-08-01',
+      total: 1000,
+      disponible,
+    })
+
+    it('un Admin ve la suma del disponible de sus notas junto al de pagos sin aplicar', async () => {
+      usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+      mockearRutasBase((ruta) => (ruta === RUTA_NOTAS ? Promise.resolve({ notas: [nota(1, 300), nota(2, 450.5)] }) : undefined))
+      renderPantalla(1, { proveedor: proveedorFixture() })
+
+      expect(await screen.findByText('Disponible en notas de crédito sin aplicar: $ 750,50')).toBeInTheDocument()
+    })
+
+    it('sin notas con crédito no muestra la línea', async () => {
+      usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+      mockearRutasBase((ruta) => (ruta === RUTA_NOTAS ? Promise.resolve({ notas: [] }) : undefined))
+      renderPantalla(1, { proveedor: proveedorFixture() })
+
+      await screen.findByText('$ 500,00')
+      await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(RUTA_NOTAS))
+      expect(screen.queryByText(/Disponible en notas de crédito/)).not.toBeInTheDocument()
+    })
+
+    it('un Supervisor no pide ni ve el crédito de notas (la lectura es solo de Admin)', async () => {
+      mockearRutasBase()
+      renderPantalla(1, { proveedor: proveedorFixture() })
+
+      await screen.findByText('$ 500,00')
+      expect(apiGetMock).not.toHaveBeenCalledWith(RUTA_NOTAS)
+    })
+
+    it('si la lectura del crédito falla el resto del encabezado sigue igual y sin avisos', async () => {
+      usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
+      mockearRutasBase((ruta) => (ruta === RUTA_NOTAS ? Promise.reject(new Error('caída')) : undefined))
+      renderPantalla(1, { proveedor: proveedorFixture() })
+
+      expect(await screen.findByText('$ 500,00')).toBeInTheDocument()
+      await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(RUTA_NOTAS))
+      expect(screen.queryByText(/Disponible en notas de crédito/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 
   it('un período sin movimientos muestra el estado vacío', async () => {

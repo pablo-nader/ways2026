@@ -51,8 +51,35 @@ namespace Ways.Application.Bajas;
 /// pagos, compras, órdenes de compra, ofertas, clientes, precios): cada uno conserva un
 /// pre-chequeo filtrado sin lock.
 /// </summary>
-public sealed class GuardaDeReferencias(IWaysDbContext db, InspectorDeUso inspector)
+public sealed class GuardaDeReferencias(IWaysDbContext db, InspectorDeUso inspector) : IUsoEnLote
 {
+    public async Task<IReadOnlySet<T>> ReferenciadasAsync<T>(
+        IReadOnlyList<T> entidades, IReadOnlySet<string>? tablasQueNoBloquean = null, CancellationToken ct = default)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(entidades);
+
+        var referenciadas = new HashSet<T>(ReferenceEqualityComparer.Instance);
+
+        if (entidades.Count == 0)
+        {
+            return referenciadas;
+        }
+
+        var tipoAncla = typeof(T);
+        var propiedades = InventarioDeDependientes.PropiedadesDeAncla(db.Model, tipoAncla);
+        var claves = entidades
+            .Select(entidad => (IReadOnlyList<object>)[.. propiedades.Select(p => LeerValorDeAncla(entidad, p, tipoAncla))])
+            .ToList();
+
+        foreach (var posicion in await inspector.PosicionesReferenciadasAsync(tipoAncla, claves, tablasQueNoBloquean, ct))
+        {
+            referenciadas.Add(entidades[posicion]);
+        }
+
+        return referenciadas;
+    }
+
     /// <summary>
     /// <c>SELECT ... FOR UPDATE</c> crudo sobre la fila por su PK, usando identificadores que
     /// salen únicamente de la metadata de EF (mismo criterio de superficie cerrada que

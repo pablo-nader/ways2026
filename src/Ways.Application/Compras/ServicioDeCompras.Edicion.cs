@@ -131,16 +131,22 @@ public partial class ServicioDeCompras
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        return await estrategia.ExecuteAsync(async () =>
+        List<int> idsConCostoCambiado = [];
+        var detalle = await estrategia.ExecuteAsync(async () =>
             await EjecutarEdicionConfirmadaAsync(
                 id, idTenant, idEmpleado, solicitud, numeroExterno, discriminaIva, lineas, calculada, codigosDeProveedor,
-                puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, ct));
+                puntoVenta.IdEmpresa, tipo.RegistraLibroIva, momento, idsConCostoCambiado, ct));
+
+        // Después del commit y fuera de la transacción de la compra: ver PropagadorDeCostoAOrdenesDeCompra.
+        await PropagadorDeCostoAOrdenesDeCompra.PropagarSinFallarAsync(db, idTenant, idsConCostoCambiado, reloj.Ahora, log, ct);
+        return detalle;
     }
 
     private async Task<CompraDetalle> EjecutarEdicionConfirmadaAsync(
         int id, int idTenant, int idEmpleado, SolicitudDeCompra solicitud, string numeroExterno, bool discriminaIva,
         IReadOnlyList<LineaDeCompra> lineas, CompraCalculada calculada, IReadOnlyList<string?> codigosDeProveedor,
-        int idEmpresaNueva, bool registraLibroIva, DateTimeOffset momento, CancellationToken ct)
+        int idEmpresaNueva, bool registraLibroIva, DateTimeOffset momento, List<int> idsConCostoCambiado,
+        CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -183,7 +189,8 @@ public partial class ServicioDeCompras
 
         // 2. Órdenes de compra afectadas, ascendentes por id y con lock exclusivo: la que la compra deja y la que toma. La
         // ligadura de la nueva (existe, no anulada, mismo proveedor y punto de venta) se verifica solo cuando la ligadura
-        // cambia o cambia el proveedor o el punto de venta: una orden que se anuló después de ligarse no impide editar.
+        // cambia o cambia el proveedor o el punto de venta: una orden que se anuló después de ligarse no impide editar. Que
+        // además esté pendiente (una sola recepción termina la orden) se exige solo si la compra pasa a ser su recepción.
         var ordenesAfectadas = new[] { idOrdenAnterior, solicitud.IdOrdenCompra }
             .Where(o => o is not null)
             .Select(o => o!.Value)
@@ -191,13 +198,23 @@ public partial class ServicioDeCompras
             .Order()
             .ToList();
 
+        // Con la ligadura intacta, la compra también pasa a ser recepción nueva cuando antes no recibía mercadería (solo
+        // conceptos, o neto cero) y ahora sí: si otra compra ya terminó la orden, una segunda recepción se rechaza. Editar la
+        // compra que YA es la recepción no cambia nada.
+        var pasaASerRecepcion =
+            !ProyectorDeEstadoDeOrden.HayRecepcion(itemsExistentes.Select(i => (i.IdArticulo, i.Cantidad)))
+            && ProyectorDeEstadoDeOrden.HayRecepcion(calculada.Items.Select(l => (l.IdArticulo, l.Cantidad)));
+
         foreach (var idOrden in ordenesAfectadas)
         {
             await EscriturasDeOrdenDeCompra.BloquearAsync(conexion, transaccionCruda, idTenant, idOrden, ct);
 
-            if (idOrden == solicitud.IdOrdenCompra && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta))
+            if (idOrden == solicitud.IdOrdenCompra
+                && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta || pasaASerRecepcion))
             {
-                await ExigirOrdenLigableAsync(idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct);
+                await ExigirOrdenLigableAsync(
+                    idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
+                    esRecepcionNueva: idOrden != idOrdenAnterior || pasaASerRecepcion);
             }
         }
 
@@ -397,6 +414,10 @@ public partial class ServicioDeCompras
             conexion, transaccionCruda, idTenant, id, comprobante.FechaRecepcion ?? momento,
             LineasDeCosto(itemsExistentes, comprobante.DiscriminaIva, comprobante.PreciosIncluyenIva),
             LineasDeCosto(itemsNuevos, discriminaIva, solicitud.PreciosIncluyenIva), momento, ct);
+        idsConCostoCambiado.AddRange(
+            costos.Actualizados
+                .Where(a => a.CostoAnterior != Math.Round(a.Costo, 2, MidpointRounding.AwayFromZero))
+                .Select(a => a.IdArticulo));
 
         // 6. Encabezado, líneas, alícuotas y percepciones: replace-set por EF (RemoveRange + AddRange, el mismo del
         // borrador). El SaveChanges traduce la unicidad del número del proveedor (23505 → compra_duplicada). La fecha de

@@ -443,3 +443,25 @@ describe('ConfirmacionDeBaja (slice 5, ronda 1 — disciplina modal)', () => {
     expect(screen.getByRole('button', { name: 'Confirmar suspensión' })).toBeInTheDocument()
   })
 })
+
+describe('ConfirmacionDeBaja — orden de los botones', () => {
+  it.each([
+    ['por defecto, el que confirma va primero', false, ['Confirmar baja', 'Cancelar']],
+    ['con cancelarPrimero, Cancelar va primero', true, ['Cancelar', 'Confirmar baja']],
+  ])('%s y el foco queda en Cancelar', (_caso, cancelarPrimero, esperado) => {
+    render(
+      <ConfirmacionDeBaja
+        titulo={'el tenant "Comercio Sur"'}
+        ocupado={false}
+        cancelarPrimero={cancelarPrimero}
+        onConfirmar={() => {}}
+        onCancelar={() => {}}
+      />,
+    )
+
+    // El primer botón del diálogo es la cruz de la cabecera, sin texto.
+    const botones = within(screen.getByRole('alertdialog')).getAllByRole('button').slice(1)
+    expect(botones.map((b) => b.textContent)).toEqual(esperado)
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus()
+  })
+})

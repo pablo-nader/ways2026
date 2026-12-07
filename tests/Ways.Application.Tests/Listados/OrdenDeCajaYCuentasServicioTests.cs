@@ -1,7 +1,9 @@
 using Ways.Application.Caja;
 using Ways.Application.CuentaCorriente;
 using Ways.Application.Listados;
+using Ways.Application.Parametros;
 using Ways.Application.Plantel;
+using Ways.Application.Stock;
 using Ways.Domain.Caja;
 using Ways.Domain.Common;
 using Ways.Domain.CuentaCorriente;
@@ -278,7 +280,8 @@ public class OrdenDeCuentaDeProveedorServicioTests : OrdenDeDocumentosBase
         }
 
         var db = ContextoDelTenant(baseDeDatos);
-        return (new ServicioDeCuentaCorrienteDeProveedor(db, Reloj, Contexto), idProveedor, ids);
+        var parametros = new ServicioDeParametros(db, Reloj, new ServicioDeLotes(db, Reloj, Contexto));
+        return (new ServicioDeCuentaCorrienteDeProveedor(db, Reloj, Contexto, parametros), idProveedor, ids);
     }
 
     private static async Task<List<int>> RecorrerAsync(
@@ -309,6 +312,10 @@ public class OrdenDeCuentaDeProveedorServicioTests : OrdenDeDocumentosBase
     [InlineData("importe", "descendente", "1,6,5,2,3,4")]
     [InlineData("saldoResultante", "ascendente", "4,5,2,6,3,1")]
     [InlineData("saldoResultante", "descendente", "1,3,6,2,5,4")]
+    [InlineData("debe", "ascendente", "5,6,1,2,3,4")]
+    [InlineData("debe", "descendente", "1,6,5,2,3,4")]
+    [InlineData("haber", "ascendente", "3,4,1,2,5,6")]
+    [InlineData("haber", "descendente", "4,3,1,2,5,6")]
     public async Task LasPaginasConsecutivasContinuanElOrdenDeTodoElConjunto(string orden, string direccion, string esperado)
     {
         var (servicio, idProveedor, ids) = await PrepararAsync($"ccp-{orden}-{direccion}");
@@ -356,7 +363,7 @@ public class OrdenDeCuentaDeProveedorServicioTests : OrdenDeDocumentosBase
     public void LasClavesAceptadasSonExactamenteLasColumnasDeDatosDeLaPantalla()
     {
         Assert.Equal(
-            ["fecha", "tipo", "referencia", "detalle", "importe", "saldoResultante"],
+            ["fecha", "tipo", "referencia", "detalle", "importe", "debe", "haber", "saldoResultante"],
             ServicioDeCuentaCorrienteDeProveedor.ClavesDeOrden.Keys.ToArray());
     }
 }

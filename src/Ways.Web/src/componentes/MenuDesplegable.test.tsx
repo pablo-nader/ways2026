@@ -254,4 +254,21 @@ describe('MenuDesplegable', () => {
 
     expect(boton()).toHaveClass('active')
   })
+
+  it('al abrir corre el panel lo justo para que no se salga del viewport', async () => {
+    const usuario = userEvent.setup()
+    const original = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ways-menu')
+        ? ({ left: -120, right: 330, width: 450 } as DOMRect)
+        : original.call(this)
+    })
+    renderMenu()
+
+    await usuario.click(boton())
+
+    const lista = document.getElementById(boton().getAttribute('aria-controls') ?? '') as HTMLElement
+    expect(lista.style.getPropertyValue('--ways-menu-desplazamiento')).toBe('128px')
+    vi.restoreAllMocks()
+  })
 })

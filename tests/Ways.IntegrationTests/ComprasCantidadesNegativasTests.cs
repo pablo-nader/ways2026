@@ -34,7 +34,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
-    private sealed record SoloElEstado(EstadoOrdenCompra Estado);
+    private sealed record SoloElEstado(EstadoOrdenCompra EstadoOc);
 
     private sealed record Contexto(
         int IdTenant, int IdEmpresa, int IdPuntoVenta, HttpClient Admin, int IdProveedor, int IdProveedorSinCuit, int IdArticulo,
@@ -366,8 +366,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
             "/api/ordenes-compra",
             new SolicitudDeOrdenDeCompra(ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Pedido", 10m, 100m)]));
         Assert.Equal(HttpStatusCode.Created, respuestaOrden.StatusCode);
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         // Recepción ligada a la orden: +4 y -4 del mismo artículo, más un concepto para que el total sea positivo.
         await CrearYConfirmarAsync(
@@ -391,8 +390,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
             new SolicitudDeOrdenDeCompra(
                 ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
                 [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Pedido 1", 10m, 100m), new LineaDeOrdenSolicitada(ctx.IdArticulo2, "Pedido 2", 10m, 100m)]));
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         await CrearYConfirmarAsync(
             ctx, Compra(ctx, "0001-00000002", null, null, Articulo(ctx, 2m), Articulo(ctx, -5m, idArticulo: ctx.IdArticulo2), Concepto(ctx, 1m, 5000m))
@@ -402,8 +400,8 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         var cuerpo = await leida.Content.ReadAsStringAsync();
         Assert.True(leida.StatusCode == HttpStatusCode.OK, cuerpo);
         Assert.Equal(
-            EstadoOrdenCompra.RecibidaParcial,
-            JsonSerializer.Deserialize<SoloElEstado>(cuerpo, OpcionesJson)!.Estado);
+            EstadoOrdenCompra.Parcial,
+            JsonSerializer.Deserialize<SoloElEstado>(cuerpo, OpcionesJson)!.EstadoOc);
     }
 
     [Fact]
@@ -414,8 +412,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         var respuestaOrden = await ctx.Admin.PostAsJsonAsync(
             "/api/ordenes-compra",
             new SolicitudDeOrdenDeCompra(ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Pedido", 10m, 100m)]));
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         await CrearYConfirmarAsync(
             ctx, Compra(ctx, "0001-00000001", null, null, Articulo(ctx, 6m), Articulo(ctx, -1m)) with { IdOrdenCompra = orden.Id });
@@ -606,8 +603,7 @@ public class ComprasCantidadesNegativasTests(WaysApiFixture fixture) : IClassFix
         var respuestaOrden = await ctx.Admin.PostAsJsonAsync(
             "/api/ordenes-compra",
             new SolicitudDeOrdenDeCompra(ctx.IdProveedor, ctx.IdPuntoVenta, null, null, [new LineaDeOrdenSolicitada(ctx.IdArticulo, "Pedido", 10m, 100m)]));
-        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraBorrador>(OpcionesJson))!;
-        Assert.Equal(HttpStatusCode.OK, (await ctx.Admin.PostAsync($"/api/ordenes-compra/{orden.Id}/enviar", null)).StatusCode);
+        var orden = (await respuestaOrden.Content.ReadFromJsonAsync<OrdenDeCompraEscrita>(OpcionesJson))!;
 
         await CrearYConfirmarAsync(
             ctx, Compra(ctx, "0001-00000002", null, null, Articulo(ctx, -3m), Concepto(ctx, 1m, 5000m)) with { IdOrdenCompra = orden.Id });

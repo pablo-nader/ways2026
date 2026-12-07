@@ -1,33 +1,41 @@
 namespace Ways.Domain.Compras;
 
 /// <summary>
-/// Regla pura de decisión del design decisión 4: la proyección del <see cref="EstadoOrdenCompra"/>
-/// vigente a partir del estado actual, la marca de cierre manual y la derivación del libro de
-/// recepción (design: Domain — pure, no database; patrón <c>PoliticaDeRoles</c>, testeable sin
-/// base de datos). Cinco brazos, en orden de prioridad:
+/// Reglas puras del ciclo de vida de una orden de compra (patrón <c>PoliticaDeRoles</c>, testeables sin base de datos):
+/// la proyección del <see cref="EstadoOrdenCompra"/> vigente a partir de lo que dice el libro de recepción, y qué
+/// operaciones admite cada estado.
 ///
-/// 1. <see cref="EstadoOrdenCompra.Anulada"/> es terminal: nunca se abandona, sea cual sea el
-///    resto del input (design decisión 9).
-/// 2. Un cierre manual (<c>cierreManual</c> = <c>id_empleado_cierre IS NOT NULL</c>) tampoco se
-///    revierte jamás — la proyección nunca deshace una decisión humana (design decisión 5).
-/// 3. <c>completa</c> (todo artículo pedido recibido en cantidad suficiente) cierra
-///    automáticamente.
-/// 4. <c>algoRecibido</c> (alguna cantidad recibida, incompleta) marca recepción parcial.
-/// 5. Ningún recibo todavía ⇒ se mantiene <see cref="EstadoOrdenCompra.Enviada"/>.
-///
-/// El caller — <c>EscriturasDeOrdenDeCompra.ProyectarEstadoAsync</c> — nunca invoca esta función
-/// cuando <c>estadoActual</c> es <see cref="EstadoOrdenCompra.Borrador"/> (statement 1 corta ANTES
-/// para <c>Anulada</c>/cierre manual, y un borrador nunca tiene recepciones ligadas); se acepta
-/// como input general de todas formas para que la matriz de verdad del test unitario cubra el
-/// dominio completo sin depender de esa invariante externa.
+/// <see cref="Proyectar"/>, en orden de prioridad:
+/// 1. <see cref="EstadoOrdenCompra.Anulada"/> es terminal: el libro nunca la abandona.
+/// 2. Sin mercadería recibida (ninguna compra confirmada ligada con neto positivo en algún artículo) ⇒
+///    <see cref="EstadoOrdenCompra.Pendiente"/>: anular la compra recibida devuelve la orden a pendiente y la deja recibir
+///    de nuevo; una compra solo por concepto no cuenta.
+/// 3. Con recepción y todo lo pedido cubierto ⇒ <see cref="EstadoOrdenCompra.Recibida"/>.
+/// 4. Con recepción y algo sin cubrir ⇒ <see cref="EstadoOrdenCompra.Parcial"/>.
 /// </summary>
 public static class ProyectorDeEstadoDeOrden
 {
-    public static EstadoOrdenCompra Proyectar(
-        EstadoOrdenCompra estadoActual, bool cierreManual, bool completa, bool algoRecibido) =>
+    public static EstadoOrdenCompra Proyectar(EstadoOrdenCompra estadoActual, bool hayRecepcion, bool completa) =>
         estadoActual is EstadoOrdenCompra.Anulada ? EstadoOrdenCompra.Anulada
-        : cierreManual ? EstadoOrdenCompra.Cerrada
-        : completa ? EstadoOrdenCompra.Cerrada
-        : algoRecibido ? EstadoOrdenCompra.RecibidaParcial
-        : EstadoOrdenCompra.Enviada;
+        : !hayRecepcion ? EstadoOrdenCompra.Pendiente
+        : completa ? EstadoOrdenCompra.Recibida
+        : EstadoOrdenCompra.Parcial;
+
+    /// <summary>Si las líneas de una compra, por sí solas, cuentan como recepción: algún artículo con neto positivo. Una
+    /// línea por concepto (sin artículo) o un neto en cero o negativo no recibe mercadería. Es la misma regla que aplica la
+    /// derivación del libro, aplicada a las líneas de UNA compra.</summary>
+    public static bool HayRecepcion(IEnumerable<(int? IdArticulo, decimal Cantidad)> lineas) =>
+        lineas
+            .Where(l => l.IdArticulo is not null)
+            .GroupBy(l => l.IdArticulo)
+            .Any(g => g.Sum(l => l.Cantidad) > 0m);
+
+    /// <summary>Editar la orden solo tiene sentido mientras nadie recibió nada contra ella.</summary>
+    public static bool AdmiteEdicion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
+
+    /// <summary>Anular solo mientras está pendiente: una orden con recepción es un hecho.</summary>
+    public static bool AdmiteAnulacion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
+
+    /// <summary>Una única recepción termina la orden: cualquier estado distinto de pendiente rechaza ligar otra.</summary>
+    public static bool AdmiteNuevaRecepcion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
 }

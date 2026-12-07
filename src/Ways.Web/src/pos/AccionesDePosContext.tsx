@@ -17,6 +17,8 @@ export type EstadoDeAccionesDePos = {
   /** La pantalla no va a quedar lista por sí sola: la consulta del turno falló, no hay punto de
    * venta o está en modo presupuesto. Un pedido pendiente no tiene nada que esperar. */
   imposible: boolean
+  /** Se están leyendo las ventas en espera del turno: hasta saber si hay, un pedido de cerrar el turno espera en vez de rechazarse. */
+  leyendoEspera?: boolean
   /** Está verificando el turno antes de cerrarlo (progreso de "Cerrar turno"). */
   verificandoCierre: boolean
   /** El retiro de efectivo solo existe en el POS de escritorio. */
@@ -24,7 +26,12 @@ export type EstadoDeAccionesDePos = {
   /** Hay una instantánea local de este punto de venta: sincronizar tiene algo que hacer. */
   puedeSincronizar: boolean
   sincronizando: boolean
+  /** Lo que el indicador del header muestra de la sincronización; ausente en reposo (la pantalla
+   * de venta no está montada), cuando el indicador no se muestra. */
+  sincronizacion?: { ultimaEn: string | null; pendientes: number; enLinea: boolean }
   habilitadas: Record<AccionDePos, boolean>
+  /** Por qué una acción no está disponible, cuando la pantalla de venta lo sabe; el header lo muestra y lo usa en su aviso. */
+  motivos?: Partial<Record<AccionDePos, string>>
 }
 
 export type EjecutoresDePos = Record<PedidoDePos, () => void>
@@ -66,14 +73,15 @@ type Registro = { estado: EstadoDeAccionesDePos | null; montado: boolean }
  * conocido, sin las inercias pasajeras de un flujo que ya no existe. */
 function estadoEnReposo(estado: EstadoDeAccionesDePos): EstadoDeAccionesDePos {
   const abierto = estado.turnoAbierto === true
+  const { sincronizacion: _sincronizacion, ...resto } = estado
   return {
-    ...estado,
+    ...resto,
     listo: false,
     verificandoCierre: false,
     sincronizando: false,
     habilitadas: {
       abrirTurno: estado.turnoAbierto === false,
-      cerrarTurno: abierto,
+      cerrarTurno: abierto && estado.motivos?.cerrarTurno === undefined,
       retirar: abierto && estado.retiroOfrecido,
       sincronizar: estado.puedeSincronizar,
     },
@@ -140,6 +148,7 @@ export function ProveedorDeAccionesDePos({ children }: { children: ReactNode }) 
 
   function puedeEjecutar(pedido: PedidoDePos, actual: Registro): actual is Registro & { estado: EstadoDeAccionesDePos } {
     if (!actual.montado || actual.estado === null) return false
+    if (pedido === 'cerrarTurno' && actual.estado.leyendoEspera === true) return false
     return pedido === 'enfocarEscaneo' || actual.estado.listo
   }
 
@@ -151,7 +160,8 @@ export function ProveedorDeAccionesDePos({ children }: { children: ReactNode }) 
     // Una sincronización que ya está corriendo (por ejemplo la de arranque) cumple el pedido.
     if (pedido === 'sincronizar' && estado.sincronizando) return
     if (!estado.habilitadas[pedido]) {
-      avisar(`No se pudo ${ETIQUETA_DEL_PEDIDO[pedido]}: no está disponible ahora.`)
+      const motivo = estado.motivos?.[pedido]
+      avisar(`No se pudo ${ETIQUETA_DEL_PEDIDO[pedido]}: ${motivo ? `${motivo.toLowerCase()}.` : 'no está disponible ahora.'}`)
       return
     }
     ejecutoresRef.current?.[pedido]()

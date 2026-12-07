@@ -20,10 +20,8 @@ type Props = {
   filas: PercepcionFormulario[]
   /** Con `onCambiar` las filas son editables; sin él, de solo lectura. */
   onCambiar?: (tipo: TipoDePercepcion, cambios: Partial<Pick<PercepcionFormulario, 'baseImponible' | 'alicuota' | 'importe'>>) => void
-  onQuitar?: (tipo: TipoDePercepcion) => void
-  /** Tipos que todavía se pueden agregar a mano. */
-  agregables?: TipoDePercepcion[]
-  onAgregar?: (tipo: TipoDePercepcion) => void
+  /** Devuelve una fila "A mano" al cálculo automático. */
+  onRecalcular?: (tipo: TipoDePercepcion) => void
   disabled?: boolean
 }
 
@@ -31,133 +29,117 @@ function moneda(valor: number | null): string {
   return formatearImporte(valor, { simbolo: true })
 }
 
-/** Percepciones del comprobante: base imponible, alícuota e importe por tipo. El importe es el que
- * imprimió el proveedor: se puede corregir sin que nada lo vuelva a pisar. Mientras la fila es
- * automática (`automatica`) se deriva del neto gravado y de la alícuota de la empresa. */
-export function PercepcionesDeCompra({ filas, onCambiar, onQuitar, agregables = [], onAgregar, disabled = false }: Props) {
+const peligro = (valor: number | null) => (valor !== null && valor < 0 ? ' text-danger' : '')
+
+/** Percepciones del comprobante: base imponible, alícuota e importe por impuesto. Mientras la fila es automática
+ * (`automatica`) la base y el importe se derivan en vivo de las líneas y de la alícuota; si el operador tipea la base o el
+ * importe (el que imprimió el proveedor) la fila queda "A mano" y nada la vuelve a pisar hasta "Recalcular". */
+export function PercepcionesDeCompra({ filas, onCambiar, onRecalcular, disabled = false }: Props) {
   const { filas: ordenadas, orden, alternar } = useOrdenamiento(filas, COLUMNAS)
   const editable = onCambiar !== undefined
-  // En el editor las filas se editan: conservan el orden de carga y los encabezados no ordenan.
+  // En el editor las filas son las dos fijas, en su orden: los encabezados no ordenan.
   const ordenable = !editable
-  if (filas.length === 0 && (!editable || agregables.length === 0)) return null
+  if (filas.length === 0) return null
 
   return (
     <div className="mb-3">
-      {filas.length > 0 && (
-        <div className="table-responsive">
-          <table className="table table-sm table-bordered align-middle w-auto mb-1" aria-label="Percepciones">
-            <thead>
-              <tr>
-                {ordenable ? (
-                  <>
-                    <EncabezadoOrdenable columna="percepcion" orden={orden} onAlternar={alternar}>
-                      Percepción
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="base" orden={orden} onAlternar={alternar} className="text-end">
-                      Base imponible
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="alicuota" orden={orden} onAlternar={alternar} className="text-end">
-                      Alícuota %
-                    </EncabezadoOrdenable>
-                    <EncabezadoOrdenable columna="importe" orden={orden} onAlternar={alternar} className="text-end">
-                      Importe
-                    </EncabezadoOrdenable>
-                  </>
-                ) : (
-                  <>
-                    <th>Percepción</th>
-                    <th className="text-end">Base imponible</th>
-                    <th className="text-end">Alícuota %</th>
-                    <th className="text-end">Importe</th>
-                  </>
-                )}
-                {editable && <th></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {(ordenable ? ordenadas : filas).map((fila) => {
-                const etiqueta = ETIQUETA_DE_PERCEPCION[fila.tipo]
-                return (
-                  <tr key={fila.tipo}>
-                    <td>
-                      {etiqueta}
-                      {editable && fila.automatica && <span className="badge text-bg-light ms-1">Sugerida</span>}
-                    </td>
-                    {editable ? (
-                      <>
-                        <td>
-                          <CampoImporte
-                            aria-label={`Base imponible ${etiqueta}`}
-                            className="form-control form-control-sm text-end"
-                            valor={fila.baseImponible}
-                            disabled={disabled}
-                            onChange={(valor) => onCambiar(fila.tipo, { baseImponible: valor })}
-                          />
-                        </td>
-                        <td>
-                          <CampoImporte
-                            aria-label={`Alícuota ${etiqueta}`}
-                            className="form-control form-control-sm text-end"
-                            decimales={3}
-                            valor={fila.alicuota}
-                            disabled={disabled}
-                            onChange={(valor) => onCambiar(fila.tipo, { alicuota: valor })}
-                          />
-                        </td>
-                        <td>
-                          <CampoImporte
-                            aria-label={`Importe ${etiqueta}`}
-                            className="form-control form-control-sm text-end"
-                            valor={fila.importe}
-                            disabled={disabled}
-                            onChange={(valor) => onCambiar(fila.tipo, { importe: valor })}
-                          />
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn btn-outline-danger btn-sm"
-                            disabled={disabled}
-                            onClick={() => onQuitar?.(fila.tipo)}
-                          >
-                            Quitar
-                          </button>
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="text-end">{moneda(fila.baseImponible)}</td>
-                        <td className="text-end">{fila.alicuota === null ? '—' : `${fila.alicuota}%`}</td>
-                        <td className="text-end">{moneda(fila.importe)}</td>
-                      </>
-                    )}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {editable && filas.length > 0 && (
-        <div className="small text-muted mb-1">
-          El importe es el que figura en la factura del proveedor: corregilo si difiere del propuesto.
-        </div>
-      )}
-      {editable && agregables.length > 0 && (
-        <div className="d-flex gap-2">
-          {agregables.map((tipo) => (
-            <button
-              key={tipo}
-              type="button"
-              className="btn btn-outline-secondary btn-sm"
-              disabled={disabled}
-              onClick={() => onAgregar?.(tipo)}
-            >
-              + {ETIQUETA_DE_PERCEPCION[tipo]}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="table-responsive">
+        <table className="table table-sm table-bordered align-middle w-auto mb-1" aria-label="Percepciones">
+          <thead>
+            <tr>
+              {ordenable ? (
+                <>
+                  <EncabezadoOrdenable columna="percepcion" orden={orden} onAlternar={alternar}>
+                    Percepción
+                  </EncabezadoOrdenable>
+                  <EncabezadoOrdenable columna="base" orden={orden} onAlternar={alternar} className="text-end">
+                    Base imponible
+                  </EncabezadoOrdenable>
+                  <EncabezadoOrdenable columna="alicuota" orden={orden} onAlternar={alternar} className="text-end">
+                    Alícuota %
+                  </EncabezadoOrdenable>
+                  <EncabezadoOrdenable columna="importe" orden={orden} onAlternar={alternar} className="text-end">
+                    Importe
+                  </EncabezadoOrdenable>
+                </>
+              ) : (
+                <>
+                  <th>Percepción</th>
+                  <th className="text-end">Base imponible</th>
+                  <th className="text-end">Alícuota %</th>
+                  <th className="text-end">Importe</th>
+                </>
+              )}
+              {editable && <th></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {(ordenable ? ordenadas : filas).map((fila) => {
+              const etiqueta = ETIQUETA_DE_PERCEPCION[fila.tipo]
+              return (
+                <tr key={fila.tipo}>
+                  <td>{etiqueta}</td>
+                  {editable ? (
+                    <>
+                      <td>
+                        <CampoImporte
+                          aria-label={`Base imponible ${etiqueta}`}
+                          className={`form-control form-control-sm text-end${peligro(fila.baseImponible)}`}
+                          valor={fila.baseImponible}
+                          disabled={disabled}
+                          onChange={(valor) => onCambiar(fila.tipo, { baseImponible: valor })}
+                        />
+                      </td>
+                      <td>
+                        <CampoImporte
+                          aria-label={`Alícuota ${etiqueta}`}
+                          className="form-control form-control-sm text-end"
+                          decimales={3}
+                          valor={fila.alicuota}
+                          disabled={disabled}
+                          onChange={(valor) => onCambiar(fila.tipo, { alicuota: valor })}
+                        />
+                      </td>
+                      <td>
+                        <CampoImporte
+                          aria-label={`Importe ${etiqueta}`}
+                          className={`form-control form-control-sm text-end${peligro(fila.importe)}`}
+                          valor={fila.importe}
+                          disabled={disabled}
+                          onChange={(valor) => onCambiar(fila.tipo, { importe: valor })}
+                        />
+                      </td>
+                      <td className="text-nowrap">
+                        {!fila.automatica && (
+                          <>
+                            <span className="small text-muted">A mano</span>
+                            <span className="small text-muted"> · </span>
+                            <button
+                              type="button"
+                              className="btn btn-link btn-sm p-0 align-baseline"
+                              aria-label={`Recalcular ${etiqueta}`}
+                              disabled={disabled}
+                              onClick={() => onRecalcular?.(fila.tipo)}
+                            >
+                              Recalcular
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className={`text-end${peligro(fila.baseImponible)}`}>{moneda(fila.baseImponible)}</td>
+                      <td className="text-end">{fila.alicuota === null ? '—' : `${fila.alicuota}%`}</td>
+                      <td className={`text-end${peligro(fila.importe)}`}>{moneda(fila.importe)}</td>
+                    </>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

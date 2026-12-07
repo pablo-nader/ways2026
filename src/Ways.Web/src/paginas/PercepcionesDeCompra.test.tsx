@@ -34,9 +34,54 @@ describe('PercepcionesDeCompra — orden por columna', () => {
   })
 
   it('en el editor (editable) los encabezados no ordenan y las filas conservan el orden de carga', () => {
-    render(<PercepcionesDeCompra filas={filas} onCambiar={vi.fn()} onQuitar={vi.fn()} />)
+    render(<PercepcionesDeCompra filas={filas} onCambiar={vi.fn()} onRecalcular={vi.fn()} />)
 
     expect(screen.getAllByRole('columnheader').filter((th) => within(th).queryByRole('button'))).toHaveLength(0)
-    expect(percepcionesEnPantalla().map((t) => t.replace('Sugerida', ''))).toEqual(['Percepción IVA', 'Percepción IIBB'])
+    expect(percepcionesEnPantalla()).toEqual(['Percepción IVA', 'Percepción IIBB'])
+  })
+})
+
+describe('PercepcionesDeCompra — fila automática y fila a mano', () => {
+  const automatica: PercepcionFormulario = { tipo: 'iva', baseImponible: 1000, alicuota: 3, importe: 30, automatica: true }
+  const aMano: PercepcionFormulario = { tipo: 'iibb', baseImponible: 1000, alicuota: 3, importe: 31, automatica: false }
+
+  it('una fila automática no marca "A mano" ni ofrece Recalcular', () => {
+    render(<PercepcionesDeCompra filas={[automatica]} onCambiar={vi.fn()} onRecalcular={vi.fn()} />)
+
+    expect(screen.queryByText('A mano')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Recalcular/ })).not.toBeInTheDocument()
+  })
+
+  it('una fila a mano muestra "A mano" y Recalcular devuelve su tipo', () => {
+    const alRecalcular = vi.fn()
+    render(<PercepcionesDeCompra filas={[automatica, aMano]} onCambiar={vi.fn()} onRecalcular={alRecalcular} />)
+
+    expect(screen.getAllByText('A mano')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Recalcular Percepción IIBB' }))
+
+    expect(alRecalcular).toHaveBeenCalledExactlyOnceWith('iibb')
+  })
+
+  it('un importe negativo se pinta en el color de peligro y uno positivo no', () => {
+    render(
+      <PercepcionesDeCompra
+        filas={[
+          { ...automatica, importe: -30 },
+          { ...aMano, importe: 31 },
+        ]}
+        onCambiar={vi.fn()}
+        onRecalcular={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByLabelText('Importe Percepción IVA')).toHaveClass('text-danger')
+    expect(screen.getByLabelText('Importe Percepción IIBB')).not.toHaveClass('text-danger')
+  })
+
+  it('con la fila de solo lectura los importes negativos también van en peligro y no hay controles', () => {
+    render(<PercepcionesDeCompra filas={[{ ...automatica, importe: -30 }]} />)
+
+    expect(screen.getByText('-$ 30,00')).toHaveClass('text-danger')
+    expect(screen.queryByRole('button', { name: /Recalcular/ })).not.toBeInTheDocument()
   })
 })

@@ -1,5 +1,7 @@
-import type { AltaProveedor, ProveedorListado } from '../api/tipos'
+import { ErrorApi } from '../api/cliente'
+import type { AltaProveedorConPedidos, PedidosDeProveedor, ProveedorConPedidos } from '../api/proveedores'
 import { parsearNumeroDecimal } from '../formato/numeros'
+import { mismosPedidos, PEDIDOS_INICIALES, pedidosParaGuardar } from './proveedores/pedidosDeProveedor'
 
 /** Estado del formulario del ABM de proveedores: texto para los campos libres, `''` para los
  * numéricos vacíos. `aAlta` lo convierte al cuerpo del request (vacío → `null`). */
@@ -24,6 +26,11 @@ export type Formulario = {
   preciosIncluyenIva: boolean
   /** Empresa de la fila que se edita; null en un alta y en un proveedor de todo el tenant. */
   idEmpresa: number | null
+  /** CUIT con el que se abrió la edición: mientras no cambie, no se valida. */
+  cuitGuardado: string | null
+  pedidos: PedidosDeProveedor
+  /** Pedidos con los que se abrió la edición; `null` en un alta. */
+  pedidosGuardados: PedidosDeProveedor | null
 }
 
 export function formularioVacio(): Formulario {
@@ -47,10 +54,13 @@ export function formularioVacio(): Formulario {
     percibeIva: false,
     preciosIncluyenIva: false,
     idEmpresa: null,
+    cuitGuardado: null,
+    pedidos: PEDIDOS_INICIALES,
+    pedidosGuardados: null,
   }
 }
 
-export function aFormulario(p: ProveedorListado): Formulario {
+export function aFormulario(p: ProveedorConPedidos): Formulario {
   return {
     id: p.id,
     razonSocial: p.razonSocial,
@@ -71,6 +81,9 @@ export function aFormulario(p: ProveedorListado): Formulario {
     percibeIva: p.percibeIva,
     preciosIncluyenIva: p.preciosIncluyenIva,
     idEmpresa: p.idEmpresa,
+    cuitGuardado: p.cuit,
+    pedidos: p.pedidos,
+    pedidosGuardados: p.pedidos,
   }
 }
 
@@ -79,7 +92,11 @@ function aVacioNulo(valor: string): string | null {
   return limpio === '' ? null : limpio
 }
 
-export function aAlta(f: Formulario): AltaProveedor {
+/** En una edición que no tocó los pedidos, `pedidos` se omite: el servidor conserva los guardados, que pueden ser más
+ * nuevos que la fila con la que se abrió el formulario. */
+export function aAlta(f: Formulario): AltaProveedorConPedidos {
+  const sinCambiosEnPedidos = f.pedidosGuardados !== null && mismosPedidos(f.pedidos, f.pedidosGuardados)
+
   return {
     razonSocial: f.razonSocial.trim(),
     nombreFantasia: aVacioNulo(f.nombreFantasia),
@@ -99,5 +116,26 @@ export function aAlta(f: Formulario): AltaProveedor {
     percibeIibb: f.percibeIibb,
     percibeIva: f.percibeIva,
     preciosIncluyenIva: f.preciosIncluyenIva,
+    ...(sinCambiosEnPedidos ? {} : { pedidos: pedidosParaGuardar(f.pedidos) }),
   }
+}
+
+/** Rechazo de un guardado y la parte del formulario junto a la que se muestra (`null`: arriba de todo). */
+export type ErrorDeProveedor = { campo: 'cuit' | 'pedidos' | null; mensaje: string }
+
+const CAMPO_POR_CODIGO: Record<string, ErrorDeProveedor['campo']> = {
+  cuit_invalido: 'cuit',
+  cuit_duplicado: 'cuit',
+  cuit_muy_largo: 'cuit',
+  dias_pedido_requeridos: 'pedidos',
+  dias_pedido_no_corresponden: 'pedidos',
+  dia_pedido_repetido: 'pedidos',
+  dia_invalido: 'pedidos',
+  demora_entrega_invalida: 'pedidos',
+}
+
+export function errorAlGuardarProveedor(e: unknown): ErrorDeProveedor {
+  if (!(e instanceof ErrorApi)) return { campo: null, mensaje: 'No se pudo guardar.' }
+
+  return { campo: CAMPO_POR_CODIGO[e.codigo] ?? null, mensaje: e.message }
 }

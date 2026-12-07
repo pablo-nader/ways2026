@@ -27,8 +27,10 @@ type Props = {
   /** Contenido propio del diálogo, en lugar de la pregunta, `arrastra` y `nota`: para una confirmación que tiene que detallar
    * los efectos de la acción con sus propias palabras. */
   cuerpo?: ReactNode
-  /** Etiqueta del botón que confirma, y nombre accesible de la puerta. */
+  /** Etiqueta del botón que confirma. */
   etiquetaConfirmar?: string
+  /** Título y nombre accesible de la puerta; sin él, la etiqueta del botón. */
+  encabezado?: string
   /** Etiqueta de ese mismo botón mientras la escritura está en vuelo. */
   etiquetaEnCurso?: string
   /** `true` mientras la escritura (y su refresco) están en vuelo: la puerta entera queda inerte. */
@@ -49,6 +51,11 @@ type Props = {
    * de la `Box`.
    */
   regreso?: RefObject<HTMLElement | null> | null
+  /** Pone Cancelar antes del botón que confirma; sin él, el que confirma va primero. */
+  cancelarPrimero?: boolean
+  /** Ver `Modal`. */
+  centrado?: boolean
+  clase?: string
   /** Motivo del rechazo de la acción confirmada; se muestra dentro del modal, que sigue abierto. */
   error?: string | null
   onConfirmar: () => void
@@ -75,11 +82,15 @@ export function ConfirmacionDeBaja({
   nota = NOTA_DE_BAJA_LOGICA,
   cuerpo,
   etiquetaConfirmar = 'Confirmar baja',
+  encabezado,
   etiquetaEnCurso = 'Dando de baja…',
   ocupado,
   disparador = null,
   regreso: regresoExplicito = null,
   error = null,
+  cancelarPrimero = false,
+  centrado = false,
+  clase,
   onConfirmar,
   onCancelar,
 }: Props) {
@@ -124,30 +135,40 @@ export function ConfirmacionDeBaja({
     onConfirmar()
   }
 
+  const botonConfirmar = (
+    <button type="button" className="btn btn-danger" onClick={alConfirmar} disabled={ocupado}>
+      {ocupado ? etiquetaEnCurso : etiquetaConfirmar}
+    </button>
+  )
+  const botonCancelar = (
+    <button type="button" className="btn btn-outline-secondary" onClick={onCancelar} disabled={ocupado} autoFocus>
+      Cancelar
+    </button>
+  )
+
   return (
     <Modal
-      titulo={etiquetaConfirmar}
+      titulo={encabezado ?? etiquetaConfirmar}
       tamano="sm"
+      centrado={centrado}
+      clase={clase}
       rol="alertdialog"
       idDescripcion={idDescripcion}
       ocupado={ocupado}
       restaurarFoco={false}
       onCerrar={onCancelar}
       pie={
-        <>
-          <button type="button" className="btn btn-danger" onClick={alConfirmar} disabled={ocupado}>
-            {ocupado ? etiquetaEnCurso : etiquetaConfirmar}
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline-secondary"
-            onClick={onCancelar}
-            disabled={ocupado}
-            autoFocus
-          >
-            Cancelar
-          </button>
-        </>
+        cancelarPrimero ? (
+          <>
+            {botonCancelar}
+            {botonConfirmar}
+          </>
+        ) : (
+          <>
+            {botonConfirmar}
+            {botonCancelar}
+          </>
+        )
       }
     >
       <div id={idDescripcion}>

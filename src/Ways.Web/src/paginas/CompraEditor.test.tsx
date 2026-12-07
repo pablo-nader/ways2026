@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CompraEditor } from './CompraEditor'
 import { RutaProtegida } from '../auth/RutaProtegida'
-import { cargarConcepto, cargarFila, filaDeItems, filasDeItems } from './compras/ayudasDePruebaDeGrilla'
+import { cargarConcepto, cargarFila, filaDeItems, filasDeItems, respuestaDeOpcionesDeCompra } from './compras/ayudasDePruebaDeGrilla'
 import { ErrorApi } from '../api/cliente'
 import { ROL } from '../api/tipos'
 import { Toaster } from '../toasts/Toaster'
@@ -318,7 +318,7 @@ function mockearReferencia(
   proveedores: ProveedorListado[] = [proveedorFixture()],
 ) {
   apiGetMock.mockImplementation((ruta: string) => {
-    if (ruta.startsWith('/proveedores')) return Promise.resolve({ items: proveedores, total: proveedores.length, pagina: 1, tamanio: 200 })
+    if (ruta.startsWith('/proveedores')) return Promise.resolve(respuestaDeOpcionesDeCompra(proveedores))
     if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve(tipos)
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve([alicuotaFixture()])
     if (ruta === '/puntos-venta') return Promise.resolve(puntosVenta)
@@ -826,10 +826,10 @@ describe('CompraEditor — compra confirmada', () => {
     await usuario.selectOptions(screen.getByLabelText('Lista de precios'), '1')
     await usuario.click(screen.getByRole('button', { name: 'Aplicar' }))
 
-    expect(screen.getByRole('button', { name: 'Anular compra' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Anular compra' })).toHaveAttribute('aria-disabled', 'true')
 
     resolverAplicar([{ orden: 1, idArticulo: 10, aplicado: true, precio: 114.95, error: null }])
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Anular compra' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Anular compra' })).not.toHaveAttribute('aria-disabled'))
   })
 
   it('con el diálogo de anular ya abierto, aplicar precio sugerido en vuelo bloquea el botón interno Anular (regla 9)', async () => {
@@ -923,7 +923,7 @@ describe('CompraEditor — compra nueva', () => {
 
     expect(
       await screen.findByText(
-        'Para guardar y confirmar falta: el número del comprobante, la fecha del comprobante y al menos una línea completa.',
+        'Para guardar y confirmar falta: el número del comprobante y al menos una línea completa.',
       ),
     ).toBeInTheDocument()
     expect(apiPostMock).not.toHaveBeenCalled()
@@ -934,6 +934,7 @@ describe('CompraEditor — compra nueva', () => {
     await completarEncabezadoDeCompraNueva(usuario)
     await usuario.type(screen.getByLabelText('Punto de venta del comprobante'), '3')
     await usuario.type(screen.getByLabelText('Número del comprobante'), '12345')
+    await usuario.clear(screen.getByLabelText('Fecha del comprobante'))
     await usuario.type(screen.getByLabelText('Fecha del comprobante'), '01/08/2026')
     await usuario.tab()
     await cargarConcepto(usuario, '500', 'Flete')
@@ -1791,8 +1792,8 @@ describe('CompraEditor — role gating', () => {
       await screen.findByDisplayValue('00012345')
 
       const fila = screen.getByRole('row', { name: /Fideos 500g/ })
-      // lote, vencimiento, costo unitario, descuento, impuestos internos, total y precio sugerido.
-      expect(within(fila).getAllByText('—')).toHaveLength(7)
+      // importe, descuento, impuestos internos, total y precio sugerido.
+      expect(within(fila).getAllByText('—')).toHaveLength(5)
       expect(fila.textContent).not.toMatch(/\$|NaN|0,00/)
       expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.149,50')
       expect(screen.getByText('Subtotal', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.000,00')
@@ -1865,17 +1866,11 @@ function ordenFixture(sobrescribir: Partial<{ id: number; idProveedor: number; i
     idPuntoVenta: 2,
     numero: 12,
     fechaEmision: '2026-08-19T12:00:00Z',
-    fechaEnvio: '2026-08-19T12:00:00Z',
     fechaEsperada: null,
-    fechaCierre: null,
-    cierreManual: false,
     observaciones: null,
-    estado: 'Enviada',
+    estadoOc: 'Pendiente',
     items: [{ orden: 1, idArticulo: 10, descripcion: 'Yerba mate 1kg', cantidadPedida: 7, costoUnitarioEstimado: 100 }],
     cobertura: [coberturaFixture()],
-    totalEstimado: 700,
-    totalReal: null,
-    desvioTotal: null,
     comprobantesLigados: [],
     ...sobrescribir,
   }
@@ -2169,7 +2164,7 @@ describe('CompraEditor — líneas por concepto', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
 
     await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
     await within(dialogo).findByRole('option', { name: 'Almacén' })
 
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
@@ -2241,22 +2236,19 @@ describe('CompraEditor — líneas por concepto', () => {
     renderEditor()
     await screen.findByDisplayValue('Ferretería')
 
-    const aviso = screen.getByText(/Guardar confirma la compra y es irreversible/)
-    expect(aviso).toHaveTextContent('no se puede volver a borrador')
-    expect(aviso).not.toHaveTextContent('stock')
+    expect(screen.queryByText(/Guardar confirma la compra/)).not.toBeInTheDocument()
     await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await toastDeExito('Compra confirmada.')
   })
 
-  it('con artículos, el aviso de irreversibilidad junto al botón dice que el stock entra y el costo se actualiza', async () => {
+  it('con artículos tampoco hay leyenda explicativa junto a los botones de guardar', async () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
     renderEditor()
     await screen.findByDisplayValue('00012345')
 
-    expect(screen.getByText(/Guardar confirma la compra y es irreversible/)).toHaveTextContent(
-      'el stock entra, el costo del artículo se actualiza y no se puede volver a borrador',
-    )
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
+    expect(screen.queryByText(/irreversible/)).not.toBeInTheDocument()
   })
 })
 
@@ -2316,9 +2308,8 @@ describe('CompraEditor — remito y desglose de IVA', () => {
     apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario, '7')
-    await cargarConcepto(usuario, '1000')
-
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
+    await cargarConcepto(usuario, '1000')
 
     const tabla = screen.getByRole('table', { name: 'Desglose de IVA' })
     const fila = within(tabla).getByText('21%').closest('tr') as HTMLElement
@@ -2337,8 +2328,8 @@ describe('CompraEditor — remito y desglose de IVA', () => {
     apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario, '7')
-    await cargarConcepto(usuario, '1000')
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
+    await cargarConcepto(usuario, '1000')
 
     const campo = screen.getByLabelText('IVA impreso 21%')
     await usuario.clear(campo)
@@ -2358,8 +2349,8 @@ describe('CompraEditor — remito y desglose de IVA', () => {
   it('un IVA impreso que se pasa de un peso del calculado avisa antes de guardar', async () => {
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario, '7')
-    await cargarConcepto(usuario, '1000')
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
+    await cargarConcepto(usuario, '1000')
 
     const campo = screen.getByLabelText('IVA impreso 21%')
     await usuario.clear(campo)
@@ -2373,8 +2364,8 @@ describe('CompraEditor — remito y desglose de IVA', () => {
     apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario, '7')
-    await cargarConcepto(usuario, '1000')
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
+    await cargarConcepto(usuario, '1000')
 
     const campo = screen.getByLabelText('IVA impreso 21%')
     await usuario.clear(campo)
@@ -2391,8 +2382,8 @@ describe('CompraEditor — remito y desglose de IVA', () => {
     apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario, '7')
-    await cargarConcepto(usuario, '1000')
     await usuario.click(screen.getByLabelText('Discrimina IVA'))
+    await cargarConcepto(usuario, '1000')
     const campo = screen.getByLabelText('IVA impreso 21%')
     await usuario.clear(campo)
     await usuario.type(campo, '210,5')
@@ -2523,7 +2514,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     mockearCompra(compraFixture({ estado: 'Confirmada', pagado: 400, saldoPendiente: 749.5 }))
     renderEditor()
 
-    await screen.findByRole('button', { name: 'Pagar' })
+    await screen.findByRole('button', { name: 'Pagar compra' })
     expect(screen.getByText('Pagado').nextElementSibling).toHaveTextContent('$ 400,00')
     expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 749,50')
   })
@@ -2534,7 +2525,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
 
     await screen.findByRole('button', { name: 'Anular compra' })
     expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pagar compra (No tiene saldo pendiente)' })).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('el modal de pago trae el resumen, los pagos ya realizados y deja pagar parcial solo aplicando uno', async () => {
@@ -2556,7 +2547,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     const usuario = userEvent.setup()
 
     renderEditor()
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar compra' }))
     const dialogo = await screen.findByRole('dialog', { name: /Pagar compra/ })
     await within(dialogo).findByRole('checkbox', { name: 'Aplicar el pago #70' })
 
@@ -2582,7 +2573,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     renderEditor()
 
     await screen.findByText('Fideos 500g')
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Pagar/  })).not.toBeInTheDocument()
     expect(screen.queryByText('Saldo pendiente')).not.toBeInTheDocument()
   })
 
@@ -2592,7 +2583,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     renderEditor()
 
     await screen.findByText('Fideos 500g')
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Pagar/  })).not.toBeInTheDocument()
   })
 
   it('pagar manda el POST de la compra, cierra el modal, avisa y actualiza el saldo sin recargar', async () => {
@@ -2610,7 +2601,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     const usuario = userEvent.setup()
 
     renderEditor()
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar compra' }))
     await screen.findByRole('option', { name: 'Efectivo' })
     await usuario.selectOptions(screen.getByLabelText('Medio de la línea 1'), 'Efectivo')
     await usuario.click(screen.getByRole('button', { name: 'Registrar pago' }))
@@ -2618,7 +2609,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     await toastDeExito('Pago registrado: $ 1.149,50.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
-    expect(screen.queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pagar compra (No tiene saldo pendiente)' })).toHaveAttribute('aria-disabled', 'true')
 
     const llamadas = apiPostMock.mock.calls.filter((call: unknown[]) => call[0] === '/pagos/de-compra/1')
     expect(llamadas).toHaveLength(1)
@@ -2649,7 +2640,7 @@ describe('CompraEditor — ajustar el redondeo de una compra confirmada', () => 
   it('no lo ofrece si el saldo supera la tolerancia, si no hay saldo o si la tolerancia no llega', async () => {
     mockearCompra(compraFixture({ estado: 'Confirmada', pagado: 0, saldoPendiente: 1149.5 }), 10)
     const { unmount } = renderEditor()
-    await screen.findByRole('button', { name: 'Pagar' })
+    await screen.findByRole('button', { name: 'Pagar compra' })
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/compras/1/pagos-aplicables'))
     expect(screen.queryByRole('button', { name: 'Ajustar redondeo' })).not.toBeInTheDocument()
     unmount()
@@ -2663,7 +2654,7 @@ describe('CompraEditor — ajustar el redondeo de una compra confirmada', () => 
     mockearCompra(compraFixture({ estado: 'Confirmada', pagado: 1146, saldoPendiente: 3.5 }), null)
     const lecturasAntes = apiGetMock.mock.calls.filter((call: unknown[]) => call[0] === '/compras/1/pagos-aplicables').length
     renderEditor()
-    await screen.findByRole('button', { name: 'Pagar' })
+    await screen.findByRole('button', { name: 'Pagar compra' })
     await waitFor(() =>
       expect(apiGetMock.mock.calls.filter((call: unknown[]) => call[0] === '/compras/1/pagos-aplicables').length).toBeGreaterThan(
         lecturasAntes,
@@ -2696,7 +2687,7 @@ describe('CompraEditor — ajustar el redondeo de una compra confirmada', () => 
     await usuario.dblClick(boton)
 
     // Toda la pantalla queda inerte mientras la escritura está en vuelo.
-    expect(screen.getByRole('button', { name: 'Anular compra' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Anular compra' })).toHaveAttribute('aria-disabled', 'true')
 
     resolver({ idCompra: 1, redondeo: 3.5, pagado: 1149.5, saldoPendiente: 0 })
     await toastDeExito(/Redondeo aplicado: se perdonaron \$\s3,50/)
@@ -2793,7 +2784,7 @@ describe('CompraEditor — cantidad según la unidad de venta del artículo', ()
     const um = within(filaDeItems(0)).getByLabelText(/^UM, línea \d+$/)
     await waitFor(() => expect(um).toBeEnabled())
     await usuario.selectOptions(um, 'Bulto')
-    expect(within(filaDeItems(0)).getByText('= 120 un. (12 por bulto)')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).getByText('10×12 = 120')).toBeInTheDocument()
     expect(apiGetMock.mock.calls.filter((c: unknown[]) => c[0] === '/articulos/10')).toHaveLength(1)
   })
 
@@ -3606,8 +3597,8 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
       return undefined
     })
     renderEditor()
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar compra' }))
 
-    expect(screen.getByRole('button', { name: 'Editar compra' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Editar compra' })).toHaveAttribute('aria-disabled', 'true')
   })
 })

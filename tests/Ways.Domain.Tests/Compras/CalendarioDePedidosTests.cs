@@ -1,0 +1,112 @@
+using Ways.Domain.Common;
+using Ways.Domain.Compras;
+
+namespace Ways.Domain.Tests.Compras;
+
+public class CalendarioDePedidosTests
+{
+    // 30 de noviembre de 2026 es lunes.
+    private static readonly DateOnly Lunes = new(2026, 11, 30);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public void LaSemanaEmpiezaElLunes(int desplazamiento) =>
+        Assert.Equal(Lunes, CalendarioDePedidos.InicioDeSemana(Lunes.AddDays(desplazamiento)));
+
+    [Theory]
+    [InlineData("1999-12-31")]
+    [InlineData("2101-01-01")]
+    [InlineData("0001-01-01")]
+    [InlineData("9999-12-31")]
+    public void UnaFechaFueraDeRangoSeRechaza(string fecha)
+    {
+        var error = Assert.Throws<ErrorDominio>(() => CalendarioDePedidos.InicioDeSemana(DateOnly.Parse(fecha)));
+
+        Assert.Equal("fecha_invalida", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Theory]
+    [InlineData("2000-01-01", "1999-12-27")]
+    [InlineData("2100-12-31", "2100-12-27")]
+    public void LosExtremosDelRangoSeAceptan(string fecha, string lunes) =>
+        Assert.Equal(DateOnly.Parse(lunes), CalendarioDePedidos.InicioDeSemana(DateOnly.Parse(fecha)));
+
+    [Fact]
+    public void LosDiasIsoVanDeLunesUnoADomingoSiete() =>
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], Enumerable.Range(0, 7).Select(i => CalendarioDePedidos.DiaIso(Lunes.AddDays(i))));
+
+    [Theory]
+    [InlineData(0, 1, 0)]  // lunes → lunes: el mismo día
+    [InlineData(0, 2, 1)]  // lunes → martes
+    [InlineData(0, 7, 6)]  // lunes → domingo
+    [InlineData(4, 1, 7)]  // viernes → lunes de la semana siguiente
+    [InlineData(6, 6, 12)] // domingo → sábado siguiente
+    public void LaEntregaEsLaProximaOcurrenciaDelDiaDeEntrega(int pedido, int diaEntrega, int entrega) =>
+        Assert.Equal(Lunes.AddDays(entrega), CalendarioDePedidos.FechaDeEntrega(Lunes.AddDays(pedido), diaEntrega));
+
+    [Fact]
+    public void SoloTocanLasReglasDelDiaDePedido()
+    {
+        ReglaDeCalendario[] reglas = [new(10, 1, 2), new(20, 2, 1), new(30, 1, 1)];
+
+        var pedidos = CalendarioDePedidos.PedidosDelDia(Lunes, reglas, []);
+
+        Assert.Equal(
+            [new PedidoPlanificado(10, Lunes.AddDays(1), null), new PedidoPlanificado(30, Lunes, null)], pedidos);
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente)]
+    [InlineData(EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Recibida)]
+    public void UnaOrdenNoAnuladaDelProveedorConLaFechaDeEntregaDaElPedidoPorHecho(EstadoOrdenCompra estado)
+    {
+        var orden = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(1), estado);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [orden]));
+
+        Assert.Equal(orden, pedido.Orden);
+    }
+
+    [Theory]
+    [InlineData(11, 1, EstadoOrdenCompra.Pendiente)] // otro proveedor
+    [InlineData(10, 0, EstadoOrdenCompra.Pendiente)] // un día antes
+    [InlineData(10, 2, EstadoOrdenCompra.Pendiente)] // un día después
+    [InlineData(10, 8, EstadoOrdenCompra.Pendiente)] // el mismo día de la semana siguiente
+    [InlineData(10, 1, EstadoOrdenCompra.Anulada)]
+    public void CualquierOtraOrdenDejaElPedidoPorHacer(int idProveedor, int desplazamiento, EstadoOrdenCompra estado)
+    {
+        var orden = new OrdenDelCalendario(5, 39, idProveedor, Lunes.AddDays(desplazamiento), estado);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [orden]));
+
+        Assert.Null(pedido.Orden);
+    }
+
+    [Fact]
+    public void ConVariasOrdenesQueCoincidenGanaLaMasVieja()
+    {
+        var entrega = Lunes.AddDays(1);
+        OrdenDelCalendario[] ordenes =
+        [
+            new(9, 41, 10, entrega, EstadoOrdenCompra.Pendiente),
+            new(3, 40, 10, entrega, EstadoOrdenCompra.Anulada),
+            new(7, 39, 10, entrega, EstadoOrdenCompra.Recibida)
+        ];
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], ordenes));
+
+        Assert.Equal(7, pedido.Orden!.Value.Id);
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente, true)]
+    [InlineData(EstadoOrdenCompra.Parcial, true)]
+    [InlineData(EstadoOrdenCompra.Recibida, false)]
+    [InlineData(EstadoOrdenCompra.Anulada, false)]
+    public void SoloLasPendientesYParcialesSonEntregasPorVenir(EstadoOrdenCompra estado, bool esperado) =>
+        Assert.Equal(esperado, CalendarioDePedidos.EsEntregaPendiente(estado));
+}

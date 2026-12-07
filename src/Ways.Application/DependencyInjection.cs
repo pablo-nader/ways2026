@@ -163,6 +163,7 @@ public static class DependencyInjection
         // tenant y proveedores — reusa InspectorDeUso en modo referencia (sin corte por
         // created_at, ver el doc-comment de GuardaDeReferencias).
         services.AddScoped<GuardaDeReferencias>();
+        services.AddScoped<IUsoEnLote>(sp => sp.GetRequiredService<GuardaDeReferencias>());
 
         // stage-8-compras-transferencias-inventario, Slice 2: el ciclo de vida entero de la
         // compra — reusa ServicioDePrecios (AplicarPrecioSugeridoAsync), nunca

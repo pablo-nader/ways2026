@@ -5,6 +5,7 @@ import {
   hayFiltrosEnPadron,
   type ConsultaDePadron,
   type FiltrosDePadron,
+  type OrdenDePadron,
 } from '../../api/padron'
 import { siguienteOrden } from '../grilla/ordenamiento'
 
@@ -16,6 +17,9 @@ type Opciones<C extends string> = {
   /** `true` mientras hay una escritura en vuelo. Un filtro tipeado antes de que empezara espera a que termine: aplicarlo
    * pediría un listado que invalida la generación de la escritura. */
   ocupado: () => boolean
+  /** El orden que aplica el servidor cuando no se pide ninguno, si la pantalla lo muestra como activo: el clic en esa
+   * columna parte de él. No viaja en la consulta. */
+  ordenPorDefecto?: OrdenDePadron<C>
 }
 
 /**
@@ -106,7 +110,7 @@ export function usePadronEnServidor<F extends FiltrosDePadron, C extends string>
       if (!opcionesRef.current.esColumnaOrdenable(columna)) return
 
       const actual = consultaRef.current
-      const siguiente = siguienteOrden(actual.orden, columna)
+      const siguiente = siguienteOrden(actual.orden ?? opcionesRef.current.ordenPorDefecto ?? null, columna)
       aplicar({
         ...actual,
         orden: siguiente === null ? null : { columna, direccion: siguiente.direccion },

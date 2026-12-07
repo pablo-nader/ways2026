@@ -11,6 +11,8 @@ import {
   impuestoInternoPorUnidadDelArticulo,
   impuestoInternoSugerido,
   itemAFormulario,
+  reconvertirImportesPorModo,
+  cambiosAlResolverPorCodigo,
   lineaDeCompraVacia,
   type LineaDeCompraFormulario,
   type ModoDePreciosDeCompra,
@@ -329,5 +331,65 @@ describe('costoDeArticuloParaCompra — impuesto interno por origen del costo y 
 
     // (100 neto × 1,21 × 6 unidades + excise de la línea) / 6 unidades = 129
     expect((importe * 1.21 * 6 + sugerido) / 6).toBeCloseTo(129, 2)
+  })
+})
+
+describe('reconvertirImportesPorModo con impuesto interno', () => {
+  const PORC = { 3: 21 }
+  const elegida = (modo: ModoDePreciosDeCompra) =>
+    linea({ idArticulo: '', importe: null, impuestoInternoPorUnidad: 0, ...cambiosAlElegirArticulo(linea({ idArticulo: '' }), articulo(), alicuotas, 'busqueda', modo) })
+
+  it('una línea precargada vuelve a precargarse al pasar de no discriminar a precios con IVA incluido (el interno no se cuenta dos veces)', () => {
+    const [l] = reconvertirImportesPorModo([elegida(SIN_DISCRIMINAR)], SIN_DISCRIMINAR, FINAL, PORC)
+    expect(elegida(SIN_DISCRIMINAR).importe).toBe(129)
+    expect(l.importe).toBe(121)
+  })
+
+  it('y al revés el importe vuelve a traer el interno', () => {
+    const [l] = reconvertirImportesPorModo([elegida(FINAL)], FINAL, SIN_DISCRIMINAR, PORC)
+    expect(l.importe).toBe(129)
+  })
+
+  it.each([
+    ['sin discriminar a neto', SIN_DISCRIMINAR, NETO, 129, 100],
+    ['sin discriminar a precios finales', SIN_DISCRIMINAR, FINAL, 129, 121],
+    ['neto a sin discriminar', NETO, SIN_DISCRIMINAR, 100, 129],
+    ['precios finales a sin discriminar', FINAL, SIN_DISCRIMINAR, 121, 129],
+  ])('un importe tipeado conserva el costo neto: %s', (_nombre, antes, ahora, desde, hasta) => {
+    const tipeada = linea({ importe: desde, cantidad: '10', precargaDeCosto: null })
+    expect(reconvertirImportesPorModo([tipeada], antes, ahora, PORC)[0].importe).toBe(hasta)
+  })
+
+  it('un interno mayor que el importe no se recorta a cero: el importe queda negativo y la validación lo rechaza', () => {
+    const tipeada = linea({ importe: 5, cantidad: '10', impuestoInterno: 80, precargaDeCosto: null })
+
+    const [l] = reconvertirImportesPorModo([tipeada], SIN_DISCRIMINAR, NETO, PORC)
+
+    expect(l.importe).toBeCloseTo(-2.4793, 4)
+  })
+
+  it('el interno tipeado de toda la línea se reparte por la cantidad', () => {
+    const tipeada = linea({ importe: 100, cantidad: '10', impuestoInterno: 80, precargaDeCosto: null })
+    expect(reconvertirImportesPorModo([tipeada], NETO, SIN_DISCRIMINAR, PORC)[0].importe).toBe(129)
+  })
+})
+
+describe('cantidad negativa y consulta de código en vuelo', () => {
+  it('elegir un artículo en una línea de cantidad negativa no le pone el descuento del artículo', () => {
+    const cambios = cambiosAlElegirArticulo(linea({ idArticulo: '', cantidad: '-3' }), articulo({ descuentoProveedor: 10 }), alicuotas, 'busqueda', NETO)
+    expect(cambios.descuentoPorcentaje).toBeNull()
+    expect(cambiosAlElegirArticulo(linea({ idArticulo: '', cantidad: '3' }), articulo({ descuentoProveedor: 10 }), alicuotas, 'busqueda', NETO).descuentoPorcentaje).toBe(10)
+  })
+
+  it('si el operador cambió la UM durante la consulta no se aplica el importe por bulto del artículo', () => {
+    const porBulto = articulo({ costoLista: 1200, costoListaPor: 'Bulto', unidadesPorBulto: 12 })
+    const lanzada = linea({ idArticulo: '', importe: null, unidadDeMedida: 'Unidad' })
+    const actual = { ...lanzada, unidadDeMedida: 'Bulto' as const }
+
+    const cambios = cambiosAlResolverPorCodigo(lanzada, actual, porBulto, alicuotas, NETO)
+
+    expect(cambios).not.toHaveProperty('importe')
+    expect(cambios).not.toHaveProperty('precargaDeCosto')
+    expect(cambios).not.toHaveProperty('unidadDeMedida')
   })
 })

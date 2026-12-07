@@ -22,6 +22,9 @@ describe('BotonIcono', () => {
     ['verPagos', 'Ver pagos', 'btn-outline-secondary'],
     ['asistente', 'Cargada por el asistente', 'btn-outline-secondary'],
     ['reactivar', 'Reactivar', 'btn-outline-success'],
+    ['recepcion', 'Registrar recepción', 'btn-outline-primary'],
+    ['repetir', 'Volver a pedir faltantes', 'btn-outline-secondary'],
+    ['recurrente', 'Recurrente', 'btn-outline-secondary'],
   ] as const)('el ícono %s expone nombre accesible, tooltip y variante', (icono, etiqueta, variante) => {
     render(<BotonIcono icono={icono} />)
 
