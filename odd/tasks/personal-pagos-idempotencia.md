@@ -99,3 +99,8 @@ asiento, el pago de sueldos y el descuento de cuenta corriente. El alta administ
   personal; usar el texto del proveedor; en cada una de las tres puertas, no enviar la clave o guardarla en otra entrada;
   tratar `repetido` como éxito; no borrar o borrar de más los avisos; y abrir o no abrir el cajón del POS donde no corresponde.
 
+
+## Judgment-day de la web, ronda 1 (pendiente de decisión)
+- Crítico confirmado por ambos jueces: en el POS la clave pendiente no vence ni se liga al turno. Un pago igual en un turno posterior recibe `repetido` con el movimiento viejo, se abre el cajón y no se registra nada en el turno actual.
+- Advertencias confirmadas: el aviso de clave usada no sirve en el POS (el cajero no puede abrir la cuenta del empleado y omite que los datos pueden diferir); ante resultado desconocido el POS dice "No se pudo registrar el pago"; el cambio de cajero pierde la protección y no figura en los límites.
+- Sin corregir hasta que el dueño decida el comportamiento del cajón.
