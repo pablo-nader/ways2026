@@ -11,7 +11,7 @@
  * timers — este hook es la única pieza con estado/efectos.
  */
 import { useEffect, useRef, useState } from 'react'
-import type { AlmacenClaveValor } from './almacenPos'
+import type { AlmacenClaveValor, AlmacenDeClavesMultiples } from './almacenPos'
 import { crearAlmacenIndexedDb } from './almacenPos'
 import {
   conClienteEnInstantanea,
@@ -45,6 +45,7 @@ import {
   type VentaEnCola,
   type VentaRechazada,
 } from './outboxOffline'
+import { enviarFaltantes } from './faltantesOffline'
 import {
   agregarCobroSinVenta,
   apartadoPendienteDeSincronizar,
@@ -147,6 +148,8 @@ export type ParametrosDeSincronizacionOffline = {
   activo: boolean
   /** Inyectable para tests — default `crearAlmacenIndexedDb()` (IndexedDB real). */
   almacen?: AlmacenClaveValor
+  /** Inyectable para tests — default: el almacén propio de `faltantesOffline.ts`. */
+  almacenDeFaltantes?: AlmacenDeClavesMultiples
   /** Período del ciclo automático — default `INTERVALO_DE_SINCRONIZACION_MS` (fijo, 10 minutos);
    * solo los tests lo acortan. */
   intervaloMs?: number
@@ -758,6 +761,8 @@ export function useSincronizacionOffline(params: ParametrosDeSincronizacionOffli
     const enCurso = (async () => {
       try {
         await drenarOutbox(true)
+        // Fuera de `conSenal` y sin cortar el ciclo: los faltantes no condicionan la venta ni la rendición.
+        await enviarFaltantes(idPv, params.almacenDeFaltantes).catch(() => undefined)
         const loteYaPedido = drenadoProboElServidorRef.current
         const estabaEnLinea = enLineaRef.current
         const conSenal = await refrescarInstantaneaSiHaySenal()

@@ -33,6 +33,8 @@ import { AvisoDeActualizacion } from './AvisoDeActualizacion'
 import { IndicadorDeSincronizacion } from './IndicadorDeSincronizacion'
 import { telefonoDeContacto } from './envio'
 import { ProveedorDeBorradoresDeTicket } from './BorradorDeTicketContext'
+import { alCambiarFaltantes, leerColaDeFaltantes } from './faltantesOffline'
+import { PantallaDeFaltantes } from './PantallaDeFaltantes'
 import { RanuraHeaderPosContext } from './RanuraHeaderPosContext'
 import { Toaster } from '../toasts/Toaster'
 
@@ -60,13 +62,36 @@ function hayUnDialogoAbierto(): boolean {
   return document.querySelector('[role="dialog"]') !== null
 }
 
+/** Cuántos faltantes de este punto de venta esperan envío. */
+function useFaltantesSinEnviar(idPuntoVenta: number): number {
+  const [cantidad, setCantidad] = useState(0)
+  useEffect(() => {
+    let vigente = true
+    let ultima = 0
+    const leer = () => {
+      const lectura = ++ultima
+      void leerColaDeFaltantes(idPuntoVenta).then((cola) => {
+        if (vigente && lectura === ultima) setCantidad(cola.length)
+      })
+    }
+    const dejarDeOir = alCambiarFaltantes(leer)
+    leer()
+    return () => {
+      vigente = false
+      dejarDeOir()
+    }
+  }, [idPuntoVenta])
+  return cantidad
+}
+
 /**
- * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja), la ranura
+ * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja, Faltantes), la ranura
  * donde `Pos.tsx` monta los chips de estado y, a la derecha, configuración y menú de usuario. Las acciones de
  * caja y sincronización viven en `Pos.tsx`; acá se piden por `useAccionesDePos`.
  */
 function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSesion, refRanura }: PropsCabeceraPos) {
   const { estado, aviso, solicitar } = useAccionesDePos()
+  const faltantesSinEnviar = useFaltantesSinEnviar(dispositivo.idPuntoVenta)
 
   useEffect(() => {
     function alTeclado(evento: KeyboardEvent) {
@@ -136,6 +161,10 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Vender <sup aria-hidden="true">(F1)</sup>
         </Link>
         <MenuDeAcciones etiqueta="Caja" items={itemsDeCaja} />
+        <Link className="btn btn-outline-secondary" to="/faltantes">
+          Faltantes
+          {faltantesSinEnviar > 0 && <span className="badge text-bg-info ms-2">{faltantesSinEnviar}</span>}
+        </Link>
       </nav>
       {aviso && (
         <span role="status" className="small text-warning text-truncate flex-shrink-1" style={{ minWidth: 0, maxWidth: '22rem' }} title={aviso}>
@@ -485,6 +514,7 @@ export function ShellPos({ dispositivo, usuario: usuarioDeSesion, puntoVenta, al
                     <Route path="/pagos-del-turno" element={<PagosDelTurno cajaDeEscritorio={cajaDeEscritorio} />} />
                     <Route path="/gastos-del-turno" element={<Navigate to="/pagos-del-turno" replace />} />
                     <Route path="/cierres-de-caja" element={<CierresDeCaja alReimprimir={alReimprimirCierre} />} />
+                    <Route path="/faltantes" element={<PantallaDeFaltantes />} />
                     <Route path="/caja/turnos/:id/z" element={<CajaZ contextoDeImpresion={contextoDeImpresion} alReimprimirVenta={alReimprimirVenta} />} />
                     <Route path="*" element={<Navigate to="/vender" replace />} />
                   </Routes>
