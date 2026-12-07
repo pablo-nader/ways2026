@@ -27,9 +27,11 @@ import type {
   OpcionDePersonal,
   OpcionDeProveedor,
   OrigenFondosPago,
+  ReciboDePagoDePersonalDelPos,
   SolicitudDeEdicionDePagoConLineas,
   TurnoResumen,
 } from '../api/tipos'
+import { isoATexto } from '../formato/fechas'
 import { pulsoDeCajon } from '../impresion/plantillas'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
 import { Box } from '../componentes/Box'
@@ -38,9 +40,16 @@ import { Cargando } from '../componentes/Cargando'
 import { EditorDeLineasDePago } from '../componentes/EditorDeLineasDePago'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { etiquetaDeProveedor, ordenarProveedoresPorEtiqueta } from './articulos/helpers'
+import { esRechazoCierto } from './cuentaDePersonalErrores'
 import { ModalDeEdicionDePago } from './ModalDeEdicionDePago'
 import { AvisoDePagoIncierto } from './pagos/AvisoDePagoIncierto'
-import { avisoDelEnvio, avisoTrasElAlta } from './pagos/avisosDelAlta'
+import {
+  AVISO_CLAVE_REUTILIZADA_DEL_POS,
+  AVISO_PAGO_DEL_POS_SIN_CONFIRMAR,
+  avisoDelEnvio,
+  avisoDePagoExistenteSinCajon,
+  avisoTrasElAlta,
+} from './pagos/avisosDelAlta'
 import { enviarConClave, type ResultadoDelEnvio } from './pagos/claveDeAlta'
 import type { CajaDeEscritorio } from './Pos'
 import {
@@ -115,13 +124,15 @@ function useEnLinea(): boolean {
  *
  * El pago de personal viaja con clave de idempotencia (`enviarConClave`): ante un error el formulario queda como estaba y
  * volver a registrar repite la clave. Si el servidor responde sin crear un pago (`repetido` o clave ya usada) el formulario
- * se vacía y queda un aviso hasta "Ya lo revisé" o hasta un alta posterior que sí crea.
+ * se vacía y queda un aviso hasta "Ya lo revisé" o hasta un alta posterior que sí crea. Un fallo que no es un rechazo
+ * cierto (`esRechazoCierto`) no afirma que el pago no se registró.
  *
  * Efectivo de caja: un pago con alguna línea en medio Efectivo pagado desde la caja del turno
  * muestra el efectivo disponible del resumen del turno y, si la suma de ESAS líneas lo supera,
  * avisa cuánto falta sin impedir el registro. Con el seam de escritorio (`cajaDeEscritorio`), un
- * alta confirmada de ese tipo encola el pulso del cajón, también la que responde `repetido` (esta pantalla
- * no recibió antes la confirmación de esa clave); la rechazada por clave ya usada no.
+ * alta confirmada de ese tipo encola el pulso del cajón, también la que responde `repetido` con una clave creada en el
+ * turno que muestra la pantalla; no lo encola la rechazada por clave ya usada ni el `repetido` de una clave creada en
+ * otro turno o guardada sin turno, que avisa la fecha y el importe del pago existente.
  */
 export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeEscritorio } = {}) {
   const { puntoVenta } = usePuntoVenta()
@@ -349,6 +360,8 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
 
     try {
       let resultado: ResultadoDelEnvio = 'creado'
+      let recibo: ReciboDePagoDePersonalDelPos | undefined
+      let claveDeEsteTurno = false
       if (aPersonal) {
         const destino = {
           idTenant: sesion?.idTenant ?? null,
@@ -356,11 +369,17 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
           rutaDePersonal: 'pos-personal',
           idPersonal: Number(idPersonal),
         } as const
-        resultado = await enviarConClave(destino, (claveDeIdempotencia) =>
-          clienteDePersonalDelPos.pagar(destino.idPersonal, {
-            ...aSolicitudDePagoDePersonalDesdeElPos({ idPuntoVenta: puntoVenta.id, lineas, observaciones }),
-            claveDeIdempotencia,
-          }),
+        resultado = await enviarConClave(
+          destino,
+          async (claveDeIdempotencia, idTurnoDeOrigen) => {
+            claveDeEsteTurno = idTurnoDeOrigen === turno.id
+            recibo = await clienteDePersonalDelPos.pagar(destino.idPersonal, {
+              ...aSolicitudDePagoDePersonalDesdeElPos({ idPuntoVenta: puntoVenta.id, lineas, observaciones }),
+              claveDeIdempotencia,
+            })
+            return recibo
+          },
+          turno.id,
         )
       } else {
         await clienteDePagos.registrar(
@@ -375,8 +394,9 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
           }),
         )
       }
+      const existenteSinCajon = resultado === 'repetido' && !claveDeEsteTurno ? recibo : undefined
       // El alta ya está confirmada: el cajón se abre aunque la respuesta llegue desactualizada.
-      if (abreElCajon && resultado !== 'claveUsada') {
+      if (abreElCajon && resultado !== 'claveUsada' && !existenteSinCajon) {
         try {
           cajaDeEscritorio?.encolarImpresion('la apertura de cajón', pulsoDeCajon())
         } catch {
@@ -385,12 +405,18 @@ export function PagosDelTurno({ cajaDeEscritorio }: { cajaDeEscritorio?: CajaDeE
       }
       if (generacionRef.current !== miGeneracion) return
       limpiarFormulario()
-      const aviso = avisoDelEnvio(resultado, true)
+      // El recibo trae el importe con el signo del libro del personal (el pago resta).
+      const aviso = existenteSinCajon
+        ? avisoDePagoExistenteSinCajon(isoATexto(existenteSinCajon.fecha), formatearMoneda(Math.abs(existenteSinCajon.importe)))
+        : resultado === 'claveUsada'
+          ? AVISO_CLAVE_REUTILIZADA_DEL_POS
+          : avisoDelEnvio(resultado, true)
       setAvisoDelAlta((vigente) => avisoTrasElAlta(vigente, aviso))
       if (aviso === '') toast.exito('Pago registrado.')
     } catch (e) {
       if (generacionRef.current !== miGeneracion) return
-      setErrorGuardar(e instanceof ErrorApi ? e.message : 'No se pudo registrar el pago.')
+      if (aPersonal && !esRechazoCierto(e)) setErrorGuardar(AVISO_PAGO_DEL_POS_SIN_CONFIRMAR)
+      else setErrorGuardar(e instanceof ErrorApi ? e.message : 'No se pudo registrar el pago.')
     } finally {
       guardandoRef.current = false
       if (generacionRef.current === miGeneracion) setGuardando(false)

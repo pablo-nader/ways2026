@@ -10,6 +10,8 @@ import { nuevaClaveDeIdempotencia } from '../ordenesDeCompra/loteRecurrente'
  * la pestaña si `sessionStorage` está disponible.
  * Una clave se suelta únicamente cuando el servidor muestra que ya la usó (201, 200 `repetido` o
  * `clave_de_idempotencia_reutilizada`). Tras cualquier otro rechazo se conserva: un intento fallido no la toma.
+ * La entrada guarda la clave sola o, si se creó dentro de un turno de caja, `clave|idTurno`: el turno es el de la
+ * creación y los reintentos no lo cambian.
  */
 export type DestinoDelAlta = { idTenant: number | null; idUsuario: number | null } & (
   | { idProveedor: number | null }
@@ -33,40 +35,47 @@ function conAlmacen<T>(accion: (almacen: Storage) => T): T | null {
   }
 }
 
-const claveVigente = (entrada: string) => enMemoria.get(entrada) ?? conAlmacen((a) => a.getItem(entrada))
+const guardadoEn = (entrada: string) => enMemoria.get(entrada) ?? conAlmacen((a) => a.getItem(entrada))
 
 function olvidar(entrada: string): void {
   enMemoria.delete(entrada)
   conAlmacen((a) => a.removeItem(entrada))
 }
 
-export function claveDelProximoEnvio(destino: DestinoDelAlta): string {
+function pendienteDelProximoEnvio(destino: DestinoDelAlta, idTurno?: number) {
   const entrada = entradaDe(destino)
-  const clave = claveVigente(entrada) ?? nuevaClaveDeIdempotencia()
-  enMemoria.set(entrada, clave)
-  conAlmacen((a) => a.setItem(entrada, clave))
-  return clave
+  const nueva = () => (idTurno === undefined ? nuevaClaveDeIdempotencia() : `${nuevaClaveDeIdempotencia()}|${idTurno}`)
+  const guardado = guardadoEn(entrada) ?? nueva()
+  enMemoria.set(entrada, guardado)
+  conAlmacen((a) => a.setItem(entrada, guardado))
+  const [clave, turno] = guardado.split('|')
+  return { clave, idTurnoDeOrigen: turno === undefined ? null : Number(turno) }
+}
+
+export function claveDelProximoEnvio(destino: DestinoDelAlta): string {
+  return pendienteDelProximoEnvio(destino).clave
 }
 
 /** Una respuesta tardía de una clave anterior no suelta la que está en uso. */
 export function retirarClave(destino: DestinoDelAlta, clave: string): void {
   const entrada = entradaDe(destino)
-  if (claveVigente(entrada) === clave) olvidar(entrada)
+  if (guardadoEn(entrada)?.split('|')[0] === clave) olvidar(entrada)
 }
 
 export type ResultadoDelEnvio = 'creado' | 'repetido' | 'claveUsada'
 
 /**
  * Envía un alta con la clave pendiente del destino y la suelta según la respuesta. Cualquier otro fallo se propaga con
- * la clave intacta. No reintenta.
+ * la clave intacta. No reintenta. `enviar` recibe además el turno en que se creó la clave, o `null` si no se guardó.
  */
 export async function enviarConClave(
   destino: DestinoDelAlta,
-  enviar: (clave: string) => Promise<{ repetido?: boolean | null } | null | undefined>,
+  enviar: (clave: string, idTurnoDeOrigen: number | null) => Promise<{ repetido?: boolean | null } | null | undefined>,
+  idTurno?: number,
 ): Promise<ResultadoDelEnvio> {
-  const clave = claveDelProximoEnvio(destino)
+  const { clave, idTurnoDeOrigen } = pendienteDelProximoEnvio(destino, idTurno)
   try {
-    const respuesta = await enviar(clave)
+    const respuesta = await enviar(clave, idTurnoDeOrigen)
     retirarClave(destino, clave)
     return respuesta?.repetido === true ? 'repetido' : 'creado'
   } catch (e) {

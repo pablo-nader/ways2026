@@ -113,6 +113,25 @@ describe('clave de idempotencia del pago de personal', () => {
 })
 
 describe('enviarConClave', () => {
+  const delPos: DestinoDelAlta = { idTenant: 1, idUsuario: 9, rutaDePersonal: 'pos-personal', idPersonal: 4 }
+
+  it('entrega el turno en que se creó la clave, y no el de los reintentos, también tras recargar', async () => {
+    const turnos: (number | null)[] = []
+    const perdido = (_clave: string, idTurnoDeOrigen: number | null) => {
+      turnos.push(idTurnoDeOrigen)
+      return Promise.reject(new Error('red'))
+    }
+
+    await expect(enviarConClave(delPos, perdido, 55)).rejects.toThrow('red')
+    await expect(enviarConClave(delPos, perdido, 56)).rejects.toThrow('red')
+    const guardada = sessionStorage.getItem('ways.pagos.claveDeAlta:1:9:pos-personal:4')!
+    reiniciarClaveDeAlta()
+    sessionStorage.setItem('ways.pagos.claveDeAlta:1:9:pos-personal:4', guardada)
+    await expect(enviarConClave(delPos, perdido, 57)).rejects.toThrow('red')
+
+    expect(turnos).toEqual([55, 55, 55])
+  })
+
   it.each<[string, () => Promise<{ repetido?: boolean }>, string]>([
     ['un pago creado', () => Promise.resolve({ repetido: false }), 'creado'],
     ['un 200 repetido', () => Promise.resolve({ repetido: true }), 'repetido'],

@@ -41,7 +41,7 @@ const AVISO_CLAVE_USADA =
   'Este pago no se registró: un intento anterior ya se había guardado (puede haberse eliminado). Revisá el listado de pagos.'
 const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
 const AVISO_CLAVE_USADA_DE_PERSONAL =
-  'Este pago no se registró: un intento anterior ya se había guardado (puede haberse anulado o reasignado). Revisá la cuenta del empleado.'
+  'Este pago no se registró: un intento anterior ya se había guardado (quizá con otros datos, o se anuló o reasignó después). Revisá la cuenta del empleado.'
 
 const claveReutilizada = () => new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.')
 

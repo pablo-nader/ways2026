@@ -2506,7 +2506,7 @@ describe('CuentaDePersonal — corrección de pagos', () => {
 describe('CuentaDePersonal — clave de idempotencia del pago', () => {
   const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
   const AVISO_CLAVE_USADA =
-    'Este pago no se registró: un intento anterior ya se había guardado (puede haberse anulado o reasignado). Revisá la cuenta del empleado.'
+    'Este pago no se registró: un intento anterior ya se había guardado (quizá con otros datos, o se anuló o reasignó después). Revisá la cuenta del empleado.'
   const INCIERTO = /^No se pudo confirmar si se registró esta operación/
 
   async function registrar(evento: Evento, importe = '500') {
