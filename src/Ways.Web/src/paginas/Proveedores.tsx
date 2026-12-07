@@ -622,7 +622,9 @@ export function Proveedores() {
                       </th>
                       <td className="text-end text-nowrap">
                         <div className="text-warning-emphasis">{formatearMoneda(pagina.totalDebo)}</div>
-                        <div className="small text-info-emphasis">−{formatearMoneda(pagina.totalAFavor)}</div>
+                        {pagina.totalAFavor > 0 && (
+                          <div className="small text-info-emphasis">−{formatearMoneda(pagina.totalAFavor)}</div>
+                        )}
                       </td>
                       <td colSpan={2} />
                     </tr>

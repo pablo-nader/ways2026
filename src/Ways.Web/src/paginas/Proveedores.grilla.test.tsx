@@ -156,6 +156,15 @@ describe('Proveedores — filas y totales', () => {
     expect(screen.queryByText('ventas@norte.test')).toBeNull()
   })
 
+  it('sin saldos a favor, la fila de totales no muestra un cero con signo menos', async () => {
+    apiGetMock.mockImplementation((ruta: string) =>
+      Promise.resolve(ruta.startsWith('/proveedores?') ? { ...pagina([proveedor()]), totalAFavor: 0 } : []),
+    )
+    await renderGrilla()
+
+    expect(screen.getByRole('row', { name: /^Totales/ })).not.toHaveTextContent('−')
+  })
+
   it('la fila de totales muestra lo que se debe y lo a favor que manda el servidor', async () => {
     responder()
     await renderGrilla()
