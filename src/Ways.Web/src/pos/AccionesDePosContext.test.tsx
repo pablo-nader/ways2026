@@ -107,6 +107,40 @@ describe('ProveedorDeAccionesDePos', () => {
     expect(ejecutores.cerrarTurno).not.toHaveBeenCalled()
   })
 
+  it('un pedido de una acción deshabilitada con motivo avisa ese motivo y no se ejecuta', async () => {
+    const ejecutores = ejecutoresFixture()
+    const conMotivo = estadoFixture({
+      habilitadas: { abrirTurno: false, cerrarTurno: false, retirar: true, sincronizar: true },
+      motivos: { cerrarTurno: 'Hay ventas en espera' },
+    })
+    montar(<PantallaDeVenta estado={conMotivo} ejecutores={ejecutores} />)
+
+    await userEvent.click(screen.getByText('pedir cierre'))
+
+    expect(ejecutores.cerrarTurno).not.toHaveBeenCalled()
+    expect(screen.getByTestId('aviso')).toHaveTextContent('No se pudo cerrar el turno: hay ventas en espera.')
+  })
+
+  it('sin motivo, una acción deshabilitada avisa que no está disponible', async () => {
+    const ejecutores = ejecutoresFixture()
+    const sinCierre = estadoFixture({ habilitadas: { abrirTurno: false, cerrarTurno: false, retirar: true, sincronizar: true } })
+    montar(<PantallaDeVenta estado={sinCierre} ejecutores={ejecutores} />)
+
+    await userEvent.click(screen.getByText('pedir cierre'))
+
+    expect(screen.getByTestId('aviso')).toHaveTextContent('No se pudo cerrar el turno: no está disponible ahora.')
+  })
+
+  it('al desmontarse la pantalla, el cierre bloqueado por un motivo sigue bloqueado en el header', async () => {
+    const ejecutores = ejecutoresFixture()
+    const conMotivo = estadoFixture({ motivos: { cerrarTurno: 'Hay ventas en espera' }, habilitadas: { abrirTurno: false, cerrarTurno: false, retirar: true, sincronizar: true } })
+    montar(<PantallaDeVenta estado={conMotivo} ejecutores={ejecutores} />)
+
+    await userEvent.click(screen.getByText('ir a ventas'))
+
+    expect(screen.getByTestId('cerrar-habilitada')).toHaveTextContent('false')
+  })
+
   it('desde otra pantalla navega a la venta y ejecuta el pedido una sola vez al montarse lista', async () => {
     const ejecutores = ejecutoresFixture()
     montar(<PantallaDeVenta estado={estadoFixture()} ejecutores={ejecutores} />)

@@ -99,6 +99,7 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
       clave: 'cerrar-turno',
       etiqueta: estado.verificandoCierre ? 'Verificando…' : 'Cerrar turno',
       deshabilitado: !habilitadas?.cerrarTurno,
+      titulo: estado.motivos?.cerrarTurno,
       alSeleccionar: () => solicitar('cerrarTurno'),
     })
   } else if (estado?.turnoAbierto === false) {

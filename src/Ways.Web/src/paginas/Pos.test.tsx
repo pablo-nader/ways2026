@@ -55,6 +55,7 @@ import { claveIndexedDbDeBorrador, ProveedorDeBorradoresDeTicket } from '../pos/
 import { ProveedorDeAccionesDePos, useAccionesDePos } from '../pos/AccionesDePosContext'
 import { guardarInstantaneaLocal } from '../pos/instantaneaOffline'
 import { guardarTurnoConfirmadoLocal, leerTurnoConfirmadoLocal } from '../pos/turnoConfirmadoLocal'
+import { claveDeVentasEnEspera } from '../pos/almacenDeVentasEnEspera'
 import { agregarAOutbox, agregarARechazada, guardarBloque, leerBloque, leerOutbox } from '../pos/outboxOffline'
 import { guardarReservaDeCobro, leerCobrosSinVenta, leerReservaDeCobro } from '../pos/reservaDeCobro'
 import type { EstadoDePuntoVenta } from '../puntoVenta/PuntoVentaContext'
@@ -93,6 +94,13 @@ function etiquetaDeClienteDePrueba(c: ClienteListado): string {
 /** El cliente por defecto llegó a la caja del selector de la cabecera del carrito: espera al dato, no a la caja. */
 async function esperarAlConsumidorFinal() {
   await waitFor(() => expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(consumidorFinal)))
+}
+
+/** El botón nace deshabilitado hasta que se leen las ventas en espera: se espera el dato, no el nodo. */
+async function botonCerrarCajaHabilitado() {
+  const boton = await screen.findByRole('button', { name: 'Cerrar caja' })
+  await waitFor(() => expect(boton).toBeEnabled())
+  return boton
 }
 
 /** Abre el selector de cliente y elige la opción que ya está en la lista, sin tipear. */
@@ -2482,6 +2490,28 @@ describe('Pos — saldo confirmado de la venta a un cliente identificado', () =>
     expect(saldoDeLaVenta(alEmitir)).toEqual({ saldoEnPantalla: 500, consumoPendiente: 0, saldoConfirmado: true })
   })
 
+  it('retomar una venta en espera invalida una lectura del cliente anterior en vuelo: al llegar tarde no toca al cliente de la venta retomada', async () => {
+    let liberarLectura!: (c: ClienteListado) => void
+    mockearJuan([() => new Promise<ClienteListado>((resolver) => (liberarLectura = resolver))])
+    renderPos('/pos')
+    await esperarAlConsumidorFinal()
+    const agregarCoca = async () => {
+      await userEvent.type(screen.getByLabelText('Código escaneado'), '7790001234567')
+      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+      await screen.findByText('Coca Cola 1L')
+    }
+    await agregarCoca()
+    await userEvent.click(screen.getByRole('button', { name: 'Poner en espera' }))
+    await elegirAJuan()
+    await agregarCoca()
+
+    await userEvent.click(within(screen.getByRole('group', { name: 'Ventas en espera' })).getByRole('button', { name: /^Retomar venta en espera de Consumidor Final/ }))
+    await act(async () => liberarLectura({ ...juan, saldo: 777 }))
+    await dejarCorrerLoPendiente()
+
+    expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(consumidorFinal))
+  })
+
   describe('el drenado de la cola entre la lectura y el cobro', () => {
     async function conUnaVentaDeJuanEnLaCola(lecturasPosteriores: (() => Promise<unknown>)[]) {
       mockearJuan([() => Promise.resolve(juan), ...lecturasPosteriores])
@@ -3002,7 +3032,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
     await esperarAlConsumidorFinal()
     await screen.findByText('Caja abierta')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+    await userEvent.click(await botonCerrarCajaHabilitado())
 
     // `Pos()` no expone el router acá: se verifica indirectamente por la ausencia de la pantalla
     // de venta y la aparición de la ruta declarada en `arbolDePos` para `/caja/cierre`.
@@ -3336,7 +3366,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('Cierre de turno 4242')).toBeInTheDocument()
       expect(cantidadDeConsultas).toBe(2)
@@ -3357,7 +3387,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByRole('button', { name: 'Verificando…' })).toBeDisabled()
 
@@ -3378,7 +3408,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
       expect(await screen.findByText('Caja cerrada')).toBeInTheDocument()
@@ -3399,7 +3429,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('No se pudo verificar el turno abierto.')).toBeInTheDocument()
       // El badge de turno sigue "abierto" (esta consulta es propia del click, no del mount/reintentar).
@@ -3417,7 +3447,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       renderPos()
       await esperarAlConsumidorFinal()
       await screen.findByText('Caja abierta')
-      const boton = screen.getByRole('button', { name: 'Cerrar caja' })
+      const boton = await botonCerrarCajaHabilitado()
 
       fireEvent.click(boton)
       fireEvent.click(boton)
@@ -3440,7 +3470,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
 
       // "Cerrar caja" encuentra que ya no hay turno (cerrado por otra pestaña mientras tanto).
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(null) : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
       await screen.findByText('Caja cerrada')
 
@@ -3469,7 +3499,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await screen.findByText('Caja abierta')
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(null) : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText('El turno ya fue cerrado.')).toBeInTheDocument()
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(turnoAbiertoFixture({ id: 321 })) : undefined))
@@ -3506,7 +3536,7 @@ describe('Pos — estado del turno del punto de venta (stage-pos-turno-y-foco)',
       await screen.findByText('Caja abierta')
 
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? consultaPendiente : undefined))
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       unmount()
 
@@ -5493,6 +5523,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
     renderPosDeEscritorio(cajaDeEscritorio)
     await esperarAlConsumidorFinal()
     await screen.findByText('Caja abierta')
+    await botonCerrarCajaHabilitado()
   }
 
   function resumenCierreFixture(sobrescribir: Partial<ResumenDeCierrePorRetiro> = {}): ResumenDeCierrePorRetiro {
@@ -5767,7 +5798,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
@@ -5821,7 +5852,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
       const modalMonto = within(await screen.findByRole('dialog', { name: 'Efectivo a retirar' }))
@@ -5842,7 +5873,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       )
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5869,7 +5900,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5904,7 +5935,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5951,7 +5982,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -5992,7 +6023,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6053,7 +6084,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6113,7 +6144,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       let modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6135,7 +6166,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
 
       // Un "Cerrar caja" fresco vuelve a mostrar el campo de monto normal — `cierreIncierto` no
       // quedó pegado en `true` del intento anterior.
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6157,7 +6188,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
      * rechazado por rendición pendiente — el estado en el que el override se revela. */
     async function intentarCierreYRecibirElRechazo(cajaDeEscritorio: CajaDeEscritorio) {
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6196,7 +6227,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       mockearCierreQueRechazaUnaVez(() => Promise.resolve(resumenCierreFixture()))
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6378,7 +6409,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
 
       await entrarConTurnoAbierto(cajaDeEscritorio)
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6429,7 +6460,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       await userEvent.click(modalMonto.getByRole('button', { name: 'Cancelar' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       const modalConfirmar = within(await screen.findByRole('dialog', { name: '¿Querés cerrar el turno?' }))
       await userEvent.click(modalConfirmar.getByRole('button', { name: 'Sí' }))
 
@@ -6457,7 +6488,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       })
       mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? consultaPendiente : undefined))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       // Con la consulta en vuelo `pasoCierre` sigue en `null`: sin el derivado compartido,
       // `pantallaCobroInerte` por sí solo dejaría "Retirar" habilitado en plena verificación.
@@ -6487,7 +6518,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
 
       // `.click()` nativo sobre los dos nodos dentro de UN solo `act`: no se intercala ningún
       // re-render, así que el `disabled` todavía no llegó al DOM y solo la guarda de `ref` decide.
-      const botonCerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+      const botonCerrar = await botonCerrarCajaHabilitado()
       const botonRetirar = screen.getByRole('button', { name: 'Retirar' })
       await act(async () => {
         botonCerrar.click()
@@ -6522,7 +6553,7 @@ describe('Pos — seam cajaDeEscritorio: Retirar y Cerrar caja por retiro (stage
       const consultasDelMontaje = consultasDeTurnoAbierto
 
       const botonRetirar = screen.getByRole('button', { name: 'Retirar' })
-      const botonCerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+      const botonCerrar = await botonCerrarCajaHabilitado()
       await act(async () => {
         botonRetirar.click()
         botonCerrar.click()
@@ -8418,7 +8449,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await esperarAlConsumidorFinal()
       await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(/No se puede cerrar la caja: hay 1 venta sin sincronizar/)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
@@ -8448,7 +8479,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       // "1 venta necesita atención" (ver `fraseVentasNecesitanAtencion` en `Pos.tsx`).
       await screen.findByText('1 venta necesita atención')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(/No se puede cerrar la caja: 1 venta necesita atención\./)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
@@ -8599,7 +8630,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await waitFor(() => expect(screen.queryByText('1 venta necesita atención')).not.toBeInTheDocument())
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
     })
 
@@ -8890,13 +8921,13 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await esperarAlConsumidorFinal()
 
       controlDeOutbox.fallarLectura = true
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText('No se pudo verificar el turno abierto.')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeEnabled()
 
       controlDeOutbox.fallarLectura = false
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
     })
 
@@ -8913,7 +8944,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await screen.findByRole('button', { name: 'Sincronizar ahora' })
       const rendicionesAntes = llamadasPost('/pos/rendicion-de-cola').length
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
       const indiceRendicion = apiPostMock.mock.calls.findLastIndex((c) => c[0] === '/pos/rendicion-de-cola')
@@ -8947,7 +8978,7 @@ describe('Pos — venta offline (stage-pos-venta-offline-web)', () => {
       await waitFor(async () => expect(await leerOutbox(crearAlmacenIndexedDb())).toHaveLength(1))
       await waitFor(() => expect(enviosDeVentas).toBe(1))
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
 
       expect(await screen.findByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).toBeInTheDocument()
       expect(enviosDeVentas).toBe(2)
@@ -9424,7 +9455,7 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
       expect(screen.queryByRole('dialog', { name: 'Buscar combo' })).not.toBeInTheDocument()
     })
 
-    it('el botón anuncia F4 y el atajo evita el comportamiento del navegador; F3 (dirección de entrega del legacy) no se toca', async () => {
+    it('el botón anuncia F4 y el atajo evita el comportamiento del navegador; F3 (poner en espera) no abre el buscador de combos', async () => {
       mockearCombos()
       await montar()
 
@@ -9432,7 +9463,7 @@ describe('Pos — cargar un combo (buscador, código C y selector de familias)',
       expect(boton).toHaveAttribute('aria-keyshortcuts', 'F4')
       expect(boton).toHaveTextContent('Buscar combo (F4)')
       // `fireEvent` devuelve `false` cuando algún listener llamó a `preventDefault`.
-      expect(fireEvent.keyDown(document, { key: 'F3' })).toBe(true)
+      fireEvent.keyDown(document, { key: 'F3' })
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(fireEvent.keyDown(document, { key: 'F4' })).toBe(false)
       expect(await screen.findByRole('dialog', { name: 'Buscar combo' })).toBeInTheDocument()
@@ -10829,10 +10860,12 @@ describe('Pos — artículos por importe', () => {
       expect(lineasDeFiambreria()).toHaveLength(1)
     })
 
-    it('F3 (dirección de entrega del legacy) no es un atajo de importe y no se evita', async () => {
+    it('F3 es "Poner en espera", no un atajo de importe: se evita el navegador y no agrega ninguna línea', async () => {
       await montarConInstantanea()
 
-      expect(fireEvent.keyDown(document, { key: 'F3' })).toBe(true)
+      expect(fireEvent.keyDown(document, { key: 'F3' })).toBe(false)
+      await act(async () => {})
+      expect(lineasDeFiambreria()).toHaveLength(0)
     })
   })
 
@@ -12575,7 +12608,7 @@ describe('Pos — cobro con QR de Mercado Pago', () => {
       expect(await leerReservaDeCobro(almacen)).toBeNull()
       expect((await leerCobrosSinVenta(almacen))[0].sincronizadoEn).toBeUndefined()
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cerrar caja' }))
+      await userEvent.click(await botonCerrarCajaHabilitado())
       expect(await screen.findByText(/No se puede cerrar la caja: hay 1 cobro de Mercado Pago apartado sin sincronizar/)).toBeInTheDocument()
       expect(screen.queryByText(`Cierre de turno ${turnoAbiertoFixture().id}`)).not.toBeInTheDocument()
 
@@ -12996,5 +13029,555 @@ describe('Pos — devolución (entrada y emisión)', () => {
     fireEvent.keyDown(document, { key: 'F2' })
 
     expect(screen.queryByRole('dialog', { name: 'Buscar artículo' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Pos — ventas en espera', () => {
+  let precios: Record<number, number>
+  let articulosNoVendibles: Set<number>
+
+  /** El precio de cada línea sale de `precios` al momento de resolver: cambiarlo entre poner en espera y retomar prueba el recálculo. */
+  function mockearPreciosYEscaneo(opciones: { cobroSinRespuesta?: boolean } = {}) {
+    apiPostMock.mockImplementation((ruta: string, cuerpo?: unknown) => {
+      if (ruta === RUTA_RESOLVER_DEL_CARRITO) {
+        const lineas = (cuerpo as { lineas: { idArticulo: number }[] }).lineas
+        return Promise.resolve(
+          resolucion(
+            lineas.map((l) => ({
+              idArticulo: l.idArticulo,
+              idListaPrecio: 1,
+              precioOriginal: precios[l.idArticulo],
+              precioFinal: precios[l.idArticulo],
+              descuentoUnitario: 0,
+              aplicadas: [],
+            })),
+          ),
+        )
+      }
+      if (ruta === '/ventas') return opciones.cobroSinRespuesta ? new Promise(() => {}) : Promise.resolve(comprobanteEmitidoFixture())
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    mockearApiGet((ruta) => {
+      if (!ruta.startsWith('/articulos/escaneo?entrada=')) return undefined
+      const entrada = decodeURIComponent(ruta.split('entrada=')[1])
+      if (entrada === '222' || entrada === 'A0002') {
+        return articulosNoVendibles.has(2)
+          ? Promise.reject(new ErrorApi(404, 'articulo_dado_de_baja', 'El artículo está dado de baja.'))
+          : Promise.resolve(articuloEscaneadoFixture({ idArticulo: 2, codigoInterno: 'A0002', nombre: 'Pancho', codigoBarra: '222' }))
+      }
+      return Promise.resolve(articuloEscaneadoFixture())
+    })
+  }
+
+  beforeEach(() => {
+    precios = { 1: 100, 2: 50 }
+    articulosNoVendibles = new Set()
+    mockearPreciosYEscaneo()
+  })
+
+  async function montar() {
+    renderPos()
+    await esperarAlConsumidorFinal()
+    await waitFor(() => expect(screen.getByLabelText('Código escaneado')).toBeEnabled())
+  }
+
+  async function escanearArticulo(codigo: string, nombre: string) {
+    await userEvent.type(screen.getByLabelText('Código escaneado'), codigo)
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+    await screen.findByText(nombre, { selector: 'td' })
+  }
+
+  async function agregarCoca() {
+    await escanearArticulo('7790001234567', 'Coca Cola 1L')
+    await waitFor(() => expect(screen.getByText('$ 100,00', { selector: 'strong' })).toBeInTheDocument())
+  }
+
+  const botonEspera = () => screen.getByRole('button', { name: 'Poner en espera' })
+  const fichas = () => screen.queryByRole('group', { name: 'Ventas en espera' })
+  const fichaDe = (nombre: RegExp | string) => within(screen.getByRole('group', { name: 'Ventas en espera' })).getByRole('button', { name: nombre })
+  const cantidadDeFichas = () => (fichas() ? within(fichas() as HTMLElement).getAllByRole('button', { name: /^Retomar/ }).length : 0)
+  const hayLineas = () => screen.queryAllByLabelText(/^Cantidad de /).length > 0
+
+  /** F3 tiene que dejar el carrito como estaba: ni ficha nueva ni carrito vaciado. */
+  async function afirmarQueF3NoHaceNada(lineasEsperadas = true) {
+    const antes = cantidadDeFichas()
+    fireEvent.keyDown(document, { key: 'F3' })
+    await act(async () => {})
+
+    expect(cantidadDeFichas()).toBe(antes)
+    expect(hayLineas()).toBe(lineasEsperadas)
+  }
+
+  async function cargarPagoEnEfectivo(importe: string) {
+    await esperarMediosDePago()
+    await userEvent.selectOptions(screen.getByLabelText('Medio de pago'), medioEfectivo.nombre)
+    await userEvent.type(await screen.findByLabelText(/^Importe de Efectivo \(fila \d+\)$/), importe)
+    await waitFor(() => expect(screen.getByRole('button', { name: /Cobrar/ })).toBeEnabled())
+  }
+
+  describe('el botón', () => {
+    it('no aparece con el carrito vacío', async () => {
+      await montar()
+
+      expect(screen.queryByRole('button', { name: 'Poner en espera' })).not.toBeInTheDocument()
+    })
+
+    it('con líneas aparece junto a "Vaciar carrito", con el atajo F3 y un ícono', async () => {
+      await montar()
+      await agregarCoca()
+
+      expect(botonEspera()).toHaveTextContent('Poner en espera (F3)')
+      expect(botonEspera()).toHaveAttribute('aria-keyshortcuts', 'F3')
+      expect(botonEspera().querySelector('svg')).not.toBeNull()
+      expect(botonEspera().parentElement).toBe(screen.getByRole('button', { name: 'Vaciar carrito' }).parentElement)
+    })
+
+    it('guarda la venta y deja el carrito vacío, con la ficha "cliente · N artículo · total · hace X"', async () => {
+      await montar()
+      await agregarCoca()
+
+      await userEvent.click(botonEspera())
+
+      expect(hayLineas()).toBe(false)
+      expect(screen.getByText('Escaneá o tipeá un código para empezar la venta.')).toBeInTheDocument()
+      const ficha = fichaDe('Retomar venta en espera de Consumidor Final, $ 100,00')
+      expect(ficha).toHaveTextContent('Consumidor Final · 1 artículo · $ 100,00')
+      expect(ficha).toHaveTextContent('hace menos de 1 min')
+      expect(screen.getByLabelText('Código escaneado')).toHaveFocus()
+    })
+
+    it('con dos ventas en espera queda con aria-disabled y el tooltip "Ya hay 2 ventas en espera", y un clic no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await escanearArticulo('222', 'Pancho')
+      await userEvent.click(botonEspera())
+      await agregarCoca()
+
+      const boton = botonEspera()
+      expect(boton).toHaveAttribute('aria-disabled', 'true')
+      expect(boton).not.toBeDisabled()
+      expect(boton).toHaveAttribute('title', 'Ya hay 2 ventas en espera')
+
+      await userEvent.click(boton)
+
+      expect(cantidadDeFichas()).toBe(2)
+      expect(hayLineas()).toBe(true)
+    })
+
+    it('con lugar no lleva aria-disabled ni tooltip', async () => {
+      await montar()
+      await agregarCoca()
+
+      expect(botonEspera()).not.toHaveAttribute('aria-disabled')
+      expect(botonEspera()).not.toHaveAttribute('title')
+    })
+  })
+
+  describe('F3 (mismas compuertas que F10)', () => {
+    it('con líneas pone la venta en espera y evita la búsqueda del navegador', async () => {
+      await montar()
+      await agregarCoca()
+
+      const noCancelado = fireEvent.keyDown(document, { key: 'F3' })
+
+      expect(noCancelado).toBe(false)
+      await screen.findByRole('group', { name: 'Ventas en espera' })
+      expect(hayLineas()).toBe(false)
+      expect(cantidadDeFichas()).toBe(1)
+    })
+
+    it('con el carrito vacío no hace nada', async () => {
+      await montar()
+
+      await afirmarQueF3NoHaceNada(false)
+    })
+
+    it('una tecla mantenida (repeat) no pone una segunda venta en espera', async () => {
+      await montar()
+      await agregarCoca()
+      fireEvent.keyDown(document, { key: 'F3' })
+      await screen.findByRole('group', { name: 'Ventas en espera' })
+      await agregarCoca()
+
+      fireEvent.keyDown(document, { key: 'F3', repeat: true })
+      await act(async () => {})
+
+      expect(cantidadDeFichas()).toBe(1)
+      expect(hayLineas()).toBe(true)
+    })
+
+    it('con Ctrl, Alt, Meta o Shift no la toma el POS', async () => {
+      await montar()
+      await agregarCoca()
+
+      for (const modificador of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey']) {
+        const noCancelado = fireEvent.keyDown(document, { key: 'F3', [modificador]: true })
+        expect(noCancelado).toBe(true)
+      }
+      await act(async () => {})
+
+      expect(cantidadDeFichas()).toBe(0)
+      expect(hayLineas()).toBe(true)
+    })
+
+    it('con la espera llena no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      fireEvent.keyDown(document, { key: 'F3' })
+      await screen.findByRole('group', { name: 'Ventas en espera' })
+      await escanearArticulo('222', 'Pancho')
+      fireEvent.keyDown(document, { key: 'F3' })
+      await waitFor(() => expect(cantidadDeFichas()).toBe(2))
+      await agregarCoca()
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con la confirmación de "Vaciar carrito" abierta no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      fireEvent.keyDown(document, { key: 'F10' })
+      await screen.findByRole('dialog', { name: 'Vaciar carrito' })
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con el buscador de artículos abierto no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      fireEvent.keyDown(document, { key: 'F2' })
+      await screen.findByRole('dialog', { name: 'Buscar artículo' })
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con un escaneo en vuelo no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      mockearApiGet((ruta) => (ruta.startsWith('/articulos/escaneo?entrada=999') ? new Promise(() => {}) : undefined))
+      await userEvent.type(screen.getByLabelText('Código escaneado'), '999')
+      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }))
+      await waitFor(() => expect(screen.getByLabelText('Código escaneado')).toBeDisabled())
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con el cobro en curso no hace nada', async () => {
+      mockearPreciosYEscaneo({ cobroSinRespuesta: true })
+      await montar()
+      await agregarCoca()
+      await cargarPagoEnEfectivo('100')
+      await userEvent.click(screen.getByRole('button', { name: /Cobrar/ }))
+      await waitFor(() => expect(apiPostMock.mock.calls.filter((c) => c[0] === '/ventas')).toHaveLength(1))
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con la confirmación de cobro abierta no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      await cargarPagoEnEfectivo('100')
+      fireEvent.keyDown(document, { key: 'F9' })
+      await screen.findByRole('alertdialog', { name: '¿Finalizar venta?' })
+
+      await afirmarQueF3NoHaceNada()
+    })
+
+    it('con la oferta de abrir turno (409 al cobrar) en pantalla no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      await cargarPagoEnEfectivo('100')
+      apiPostMock.mockImplementation((ruta: string) =>
+        ruta === '/ventas'
+          ? Promise.reject(new ErrorApi(409, 'turno_no_abierto', 'No hay un turno abierto en este punto de venta.'))
+          : Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`)),
+      )
+      await userEvent.click(screen.getByRole('button', { name: /Cobrar/ }))
+      await screen.findByText('No hay un turno abierto')
+
+      await afirmarQueF3NoHaceNada(false)
+    })
+
+    it('con otro diálogo abierto (alta de cliente) no hace nada', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(screen.getByRole('button', { name: 'Nuevo cliente' }))
+      await screen.findByRole('dialog', { name: 'Nuevo cliente' })
+
+      await afirmarQueF3NoHaceNada()
+    })
+  })
+
+  describe('retomar', () => {
+    it('con el carrito vacío vuelve la venta con sus líneas, cantidades, ajuste y cliente, y la ficha desaparece', async () => {
+      await montar()
+      await buscarYElegirCliente('Pérez', /Juan Pérez/)
+      await agregarCoca()
+      await userEvent.clear(screen.getByLabelText('Cantidad de Coca Cola 1L'))
+      await userEvent.type(screen.getByLabelText('Cantidad de Coca Cola 1L'), '3')
+      await waitFor(() => expect(screen.getByText('$ 300,00', { selector: 'strong' })).toBeInTheDocument())
+      await aplicarAjusteManual('-10')
+      await waitFor(() => expect(screen.getByText('$ 270,00', { selector: 'strong' })).toBeInTheDocument())
+      await userEvent.click(botonEspera())
+      expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(consumidorFinal))
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera de Juan Pérez/))
+
+      expect(fichas()).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Cliente')).toHaveValue(etiquetaDeClienteDePrueba(otroCliente))
+      expect(screen.getByLabelText('Cantidad de Coca Cola 1L')).toHaveValue('3')
+      expect(campoDeAjuste()).toHaveValue('-10')
+      await waitFor(() => expect(screen.getByText('$ 270,00', { selector: 'strong' })).toBeInTheDocument())
+    })
+
+    it('vuelve con el envío que el cajero había elegido', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(screen.getByLabelText('Con envío'))
+      await userEvent.click(botonEspera())
+      expect(screen.queryByLabelText('Con envío')).not.toBeChecked()
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+
+      expect(screen.getByLabelText('Con envío')).toBeChecked()
+    })
+
+    it('recalcula los precios con los de hoy: un cambio entre poner en espera y retomar se ve en el total', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      precios[1] = 150
+      const resolucionesAntes = llamadasAResolver().length
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+
+      await waitFor(() => expect(screen.getByText('$ 150,00', { selector: 'strong' })).toBeInTheDocument())
+      expect(llamadasAResolver().length).toBeGreaterThan(resolucionesAntes)
+      expect(screen.queryByText('$ 100,00', { selector: 'strong' })).not.toBeInTheDocument()
+    })
+
+    it('con líneas en el carrito canjea: la venta actual queda en espera y vuelve la de la ficha', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await escanearArticulo('222', 'Pancho')
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+
+      await screen.findByText('Coca Cola 1L', { selector: 'td' })
+      expect(screen.queryByText('Pancho', { selector: 'td' })).not.toBeInTheDocument()
+      expect(cantidadDeFichas()).toBe(1)
+      expect(fichaDe(/^Retomar venta en espera/)).toHaveTextContent('1 artículo')
+      await waitFor(() => expect(fichaDe(/^Retomar venta en espera/)).toHaveTextContent('$ 50,00'))
+    })
+
+    it('el canje funciona también con la espera llena: sigue habiendo dos y las líneas son las de la ficha', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await escanearArticulo('222', 'Pancho')
+      await userEvent.click(botonEspera())
+      await agregarCoca()
+      await userEvent.click(fichaDe(/\$ 50,00/))
+
+      await screen.findByText('Pancho', { selector: 'td' })
+      expect(cantidadDeFichas()).toBe(2)
+      expect(screen.queryByText('Coca Cola 1L', { selector: 'td' })).not.toBeInTheDocument()
+    })
+
+    it('las fichas quedan inertes mientras el cobro está en curso', async () => {
+      mockearPreciosYEscaneo({ cobroSinRespuesta: true })
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await escanearArticulo('222', 'Pancho')
+      await waitFor(() => expect(screen.getByText('$ 50,00', { selector: 'strong' })).toBeInTheDocument())
+      await cargarPagoEnEfectivo('50')
+      await userEvent.click(screen.getByRole('button', { name: /Cobrar/ }))
+      await waitFor(() => expect(apiPostMock.mock.calls.filter((c) => c[0] === '/ventas')).toHaveLength(1))
+
+      expect(fichaDe(/^Retomar venta en espera/)).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Descartar venta en espera de Consumidor Final' })).toBeDisabled()
+    })
+
+    it('si la venta vuelve a ponerse en espera antes de verificar los artículos, no avisa de líneas que siguen guardadas', async () => {
+      await montar()
+      await agregarCoca()
+      await escanearArticulo('222', 'Pancho')
+      await userEvent.click(botonEspera())
+      let responder: () => void = () => {}
+      mockearApiGet((ruta) =>
+        ruta === '/articulos/escaneo?entrada=A0002'
+          ? new Promise((_, rechazar) => {
+              responder = () => rechazar(new ErrorApi(404, 'articulo_dado_de_baja', 'El artículo está dado de baja.'))
+            })
+          : undefined,
+      )
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+      await screen.findByText('Pancho', { selector: 'td' })
+      await userEvent.click(botonEspera())
+
+      await act(async () => responder())
+
+      expect(screen.queryByText(/ya no está disponible a la venta/)).not.toBeInTheDocument()
+      expect(fichaDe(/^Retomar venta en espera/)).toHaveTextContent('2 artículos')
+    })
+
+    it('quita las líneas cuyo artículo ya no se vende y lo avisa', async () => {
+      await montar()
+      await agregarCoca()
+      await escanearArticulo('222', 'Pancho')
+      await userEvent.click(botonEspera())
+      articulosNoVendibles.add(2)
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+
+      expect(await screen.findByText('Pancho ya no está disponible a la venta y se quitó.')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('Pancho', { selector: 'td' })).not.toBeInTheDocument())
+      expect(screen.getByText('Coca Cola 1L', { selector: 'td' })).toBeInTheDocument()
+    })
+  })
+
+  describe('descartar', () => {
+    it('pide confirmar en la ficha y, con "Sí", la quita sin tocar el carrito', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await escanearArticulo('222', 'Pancho')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Descartar venta en espera de Consumidor Final' }))
+      expect(cantidadDeFichas()).toBe(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Sí' }))
+
+      expect(fichas()).not.toBeInTheDocument()
+      expect(screen.getByText('Pancho', { selector: 'td' })).toBeInTheDocument()
+    })
+
+    it('con "No" la ficha queda', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+
+      await userEvent.click(screen.getByRole('button', { name: 'Descartar venta en espera de Consumidor Final' }))
+      await userEvent.click(screen.getByRole('button', { name: 'No' }))
+
+      expect(cantidadDeFichas()).toBe(1)
+      expect(screen.getByRole('button', { name: 'Descartar venta en espera de Consumidor Final' })).toBeInTheDocument()
+    })
+  })
+
+  describe('persistencia y turno', () => {
+    it('sobrevive a una recarga de la pantalla', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await waitFor(async () => expect(await crearAlmacenIndexedDb().leer(claveDeVentasEnEspera(usuarioActual?.idTenant ?? null, 7))).not.toBeNull())
+      cleanup()
+
+      await montar()
+
+      expect(await screen.findByRole('button', { name: 'Retomar venta en espera de Consumidor Final, $ 100,00' })).toBeInTheDocument()
+    })
+
+    it('un turno nuevo no hereda las ventas en espera del anterior y las borra', async () => {
+      await montar()
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      await waitFor(async () => expect(await crearAlmacenIndexedDb().leer(claveDeVentasEnEspera(usuarioActual?.idTenant ?? null, 7))).not.toBeNull())
+      cleanup()
+      mockearPreciosYEscaneo()
+      const base = apiGetMock.getMockImplementation()
+      apiGetMock.mockImplementation((ruta: string, ...resto: unknown[]) =>
+        ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(turnoAbiertoFixture({ id: 901 })) : base?.(ruta, ...resto),
+      )
+
+      await montar()
+      await screen.findByText('Caja abierta')
+
+      await waitFor(async () => expect(await crearAlmacenIndexedDb().leer(claveDeVentasEnEspera(usuarioActual?.idTenant ?? null, 7))).toBeNull())
+      expect(fichas()).not.toBeInTheDocument()
+    })
+  })
+
+  describe('cerrar el turno', () => {
+    it('con ventas en espera "Cerrar caja" queda deshabilitado con el motivo, y vuelve a estar disponible al retomar o descartar', async () => {
+      await montar()
+      await screen.findByText('Caja abierta')
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+
+      const cerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+      expect(cerrar).toBeDisabled()
+      expect(cerrar).toHaveAttribute('title', 'Hay ventas en espera')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Descartar venta en espera de Consumidor Final' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Sí' }))
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeEnabled())
+      expect(screen.getByRole('button', { name: 'Cerrar caja' })).not.toHaveAttribute('title')
+    })
+
+    it('retomar la última venta también libera el cierre', async () => {
+      await montar()
+      await screen.findByText('Caja abierta')
+      await agregarCoca()
+      await userEvent.click(botonEspera())
+      expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeDisabled()
+
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Cerrar caja' })).toBeEnabled())
+    })
+
+    it('mientras no se sabe si hay ventas en espera (lectura colgada) "Cerrar caja" queda bloqueado y no cierra', async () => {
+      const original = IDBObjectStore.prototype.get
+      const colgadas: Array<{ onsuccess?: () => void }> = []
+      const espia = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, clave: IDBValidKey | IDBKeyRange) {
+        return typeof clave === 'string' && clave.startsWith('ventas-en-espera') ? (colgadas[colgadas.push({}) - 1] as unknown as IDBRequest) : original.call(this, clave)
+      })
+      try {
+        await montar()
+        await screen.findByText('Caja abierta')
+
+        const cerrar = screen.getByRole('button', { name: 'Cerrar caja' })
+        expect(cerrar).toBeDisabled()
+        expect(cerrar).toHaveAttribute('title', 'Leyendo ventas en espera…')
+      } finally {
+        espia.mockRestore()
+        // Completa las lecturas colgadas para que cierren su conexión y no bloqueen el borrado de la base del test siguiente.
+        for (const c of colgadas) c.onsuccess?.()
+      }
+    })
+
+    it('el header recibe el cierre bloqueado con su motivo', async () => {
+      function EstadoParaElHeader() {
+        const { estado } = useAccionesDePos()
+        return (
+          <p data-testid="header">
+            {String(estado?.habilitadas.cerrarTurno)}|{estado?.motivos?.cerrarTurno ?? '-'}
+          </p>
+        )
+      }
+      render(
+        <MemoryRouter initialEntries={['/pos']}>
+          <ProveedorDeAccionesDePos>
+            <EstadoParaElHeader />
+            <Routes>
+              <Route path="/pos" element={<Pos />} />
+            </Routes>
+          </ProveedorDeAccionesDePos>
+        </MemoryRouter>,
+      )
+      await esperarAlConsumidorFinal()
+      await waitFor(() => expect(screen.getByTestId('header')).toHaveTextContent('true|-'))
+      await agregarCoca()
+
+      await userEvent.click(botonEspera())
+
+      await waitFor(() => expect(screen.getByTestId('header')).toHaveTextContent('false|Hay ventas en espera'))
+      await userEvent.click(fichaDe(/^Retomar venta en espera/))
+      await waitFor(() => expect(screen.getByTestId('header')).toHaveTextContent('true|-'))
+    })
   })
 })
