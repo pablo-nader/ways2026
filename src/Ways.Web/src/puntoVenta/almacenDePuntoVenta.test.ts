@@ -88,6 +88,17 @@ describe('almacenDePuntoVenta', () => {
     expect(leerPuntoVentaDeSesion(10)).toBe(101)
   })
 
+  it.each([
+    [9, null],
+    [10, 100],
+  ])('olvidar borra el formato anterior solo si es del usuario %s', (idUsuario, esperado) => {
+    localStorage.setItem(CLAVE_PUNTO_VENTA_DE_SESION, JSON.stringify({ idUsuario: 9, idPuntoVenta: 100 }))
+
+    olvidarPuntoVentaDeSesion(idUsuario)
+
+    expect(leerPuntoVentaDeSesion(9)).toBe(esperado)
+  })
+
   it('no propaga cuando el almacenamiento no está disponible', () => {
     const sinAlmacenamiento = () => {
       throw new Error('sin almacenamiento')

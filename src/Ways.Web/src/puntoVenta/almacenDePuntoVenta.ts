@@ -46,6 +46,7 @@ export function guardarPuntoVentaDeSesion(idUsuario: number, idPuntoVenta: numbe
 export function olvidarPuntoVentaDeSesion(idUsuario: number): void {
   try {
     localStorage.removeItem(claveDePuntoVenta(idUsuario))
+    if (leerFormatoAnterior(idUsuario) !== null) localStorage.removeItem(CLAVE_PUNTO_VENTA_DE_SESION)
   } catch {
     // Mismo criterio que al guardar: no hay nada que olvidar si el almacenamiento no existe.
   }
