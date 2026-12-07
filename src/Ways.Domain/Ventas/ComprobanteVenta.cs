@@ -101,6 +101,11 @@ public class ComprobanteVenta : EntidadTenant
     /// es <c>subtotal − descuento_total − descuento_manual_total + recargo_manual_total</c>.</summary>
     public decimal RecargoManualTotal { get; set; }
 
+    /// <summary>Suma de lo que el piso de costo más margen subió cada línea (<c>items_comprobante_venta.ajuste_por_piso</c>), nunca
+    /// negativa. El total es
+    /// <c>subtotal − descuento_total − descuento_manual_total + recargo_manual_total + ajuste_por_piso_total</c>.</summary>
+    public decimal AjustePorPisoTotal { get; set; }
+
     public decimal Total { get; set; }
 
     /// <summary><c>NULL</c> mientras <c>tipos_comprobante.discrimina_iva = false</c> (TX/NCX de

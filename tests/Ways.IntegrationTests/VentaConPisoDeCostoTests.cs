@@ -244,6 +244,12 @@ public class VentaConPisoDeCostoTests(WaysApiFixture fixture) : IClassFixture<Wa
             .Where(i => i.IdComprobanteVenta == idComprobante).OrderBy(i => i.Orden).ToListAsync();
     }
 
+    private async Task<ComprobanteVenta> LeerEncabezadoAsync(int idTenant, int idComprobante)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, idTenant));
+        return await db.ComprobantesVenta.AsNoTracking().SingleAsync(c => c.Id == idComprobante);
+    }
+
     // ---- venta online --------------------------------------------------------------------------
 
     /// <summary>Pancho de costo 2500 a 3000 con -99 % manual: la línea valdría 30, el piso con el margen por defecto (10 %)
@@ -263,6 +269,15 @@ public class VentaConPisoDeCostoTests(WaysApiFixture fixture) : IClassFixture<Wa
         Assert.Equal(2750m, item.Total);
         Assert.Equal(-2970m, item.AjusteManual);
         Assert.Equal(2720m, item.AjustePorPiso);
+
+        // El encabezado cierra: subtotal − descuento_total − descuento_manual_total + recargo_manual_total + ajuste_por_piso_total = total.
+        var encabezado = await LeerEncabezadoAsync(ctx.IdTenant, emitido.Id);
+        Assert.Equal(2720m, encabezado.AjustePorPisoTotal);
+        Assert.Equal(2720m, emitido.AjustePorPisoTotal);
+        Assert.Equal(
+            encabezado.Total,
+            encabezado.Subtotal - encabezado.DescuentoTotal - encabezado.DescuentoManualTotal + encabezado.RecargoManualTotal
+                + encabezado.AjustePorPisoTotal);
     }
 
     /// <summary>Un pago que no alcanza al piso sigue rechazándose: el total ya es el del piso.</summary>

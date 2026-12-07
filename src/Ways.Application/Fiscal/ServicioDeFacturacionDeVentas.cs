@@ -708,6 +708,7 @@ public class ServicioDeFacturacionDeVentas(
                 DescuentoTotal = origen.DescuentoTotal,
                 DescuentoManualTotal = origen.DescuentoManualTotal,
                 RecargoManualTotal = origen.RecargoManualTotal,
+                AjustePorPisoTotal = origen.AjustePorPisoTotal,
                 Total = plan.Totales.ImpTotal,
                 NetoGravado = plan.Totales.ImpNeto,
                 IvaTotal = plan.Totales.ImpIVA,

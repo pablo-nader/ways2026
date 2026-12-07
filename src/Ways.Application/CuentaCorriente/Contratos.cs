@@ -51,13 +51,15 @@ public sealed record PagoACuentaRegistrado(
     bool FacturaForzada,
     EstadoFiscalDeVenta? Fiscal,
     PagoACuentaEmitido? PagoACuenta,
-    IReadOnlyList<AplicacionDeCobroListada> Aplicaciones)
+    IReadOnlyList<AplicacionDeCobroListada> Aplicaciones,
+    decimal AjustePorPisoTotal = 0m)
 {
     public static PagoACuentaRegistrado De(
         ComprobanteEmitido c, IReadOnlyList<AplicacionDeCobroListada> aplicaciones) => new(
         c.Id, c.Numero, c.NumeroVisible, c.Estado, c.Fecha, c.IdPuntoVenta, c.IdCliente, c.IdComprobanteAsociado,
         c.Subtotal, c.DescuentoTotal, c.DescuentoManualTotal, c.RecargoManualTotal, c.Total, c.DireccionEntrega,
-        c.Observaciones, c.Items, c.Pagos, c.IdPresupuestoOrigen, c.FacturaForzada, c.Fiscal, c.PagoACuenta, aplicaciones);
+        c.Observaciones, c.Items, c.Pagos, c.IdPresupuestoOrigen, c.FacturaForzada, c.Fiscal, c.PagoACuenta, aplicaciones,
+        c.AjustePorPisoTotal);
 }
 
 /// <summary>Una venta del cliente con saldo pendiente en cuenta corriente (<c>GET …/ventas-pendientes</c>):

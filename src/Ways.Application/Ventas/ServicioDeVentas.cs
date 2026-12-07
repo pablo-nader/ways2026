@@ -655,7 +655,7 @@ public class ServicioDeVentas(
             pagosDelPlan, cliente.LimiteCredito, cliente.CreditoIlimitado,
             DireccionDeEntrega(solicitud, cliente), NormalizarOpcional(solicitud.Observaciones),
             presupuestoOrigen?.Id, hoyEnZonaDelPuntoVenta, solicitud.LimiteDeCreditoNoValidado, solicitud.ForzarFactura,
-            Devolucion: devolucion);
+            Devolucion: devolucion, AjustePorPisoTotal: totales.AjustePorPisoTotal);
 
         // Corrección de esta slice al decisión 2 original (ver el doc-comment de
         // VentasAtomicidadYConcurrenciaTests): la numeración se reserva y COMITEA en su PROPIA
@@ -2156,6 +2156,7 @@ public class ServicioDeVentas(
             DescuentoTotal = plan.DescuentoTotal,
             DescuentoManualTotal = plan.DescuentoManualTotal,
             RecargoManualTotal = plan.RecargoManualTotal,
+            AjustePorPisoTotal = plan.AjustePorPisoTotal,
             Total = plan.Total,
             DireccionEntrega = plan.DireccionEntrega,
             Observaciones = plan.Observaciones,
@@ -3509,7 +3510,7 @@ public class ServicioDeVentas(
             .Select(p => new PagoEmitido(
                 p.IdMedioPago, p.Importe, p.Referencia, p.Vuelto, p.IdCobroMercadoPago, p.VerificacionMercadoPago))
             .ToList(),
-        comprobante.IdPresupuestoOrigen, comprobante.FacturaForzada);
+        comprobante.IdPresupuestoOrigen, comprobante.FacturaForzada, AjustePorPisoTotal: comprobante.AjustePorPisoTotal);
 
     // ---- El plan inmutable (design: "PlanDeVenta(immutable)") --------------------------------
 
@@ -3586,7 +3587,8 @@ public class ServicioDeVentas(
         bool LimiteDeCreditoNoValidado = false,
         bool ForzarFactura = false,
         PagoACuentaDelPlan? PagoACuenta = null,
-        DevolucionDelTicket? Devolucion = null);
+        DevolucionDelTicket? Devolucion = null,
+        decimal AjustePorPisoTotal = 0m);
 
     /// <summary>El recibo (RC) que se lleva el excedente de la venta, con su número ya reservado.</summary>
     private sealed record PagoACuentaDelPlan(

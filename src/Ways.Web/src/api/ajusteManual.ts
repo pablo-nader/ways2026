@@ -111,6 +111,23 @@ export function totalesDeAjusteManual(lineas: readonly { porcentaje: number | nu
   return { descuentoManualTotal: redondearImporte(descuento), recargoManualTotal: redondearImporte(recargo) }
 }
 
+/**
+ * El descuento y el recargo del encabezado con el piso de costo absorbido, para que `subtotal − descuento − descuento manual +
+ * recargo = total` cierre en lo que se muestra sin un rótulo nuevo: el piso reduce el descuento de oferta (sin bajar de 0) y lo que
+ * sobra se suma al recargo. Sin piso devuelve los mismos valores.
+ */
+export function totalesSinPiso(totales: { descuentoTotal: number; recargoManualTotal?: number; ajustePorPisoTotal?: number }): {
+  descuentoTotal: number
+  recargoManualTotal: number
+} {
+  const piso = totales.ajustePorPisoTotal ?? 0
+  const recargo = totales.recargoManualTotal ?? 0
+  if (piso <= 0) return { descuentoTotal: totales.descuentoTotal, recargoManualTotal: recargo }
+  const descuento = Math.max(totales.descuentoTotal - piso, 0)
+  const sobrante = piso - (totales.descuentoTotal - descuento)
+  return { descuentoTotal: descuento, recargoManualTotal: redondearImporte(recargo + sobrante) }
+}
+
 export function tipoDeAjuste(porcentaje: number): TipoDeAjusteManual {
   return porcentaje < 0 ? 'descuento' : 'recargo'
 }

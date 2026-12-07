@@ -16,7 +16,8 @@ comprobantes_venta (          -- [operativa]
     subtotal, descuento_total,
     descuento_manual_total numeric(14,2) NOT NULL DEFAULT 0,  -- Σ de los descuentos manuales de línea
     recargo_manual_total   numeric(14,2) NOT NULL DEFAULT 0,  -- Σ de los recargos manuales de línea
-    total,                                   -- subtotal − descuento_total − descuento_manual_total + recargo_manual_total
+    ajuste_por_piso_total  numeric(14,2) NOT NULL DEFAULT 0,  -- Σ de items.ajuste_por_piso (piso de costo + margen); CHECK >= 0
+    total,                                   -- subtotal − descuento_total − descuento_manual_total + recargo_manual_total + ajuste_por_piso_total
     neto_gravado NULL, iva_total NULL,       -- solo si discrimina_iva
     -- entrega
     direccion_entrega text NULL, observaciones text NULL,
@@ -1194,6 +1195,8 @@ slice). `ServicioDeRemitos` (draft CRUD, `emitir` — el cuarto write site — c
 > de la línea es `ceil(cantidad × round2(costo × (1 + margen/100)))` y se aplica AL FINAL; lo que sube el total se guarda
 > en `ajuste_por_piso` (0 si no actuó; sin backfill). El margen es el parámetro `margen_minimo_costo_porcentaje` (§9,
 > default 10, punto de venta > empresa > default). El total del documento es la suma de los `total` de sus items, así que
-> `total = subtotal − descuento_total − descuento_manual_total + recargo_manual_total + SUM(items.ajuste_por_piso)`; el
-> encabezado no guarda esa suma aparte. Una devolución (NCX) no lleva piso. Una venta offline graba el
+> `subtotal − descuento_total − descuento_manual_total + recargo_manual_total + ajuste_por_piso_total = total`, con
+> `comprobantes_venta.ajuste_por_piso_total numeric(14,2) NOT NULL DEFAULT 0` (CHECK `>= 0`, igual a
+> `SUM(items.ajuste_por_piso)`, sin backfill). Las pantallas y el ticket no rotulan el piso: muestran el descuento neto del
+> piso (sin bajar de 0) y el sobrante dentro del recargo. Una devolución (NCX) no lleva piso. Una venta offline graba el
 > `ajuste_por_piso` que cobró el dispositivo (`precioMinimo` de la instantánea, ver §9.3), sin recalcularlo.

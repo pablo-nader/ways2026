@@ -397,5 +397,6 @@ public class ServicioDeCuentaCorriente(
         [],
         pagos
             .Select(p => new PagoEmitido(p.IdMedioPago, p.Importe, p.Referencia, p.Vuelto, p.IdCobroMercadoPago))
-            .ToList());
+            .ToList(),
+        AjustePorPisoTotal: comprobante.AjustePorPisoTotal);
 }

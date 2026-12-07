@@ -2604,6 +2604,10 @@ export type ComprobanteEmitido = {
    * descuento. `total = subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal`. */
   descuentoManualTotal: number
   recargoManualTotal: number
+  /** Lo que el piso de costo subió las líneas (espejo de `ComprobanteEmitido.AjustePorPisoTotal`); ausente en un servidor anterior al campo.
+   * `total = subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal + ajustePorPisoTotal`; las pantallas lo muestran
+   * dentro del descuento y el recargo con `totalesSinPiso`, sin rótulo propio. */
+  ajustePorPisoTotal?: number
   total: number
   direccionEntrega: string | null
   observaciones: string | null

@@ -8,6 +8,7 @@ import {
   mensajeDeRechazoDeAjusteManualAlDrenar,
   rotuloDeAjusteManual,
   tipoDeAjuste,
+  totalesSinPiso,
   totalesDeAjusteManual,
   validarPorcentajeDeAjuste,
 } from './ajusteManual'
@@ -359,5 +360,38 @@ describe('mensajeDeRechazoDeAjusteManualAlDrenar', () => {
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('limite_credito_excedido')).toBeNull()
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('')).toBeNull()
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('constructor')).toBeNull()
+  })
+})
+
+describe('totalesSinPiso', () => {
+  it('sin piso devuelve el descuento y el recargo tal cual', () => {
+    expect(totalesSinPiso({ descuentoTotal: 40, recargoManualTotal: 5 })).toEqual({ descuentoTotal: 40, recargoManualTotal: 5 })
+    expect(totalesSinPiso({ descuentoTotal: 40, ajustePorPisoTotal: 0 })).toEqual({ descuentoTotal: 40, recargoManualTotal: 0 })
+  })
+
+  it('el piso reduce el descuento sin bajar de cero', () => {
+    expect(totalesSinPiso({ descuentoTotal: 500, recargoManualTotal: 0, ajustePorPisoTotal: 200 })).toEqual({
+      descuentoTotal: 300,
+      recargoManualTotal: 0,
+    })
+  })
+
+  it('lo que sobra del piso se suma al recargo', () => {
+    expect(totalesSinPiso({ descuentoTotal: 100, recargoManualTotal: 10, ajustePorPisoTotal: 250 })).toEqual({
+      descuentoTotal: 0,
+      recargoManualTotal: 160,
+    })
+  })
+
+  it('el encabezado cierra: subtotal − descuento − desc. manual + recargo = total con piso', () => {
+    const casos = [
+      { subtotal: 3000, descuentoTotal: 2970, descuentoManualTotal: 0, recargoManualTotal: 0, ajustePorPisoTotal: 2720, total: 2750 },
+      { subtotal: 3000, descuentoTotal: 0, descuentoManualTotal: 2970, recargoManualTotal: 0, ajustePorPisoTotal: 2720, total: 2750 },
+      { subtotal: 6000, descuentoTotal: 100, descuentoManualTotal: 30, recargoManualTotal: 5, ajustePorPisoTotal: 400, total: 6275 },
+    ]
+    for (const c of casos) {
+      const m = totalesSinPiso(c)
+      expect(c.subtotal - m.descuentoTotal - c.descuentoManualTotal + m.recargoManualTotal).toBe(c.total)
+    }
   })
 })

@@ -314,7 +314,8 @@ public sealed record ComprobanteEmitido(
     int? IdPresupuestoOrigen = null,
     bool FacturaForzada = false,
     EstadoFiscalDeVenta? Fiscal = null,
-    PagoACuentaEmitido? PagoACuenta = null);
+    PagoACuentaEmitido? PagoACuenta = null,
+    decimal AjustePorPisoTotal = 0m);
 
 /// <summary>El recibo (RC) que se llevó el excedente de la venta (<see cref="SolicitudDeVenta.ExcedenteComoPagoACuenta"/>).
 /// Solo viene en la respuesta de la emisión que lo escribió: ni la lectura de la venta ni la respuesta de un reintento que

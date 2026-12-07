@@ -25,7 +25,7 @@ using Ways.Infrastructure.Persistencia;
 namespace Ways.Infrastructure.Persistencia.Migraciones
 {
     [DbContext(typeof(WaysDbContext))]
-    [Migration("20261207215459_PisoDeCostoEnItemsDeVenta")]
+    [Migration("20261207223027_PisoDeCostoEnItemsDeVenta")]
     partial class PisoDeCostoEnItemsDeVenta
     {
         /// <inheritdoc />
@@ -6725,6 +6725,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AjustePorPisoTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("ajuste_por_piso_total");
+
                     b.Property<string>("Cae")
                         .HasMaxLength(14)
                         .HasColumnType("character varying(14)")
@@ -6926,6 +6932,8 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.ToTable("comprobantes_venta", null, t =>
                         {
+                            t.HasCheckConstraint("ck_comprobantes_venta_ajuste_por_piso_total_no_negativo", "ajuste_por_piso_total >= 0");
+
                             t.HasCheckConstraint("ck_comprobantes_venta_cae_digitos", "cae IS NULL OR cae ~ '^[0-9]{14}$'");
 
                             t.HasCheckConstraint("ck_comprobantes_venta_datos_legales_espejo", "datos_legales_fiscales IS NULL OR id_venta_origen IS NOT NULL");
