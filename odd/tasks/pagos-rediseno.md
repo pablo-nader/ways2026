@@ -101,7 +101,6 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
 - Judgment-day, ronda 2: con la lectura de pendientes fallida la edición mantiene el error con "Reintentar" y omite "Queda sin aplicar" si depende del saldo no leído de la compra ligada. vitest completo 411 / 12276 (la primera corrida tuvo un fallo por carga en `GrillaDeItemsDeCompra`, que pasa solo).
 
-<<<<<<< HEAD
 ### Idempotencia del alta administrativa (backend)
 - Motivo: en producción un reintento tras una respuesta perdida registró el pago dos veces.
 - Ruta: delegada (un escritor). Migración `PagosIdempotencia`: `pagos.clave_de_idempotencia` y `pagos.huella_de_solicitud` nullable,
@@ -158,7 +157,6 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   `POST /api/compras/{id}/ajuste-de-redondeo` (lado compra): no alteran el movimiento conciliado.
 - Evidencia de la segunda parte: 6 casos de `/de-compra` (antes del cambio fallaban 2) y 1 de precedencia sobre la tolerancia. Las pruebas de
   orden de locks observan la espera en `pg_locks`.
->>>>>>> origin/main
 
 ## Límites conocidos
 - S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
