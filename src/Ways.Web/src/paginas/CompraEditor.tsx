@@ -89,6 +89,7 @@ import { mensajeDeErrorDeEdicion } from './compras/errorDeEdicionDeCompra'
 import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
+import { FacturaCorregida } from './compras/FacturaCorregida'
 import { GrillaDeItemsDeCompra } from './compras/GrillaDeItemsDeCompra'
 import { BloqueDeImpuestos, BloqueDeTotales, ImpuestosYTotales } from './compras/BloquesDeImpuestosYTotales'
 import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
@@ -1853,10 +1854,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               </ImpuestosYTotales>
 
               {esNota && compra.idComprobanteCompraAsociado != null && (
-                <div className="small text-muted mb-3">
-                  Corrige la factura{' '}
-                  <Link to={`/compras/${compra.idComprobanteCompraAsociado}`}>#{compra.idComprobanteCompraAsociado}</Link>
-                </div>
+                <FacturaCorregida id={compra.idComprobanteCompraAsociado} tipos={tipos ?? []} />
               )}
 
               {esConfirmada && !esNota && puedeEscribir && (
