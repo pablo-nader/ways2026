@@ -82,7 +82,7 @@ type Props = {
   onEliminar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
   /** Reactiva una fila inactiva, sin confirmación. */
   onReactivar?: (fila: FilaDeGrillaDeArticulos, disparador: HTMLElement) => void
-  /** Las familias que ofrece el filtro; las carga el padre. Sin ellas el filtro queda con "Todas" y "Sin familia". */
+  /** Las familias vivas; las carga el padre. El filtro ofrece solo las que tienen artículos. Sin ellas el filtro queda con "Todas" y "Sin familia". */
   familias?: readonly FamiliaListado[]
   /** Avisa la ruta de exportación a Excel de lo que la grilla muestra (mismos filtros y orden, sin paginar) cada vez
    * que cambian. Solo la pide quien muestra un botón Exportar. */
@@ -118,8 +118,7 @@ export function GrillaDeArticulos({
   const idListaDeOferta = ofertaVigente?.idListaPrecio ?? null
   const esPrimerRenderDeOfertaRef = useRef(true)
   // El orden es del servidor (esta grilla pagina en el servidor: ordenar solo la página cargada
-  // mentiría); `null` = orden de siempre. Es una preferencia de vista como el tamaño de página:
-  // "Limpiar" no la toca.
+  // mentiría); `null` = orden de siempre (nombre ascendente), al que "Limpiar" vuelve.
   const [orden, setOrden] = useState<OrdenDeGrillaDeArticulos>(null)
   const [borrador, setBorrador] = useState<BorradorDeTexto>(borradorVacio())
   const [pagina, setPagina] = useState<PaginaDeGrillaDeArticulos | null>(null)
@@ -242,6 +241,7 @@ export function GrillaDeArticulos({
     if (debounceRef.current) clearTimeout(debounceRef.current)
     borradorRef.current = borradorVacio()
     setBorrador(borradorVacio())
+    setOrden(null)
     // El tamaño de página es una preferencia de visualización, no un filtro: Limpiar no lo toca.
     setFiltros((prev) => ({ ...filtrosDeGrillaDeArticulosVacios(), tamanio: prev.tamanio, ofertaVigente: prev.ofertaVigente }))
   }
@@ -268,6 +268,8 @@ export function GrillaDeArticulos({
   const valorSelectProveedor = filtros.sinProveedor ? 'sin-proveedor' : (filtros.idProveedor?.toString() ?? '')
   const valorSelectFamilia = filtros.sinFamilia ? 'sin-familia' : (filtros.idFamilia?.toString() ?? '')
   const cantidadDeColumnas = COLUMNAS.length + 1
+  // La elegida se conserva aunque se haya quedado sin artículos: sin su opción el select diría "Todas" con el filtro puesto.
+  const familiasEnUso = familias.filter((f) => f.cantidadArticulos > 0 || f.id === filtros.idFamilia)
 
   return (
     <>
@@ -358,7 +360,7 @@ export function GrillaDeArticulos({
                     >
                       <option value="">Todas</option>
                       <option value="sin-familia">Sin familia</option>
-                      {familias.map((f) => (
+                      {familiasEnUso.map((f) => (
                         <option key={f.id} value={f.id}>
                           {f.nombre}
                         </option>

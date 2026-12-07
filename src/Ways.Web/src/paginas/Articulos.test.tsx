@@ -1768,6 +1768,20 @@ describe('Articulos — filtro de familia de la grilla', () => {
 
     await waitFor(() => expect(apiGetMock.mock.calls.at(-1)?.[0]).toContain('idFamilia=7'))
   })
+
+  it('dar de baja relee las familias: la que queda sin artículos deja de ofrecerse', async () => {
+    apiDeleteMock.mockResolvedValue(undefined)
+    mockearApiGet({ familias: [{ id: 7, nombre: 'Sabores', activo: true, cantidadArticulos: 1 }] })
+    renderArticulos()
+    await screen.findByText('Articulo Uno')
+    await screen.findByRole('option', { name: 'Sabores' })
+    mockearApiGet({ familias: [{ id: 7, nombre: 'Sabores', activo: true, cantidadArticulos: 0 }] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dar de baja Articulo Uno' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Dar de baja' }))
+
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Sabores' })).not.toBeInTheDocument())
+  })
 })
 
 describe('Articulos — Exportar', () => {

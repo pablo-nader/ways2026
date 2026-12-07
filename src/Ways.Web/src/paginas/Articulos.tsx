@@ -84,7 +84,7 @@ export function Articulos() {
   const [errorDeExportacion, setErrorDeExportacion] = useState('')
 
   const catalogos = useCatalogosDeArticulo()
-  // Las mismas familias que ofrece el selector del alta alimentan el filtro de la grilla: una sola lectura.
+  // Las familias del filtro de la grilla; se vuelven a leer cuando una escritura puede cambiar cuáles tienen artículos.
   const familias = useFamiliasDelFormulario()
 
   // Identidad del modal ya comprometida (ver `DestinoModal`) — la compuerta de confirmación del
@@ -278,6 +278,7 @@ export function Articulos() {
       // Igual criterio que `guardar()`: la baja ya se confirmó acá, el refresco de la grilla es
       // un pedido aparte que `GrillaDeArticulos` resuelve (y reporta) por su cuenta.
       setPedidoDeRefresco((n) => n + 1)
+      void familias.recargarOpciones()
     } catch (e) {
       setErrorDeBaja(e instanceof ErrorApi ? e.message : 'No se pudo dar de baja.')
     } finally {
@@ -361,7 +362,10 @@ export function Articulos() {
             descartarModal()
             navigate('/articulos', { replace: true })
           }}
-          onGuardado={() => setPedidoDeRefresco((n) => n + 1)}
+          onGuardado={() => {
+            setPedidoDeRefresco((n) => n + 1)
+            void familias.recargarOpciones()
+          }}
           onSituacion={alCambiarLaSituacionDelEditor}
         />
       )}

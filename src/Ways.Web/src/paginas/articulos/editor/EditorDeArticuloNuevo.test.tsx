@@ -1207,3 +1207,20 @@ describe('Editor de alta — la URL', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
+
+describe('Editor de alta — filtro de familia de la grilla', () => {
+  it('guardar relee las familias: la que recibe su primer artículo empieza a ofrecerse en el filtro', async () => {
+    let cantidad = 0
+    await abrirAlta({ familiasImpl: () => Promise.resolve([{ id: 12, nombre: 'Recien usada', activo: true, cantidadArticulos: cantidad }]) })
+    await sinFamilia()
+    await esperarDefaults()
+    await escribirNombre()
+    const ofrecida = () => screen.queryByRole('option', { name: 'Recien usada', hidden: true })
+    expect(ofrecida()).not.toBeInTheDocument()
+    cantidad = 1
+
+    await userEvent.click(guardar())
+
+    await waitFor(() => expect(ofrecida()).toBeInTheDocument())
+  })
+})

@@ -595,6 +595,46 @@ describe('GrillaDeArticulos — filtros inmediatos (selects)', () => {
     expect(within(screen.getByLabelText('Filtrar por familia')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas', 'Sin familia'])
   })
 
+  it('el select de familia ofrece solo las familias con artículos, y conserva la elegida si se queda sin ninguno', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    const conArticulos = familiaFixture({ id: 5, nombre: 'Gaseosas' })
+    const vacia = familiaFixture({ id: 6, nombre: 'Lácteos', cantidadArticulos: 0 })
+    const { rerenderCon } = renderGrilla({ familias: [conArticulos, vacia] })
+    await screen.findByText('Articulo Uno')
+    const select = screen.getByLabelText('Filtrar por familia')
+    const opciones = () => within(select).getAllByRole('option').map((o) => o.textContent)
+    expect(opciones()).toEqual(['Todas', 'Sin familia', 'Gaseosas'])
+
+    await userEvent.selectOptions(select, 'Gaseosas')
+    rerenderCon({ familias: [{ ...conArticulos, cantidadArticulos: 0 }, vacia] })
+
+    expect(opciones()).toEqual(['Todas', 'Sin familia', 'Gaseosas'])
+    expect(select).toHaveValue('5')
+  })
+
+  it('pide 50 artículos por página si no se eligió otra cantidad', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+
+    expect(parametrosDe(ultimaQuery()).get('tamanio')).toBe('50')
+    expect(screen.getByLabelText('Artículos por página')).toHaveValue('50')
+  })
+
+  it('Limpiar vuelve al orden por nombre ascendente, que es el del servidor sin `orden`', async () => {
+    mockearRutas(paginaFixture([filaFixture()]))
+    renderGrilla()
+    await screen.findByText('Articulo Uno')
+    await userEvent.click(screen.getByRole('button', { name: /Código/ }))
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).get('orden')).toBe('codigo'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+    await waitFor(() => expect(parametrosDe(ultimaQuery()).has('orden')).toBe(false))
+    expect(parametrosDe(ultimaQuery()).has('direccion')).toBe(false)
+    expect(screen.getByRole('columnheader', { name: /Código/ })).toHaveAttribute('aria-sort', 'none')
+  })
+
   it('el select de stock ofrece Todos, Con stock, Sin stock y Negativo, y manda stock=con|sin|negativo', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
@@ -770,7 +810,7 @@ describe('GrillaDeArticulos — Limpiar (familia, stock, estado)', () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
-    await userEvent.selectOptions(screen.getByLabelText('Artículos por página'), '50')
+    await userEvent.selectOptions(screen.getByLabelText('Artículos por página'), '100')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por familia'), 'Gaseosas')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por stock'), 'Negativo')
     await userEvent.selectOptions(screen.getByLabelText('Filtrar por estado'), 'Inactivos')
@@ -786,7 +826,7 @@ describe('GrillaDeArticulos — Limpiar (familia, stock, estado)', () => {
     const consulta = parametrosDe(ultimaQuery())
     expect(consulta.has('idFamilia')).toBe(false)
     expect(consulta.has('stock')).toBe(false)
-    expect(consulta.get('tamanio')).toBe('50')
+    expect(consulta.get('tamanio')).toBe('100')
     expect(screen.getByLabelText('Filtrar por familia')).toHaveValue('')
     expect(screen.getByLabelText('Filtrar por stock')).toHaveValue('')
     expect(screen.getByLabelText('Filtrar por estado')).toHaveValue('true')
@@ -824,12 +864,12 @@ describe('GrillaDeArticulos — paginación', () => {
     await screen.findByText('Art 9')
 
     apiGetMock.mockClear()
-    mockearRutas(paginaFixture([filaFixture()], { total: 60, tamanio: 50, pagina: 1 }))
+    mockearRutas(paginaFixture([filaFixture()], { total: 60, tamanio: 100, pagina: 1 }))
 
-    await userEvent.selectOptions(screen.getByLabelText('Artículos por página'), '50')
+    await userEvent.selectOptions(screen.getByLabelText('Artículos por página'), '100')
 
     await waitFor(() => {
-      expect(ultimaQuery()).toContain('tamanio=50')
+      expect(ultimaQuery()).toContain('tamanio=100')
       expect(ultimaQuery()).toContain('pagina=1')
     })
   })
@@ -1368,7 +1408,7 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
     expect(apiGetMock.mock.calls.length - antes).toBe(1)
   })
 
-  it('el orden se conserva al cambiar un filtro y al limpiarlos', async () => {
+  it('el orden se conserva al cambiar un filtro y "Limpiar" lo quita', async () => {
     mockearRutas(paginaFixture([filaFixture()]))
     renderGrilla()
     await screen.findByText('Articulo Uno')
@@ -1381,7 +1421,7 @@ describe('GrillaDeArticulos — orden en el servidor', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
     await waitFor(() => expect(parametrosDeLaUltimaQuery().get('activo')).toBe('true'))
-    expect(parametrosDeLaUltimaQuery().get('orden')).toBe('codigo')
+    expect(parametrosDeLaUltimaQuery().has('orden')).toBe(false)
   })
 
   /**
