@@ -35,9 +35,11 @@ public class ParidadDeCombosConElMotorWebTests
     private static ComboCandidato Combo(int id, decimal precio, params int[] articulos) =>
         new(id, $"combo {id}", precio, articulos.Select(a => new ComponenteDeCombo(a, null, 1m)).ToArray());
 
-    private static void Verificar(LineaParaCombos[] lineas, ComboCandidato combo, decimal[] netosEsperados, decimal[] ahorrosEsperados)
+    private static void Verificar(
+        LineaParaCombos[] lineas, ComboCandidato combo, decimal[] netosEsperados, decimal[] ahorrosEsperados,
+        decimal porcentajeDeLista = 0m)
     {
-        var resolucion = ResolvedorDeCombos.Resolver(lineas, [combo]);
+        var resolucion = ResolvedorDeCombos.Resolver(lineas, [combo], porcentajeDeLista);
 
         var paraCalcular = lineas.Select(l =>
         {
@@ -57,6 +59,24 @@ public class ParidadDeCombosConElMotorWebTests
     [Fact]
     public void ReparteElCobroEnPesosEnterosEntreDosLineas() =>
         Verificar([Linea(0, 1, 3000m), Linea(1, 2, 2500m)], Combo(7, 5000m, 1, 2), [2727m, 2273m], [273m, 227m]);
+
+    // Lista derivada a -10 %: los precios de lista ya llevan el porcentaje (3000 → 2700, 2500 → 2250) y el combo, de 5000
+    // en la base, cobra 4500.
+    [Fact]
+    public void ElComboCobraSuPrecioConElPorcentajeDeUnaListaDerivadaConDescuento() =>
+        Verificar([Linea(0, 1, 2700m), Linea(1, 2, 2250m)], Combo(7, 5000m, 1, 2), [2455m, 2045m], [245m, 205m], -10m);
+
+    [Fact]
+    public void ElComboCobraSuPrecioConElPorcentajeDeUnaListaDerivadaConRecargo() =>
+        Verificar([Linea(0, 1, 3300m), Linea(1, 2, 2750m)], Combo(7, 5000m, 1, 2), [3000m, 2500m], [300m, 250m], 10m);
+
+    [Fact]
+    public void ElComboNoSeAplicaSiConElPorcentajeDeLaListaYaNoCobraMenosQueElTotalDeLista() =>
+        Verificar([Linea(0, 1, 2700m), Linea(1, 2, 2250m)], Combo(7, 5500m, 1, 2), [2700m, 2250m], [0m, 0m], -10m);
+
+    [Fact]
+    public void UnaListaFijaNoCambiaElCobroDelCombo() =>
+        Verificar([Linea(0, 1, 3000m), Linea(1, 2, 2500m)], Combo(7, 5000m, 1, 2), [2727m, 2273m], [273m, 227m], 0m);
 
     [Fact]
     public void UnaLineaDeUnArticuloPorImporteNoConsumeElComboYLasDosLineasQuedanAPrecioDeLista() =>

@@ -12,7 +12,9 @@ namespace Ways.Domain.Combos;
 /// id). Con la asignación de líneas de esa vuelta, el combo se aplica de una vez k veces, con
 /// k = mínimo, entre las líneas asignadas, de (cantidad restante / cantidad tomada por
 /// aplicación) redondeado hacia abajo, y recién entonces se reevalúa. El reparto por línea se
-/// calcula para UNA aplicación y se multiplica por k. Lo que cobra una aplicación es el precio del combo redondeado
+/// calcula para UNA aplicación y se multiplica por k. Lo que cobra una aplicación es el precio del combo, llevado a la
+/// lista derivada del documento si la hay (<c>precio × (1 + porcentaje / 100)</c>, <c>porcentajeDeLista</c> en 0 con una lista
+/// fija; el precio de lista de las líneas ya lleva el porcentaje), redondeado
 /// al peso entero, y ese cobro se reparte según el importe de lista de cada línea en pesos enteros que suman
 /// exactamente el cobro, cada parte entre cero y el importe de lista de la cantidad que aporta
 /// (hacia abajo al peso). El importe de lista de la cantidad que aporta una línea se redondea a dos decimales antes
@@ -43,7 +45,7 @@ public static class ResolvedorDeCombos
         ComboCandidato Combo, decimal Ganancia, decimal Ahorro, IReadOnlyList<(int Posicion, long Milesimas, decimal Ahorro)> Reparto);
 
     public static ResolucionDeCombos Resolver(
-        IReadOnlyList<LineaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos)
+        IReadOnlyList<LineaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos, decimal porcentajeDeLista = 0m)
     {
         var restantes = new long[lineas.Count];
         for (var i = 0; i < lineas.Count; i++)
@@ -51,7 +53,8 @@ public static class ResolvedorDeCombos
             restantes[i] = MilesimasDetectables(lineas[i]);
         }
 
-        var aplicables = combos.Where(EsAplicable).ToList();
+        var factorDeLista = 1 + (porcentajeDeLista / 100m);
+        var aplicables = factorDeLista > 0m ? combos.Where(EsAplicable).ToList() : [];
         var consumidas = new long[lineas.Count];
         var ahorroPorLinea = new decimal[lineas.Count];
         var combosPorLinea = new SortedSet<int>[lineas.Count];
@@ -62,7 +65,7 @@ public static class ResolvedorDeCombos
             Aplicacion? mejor = null;
             foreach (var combo in aplicables)
             {
-                if (Intentar(combo, lineas, restantes) is not { } candidata)
+                if (Intentar(combo, lineas, restantes, factorDeLista) is not { } candidata)
                 {
                     continue;
                 }
@@ -168,7 +171,7 @@ public static class ResolvedorDeCombos
     }
 
     private static Aplicacion? Intentar(
-        ComboCandidato combo, IReadOnlyList<LineaParaCombos> lineas, long[] restantes)
+        ComboCandidato combo, IReadOnlyList<LineaParaCombos> lineas, long[] restantes, decimal factorDeLista)
     {
         var disponibles = (long[])restantes.Clone();
         var tomado = new Dictionary<int, long>();
@@ -222,7 +225,7 @@ public static class ResolvedorDeCombos
         var costoConOfertas = posiciones.Sum(
             p => ACantidad(tomado[p]) * (lineas[p].PrecioLista - lineas[p].DescuentoUnitarioDeOferta));
 
-        var cobro = RedondeoDePeso.APesoEntero(combo.Precio);
+        var cobro = RedondeoDePeso.APesoEntero(combo.Precio * factorDeLista);
         if (cobro >= costoConOfertas || cobro >= totalDeLista)
         {
             return null;

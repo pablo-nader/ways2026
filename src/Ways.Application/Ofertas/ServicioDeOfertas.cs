@@ -554,7 +554,8 @@ public class ServicioDeOfertas(
             }
 
             resultado.Add(ProyectarResultado(
-                linea, ResolvedorDeOfertas.Resolver(preparada.Linea, preparada.Candidatas)));
+                linea, ALaLista(ResolvedorDeOfertas.Resolver(preparada.Linea, preparada.Candidatas), preparada.Porcentaje),
+                preparada.Porcentaje));
         }
 
         // Un documento cuenta los grupos de familia sobre todas sus líneas; sin documento, cada línea es su propio lote.
@@ -621,7 +622,8 @@ public class ServicioDeOfertas(
                 resultados[i].PrecioOriginal, resultados[i].DescuentoUnitario));
         }
 
-        var deteccion = await CombosEnVenta.DetectarAsync(db, idEmpresa, lineasParaCombos, ct);
+        var deteccion = await CombosEnVenta.DetectarAsync(
+            db, idEmpresa, lineasParaCombos, PorcentajeDeListaDelDocumento(resultados), ct);
         if (deteccion.Lineas.Count == 0)
         {
             return new ResolucionConCombos(resultados, []);
@@ -645,6 +647,12 @@ public class ServicioDeOfertas(
             [.. deteccion.Combos.Select(c =>
                 new ComboAplicadoDto(c.IdCombo, codigoPorCombo[c.IdCombo], c.Nombre, c.Veces, c.Ahorro))]);
     }
+
+    /// <summary>El porcentaje de la lista derivada con la que se resolvió el documento (0 con una lista fija). Un documento
+    /// usa una sola lista, la del cliente (<see cref="ExigirUnaSolaLista"/>), así que alcanza con el de la primera línea que
+    /// lo trae; es el que los combos aplican a su precio (<see cref="CombosEnVenta"/>).</summary>
+    public static decimal PorcentajeDeListaDelDocumento(IReadOnlyList<ResultadoDeResolucion> resultados) =>
+        resultados.Select(r => r.PorcentajeDeLista).FirstOrDefault(p => p is not null) ?? 0m;
 
     private static int? ExigirUnaSolaEmpresa(IReadOnlyList<LineaDeResolucion> lineas)
     {
@@ -729,7 +737,7 @@ public class ServicioDeOfertas(
             var escalones = curva.Escalones
                 .Select(e =>
                 {
-                    var precio = ParaInstantanea(e.Resolucion);
+                    var precio = ParaInstantanea(ALaLista(e.Resolucion, preparada.Porcentaje));
                     return new EscalonDeCantidad(
                         e.CantidadDesde, precio.PrecioFinal, precio.DescuentoUnitario, precio.Aplicadas,
                         precio.AplicadasCompletas);
@@ -742,7 +750,7 @@ public class ServicioDeOfertas(
                 : celdas
                     .Select(c =>
                     {
-                        var precio = ParaInstantanea(c.Resolucion);
+                        var precio = ParaInstantanea(ALaLista(c.Resolucion, preparada.Porcentaje));
                         return new EscalonDeFamilia(
                             c.CantidadDeFamiliaDesde, c.CantidadDesde, precio.PrecioFinal, precio.DescuentoUnitario,
                             precio.Aplicadas, precio.AplicadasCompletas);
@@ -750,7 +758,7 @@ public class ServicioDeOfertas(
                     .ToList();
 
             resultado.Add(new ResultadoDeResolucionConEscalones(
-                ProyectarResultado(linea, curva.Base), escalones, escalonesDeFamilia));
+                ProyectarResultado(linea, ALaLista(curva.Base, preparada.Porcentaje), preparada.Porcentaje), escalones, escalonesDeFamilia));
         }
 
         return resultado;
@@ -782,7 +790,7 @@ public class ServicioDeOfertas(
     private sealed record ContextoDeResolucion(
         IReadOnlyDictionary<int, AlcanceDeArticulo> AlcancePorArticulo,
         IReadOnlyList<CandidataConEmpresa> Candidatas,
-        IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?> Precios,
+        IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), PrecioDeLista> Precios,
         DateOnly Fecha,
         TimeOnly Hora,
         int DiaSemana,
@@ -929,7 +937,7 @@ public class ServicioDeOfertas(
         // listas pedidas (design decision 5 — ServicioDePrecios.PreciosVigentesAsync/
         // PrecioVigenteAsync quedan sin tocar).
         var momentoEfectivo = momento ?? reloj.Ahora;
-        var precios = await servicioDePrecios.PreciosVigentesEnLoteAsync(idsArticulo, idsListaPrecio, momentoEfectivo, ct);
+        var precios = await servicioDePrecios.PreciosDeListaEnLoteAsync(idsArticulo, idsListaPrecio, momentoEfectivo, ct);
 
         var (fechaLocal, horaLocal, diaSemanaLocal) = DescomponerHoraLocal(momentoEfectivo);
 
@@ -953,12 +961,17 @@ public class ServicioDeOfertas(
     /// <summary>Lo que las dos resoluciones necesitan por línea antes de llamar al motor: el
     /// precio original vigente (<c>null</c> ⇒ nada que resolver), las candidatas que pasan el
     /// filtro de empresa y la <see cref="LineaAResolver"/> armada. <c>null</c> ⇒ el par
-    /// (artículo, lista) no tiene precio vigente en este momento.</summary>
-    private static (LineaAResolver Linea, IReadOnlyList<OfertaCandidata> Candidatas)? Preparar(
+    /// (artículo, lista) no tiene precio vigente en este momento. Con una lista derivada la línea se arma con el precio de su
+    /// lista BASE (las ofertas se resuelven contra él) y <c>Porcentaje</c> lleva el de la derivada, para llevar después el
+    /// resultado a la lista (<see cref="ResolvedorDeOfertas.SobreListaDerivada"/>); el matching por lista objetivo sigue
+    /// usando la lista propia de la línea.</summary>
+    private static (LineaAResolver Linea, IReadOnlyList<OfertaCandidata> Candidatas, decimal? Porcentaje)? Preparar(
         ContextoDeResolucion contexto, LineaDeResolucion linea,
         IReadOnlyDictionary<int, decimal>? cantidadPorFamilia)
     {
-        if (!contexto.Precios.TryGetValue((linea.IdArticulo, linea.IdListaPrecio), out var monto) || monto is null)
+        if (!contexto.Precios.TryGetValue((linea.IdArticulo, linea.IdListaPrecio), out var precioDeLista)
+            || precioDeLista.Monto is null
+            || precioDeLista.MontoBase is not { } monto)
         {
             return null;
         }
@@ -976,10 +989,10 @@ public class ServicioDeOfertas(
 
         var lineaAResolver = new LineaAResolver(
             linea.IdArticulo, alcance.IdGrupo, alcance.IdsCategorias,
-            linea.IdListaPrecio, linea.Cantidad, monto.Value,
+            linea.IdListaPrecio, linea.Cantidad, monto,
             contexto.Fecha, contexto.Hora, contexto.DiaSemana, alcance.IdFamilia, cantidadDeFamilia);
 
-        return (lineaAResolver, candidatas);
+        return (lineaAResolver, candidatas, precioDeLista.Porcentaje);
     }
 
     /// <summary>Suma de cantidades por familia sobre las líneas del lote que no son por importe (las líneas sin
@@ -1058,9 +1071,15 @@ public class ServicioDeOfertas(
     private static ResultadoDeResolucion SinPrecio(LineaDeResolucion linea) =>
         new(linea.IdArticulo, linea.IdListaPrecio, null, null, 0m, []);
 
-    private static ResultadoDeResolucion ProyectarResultado(LineaDeResolucion linea, in PrecioConOfertas resuelto) =>
+    /// <summary>Lo resuelto sobre el precio de la lista base, llevado a la lista de la línea: con una derivada
+    /// (<paramref name="porcentaje"/> no nulo) <see cref="ResolvedorDeOfertas.SobreListaDerivada"/>; con una fija, tal cual.</summary>
+    private static PrecioConOfertas ALaLista(in PrecioConOfertas resuelto, decimal? porcentaje) =>
+        porcentaje is { } p ? ResolvedorDeOfertas.SobreListaDerivada(resuelto, p) : resuelto;
+
+    private static ResultadoDeResolucion ProyectarResultado(
+        LineaDeResolucion linea, in PrecioConOfertas resuelto, decimal? porcentajeDeLista = null) =>
         new(linea.IdArticulo, linea.IdListaPrecio, resuelto.PrecioOriginal, resuelto.PrecioFinal,
-            resuelto.DescuentoUnitario, ProyectarAplicadas(resuelto.Aplicadas));
+            resuelto.DescuentoUnitario, ProyectarAplicadas(resuelto.Aplicadas), PorcentajeDeLista: porcentajeDeLista);
 
     private static IReadOnlyList<OfertaAplicadaDto> ProyectarAplicadas(IReadOnlyList<OfertaAplicada> aplicadas) =>
         aplicadas.Select(a => new OfertaAplicadaDto(a.IdOferta, a.Nombre, a.DescuentoUnitario, a.MultiploDe, a.PorFamilia))

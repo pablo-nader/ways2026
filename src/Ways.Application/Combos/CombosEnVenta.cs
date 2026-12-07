@@ -44,15 +44,17 @@ public static class CombosEnVenta
     /// descuentos de oferta no negativos). La unidad de venta de cada línea viaja al motor, que es quien decide con
     /// ella si la línea entra y qué cantidades valen (<see cref="ResolvedorDeCombos"/>: una línea por importe no entra). Qué documentos detectan combos (no las notas de
     /// crédito, no lo congelado) lo decide quien llama. La clave del resultado es la posición de la línea en
-    /// <paramref name="lineas"/>; solo figuran las líneas con cantidad consumida.
+    /// <paramref name="lineas"/>; solo figuran las líneas con cantidad consumida. <paramref name="porcentajeDeLista"/> es el de la
+    /// lista derivada del documento (0 con una fija): los combos cobran su precio con ese porcentaje y el <see cref="LineaDeVentaParaCombos.PrecioLista"/>
+    /// de las líneas ya lo lleva.
     /// </summary>
     public static IReadOnlyDictionary<int, ComboEnLinea> Resolver(
-        IReadOnlyList<LineaDeVentaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos) =>
-        Detectar(lineas, combos).Lineas;
+        IReadOnlyList<LineaDeVentaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos, decimal porcentajeDeLista = 0m) =>
+        Detectar(lineas, combos, porcentajeDeLista).Lineas;
 
     /// <summary>Igual que <see cref="Resolver"/> pero devuelve también los combos aplicados.</summary>
     public static DeteccionDeCombosEnVenta Detectar(
-        IReadOnlyList<LineaDeVentaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos)
+        IReadOnlyList<LineaDeVentaParaCombos> lineas, IReadOnlyList<ComboCandidato> combos, decimal porcentajeDeLista = 0m)
     {
         if (combos.Count == 0)
         {
@@ -73,7 +75,7 @@ public static class CombosEnVenta
                 linea.UnidadVenta));
         }
 
-        var resolucion = ResolvedorDeCombos.Resolver(entrada, combos);
+        var resolucion = ResolvedorDeCombos.Resolver(entrada, combos, porcentajeDeLista);
 
         return new DeteccionDeCombosEnVenta(
             resolucion.Lineas.ToDictionary(
@@ -95,7 +97,8 @@ public static class CombosEnVenta
     /// <c>null</c> deja solo los combos de todo el tenant.
     /// </summary>
     public static async Task<DeteccionDeCombosEnVenta> DetectarAsync(
-        IWaysDbContext db, int? idEmpresa, IReadOnlyList<LineaDeVentaParaCombos> lineas, CancellationToken ct = default)
+        IWaysDbContext db, int? idEmpresa, IReadOnlyList<LineaDeVentaParaCombos> lineas, decimal porcentajeDeLista = 0m,
+        CancellationToken ct = default)
     {
         var participantes = lineas.Where(l => ReglaDeCombos.ParticipaEnCombos(l.UnidadVenta)).ToList();
         if (participantes.All(l => l.UnidadVenta == UnidadVenta.Unidad)
@@ -111,6 +114,6 @@ public static class CombosEnVenta
             [.. participantes.Where(l => l.IdFamilia.HasValue).Select(l => l.IdFamilia!.Value).Distinct()],
             ct);
 
-        return Detectar(lineas, candidatos);
+        return Detectar(lineas, candidatos, porcentajeDeLista);
     }
 }
