@@ -20,7 +20,7 @@ Strategy: ask-on-risk → stacked-to-main (owner's standing choice). Forecast: T
 
 ## Tasks
 - [x] T1 — Derived % over offers and combos (server offers + escalón curves, `ResolvedorDeCombos` + `motorDeCombos.ts` parity). Route: delegated (writer trigger, 2+ non-trivial files).
-- [ ] T2 — Cost floor: parameter, server clamp in sale + reliquidación, `precioMinimo` in POS snapshot, web offline mirror. Route: delegated.
+- [x] T2 — Cost floor: parameter, server clamp in sale + reliquidación, `precioMinimo` in POS snapshot, web offline mirror. Route: delegated.
 
 ## Progress
 - 2026-12-07: exploration done (pricing pipeline mapped), owner decision on offline floor recorded, worktree `.claude/worktrees/lista-derivada-y-piso` on `pnader/lista-derivada-y-piso`.
