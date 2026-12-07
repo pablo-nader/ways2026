@@ -226,7 +226,7 @@ public class OrdenesDeCompraLineasDeCompraTests(WaysApiFixture fixture) : IClass
     [Fact]
     public async Task LaFormaAnteriorDeLaLineaSigueSiendoValidaYTomaLaAlicuotaDelArticulo()
     {
-        // COMPATIBILIDAD_WEB_OC: la web anterior manda articulo + cantidad + costo, sin bultos, descuento ni alícuota.
+        // La precarga de Reposición manda articulo + cantidad + costo, sin bultos, descuento ni alícuota.
         var ctx = await PrepararAsync(nameof(LaFormaAnteriorDeLaLineaSigueSiendoValidaYTomaLaAlicuotaDelArticulo));
         var cuerpo =
             $$"""{"idProveedor":{{ctx.IdProveedor}},"idPuntoVenta":{{ctx.IdPuntoVenta}},"fechaEsperada":null,"observaciones":null,"items":[{"idArticulo":{{ctx.IdArticulo}},"descripcion":"Vieja","cantidadPedida":5,"costoUnitarioEstimado":100}]}""";
@@ -239,7 +239,7 @@ public class OrdenesDeCompraLineasDeCompraTests(WaysApiFixture fixture) : IClass
         Assert.Equal((5m, 5m, ctx.IdAlicuota21, 0m), (item.CantidadPedida, item.Unidades, item.IdAlicuotaIva, item.DescuentoPorcentaje));
         Assert.Null(item.Bultos);
         Assert.Equal(500m, item.Total);
-        Assert.Contains("\"estado\":\"Enviada\"", texto); // el estado con texto legado sigue viajando
+        Assert.DoesNotContain("\"estado\":", texto);
         Assert.Contains("\"estadoOc\":\"Pendiente\"", texto);
     }
 

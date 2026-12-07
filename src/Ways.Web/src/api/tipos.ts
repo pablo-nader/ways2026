@@ -3786,7 +3786,7 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
 // --- Órdenes de compra (stage-16-ordenes-de-compra, Slice 6) --------------------------------
 // Espejo de `Ways.Application.Compras.ContratosDeOrdenDeCompra`/`EstadoOrdenCompra`
 // (`Ways.Domain.Compras`) — la intención puesta en un proveedor antes de que exista un
-// `comprobantes_compra`. `estado` viaja como el string del enum nativo (`JsonStringEnumConverter`
+// `comprobantes_compra`. `estadoOc` viaja como el string del enum nativo (`JsonStringEnumConverter`
 // sin naming policy, mismo criterio que `EstadoCompra`).
 
 /** Ciclo de vida vigente de una orden (`estadoOc` de las respuestas): nace Pendiente, una recepción la deja Parcial o Recibida y solo
@@ -3902,9 +3902,6 @@ export type OrdenDeCompraDetalle = {
   estadoOc: EstadoOc
   items: ItemDeOrden[]
   cobertura: CoberturaDeArticulo[]
-  totalEstimado: number | null
-  totalReal: number | null
-  desvioTotal: number | null
   comprobantesLigados: number[]
   lineas: LineaDeOrdenDetalle[]
   totales: TotalesDeOrden

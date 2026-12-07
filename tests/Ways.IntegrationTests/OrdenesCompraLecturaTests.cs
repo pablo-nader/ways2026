@@ -437,15 +437,6 @@ public class OrdenesCompraLecturaTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.NotNull(coberturaArticulo2.CostoReal);
         Assert.Null(coberturaArticulo2.Desvio); // no comparable — un lado ausente, nunca 0
 
-        // CRITICAL 2 (judgment-day, juez B): TotalEstimado/TotalReal/DesvioTotal del detalle,
-        // calculados a mano desde el fixture de arriba. Solo articulo1 tiene CostoEstimado (100,
-        // pedida 7) ⇒ TotalEstimado = 100*7 = 700. TotalReal suma AMBOS artículos con CostoReal
-        // (articulo1: 112*7 = 784; articulo2: 50*1 = 50) ⇒ TotalReal = 834. DesvioTotal =
-        // (834-700)/700*100 = 19.14. Los tres valores son pairwise-distintos entre sí.
-        Assert.Equal(700m, detalle.TotalEstimado);
-        Assert.Equal(834m, detalle.TotalReal);
-        Assert.Equal(19.14m, detalle.DesvioTotal);
-
         // ComprobantesLigados: CONJUNTO EXACTO (judgment-day, juez A, ronda 2 — WARNING) — los
         // CINCO comprobantes ligados a esta orden, incluido el borrador (todo estado cuenta), nunca
         // solo un Count.Count >= N que un extra silencioso pasaría igual.
@@ -531,26 +522,17 @@ public class OrdenesCompraLecturaTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.Null(cobertura.CostoEstimado);
         Assert.NotNull(cobertura.CostoReal);
         Assert.Null(cobertura.Desvio); // NUNCA 0m
-        Assert.Null(detalle.TotalEstimado); // ningún artículo comparable del lado estimado
     }
 
     // ====================================================================================================
-    // CRITICAL 1 (judgment-day, juez A, ronda 2): TotalEstimado fabricaba costo — agregaba desde
-    // Cobertura (promedio ponderado por-artículo, que promedia SOLO las líneas cotizadas) ×
-    // Pedida TOTAL del artículo (incluidas las líneas SIN cotizar), extrapolando en silencio.
-    // Fixture dedicado: mismo artículo, una línea cotizada + una sin cotizar.
-    // ====================================================================================================
 
     [Fact]
-    public async Task TotalEstimadoSumaSoloLasLineasCotizadasSinExtrapolarAlPromedioDelArticulo()
+    public async Task LaCoberturaPromediaSoloLasLineasCotizadasDelArticulo()
     {
-        var ctx = await PrepararAsync(nameof(TotalEstimadoSumaSoloLasLineasCotizadasSinExtrapolarAlPromedioDelArticulo));
+        var ctx = await PrepararAsync(nameof(LaCoberturaPromediaSoloLasLineasCotizadasDelArticulo));
 
         // Mismo artículo, dos líneas: 3 unidades cotizadas a 100 + 4 unidades SIN cotizar (null).
-        // Cobertura.CostoEstimado (promedio ponderado, SOLO sobre la línea cotizada) = 100 — sigue
-        // siendo un display por-artículo correcto. Pedida total del artículo = 7. El bug agregaba
-        // TotalEstimado = 100 * 7 = 700 (extrapolando el costo a las 4 unidades nunca cotizadas);
-        // el total honesto es la suma línea a línea SOLO de lo cotizado: 100 * 3 = 300.
+        // Cobertura.CostoEstimado (promedio ponderado, SOLO sobre la línea cotizada) = 100; la pedida total del artículo es 7.
         var orden = await CrearYEnviarOrdenAsync(
             ctx,
             [
@@ -563,8 +545,6 @@ public class OrdenesCompraLecturaTests(WaysApiFixture fixture) : IClassFixture<W
         var cobertura = Assert.Single(detalle.Cobertura);
         Assert.Equal(7m, cobertura.Pedida);
         Assert.Equal(100m, cobertura.CostoEstimado); // el promedio por-artículo sigue siendo 100
-
-        Assert.Equal(300m, detalle.TotalEstimado); // JAMÁS 700 (100*7) ni 233.33 (100*7/3)
     }
 
     // ====================================================================================================

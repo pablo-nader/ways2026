@@ -251,10 +251,9 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
     ///
     /// Tres vistas de lo mismo. <see cref="OrdenDeCompraDetalle.Lineas"/> y <see cref="OrdenDeCompraDetalle.Totales"/> son la
     /// vista por línea (pedida, recibida, faltante, costo estimado y real sin IVA, desvío) con los totales con IVA.
-    /// <see cref="OrdenDeCompraDetalle.Cobertura"/> y los tres totales planos (<c>TotalEstimado</c>, <c>TotalReal</c>,
-    /// <c>DesvioTotal</c>) son la cobertura POR ARTÍCULO de siempre, con su derivación LINQ propia —deliberadamente separada de la
+    /// <see cref="OrdenDeCompraDetalle.Cobertura"/> es la cobertura POR ARTÍCULO, con su derivación LINQ propia —deliberadamente separada de la
     /// derivación raw-ADO de <see cref="EscriturasDeOrdenDeCompra.ProyectarEstadoAsync"/>, cuya consistencia prueba la fixture
-    /// de "projection fidelity" (task 5.9)—; COMPATIBILIDAD_WEB_OC: la web anterior los lee, se retiran en S13-S15.</summary>
+    /// de "projection fidelity" (task 5.9)—; la recepción de compras la usa para precargar lo pendiente.</summary>
     public async Task<OrdenDeCompraDetalle> ObtenerDetalleAsync(int id, CancellationToken ct = default)
     {
         var orden = await db.OrdenesCompra.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id, ct)
@@ -268,39 +267,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         var items = itemsLeidos.Select(i => ProyectarItem(i, metricas.Calculada, puedeVerCostos)).ToList();
 
         var cobertura = await ObtenerCoberturaAsync(id, ct);
-
-        // TotalEstimado (COMPATIBILIDAD_WEB_OC): el total estimado de la PORCIÓN COTIZADA, calculado a NIVEL LÍNEA — sum
-        // (CostoUnitarioEstimado * CantidadPedida) SOLO sobre los items que tienen costo seteado;
-        // null cuando ninguno lo tiene. Judgment-day (juez A, ronda 2): NO puede agregarse desde
-        // Cobertura (CostoEstimado por-artículo × Pedida TOTAL del artículo) — CostoEstimado ya es
-        // un promedio ponderado que promedia SOLO las líneas cotizadas, mientras que Pedida suma
-        // TODAS las líneas del artículo, cotizadas o no; multiplicarlos extrapola en silencio el
-        // costo de una línea nunca cotizada (p.ej. 3 unidades a 100 + 4 sin costo del mismo
-        // artículo daría 100×7=700 en vez de los 300 reales). La suma línea a línea es inmune: cada
-        // línea aporta su propio costo×cantidad, o nada si no está cotizada — cero extrapolación,
-        // nulls honestos de verdad. Es el importe de lista, sin descuento ni IVA: el total con ambos es
-        // Totales.TotalEstimado.
-        var itemsConCostoEstimado = itemsLeidos.Where(i => i.CostoUnitarioEstimado is not null).ToList();
-        decimal? totalEstimado = itemsConCostoEstimado.Count > 0
-            ? itemsConCostoEstimado.Sum(i => i.CostoUnitarioEstimado!.Value * i.CantidadPedida)
-            : null;
-
-        // TotalReal: SÍ puede agregar desde Cobertura, a diferencia de TotalEstimado — verificado
-        // en la misma ronda. CostoReal y Recibida por artículo (ObtenerCoberturaAsync,
-        // recibidoPorArticulo) derivan SIEMPRE de la MISMA población de itemsRecibido para ese
-        // artículo (mismo GroupBy, mismo Cantidad agregado) — no hay línea "recibida sin costo" que
-        // desacople a las dos poblaciones como pasa del lado estimado, así que no hay extrapolación
-        // posible acá. Sumando SOLO los artículos con ese lado comparable (dto-contract-honesty: un
-        // total que mezclara ceros fabricados con datos reales sería deshonesto). null cuando
-        // NINGÚN artículo aporta ese lado.
-        var conCostoReal = cobertura.Where(c => c.CostoReal is not null).ToList();
-        decimal? totalReal = conCostoReal.Count > 0
-            ? conCostoReal.Sum(c => c.CostoReal!.Value * c.Recibida)
-            : null;
-
-        decimal? desvioTotal = totalEstimado is { } te && te != 0m && totalReal is { } tr
-            ? Math.Round((tr - te) / te * 100m, 2, MidpointRounding.AwayFromZero)
-            : null;
 
         var comprobantesLigados = await db.ComprobantesCompra.AsNoTracking()
             .Where(c => c.IdOrdenCompra == id)
@@ -330,9 +296,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         if (!puedeVerCostos)
         {
             cobertura = cobertura.Select(c => c with { CostoEstimado = null, CostoReal = null, Desvio = null }).ToList();
-            totalEstimado = null;
-            totalReal = null;
-            desvioTotal = null;
             totales = new TotalesDeOrden(null, null, null, null, null, totales.FaltanteUnidades, null);
         }
 
@@ -341,7 +304,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
         return new OrdenDeCompraDetalle(
             orden.Id, orden.IdProveedor, orden.IdPuntoVenta, orden.Numero, orden.FechaEmision,
-            orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura, totalEstimado, totalReal, desvioTotal,
+            orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura,
             comprobantesLigados, lineas, totales,
             CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy));
     }
@@ -819,41 +782,6 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
         return await ObtenerParaRespuestaAsync(id, ct);
     }
 
-    // ---- COMPATIBILIDAD_WEB_OC: rutas retiradas que la web anterior todavía llama (se retira en S13-S15) ----------
-
-    /// <summary>COMPATIBILIDAD_WEB_OC: la orden ya nace enviada, así que enviar es un no-op idempotente que devuelve la orden
-    /// mientras está pendiente; en cualquier otro estado, 409. Se retira en los slices web S13-S15.</summary>
-    public async Task<OrdenDeCompraEscrita> EnviarAsync(int id, CancellationToken ct = default)
-    {
-        var orden = await ObtenerParaRespuestaOpcionalAsync(id, ct)
-            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
-
-        if (orden.Estado != EstadoOrdenCompra.Pendiente)
-        {
-            throw new ErrorDominio(
-                "orden_compra_no_enviable", "La orden de compra ya no está pendiente: no hay nada que enviar.", 409);
-        }
-
-        return orden;
-    }
-
-    /// <summary>COMPATIBILIDAD_WEB_OC: el cierre manual se retiró; responde 409 con un código claro en vez de 404. Se retira en
-    /// los slices web S13-S15.</summary>
-    public async Task CerrarRetiradoAsync(int id, CancellationToken ct = default)
-    {
-        if (!await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct))
-        {
-            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
-        }
-
-        throw new ErrorDominio(
-            "cierre_manual_retirado",
-            "El cierre manual de órdenes de compra ya no existe: el estado lo define la recepción de la compra ligada.", 409);
-    }
-
-    private async Task<OrdenDeCompraEscrita?> ObtenerParaRespuestaOpcionalAsync(int id, CancellationToken ct) =>
-        await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == id, ct) ? await ObtenerParaRespuestaAsync(id, ct) : null;
-
     // ---- statements crudos (sibling raw SQL, mismo criterio que ServicioDeCompras) ----------------
 
     /// <summary>El ÚNICO <c>FOR UPDATE</c> de los métodos de edición y anulación. <c>null</c> ⇒ la fila no existe para este
@@ -972,7 +900,7 @@ public class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSistema reloj
 
     /// <summary>Resuelve y valida las líneas ANTES de abrir ninguna transacción: el artículo existe (400
     /// <c>referencia_invalida</c>), la alícuota existe y, si la solicitud no la trae, es la del artículo
-    /// (COMPATIBILIDAD_WEB_OC: la web anterior no la envía; se retira en S13-S15) — un concepto no tiene artículo del que
+    /// — un concepto no tiene artículo del que
     /// tomarla, así que la exige (400 <c>concepto_sin_alicuota_iva</c>) — y la aritmética de <see
     /// cref="CalculadorDeOrdenDeCompra"/> acepta la línea. Nada de lo que acepta la solicitud se descarta: cada campo termina en
     /// <see cref="ItemOrdenCompra"/> o la solicitud se rechaza.</summary>

@@ -885,7 +885,7 @@ importes):
   es `round(round(cantidad × costo, 2) × % / 100, 2)`. Total de línea (sin IVA) = bruto − descuento; el IVA se redondea una vez por
   alícuota, como una factura; `Total estimado` = neto + IVA. Sin ninguna línea cotizada los totales son `null`.
 - **IVA.** `id_alicuota_iva` (FK a `alicuotas_iva`, `fk_items_orden_compra_alicuota_iva`) y su `porcentaje_iva` congelado. Si la
-  solicitud no la trae, una línea de artículo toma la del artículo (COMPATIBILIDAD_WEB_OC: la web anterior no la manda); un concepto
+  solicitud no la trae, una línea de artículo toma la del artículo; un concepto
   la exige (400 `concepto_sin_alicuota_iva`).
 - **Línea por concepto** (`id_articulo` NULL): descripción libre, importe y alícuota; no admite bultos
   (`ck_items_orden_compra_concepto_sin_bultos`), no mueve stock ni costo y **no cuenta para la cobertura**: la derivación del
@@ -927,7 +927,9 @@ concepto: perderlas no es reversible.
   Lo recibido de un artículo se reparte entre sus líneas en orden de la orden (la cobertura es por artículo; este reparto es la forma
   de mostrarla por línea). `desvio` = (real − estimado) / estimado, a dos decimales, `null` cuando algún lado falta (nunca 0); el del
   total compara lo recibido a costo real contra esas mismas unidades a costo estimado. Una anulada no espera nada: faltante 0.
-  `cobertura` por artículo y los totales planos son la vista anterior (COMPATIBILIDAD_WEB_OC, se retiran en S13-S15).
+  `cobertura` por artículo (la recepción de compras la usa para precargar lo pendiente) y `comprobantesLigados` completan el detalle. El estado viaja
+  en `estadoOc` (`Pendiente`, `Parcial`, `Recibida`, `Anulada`); el filtro `estado` del listado acepta solo esos cuatro nombres (400 `estado_invalido`
+  con cualquier otro) y no existen las rutas `/enviar` ni `/cerrar`.
 - **`GET /{id}/compras`**: las compras ligadas (id, número externo, fechas, estado, total). **`GET /{id}/faltantes`** (Admin): precarga
   SIN efectos de una orden nueva desde una orden `parcial` (409 `orden_compra_no_parcial` en otro estado): mismo proveedor y punto de
   venta, una línea por cada línea de artículo con faltante, por ese faltante en unidades y con el costo estimado y el descuento
@@ -951,8 +953,7 @@ nunca también con `HasPostgresEnum`. `ManejadorDeErrores.cs` gana 6 ramas exact
 trap, resuelta por encima de `ClasificarUnicidad`; `ux_items_orden_compra_orden` →
 `orden_de_item_duplicado`) + 4 `23514` (las dos CHECKs de `items_orden_compra`, y la de `ordenes_compra`, hoy `ck_ordenes_compra_numero_asignado`). El proyector puro
 (`ProyectorDeEstadoDeOrden`, `Ways.Domain.Compras`) y el motor de escritura
-(`EscriturasDeOrdenDeCompra`) son slice 3; `ServicioDeOrdenesDeCompra` (draft CRUD, `enviar`,
-`cerrar`, `anular`, lectura) es slices 2-5.
+(`EscriturasDeOrdenDeCompra`) son slice 3; `ServicioDeOrdenesDeCompra` (alta, edición, `anular`, lectura) es slices 2-5.
 
 
 #### Notas de crédito de compra

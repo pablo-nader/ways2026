@@ -13,7 +13,7 @@ namespace Ways.Application.Compras;
 /// una compra: la cantidad total pedida es <c>CantidadPedida + Bultos × UnidadesPorBulto</c> y es lo que devuelven las
 /// respuestas en <see cref="ItemDeOrden.CantidadPedida"/>. Puede ser <c>0</c> si los bultos aportan la cantidad.
 /// <see cref="DescuentoPorcentaje"/> (0 a 100, por defecto 0) rebaja el bruto de la línea. <see cref="IdAlicuotaIva"/>
-/// omitido toma la alícuota del artículo (COMPATIBILIDAD_WEB_OC: la web anterior no lo envía; se retira en S13-S15).</summary>
+/// omitido toma la alícuota del artículo.</summary>
 public sealed record LineaDeOrdenSolicitada(
     int? IdArticulo,
     string Descripcion,
@@ -63,14 +63,9 @@ public sealed record OrdenDeCompraEscrita(
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
     string? Observaciones,
-    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
+    [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
-    IReadOnlyList<ItemDeOrden> Items)
-{
-    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
-    [JsonPropertyName("estadoOc")]
-    public EstadoOrdenCompra EstadoOc => Estado;
-}
+    IReadOnlyList<ItemDeOrden> Items);
 
 /// <summary>Slice 5 (design decisión 13, task 5.1): cobertura POR ARTÍCULO, nunca por línea —
 /// agrupar por <c>id_articulo</c> en ambos lados (design decisión 3) hace que un desglose por
@@ -100,15 +95,7 @@ public sealed record CoberturaDeArticulo(
 /// cref="EscriturasDeOrdenDeCompra"/>, cuya prueba de consistencia es la "projection fidelity" del
 /// Testing Strategy de design.md, task 5.9 — no la reutilización de SQL: la escritura solo
 /// necesita dos booleanos agregados por su propio <c>WITH</c>, mientras que esta lectura necesita
-/// las filas per-artículo incluyendo recibido-no-pedido, un shape distinto). <see
-/// cref="TotalEstimado"/> es el total estimado de la PORCIÓN COTIZADA, sumado a NIVEL LÍNEA
-/// (<c>CostoUnitarioEstimado * CantidadPedida</c> sobre los items con costo seteado — judgment-day
-/// ronda 2: jamás el promedio por-artículo de <see cref="CoberturaDeArticulo.CostoEstimado"/>
-/// multiplicado por la <c>Pedida</c> total del artículo, que extrapolaría en silencio el costo de
-/// una línea nunca cotizada). <see cref="TotalReal"/>/<see cref="DesvioTotal"/> SÍ agregan <see
-/// cref="CoberturaDeArticulo"/> ponderando por <c>Recibida</c> (población coherente: <c>CostoReal</c>
-/// y <c>Recibida</c> derivan siempre del mismo grupo de items recibidos, sin línea "recibida sin
-/// costo" que las desacople), <c>null</c> cuando ningún artículo tiene el lado comparable. <see
+/// las filas per-artículo incluyendo recibido-no-pedido, un shape distinto).. <see
 /// cref="ComprobantesLigados"/> son TODOS los comprobantes con <c>id_orden_compra</c> = esta orden
 /// (cualquier estado — informativo, design: API Surface "linked comprobante ids").</summary>
 public sealed record OrdenDeCompraDetalle(
@@ -119,22 +106,14 @@ public sealed record OrdenDeCompraDetalle(
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
     string? Observaciones,
-    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
+    [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
     IReadOnlyList<ItemDeOrden> Items,
     IReadOnlyList<CoberturaDeArticulo> Cobertura,
-    decimal? TotalEstimado,
-    decimal? TotalReal,
-    decimal? DesvioTotal,
     IReadOnlyList<int> ComprobantesLigados,
     IReadOnlyList<LineaDeOrdenDetalle> Lineas,
     TotalesDeOrden Totales,
-    bool Atrasada)
-{
-    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
-    [JsonPropertyName("estadoOc")]
-    public EstadoOrdenCompra EstadoOc => Estado;
-}
+    bool Atrasada);
 
 /// <summary>La recepción de UNA línea de la orden, en el orden de <see cref="ItemDeOrden.Orden"/>. Lo recibido de un artículo
 /// se reparte entre sus líneas en ese orden (<c>CalculadorDeOrdenDeCompra.Cubrir</c>); una línea por concepto va toda en
@@ -211,7 +190,7 @@ public sealed record OrdenDeCompraListada(
     long? Numero,
     DateTimeOffset FechaEmision,
     DateOnly? FechaEsperada,
-    [property: JsonConverter(typeof(ConversorDeEstadoLegadoDeOrdenDeCompra))] // COMPATIBILIDAD_WEB_OC: estado legado; se retira en S13-S15.
+    [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
     string? NombreProveedor = null,
     string? NombrePuntoVenta = null,
@@ -219,12 +198,7 @@ public sealed record OrdenDeCompraListada(
     decimal? SinRecibir = null,
     decimal SinRecibirUnidades = 0m,
     bool Atrasada = false,
-    int CantidadDeCompras = 0)
-{
-    /// <summary>COMPATIBILIDAD_WEB_OC: el estado nuevo, junto al <c>estado</c> con texto legado; se retira en S13-S15.</summary>
-    [JsonPropertyName("estadoOc")]
-    public EstadoOrdenCompra EstadoOc => Estado;
-}
+    int CantidadDeCompras = 0);
 
 /// <summary>Slice 5 (design decisión 15, task 5.2) — mismo shape que
 /// <c>PaginaDeEstadoDeCuentaDeProveedor</c>/<c>PaginaDeCompras</c>: <c>CountAsync</c> +
