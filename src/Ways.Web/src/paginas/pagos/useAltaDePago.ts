@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
+import { useContext, useMemo, useRef, useState } from 'react'
+import { COPIA_RESULTADO_INCIERTO } from '../../api/bajas'
 import { clienteDeCuentaDePersonal } from '../../api/cuentaDePersonal'
 import { errorDeLineasDePago } from '../../api/lineasDePago'
 import {
@@ -10,11 +11,12 @@ import {
 } from '../../api/registroDePagos'
 import { aSolicitudDePagoDePersonalDesdeAdministracion, esPagoAPersonal } from '../../api/sueldoConPersonal'
 import type { AreaListado, OpcionDeProveedor, PuntoVentaListado } from '../../api/tipos'
+import { AuthContext } from '../../auth/AuthContext'
 import { toast } from '../../toasts/toasts'
 import { etiquetaDeProveedor } from '../articulos/helpers'
 import { errorDeEscritura, esRechazoCierto } from '../cuentaDePersonalErrores'
 import { areaPorDefecto } from '../utilidadesPagosDelTurno'
-import { claveDelProximoEnvio, retirarClave } from './claveDeAlta'
+import { claveDelProximoEnvio, retirarClave, type DestinoDelAlta } from './claveDeAlta'
 import type { AplicacionesDelAlta } from './ModalDeAltaDePago'
 import type { CatalogosCargados } from './useCatalogosDePago'
 
@@ -51,8 +53,12 @@ type Opciones = {
   idProveedorInicial?: number
 }
 
-/** `incierto`: hay que revisar el listado, porque este envío o uno anterior pudo haber registrado un pago. */
-export type ResultadoDelAlta = { incierto: boolean }
+const AVISO_PAGO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
+const AVISO_CLAVE_REUTILIZADA =
+  'Este pago no se registró: un intento anterior ya se había guardado (puede haberse eliminado). Revisá el listado de pagos.'
+
+/** `aviso`: lo que la pantalla deja a la vista hasta que el operador lo revisa; vacío si el pago se creó. */
+export type ResultadoDelAlta = { aviso: string }
 
 /**
  * Estado, validación y envío de un alta de pago de administración (`ModalDeAltaDePago`).
@@ -65,6 +71,8 @@ export function useAltaDePago({ puntosVenta, areas, proveedores, idProveedorInic
     ...formularioDePagoDeAdministracionVacio(fechaDeHoy()),
     idProveedor: idProveedorInicial ?? '',
   }))
+  // Sin proveedor de sesión (montajes sueltos) el contexto es `null` y las claves quedan en un alcance anónimo.
+  const sesion = useContext(AuthContext)?.usuario
   const [guardando, setGuardando] = useState(false)
   const guardandoRef = useRef(false)
   const [error, setError] = useState('')
@@ -135,37 +143,40 @@ export function useAltaDePago({ puntosVenta, areas, proveedores, idProveedorInic
     // mientras dura y nada puede reabrirlo ni reemplazarlo, así que siempre se aplica y siempre libera
     // `guardando`. Gatearla dejaba el modal trabado si otra lectura acuñaba una generación en el medio.
     // El endpoint de personal no admite clave.
-    const clave = aPersonal ? null : claveDelProximoEnvio()
+    const solicitud = aPersonal ? null : aSolicitudDePagoDeAdministracion(alta, aplicaciones)
+    const destino: DestinoDelAlta = {
+      idTenant: sesion?.idTenant ?? null,
+      idUsuario: sesion?.id ?? null,
+      idProveedor: solicitud?.idProveedor ?? null,
+    }
+    const clave = solicitud === null ? null : claveDelProximoEnvio(destino)
     try {
       let yaEstaba = false
-      if (clave === null) {
+      if (solicitud === null || clave === null) {
         await clienteDeCuentaDePersonal.pagar(
           Number(alta.idPersonal),
           aSolicitudDePagoDePersonalDesdeAdministracion(alta),
         )
       } else {
-        const respuesta = await clienteDePagosDeAdministracion.registrar({
-          ...aSolicitudDePagoDeAdministracion(alta, aplicaciones),
-          claveDeIdempotencia: clave,
-        })
-        retirarClave(clave)
+        const respuesta = await clienteDePagosDeAdministracion.registrar({ ...solicitud, claveDeIdempotencia: clave })
+        retirarClave(destino, clave)
         yaEstaba = respuesta.repetido === true
       }
       limpiarFormulario()
-      toast.exito(yaEstaba ? 'El pago ya estaba registrado.' : 'Pago registrado.')
-      return { incierto: false }
+      if (yaEstaba) return { aviso: AVISO_PAGO_REPETIDO }
+      toast.exito('Pago registrado.')
+      return { aviso: '' }
     } catch (e) {
       if (!esRechazoCierto(e)) {
         // No se deja reintentar a ciegas: personal no lleva clave, y con clave igual se revisa el listado primero.
         limpiarFormulario()
-        return { incierto: true }
+        return { aviso: COPIA_RESULTADO_INCIERTO }
       }
       if (clave !== null && e.codigo === 'clave_de_idempotencia_reutilizada') {
         // Un envío anterior sí se guardó: se cierra y se relee, como ante un resultado incierto.
-        retirarClave(clave)
+        retirarClave(destino, clave)
         limpiarFormulario()
-        toast.error('No se registró: un intento anterior sí se había guardado. Revisá el listado de pagos.')
-        return { incierto: true }
+        return { aviso: AVISO_CLAVE_REUTILIZADA }
       }
       setError(aPersonal ? errorDeEscritura(e, 'pago', 'Tesoreria').mensaje : e.message)
       setDisparoDeError((n) => n + 1)

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
-import { COPIA_RESULTADO_INCIERTO } from '../api/bajas'
 import { clienteDeCatalogosFiscales } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { clienteDeCompras, textoDePagoRegistrado } from '../api/compras'
@@ -264,10 +263,10 @@ function PantallaCuentaCorrienteDeProveedor({
     cargar()
   }
 
-  /** El alta del encabezado avisa su propio éxito: acá se cierra y se relee. */
-  function alTerminarElAlta({ incierto }: ResultadoDelAlta) {
+  /** El alta del encabezado avisa su propio éxito: acá se cierra, se deja a la vista el `aviso` si vino uno y se relee. */
+  function alTerminarElAlta({ aviso }: ResultadoDelAlta) {
     setPagoAbierto(false)
-    if (incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    if (aviso) setAvisoIncierto(aviso)
     setVersionDelCredito((v) => v + 1)
     releerTrasEscribir()
   }

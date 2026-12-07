@@ -147,7 +147,7 @@ export function Pagos() {
     const resultado = await alta.registrar(aplicar)
     if (resultado === null) return
     setMostrarFormulario(false)
-    if (resultado.incierto) setAvisoIncierto(COPIA_RESULTADO_INCIERTO)
+    if (resultado.aviso) setAvisoIncierto(resultado.aviso)
     void grilla.recargar()
   }
 

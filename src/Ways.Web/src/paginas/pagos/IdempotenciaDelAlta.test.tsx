@@ -1,11 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import type { ReactNode } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ErrorApi } from '../../api/cliente'
+import { ROL, type UsuarioAutenticado } from '../../api/tipos'
+import { AuthContext } from '../../auth/AuthContext'
 import { Toaster } from '../../toasts/Toaster'
 import { reiniciarToasts } from '../../toasts/toasts'
+import { CuentaCorrienteDeProveedor } from '../CuentaCorrienteDeProveedor'
 import { Pagos } from '../Pagos'
+import { Proveedores } from '../Proveedores'
 import { AltaDePagoAProveedor } from './AltaDePagoAProveedor'
 import { reiniciarClaveDeAlta } from './claveDeAlta'
 
@@ -32,7 +37,25 @@ vi.mock('../../api/cliente', () => ({
 }))
 
 const AVISO_INCIERTO = 'No se pudo confirmar el resultado: verificá el listado antes de reintentar.'
-const AVISO_CLAVE_USADA = 'No se registró: un intento anterior sí se había guardado. Revisá el listado de pagos.'
+const AVISO_CLAVE_USADA =
+  'Este pago no se registró: un intento anterior ya se había guardado (puede haberse eliminado). Revisá el listado de pagos.'
+const AVISO_REPETIDO = 'No se creó un pago nuevo: ya estaba registrado. Si es otro pago, registralo de nuevo.'
+
+const claveReutilizada = () => new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.')
+
+const proveedorNorte = {
+  id: 1,
+  razonSocial: 'Distribuidora Norte',
+  nombreFantasia: null,
+  cuit: null,
+  idCondicionFiscal: 1,
+  margen: null,
+  activo: true,
+  idEmpresa: null,
+  saldo: 500,
+  pedidos: { cualquierDia: true, demoraDias: 1, dias: [] },
+  enUso: false,
+}
 
 beforeEach(() => {
   reiniciarClaveDeAlta()
@@ -46,7 +69,25 @@ beforeEach(() => {
       return Promise.resolve([{ id: 4, nombre: 'Transferencia', activo: true, comportamiento: 'Electronico' }])
     if (ruta === '/catalogos/areas') return Promise.resolve([{ id: 10, nombre: 'General' }])
     if (ruta === '/proveedores/opciones')
-      return Promise.resolve([{ id: 1, razonSocial: 'Distribuidora Norte', nombreFantasia: null }])
+      return Promise.resolve([
+        { id: 1, razonSocial: 'Distribuidora Norte', nombreFantasia: null },
+        { id: 2, razonSocial: 'Mayorista Sur', nombreFantasia: null },
+      ])
+    if (ruta === '/proveedores?activo=true')
+      return Promise.resolve({ items: [proveedorNorte], total: 1, pagina: 1, tamanio: 25, totalDebo: 500, totalAFavor: 0 })
+    if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([])
+    if (ruta === '/proveedores/1') return Promise.resolve(proveedorNorte)
+    if (ruta.startsWith('/proveedores/1/cuenta-corriente'))
+      return Promise.resolve({
+        header: { idProveedor: 1, saldo: 500 },
+        items: [],
+        total: 0,
+        pagina: 1,
+        tamanio: 25,
+        historico: false,
+        desde: '2026-07-01T00:00:00Z',
+        hasta: null,
+      })
     if (ruta.startsWith('/personal'))
       return Promise.resolve({ items: [{ id: 5, nombre: 'Ana Pérez', activo: true }], total: 1 })
     if (ruta.startsWith('/compras')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
@@ -70,13 +111,18 @@ async function cargar(d: ReturnType<typeof within>, importe: string) {
   await userEvent.type(d.getByLabelText('Importe de la línea 1'), importe)
 }
 
-/** Abre el alta desde la pantalla Pagos, la completa y la envía. */
-async function registrarDesdePagos(importe: string) {
+/** Abre el alta desde la pantalla Pagos y la completa, sin enviarla. */
+async function completarDesdePagos(importe: string, idProveedor = '1') {
   await userEvent.click(await screen.findByRole('button', { name: 'Nuevo pago' }))
   const d = within(await screen.findByRole('dialog', { name: 'Nuevo pago' }))
   await d.findByRole('option', { name: 'Distribuidora Norte' })
-  await userEvent.selectOptions(d.getByLabelText('Proveedor'), '1')
+  await userEvent.selectOptions(d.getByLabelText('Proveedor'), idProveedor)
   await cargar(d, importe)
+  return d
+}
+
+async function registrarDesdePagos(importe: string, idProveedor = '1') {
+  const d = await completarDesdePagos(importe, idProveedor)
   await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
 }
 
@@ -141,12 +187,29 @@ describe('Nuevo pago — clave de idempotencia', () => {
     expect(clave(2)).toBe(clave(0))
   })
 
-  it('un 200 repetido es un éxito, lo dice y libera la clave', async () => {
+  it('tras un resultado desconocido, otro proveedor lleva otra clave y el primero conserva la suya', async () => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ id: 99 })
+    montarPagos()
+
+    await registrarDesdePagos('100', '1')
+    await sinDialogo()
+    await registrarDesdePagos('100', '2')
+    await envios(2)
+    await sinDialogo()
+    await registrarDesdePagos('100', '1')
+    await envios(3)
+
+    expect(clave(1)).not.toBe(clave(0))
+    expect(clave(2)).toBe(clave(0))
+  })
+
+  it('un 200 repetido avisa que no se creó un pago, no festeja y libera la clave', async () => {
     apiPostMock.mockResolvedValueOnce({ id: 99, repetido: true }).mockResolvedValue({ id: 100 })
     montarPagos()
 
     await registrarDesdePagos('100')
-    expect(await screen.findByText('El pago ya estaba registrado.')).toBeInTheDocument()
+    expect(await screen.findByText(AVISO_REPETIDO)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ya lo revisé' })).toBeInTheDocument()
     expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
     await sinDialogo()
     expect(screen.queryByText(AVISO_INCIERTO)).not.toBeInTheDocument()
@@ -157,26 +220,26 @@ describe('Nuevo pago — clave de idempotencia', () => {
   })
 
   it('clave_de_idempotencia_reutilizada cierra el alta, manda a revisar, relee y la siguiente lleva otra', async () => {
-    apiPostMock
-      .mockRejectedValueOnce(new ErrorApi(409, 'clave_de_idempotencia_reutilizada', 'Esa clave ya se usó.'))
-      .mockResolvedValue({ id: 99 })
+    apiPostMock.mockRejectedValueOnce(claveReutilizada()).mockResolvedValue({ id: 99 })
     montarPagos()
     await screen.findByRole('button', { name: 'Nuevo pago' })
     const lecturas = () => apiGetMock.mock.calls.filter((c) => (c[0] as string).startsWith('/pagos/administracion')).length
     await waitFor(() => expect(lecturas()).toBeGreaterThan(0))
     await screen.findByRole('option', { name: 'Empresa Demo SA' })
 
-    await registrarDesdePagos('100')
+    const d = await completarDesdePagos('100')
+    const antesDeEnviar = lecturas()
+    await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
 
     expect(await screen.findByText(AVISO_CLAVE_USADA)).toBeInTheDocument()
+    expect(screen.queryByText(AVISO_INCIERTO)).not.toBeInTheDocument()
     await sinDialogo()
+    await waitFor(() => expect(lecturas()).toBeGreaterThan(antesDeEnviar))
     expect(screen.getByRole('button', { name: 'Ya lo revisé' })).toBeInTheDocument()
     expect(screen.queryByText('Esa clave ya se usó.')).not.toBeInTheDocument()
-    const alAvisar = lecturas()
     await registrarDesdePagos('100')
     await envios(2)
 
-    expect(alAvisar).toBeGreaterThan(1)
     expect(clave(1)).not.toBe(clave(0))
   })
 
@@ -231,5 +294,128 @@ describe('Pagar desde un proveedor — clave de idempotencia', () => {
 
     expect(apiPostMock).toHaveBeenCalledTimes(2)
     expect(clave(1)).toBe(clave(0))
+  })
+})
+
+const usuarioAdmin: UsuarioAutenticado = {
+  id: 9,
+  usuario: 'admin',
+  mail: 'admin@ways.test',
+  rolId: ROL.Admin,
+  rol: 'Admin',
+  ultimaConexion: null,
+  idTenant: 1,
+}
+
+function conSesion(usuario: UsuarioAutenticado, hijos: ReactNode) {
+  return (
+    <AuthContext.Provider value={{ usuario, cargando: false, iniciarSesion: vi.fn(), cerrarSesion: vi.fn() }}>
+      {hijos}
+    </AuthContext.Provider>
+  )
+}
+
+describe('Pagar desde un proveedor — la clave es de la sesión', () => {
+  it.each([
+    ['otro usuario del mismo tenant', { id: 10 }],
+    ['el mismo id de usuario en otro tenant', { idTenant: 2 }],
+  ])('%s no hereda ni suelta la clave pendiente', async (_caso, cambio) => {
+    apiPostMock.mockRejectedValueOnce(new Error('red')).mockResolvedValue({ id: 99 })
+
+    async function pagar(usuario: UsuarioAutenticado) {
+      const onTerminado = vi.fn()
+      const { unmount } = render(
+        conSesion(
+          usuario,
+          <AltaDePagoAProveedor
+            proveedor={{ id: 1, razonSocial: 'Distribuidora Norte', nombreFantasia: null }}
+            focoDeReserva={{ current: null }}
+            onCerrar={vi.fn()}
+            onTerminado={onTerminado}
+          />,
+        ),
+      )
+      const d = within(await screen.findByRole('dialog', { name: 'Nuevo pago' }))
+      await d.findByRole('option', { name: 'Local Centro' })
+      await cargar(d, '100')
+      await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+      await waitFor(() => expect(onTerminado).toHaveBeenCalled())
+      unmount()
+    }
+
+    await pagar(usuarioAdmin)
+    await pagar({ ...usuarioAdmin, ...cambio })
+    await pagar(usuarioAdmin)
+
+    expect(clave(1)).not.toBe(clave(0))
+    expect(clave(2)).toBe(clave(0))
+  })
+})
+
+const PUERTAS = [
+  {
+    puerta: 'Proveedores',
+    boton: 'Pagar a Distribuidora Norte',
+    pantalla: () => (
+      <MemoryRouter>
+        <Proveedores />
+        <Toaster />
+      </MemoryRouter>
+    ),
+  },
+  {
+    puerta: 'la cuenta corriente del proveedor',
+    boton: 'Pagar',
+    pantalla: () => (
+      <MemoryRouter initialEntries={['/proveedores/1/cuenta-corriente']}>
+        <Routes>
+          <Route path="/proveedores/:id/cuenta-corriente" element={<CuentaCorrienteDeProveedor />} />
+        </Routes>
+        <Toaster />
+      </MemoryRouter>
+    ),
+  },
+]
+
+async function pagarDesde(boton: string) {
+  await userEvent.click(await screen.findByRole('button', { name: boton }))
+  const d = within(await screen.findByRole('dialog', { name: 'Nuevo pago' }))
+  await d.findByRole('option', { name: 'Local Centro' })
+  await cargar(d, '100')
+  await userEvent.click(d.getByRole('button', { name: 'Registrar pago' }))
+}
+
+describe.each(PUERTAS)('avisos persistentes desde $puerta', ({ boton, pantalla }) => {
+  it.each([
+    ['un 200 repetido', () => apiPostMock.mockResolvedValue({ id: 99, repetido: true }), AVISO_REPETIDO],
+    ['clave_de_idempotencia_reutilizada', () => apiPostMock.mockRejectedValue(claveReutilizada()), AVISO_CLAVE_USADA],
+  ])('%s deja su aviso hasta que se lo revisa', async (_caso, responder, aviso) => {
+    responder()
+    render(conSesion(usuarioAdmin, pantalla()))
+
+    await pagarDesde(boton)
+
+    expect(await screen.findByText(aviso)).toBeInTheDocument()
+    expect(screen.queryByText(AVISO_INCIERTO)).not.toBeInTheDocument()
+    expect(screen.queryByText('Pago registrado.')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ya lo revisé' }))
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument()
+  })
+})
+
+describe('Proveedores — relectura fallida tras un aviso', () => {
+  it('no afirma que el pago se registró', async () => {
+    apiPostMock.mockRejectedValue(claveReutilizada())
+    const base = apiGetMock.getMockImplementation()!
+    let lecturas = 0
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta === '/proveedores?activo=true' && ++lecturas > 1 ? Promise.reject(new Error('red')) : base(ruta),
+    )
+    render(conSesion(usuarioAdmin, PUERTAS[0].pantalla()))
+
+    await pagarDesde(PUERTAS[0].boton)
+
+    expect(await screen.findByText('No se pudo actualizar la vista. Recargá la pantalla.')).toBeInTheDocument()
+    expect(screen.queryByText(/El pago se registró/)).not.toBeInTheDocument()
   })
 })
