@@ -56,6 +56,22 @@ public static class AsignadorDeNumeroComprobante
         return numero;
     }
 
+    /// <summary>Igual que <see cref="AsignarComprometidoAsync"/> pero reserva <paramref name="cantidad"/> números
+    /// consecutivos en una sola transacción chica comprometida (lote de órdenes de compra). Devuelve el PRIMERO del bloque.
+    /// Si lo que sigue falla, el bloque queda como hueco de la serie: aceptado, nunca un número repetido.</summary>
+    public static async Task<long> AsignarBloqueComprometidoAsync(
+        IWaysDbContext db, int idTenant, int idPuntoVenta, string codigoTipoComprobante, int cantidad,
+        CancellationToken ct = default)
+    {
+        await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+        await AsegurarContadorAsync(db, idTenant, idPuntoVenta, codigoTipoComprobante, ct);
+        var primero = await AsignarBloqueAsync(db, idPuntoVenta, codigoTipoComprobante, cantidad, ct);
+
+        await transaccion.CommitAsync(ct);
+        return primero;
+    }
+
     public static async Task AsegurarContadorAsync(
         IWaysDbContext db, int idTenant, int idPuntoVenta, string tipoComprobante, CancellationToken ct = default)
     {

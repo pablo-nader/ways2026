@@ -2766,6 +2766,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("cantidad_pedida");
 
+                    b.Property<bool>("CostoEstimadoManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("costo_estimado_manual");
+
                     b.Property<decimal?>("CostoUnitarioEstimado")
                         .HasColumnType("numeric(14,4)")
                         .HasColumnName("costo_unitario_estimado");
@@ -2887,6 +2893,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("integer")
                         .HasColumnName("id_empleado");
 
+                    b.Property<int?>("IdOrdenCompraRecurrente")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_orden_compra_recurrente");
+
                     b.Property<int>("IdProveedor")
                         .HasColumnType("integer")
                         .HasColumnName("id_proveedor");
@@ -2923,6 +2933,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_tenant");
 
+                    b.HasIndex("IdOrdenCompraRecurrente", "IdTenant")
+                        .HasDatabaseName("ix_ordenes_compra_orden_compra_recurrente");
+
                     b.HasIndex("IdProveedor", "IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_proveedor");
 
@@ -2937,6 +2950,98 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.ToTable("ordenes_compra", null, t =>
                         {
                             t.HasCheckConstraint("ck_ordenes_compra_numero_asignado", "estado = 'anulada' OR numero IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Ways.Domain.Compras.OrdenCompraRecurrente", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_orden_compra_recurrente");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid?>("ClaveDeIdempotencia")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clave_de_idempotencia");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<short>("DiasDeLaSemana")
+                        .HasColumnType("smallint")
+                        .HasColumnName("dias_semana");
+
+                    b.Property<DateOnly>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<string>("HuellaDeSolicitud")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("huella_de_solicitud");
+
+                    b.Property<int>("IdEmpleado")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empleado");
+
+                    b.Property<int>("IdProveedor")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_proveedor");
+
+                    b.Property<int>("IdPuntoVenta")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_punto_venta");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<string>("Observaciones")
+                        .HasColumnType("text")
+                        .HasColumnName("observaciones");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ordenes_compra_recurrentes");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_ordenes_compra_recurrentes_id_orden_compra_recurrente_id_tenant");
+
+                    b.HasIndex("IdEmpleado")
+                        .HasDatabaseName("ix_ordenes_compra_recurrentes_empleado");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_ordenes_compra_recurrentes_tenant");
+
+                    b.HasIndex("IdProveedor", "IdTenant")
+                        .HasDatabaseName("ix_ordenes_compra_recurrentes_proveedor");
+
+                    b.HasIndex("IdPuntoVenta", "IdTenant")
+                        .HasDatabaseName("ix_ordenes_compra_recurrentes_punto_venta");
+
+                    b.HasIndex("IdTenant", "ClaveDeIdempotencia")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ordenes_compra_recurrentes_clave");
+
+                    b.ToTable("ordenes_compra_recurrentes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ordenes_compra_recurrentes_dias", "dias_semana BETWEEN 1 AND 127");
+
+                            t.HasCheckConstraint("ck_ordenes_compra_recurrentes_rango", "desde <= hasta");
                         });
                 });
 
@@ -8445,6 +8550,13 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .IsRequired()
                         .HasConstraintName("fk_ordenes_compra_tenant");
 
+                    b.HasOne("Ways.Domain.Compras.OrdenCompraRecurrente", null)
+                        .WithMany()
+                        .HasForeignKey("IdOrdenCompraRecurrente", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ordenes_compra_orden_compra_recurrente");
+
                     b.HasOne("Ways.Domain.Proveedores.Proveedor", null)
                         .WithMany()
                         .HasForeignKey("IdProveedor", "IdTenant")
@@ -8460,6 +8572,39 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_ordenes_compra_punto_venta");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Compras.OrdenCompraRecurrente", b =>
+                {
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpleado")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ordenes_compra_recurrentes_empleado");
+
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ordenes_compra_recurrentes_tenant");
+
+                    b.HasOne("Ways.Domain.Proveedores.Proveedor", null)
+                        .WithMany()
+                        .HasForeignKey("IdProveedor", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ordenes_compra_recurrentes_proveedor");
+
+                    b.HasOne("Ways.Domain.Organizacion.PuntoVenta", null)
+                        .WithMany()
+                        .HasForeignKey("IdPuntoVenta", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ordenes_compra_recurrentes_punto_venta");
                 });
 
             modelBuilder.Entity("Ways.Domain.Compras.PercepcionComprobanteCompra", b =>

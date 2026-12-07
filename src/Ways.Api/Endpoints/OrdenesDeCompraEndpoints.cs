@@ -29,14 +29,17 @@ public static class OrdenesDeCompraEndpoints
             int? tamanio,
             string? orden,
             string? direccion,
+            int? idLoteRecurrente,
             CancellationToken ct) =>
             servicio.ListarAsync(
-                idProveedor, idPuntoVenta, InterpretarEstado(estado), desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion, ct))
+                idProveedor, idPuntoVenta, InterpretarEstado(estado), desde, hasta, pagina ?? 1, tamanio ?? 25, orden, direccion,
+                idLoteRecurrente, ct))
         .WithSummary(
             "Lista órdenes de compra con filtros y paginado, con total estimado, sin recibir, atraso y compras ligadas por " +
             "fila y un pie de totales sobre todo el conjunto filtrado. orden (numero, proveedor, puntoVenta, estado, " +
             "fechaEmision, fechaEsperada, totalEstimado, sinRecibir) y direccion (ascendente, descendente) ordenan todo el " +
-            "conjunto filtrado antes de paginar; 400 si no son válidos, o si el rol no ve costos y pide un importe.");
+            "conjunto filtrado antes de paginar; 400 si no son válidos, o si el rol no ve costos y pide un importe. idLoteRecurrente " +
+            "filtra las órdenes de un lote recurrente; cada fila trae idLoteRecurrente y el resumen del lote (lote).");
 
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))
@@ -60,6 +63,21 @@ public static class OrdenesDeCompraEndpoints
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Crea una orden de compra ya numerada (serie 'OC') y pendiente, con al menos una línea.");
+
+        grupo.MapPost("/recurrentes", async (
+            ServicioDeOrdenesDeCompra servicio, SolicitudDeLoteRecurrente solicitud, CancellationToken ct) =>
+        {
+            var creado = await servicio.CrearLoteRecurrenteAsync(solicitud, ct);
+            return creado.Repetido
+                ? Results.Ok(creado)
+                : Results.Created($"/api/ordenes-compra?idLoteRecurrente={creado.IdLote}", creado);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Crea un lote de órdenes recurrentes: una orden de compra pendiente y numerada por cada día de la semana elegido " +
+            "(dias: 1 lunes a 7 domingo) entre desde y hasta, con la misma lista de líneas; todas o ninguna. Máximo 120 órdenes. " +
+            "Idempotente: claveDeIdempotencia (GUID del cliente, obligatoria) repetida con la misma solicitud devuelve el lote ya " +
+            "creado con 200 y repetido = true; con otra solicitud, 409 clave_de_idempotencia_reutilizada.");
 
         grupo.MapPut("/{id:int}", async (
             ServicioDeOrdenesDeCompra servicio, int id, SolicitudDeOrdenDeCompra solicitud, CancellationToken ct) =>

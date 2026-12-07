@@ -17,6 +17,14 @@ export function textoDeErrorDeGuardadoDeOrden(error: unknown): string {
       return 'La orden necesita al menos una línea.'
     case 'concepto_sin_alicuota_iva':
       return 'Una línea por concepto necesita su alícuota de IVA.'
+    case 'orden_lote_proveedor_inmutable':
+      return 'El proveedor de una orden recurrente no se puede cambiar.'
+    case 'alcance_requerido':
+      return 'Elegí si el cambio es para esta orden o para todas las pendientes del lote.'
+    case 'alcance_invalido':
+      return 'El alcance del cambio no es válido.'
+    case 'alcance_no_aplica':
+      return 'Esta orden no pertenece a un lote recurrente: el cambio es solo para ella.'
     default:
       return error.message
   }

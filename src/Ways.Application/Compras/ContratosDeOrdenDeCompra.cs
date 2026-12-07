@@ -13,7 +13,11 @@ namespace Ways.Application.Compras;
 /// una compra: la cantidad total pedida es <c>CantidadPedida + Bultos × UnidadesPorBulto</c> y es lo que devuelven las
 /// respuestas en <see cref="ItemDeOrden.CantidadPedida"/>. Puede ser <c>0</c> si los bultos aportan la cantidad.
 /// <see cref="DescuentoPorcentaje"/> (0 a 100, por defecto 0) rebaja el bruto de la línea. <see cref="IdAlicuotaIva"/>
-/// omitido toma la alícuota del artículo.</summary>
+/// omitido toma la alícuota del artículo. <see cref="CostoEstimadoCargado"/> solo se usa en el <c>PUT</c> de una orden de un lote
+/// recurrente: es el <c>costoUnitarioEstimado</c> que el cliente leyó de esa línea (el valor que devuelven las respuestas, para
+/// reenviarlo tal cual). La línea cambió de costo si <see cref="CostoUnitarioEstimado"/> difiere de él; si no cambió conserva el
+/// costo guardado, así que una actualización automática ocurrida entre la lectura y el guardado no se revierte. Ausente, la línea
+/// se compara con el costo guardado.</summary>
 public sealed record LineaDeOrdenSolicitada(
     int? IdArticulo,
     string Descripcion,
@@ -22,22 +26,82 @@ public sealed record LineaDeOrdenSolicitada(
     decimal? Bultos = null,
     decimal? UnidadesPorBulto = null,
     decimal? DescuentoPorcentaje = null,
-    int? IdAlicuotaIva = null);
+    int? IdAlicuotaIva = null,
+    decimal? CostoEstimadoCargado = null);
 
 /// <summary>Cuerpo de <c>POST /api/ordenes-compra</c> (crea la orden ya numerada y pendiente) y de <c>PUT
 /// /api/ordenes-compra/{id}</c> (replace-set completo del header + los items, solo mientras está pendiente — un PUT
-/// reemplaza <see cref="Items"/> entero, nunca un CRUD incremental por item).</summary>
+/// reemplaza <see cref="Items"/> entero, nunca un CRUD incremental por item). <see cref="Alcance"/> solo existe en el <c>PUT</c> de
+/// una orden que pertenece a un lote recurrente, donde es obligatorio; en cualquier otro caso se rechaza (400
+/// <c>alcance_no_aplica</c>) en vez de ignorarse. Viaja como texto (el nombre de <see cref="AlcanceDeEdicionDeOrden"/>, sin
+/// distinguir mayúsculas) y el servicio lo interpreta: un valor que no es ninguno de los dos, o vacío, es 400
+/// <c>alcance_invalido</c>; un enumerado en el binding lo habría rechazado antes, con el genérico <c>cuerpo_invalido</c>.</summary>
 public sealed record SolicitudDeOrdenDeCompra(
     int IdProveedor,
     int IdPuntoVenta,
     DateOnly? FechaEsperada,
     string? Observaciones,
-    IReadOnlyList<LineaDeOrdenSolicitada> Items);
+    IReadOnlyList<LineaDeOrdenSolicitada> Items,
+    [property: JsonConverter(typeof(AlcanceComoTextoConverter))]
+    string? Alcance = null);
+
+/// <summary>Lee el alcance como texto aunque el cliente mande un número (o un booleano): el servicio lo rechaza con
+/// <c>alcance_invalido</c> en vez de que el binding falle con el error genérico.</summary>
+public sealed class AlcanceComoTextoConverter : JsonConverter<string?>
+{
+    public override string? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            System.Text.Json.JsonTokenType.Null => null,
+            System.Text.Json.JsonTokenType.String => reader.GetString(),
+            System.Text.Json.JsonTokenType.Number => System.Text.Encoding.UTF8.GetString(reader.ValueSpan),
+            System.Text.Json.JsonTokenType.True => "true",
+            System.Text.Json.JsonTokenType.False => "false",
+            _ => throw new System.Text.Json.JsonException("El alcance tiene que ser un texto.")
+        };
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, string? value, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(value);
+        }
+    }
+
+    public override bool HandleNull => true;
+}
+
+/// <summary>A qué órdenes de su lote recurrente alcanza la edición de una de ellas. <see cref="SoloEsta"/> edita solo esa orden y
+/// marca como manuales las líneas cuyo costo estimado cambió, para que dejen de seguir al costo del artículo.
+/// <see cref="TodasLasPendientesDelLote"/> aplica las mismas líneas y observaciones a toda orden pendiente del lote; proveedor,
+/// punto de venta y fecha esperada son de cada orden y no se propagan. Las órdenes del lote que ya no están pendientes no se tocan.</summary>
+public enum AlcanceDeEdicionDeOrden
+{
+    SoloEsta,
+    TodasLasPendientesDelLote
+}
+
+/// <summary>Una orden del lote que una edición con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/> no
+/// tocó porque ya no está pendiente.</summary>
+public sealed record OrdenOmitidaDeLote(
+    int Id,
+    long? Numero,
+    [property: JsonPropertyName("estadoOc")]
+    EstadoOrdenCompra Estado);
+
+/// <summary>Lo que alcanzó una edición con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/>: las órdenes
+/// actualizadas (la editada incluida, por id ascendente) y las que se omitieron por no estar pendientes.</summary>
+public sealed record PropagacionDeLote(IReadOnlyList<int> Actualizadas, IReadOnlyList<OrdenOmitidaDeLote> Omitidas);
 
 /// <summary>Un item ya persistido — <see cref="Orden"/> es el valor server-asignado. <see cref="CantidadPedida"/> es el total
 /// en unidades; <see cref="Unidades"/> las sueltas (la <c>cantidadPedida</c> de la solicitud). <see cref="Total"/> es el neto
 /// sin IVA después del descuento y <see cref="TotalConIva"/> el mismo con el IVA de la alícuota; ambos son <c>null</c> en una
-/// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos.</summary>
+/// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos. <see cref="CostoUnitarioEstimado"/> es el
+/// valor que el cliente reenvía como <see cref="LineaDeOrdenSolicitada.CostoEstimadoCargado"/> al editar una orden de un lote.</summary>
 public sealed record ItemDeOrden(
     int Orden,
     int? IdArticulo,
@@ -51,10 +115,13 @@ public sealed record ItemDeOrden(
     int IdAlicuotaIva = 0,
     decimal PorcentajeIva = 0m,
     decimal? Total = null,
-    decimal? TotalConIva = null);
+    decimal? TotalConIva = null,
+    bool CostoEstimadoManual = false);
 
 /// <summary>Respuesta de <c>POST /api/ordenes-compra</c>, <c>PUT /api/ordenes-compra/{id}</c> y <c>POST /{id}/anular</c>:
-/// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.</summary>
+/// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.
+/// <see cref="Propagacion"/> solo viene en un <c>PUT</c> con alcance <see cref="AlcanceDeEdicionDeOrden.TodasLasPendientesDelLote"/>;
+/// en cualquier otra respuesta es <c>null</c>.</summary>
 public sealed record OrdenDeCompraEscrita(
     int Id,
     int IdProveedor,
@@ -65,7 +132,8 @@ public sealed record OrdenDeCompraEscrita(
     string? Observaciones,
     [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
-    IReadOnlyList<ItemDeOrden> Items);
+    IReadOnlyList<ItemDeOrden> Items,
+    PropagacionDeLote? Propagacion = null);
 
 /// <summary>Slice 5 (design decisión 13, task 5.1): cobertura POR ARTÍCULO, nunca por línea —
 /// agrupar por <c>id_articulo</c> en ambos lados (design decisión 3) hace que un desglose por
@@ -113,7 +181,8 @@ public sealed record OrdenDeCompraDetalle(
     IReadOnlyList<int> ComprobantesLigados,
     IReadOnlyList<LineaDeOrdenDetalle> Lineas,
     TotalesDeOrden Totales,
-    bool Atrasada);
+    bool Atrasada,
+    int? IdLoteRecurrente = null);
 
 /// <summary>La recepción de UNA línea de la orden, en el orden de <see cref="ItemDeOrden.Orden"/>. Lo recibido de un artículo
 /// se reparte entre sus líneas en ese orden (<c>CalculadorDeOrdenDeCompra.Cubrir</c>); una línea por concepto va toda en
@@ -182,7 +251,8 @@ public sealed record PrecargaDeOrdenFaltante(
 /// pendiente (igual a <see cref="TotalEstimado"/>, líneas por concepto incluidas), en una parcial el total estimado menos lo
 /// recibido de las líneas de artículo a costo estimado (los conceptos siguen faltando), 0 en una recibida o anulada — y <see cref="SinRecibirUnidades"/> son esas mismas unidades. <see cref="Atrasada"/>: pendiente
 /// con fecha esperada anterior al día de hoy en la zona del punto de venta. Los importes van <c>null</c> para quien no ve
-/// costos.</summary>
+/// costos. <see cref="IdLoteRecurrente"/> y <see cref="Lote"/> son <c>null</c> en una orden común; en una orden de un lote
+/// recurrente traen el id y lo que la grilla muestra en el tooltip.</summary>
 public sealed record OrdenDeCompraListada(
     int Id,
     int IdProveedor,
@@ -198,7 +268,9 @@ public sealed record OrdenDeCompraListada(
     decimal? SinRecibir = null,
     decimal SinRecibirUnidades = 0m,
     bool Atrasada = false,
-    int CantidadDeCompras = 0);
+    int CantidadDeCompras = 0,
+    int? IdLoteRecurrente = null,
+    ResumenDeLoteRecurrente? Lote = null);
 
 /// <summary>Slice 5 (design decisión 15, task 5.2) — mismo shape que
 /// <c>PaginaDeEstadoDeCuentaDeProveedor</c>/<c>PaginaDeCompras</c>: <c>CountAsync</c> +
@@ -217,3 +289,49 @@ public sealed record TotalesDeListadoDeOrdenes(
     decimal? TotalEstimado,
     decimal? SinRecibir,
     decimal SinRecibirUnidades);
+
+/// <summary>Lo que la grilla necesita del lote de una orden recurrente: <see cref="Dias"/> son los días ISO elegidos (1 = lunes
+/// ... 7 = domingo, ascendente) y <see cref="Hasta"/> el último día del rango. <see cref="NombreProveedor"/> es el del
+/// proveedor del lote, <c>null</c> si el rol no ve proveedores.</summary>
+public sealed record ResumenDeLoteRecurrente(
+    int Id,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? NombreProveedor);
+
+/// <summary>Cuerpo de <c>POST /api/ordenes-compra/recurrentes</c>. Crea una orden por cada día elegido dentro de
+/// <see cref="Desde"/>..<see cref="Hasta"/> (extremos incluidos), todas pendientes, con su propio número y la misma lista de
+/// <see cref="Items"/>. <see cref="Dias"/> son números ISO de 1 (lunes) a 7 (domingo); un día repetido cuenta una vez.
+/// <see cref="Desde"/> no puede ser anterior a hoy en la zona del punto de venta. La fecha esperada de cada orden es su día.
+/// <see cref="ClaveDeIdempotencia"/> es obligatoria: un GUID que genera el cliente por cada intento de crear; reenviarla con la
+/// misma solicitud (tras un corte de red, por ejemplo) devuelve el lote ya creado en vez de crear otro, y con otra solicitud es
+/// 409 <c>clave_de_idempotencia_reutilizada</c>. Ausente o en blanco es 400 <c>clave_de_idempotencia_requerida</c>; con otro
+/// formato, 400 <c>clave_de_idempotencia_invalida</c>.</summary>
+public sealed record SolicitudDeLoteRecurrente(
+    int IdProveedor,
+    int IdPuntoVenta,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? Observaciones,
+    IReadOnlyList<LineaDeOrdenSolicitada> Items,
+    string? ClaveDeIdempotencia = null);
+
+/// <summary>Una orden generada por el lote. <see cref="TotalEstimado"/> es el total con IVA de sus líneas, <c>null</c> si
+/// ninguna está cotizada.</summary>
+public sealed record OrdenDeLoteCreada(int Id, long? Numero, DateOnly FechaEsperada, decimal? TotalEstimado);
+
+/// <summary>Respuesta de <c>POST /api/ordenes-compra/recurrentes</c>: el lote y sus órdenes en orden cronológico (número
+/// ascendente). <see cref="Repetido"/> es <c>true</c> cuando la solicitud repetía una clave de idempotencia ya usada: el lote
+/// es el que ya existía (HTTP 200, no 201) y sus órdenes y totales se leen de los datos de ahora, no de los del primer intento.</summary>
+public sealed record LoteRecurrenteCreado(
+    int IdLote,
+    int IdProveedor,
+    int IdPuntoVenta,
+    DateOnly Desde,
+    DateOnly Hasta,
+    IReadOnlyList<int> Dias,
+    string? Observaciones,
+    IReadOnlyList<OrdenDeLoteCreada> Ordenes,
+    bool Repetido = false);
