@@ -461,7 +461,6 @@
   font-size: 0.75rem;
 }
 
-.ws-gestion .ws-ajuste-resumen .fw-semibold + .fw-semibold,
 .ws-gestion .ws-ajuste-queda {
   font-family: var(--ws-font-display);
   font-size: 1.25rem;

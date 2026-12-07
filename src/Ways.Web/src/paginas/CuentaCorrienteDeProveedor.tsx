@@ -303,7 +303,7 @@ function PantallaCuentaCorrienteDeProveedor({
             <div>
               <div className="small text-muted">
                 Cuenta corriente ·{' '}
-                <Link className="text-muted text-decoration-none" to="/proveedores">
+                <Link className="text-muted" to="/proveedores">
                   Volver a proveedores
                 </Link>
               </div>
