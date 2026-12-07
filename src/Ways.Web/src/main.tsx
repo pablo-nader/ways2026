@@ -8,6 +8,7 @@ import './estilos/tema.css'
 import './estilos/componentes.css'
 import './estilos/template.css'
 import './estilos/gestion.css'
+import './estilos/pagos.css'
 import './estilos/ways.css'
 import './estilos/impresion.css'
 

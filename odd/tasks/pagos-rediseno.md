@@ -17,7 +17,7 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
 - [x] S1 backend: listado de administración con orden por toda columna, totales (importe, sin aplicar) de todas las páginas, filtros por columna (destinatario proveedor/empleado, medio, concepto, categoría, origen, PV), resumen de aplicaciones por fila.
 - [x] S2 backend: alta con aplicaciones atómicas (dto-contract-honesty) + endpoint PUT de importe de aplicación (guarda de conciliación, tolerancia, lock, single-read-under-lock).
 - [x] S3 web: grilla + acciones + eliminar alertdialog + selector de empresa en cabecera.
-- [ ] S4 web: modal de alta/edición con compras pendientes.
+- [x] S4 web: modal de alta/edición con compras pendientes.
 - [ ] S5 web: modal "Ver compras" con edición, "Cerrar en cero" (reusa ajuste-de-redondeo), chip de sin aplicar.
 
 ## Evidencia
@@ -78,7 +78,35 @@ acciones con íconos, alta/edición con aplicación a compras atómica, y modal 
   (`Tenants.test.tsx` "aprovisionar de nuevo…", timeout de 5 s) pasa solo (50 correctas): lo dispara la carga de la corrida completa, no este cambio. Pagos.test.tsx 113 tests,
   GrillaDePagos.test.tsx 38, utilidadesGrillaDePagos.test.ts y pagosDeAdministracion.test.ts con los casos nuevos (cada columna x orden, totales, filtros, acciones y motivos, eliminar).
 
+### S4 (web: modal de alta y edición con compras pendientes)
+- Ruta: delegada (un escritor). Sin migración ni cambios de backend.
+- Alta (`paginas/pagos/ModalDeAltaDePago.tsx`) con la disposición del prototipo: Fecha / Categoría / Proveedor, Empleado o Área; Concepto / N.º de factura;
+  compras pendientes (`SeccionDeComprasPendientes`, `useComprasPendientes`: `GET /api/compras` confirmadas con saldo del proveedor en la empresa); "Medios de pago"
+  (`EditorDeLineasDePago` con `compacto`); resumen "Total del pago" / "Queda sin aplicar"; "Registrar pago". Un solo `POST /api/pagos/administracion` con `aplicaciones`.
+  Un rechazo del servidor vuelve a leer las compras. Estilos en `estilos/pagos.css`.
+- Edición desde Pagos (`ModalDeEdicionDeAdministracion`, estado compartido en `useFormularioDeEdicionDePago`): misma disposición. `ModalDeEdicionDePago` queda para el
+  POS y el detalle de turno, sin cambios de diseño. "Aplicar a compras" abre "Editar pago"; el picker de vínculo se quitó.
+- Se quitó la leyenda "Se registra como pago de personal…" de los dos modales.
+- Diferencias con el prototipo (manda el backend): el alta suma una fila con Empresa, Punto de venta (obligatorio en pagos a proveedor; se preelige si hay uno solo),
+  Área y Detalle; la fecha no se edita; la edición no es atómica con la aplicación (`PUT` y después `POST /{id}/aplicaciones`, estricto, sin tolerancia): si el pago se
+  guardó y la aplicación falla, se avisa así; sin cambios en el pago solo se aplica. Con un empleado elegido no hay concepto ni factura.
+- Decisiones de interfaz: el alta abre en Proveedor y exige elegirlo; concepto vacío de un pago a proveedor se completa con "Pago a <proveedor>"; las compras se listan de la más nueva a la más vieja.
+- Evidencia: RED observado antes de implementar (18 de 19 fallando). tsc -b limpio, lint sin avisos en los archivos tocados. vitest completo 410 archivos / 12262 correctas.
+  Revisión visual con el stack real en local (oscuro, claro y angosto) contra el prototipo renderizado; alta con aplicación y "Aplicar a compras" probados contra la API.
+- Judgment-day, ronda 1:
+  - F1: al subir el importe de un pago ligado, el sin aplicar y el saldo de la compra ligada descuentan lo que el `PUT` le agrega (espejo de `AjustarAplicacionesAlNuevoImporteAsync`; sin la lista completa de pendientes no se ofrece el aumento).
+  - F2: una compra marcada que deja de estar pendiente se sigue viendo y bloquea el envío hasta desmarcarla.
+  - F3: por debajo de 576 px la referencia de cada medio pasa a una segunda fila (captura a 400 px en las dos ventanas).
+  - F4: en la edición, una validación local nueva reemplaza al rechazo anterior del servidor.
+  - F5: Compra, Fecha y Saldo ordenan (solo la vista; el reparto automático sigue el orden original). vitest completo 411 archivos / 12274 correctas.
+- Judgment-day, ronda 2: con la lectura de pendientes fallida la edición mantiene el error con "Reintentar" y omite "Queda sin aplicar" si depende del saldo no leído de la compra ligada. vitest completo 411 / 12276 (la primera corrida tuvo un fallo por carga en `GrillaDeItemsDeCompra`, que pasa solo).
+
 ## Límites conocidos
+- S4: las compras pendientes se leen en una sola página de 200 (tope del servidor).
 - PUT de aplicación: reenviar el mismo importe pedido tras una edición que absorbió exceso se trata como un aumento nuevo (compara contra el importe guardado, ya acotado); la web envía el importe aplicado vigente, no el pedido original.
 - Tolerancia por pago, resuelta con el PV de la compra donde se evalúa; solo importa si hay overrides distintos por PV.
 - `POST /api/pagos/{id}/aplicaciones` sigue estricto (sin tolerancia); `/de-compra` solo absorbe con `cerrarEnCero`.
+
+### S4: judgment-day
+- JUDGMENT: APPROVED. Ronda 1 corregida en 15f4e832, ronda 2 en a65ebc5c; el último re-juicio no encontró nada.
+- Sospechas de un solo juez, sin corregir: categoría y proveedor quedan editables en un pago con aplicaciones pero sin compra ligada (el servidor lo rechaza al guardar); las marcas vuelven al regresar al mismo proveedor; en la edición el saldo por compra recién se valida en el servidor; "Aplicar a compras" de un pago sin proveedor abre sin lista; el aviso de ajuste compensatorio se muestra aunque solo se aplique; a 400px el total se parte en dos líneas.
