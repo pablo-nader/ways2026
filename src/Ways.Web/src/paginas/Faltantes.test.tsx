@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ErrorApi } from '../api/cliente'
+import { ErrorApi, ErrorDeRed } from '../api/cliente'
 import { rangoDeLosUltimosSieteDias, type GrupoDeFaltantes } from '../api/faltantes'
 import { Toaster } from '../toasts/Toaster'
 import { Faltantes } from './Faltantes'
@@ -122,9 +122,125 @@ describe('Faltantes (back office)', () => {
     ])
     for (const th of encabezados) expect(within(th).getByRole('button')).toBeInTheDocument()
 
-    await userEvent.click(within(encabezados[1]).getByRole('button'))
-    expect(encabezados[1]).toHaveAttribute('aria-sort', 'ascending')
-    expect(nombres()).toEqual(['AlmendrasTexto libre', 'Fernet Branca 1 L1187'])
+  })
+
+  it('cada columna ordena por su propio dato', async () => {
+    const dia = (n: number) => new Date(2026, 11, n, 10, 0).toISOString()
+    const fila = (descripcion: string, idArticulo: number, resto: Partial<GrupoDeFaltantes>) =>
+      grupo({ descripcion, idArticulo, codigo: null, ...resto })
+    grupos = [
+      fila('Cacao', 3, { pedidos: 1, ultimoPedido: dia(2), puntosDeVenta: ['PV 2'], observaciones: ['c'] }),
+      fila('Banana', 2, { pedidos: 9, ultimoPedido: dia(1), puntosDeVenta: ['PV 3'], observaciones: ['a'], pendiente: false }),
+      fila('Almendras', 1, { pedidos: 5, ultimoPedido: dia(3), puntosDeVenta: ['PV 1'], observaciones: ['b'] }),
+    ]
+    render(<Faltantes />)
+    await screen.findByText('Cacao')
+
+    for (const [columna, esperado] of [
+      ['Artículo', ['Almendras', 'Banana', 'Cacao']],
+      ['Pedidos', ['Cacao', 'Almendras', 'Banana']],
+      ['Último pedido', ['Banana', 'Cacao', 'Almendras']],
+      ['Puntos de venta', ['Almendras', 'Cacao', 'Banana']],
+      ['Observaciones', ['Banana', 'Almendras', 'Cacao']],
+      ['Estado', ['Cacao', 'Almendras', 'Banana']],
+    ] as const) {
+      const th = screen.getByRole('columnheader', { name: new RegExp(`^${columna}`) })
+      await userEvent.click(within(th).getByRole('button'))
+      expect(th).toHaveAttribute('aria-sort', 'ascending')
+      expect(nombres()).toEqual(esperado)
+    }
+  })
+
+  function diferida() {
+    let resolver: (valor: unknown) => void = () => {}
+    let rechazar: (error: unknown) => void = () => {}
+    const promesa = new Promise<unknown>((ok, no) => {
+      resolver = ok
+      rechazar = no
+    })
+    return { promesa, resolver, rechazar }
+  }
+
+  /** El listado de "todos" queda en manos del test; el resto sigue como siempre. */
+  function retenerTodos() {
+    const retenida = diferida()
+    const normal = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) => (ruta.endsWith('estado=todos') ? retenida.promesa : normal(ruta)))
+    return retenida
+  }
+
+  it('una lectura vieja que llega tarde no reemplaza a la vigente', async () => {
+    await renderPantalla()
+    const vieja = retenerTodos()
+
+    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'todos')
+    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'repuestos')
+    await screen.findByText('Fernet Branca 1 L')
+    await act(async () => vieja.resolver({ grupos: [grupo({ descripcion: 'Vieja' })] }))
+
+    expect(screen.getByText('Fernet Branca 1 L')).toBeInTheDocument()
+    expect(screen.queryByText('Vieja')).not.toBeInTheDocument()
+  })
+
+  it('la relectura posterior a la escritura usa los filtros vigentes, no los del clic', async () => {
+    const escritura = diferida()
+    apiPostMock.mockReturnValue(escritura.promesa)
+    await renderPantalla()
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Marcar repuesto' })[0])
+    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'todos')
+    await screen.findByText('Fernet Branca 1 L')
+    await act(async () => escritura.resolver({ marcados: 1 }))
+
+    expect(pedidosDeListado()).toHaveLength(3)
+    expect(pedidosDeListado().at(-1)).toMatch(/estado=todos$/)
+    expect(screen.getByText('Fernet Branca 1 L')).toBeInTheDocument()
+  })
+
+  it('una relectura ya reemplazada que falla no avisa nada', async () => {
+    const relectura = diferida()
+    await renderPantalla()
+    apiGetMock.mockReturnValueOnce(relectura.promesa)
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Marcar repuesto' })[0])
+    await waitFor(() => expect(pedidosDeListado()).toHaveLength(2))
+    await userEvent.selectOptions(screen.getByLabelText('Estado'), 'todos')
+    await screen.findByText('Fernet Branca 1 L')
+    await act(async () => relectura.rechazar(new ErrorApi(500, 'error', 'Caído.')))
+
+    expect(screen.queryByText('Se marcó como repuesto, pero no se pudo actualizar la lista.')).not.toBeInTheDocument()
+  })
+
+  it('"Reintentar" quita el error anterior y muestra la carga mientras tanto', async () => {
+    const normal = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta === '/puntos-venta' ? normal(ruta) : Promise.reject(new ErrorApi(500, 'error', 'Caído.')),
+    )
+    render(<Faltantes />)
+    await screen.findByText('Caído.')
+    const reintento = diferida()
+    apiGetMock.mockImplementation(() => reintento.promesa)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(screen.queryByText('Caído.')).not.toBeInTheDocument()
+    expect(screen.getByText('Cargando…')).toBeInTheDocument()
+    await act(async () => reintento.resolver({ grupos }))
+    expect(screen.getByText('Fernet Branca 1 L')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['un 404', new ErrorApi(404, 'no_encontrado', 'No hay faltantes.'), 'No hay faltantes.'],
+    ['un 500', new ErrorApi(500, 'error', 'Caído.'), 'Caído.'],
+    ['un fallo de red', new ErrorDeRed(new TypeError('x')), 'No se pudo marcar como repuesto.'],
+  ])('ante %s al marcar avisa y relee', async (_, error, aviso) => {
+    apiPostMock.mockRejectedValue(error)
+    await renderPantalla()
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Marcar repuesto' })[0])
+
+    expect(await screen.findByText(aviso)).toBeInTheDocument()
+    await waitFor(() => expect(pedidosDeListado()).toHaveLength(2))
   })
 
   it('"Marcar repuesto" manda el artículo, o el texto si no lo tiene, y relee', async () => {

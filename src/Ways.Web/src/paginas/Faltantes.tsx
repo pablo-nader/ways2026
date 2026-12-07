@@ -84,8 +84,9 @@ export function Faltantes() {
       if (generacionRef.current === generacion) setDatos({ clave, grupos, error: '' })
       return ''
     } catch (e) {
+      if (generacionRef.current !== generacion) return ''
       const error = e instanceof ErrorApi ? e.message : 'No se pudieron cargar los faltantes.'
-      if (generacionRef.current === generacion) setDatos({ clave, grupos: [], error })
+      setDatos({ clave, grupos: [], error })
       return error
     }
   }, [clave, desde, hasta, idPuntoVenta, estado, buscar])
@@ -107,6 +108,8 @@ export function Faltantes() {
         await clienteDeFaltantes.marcarRepuesto(grupo)
       } catch (e) {
         toast.error(e instanceof ErrorApi ? e.message : 'No se pudo marcar como repuesto.')
+        // Un 404 dice que la lista quedó vieja; sin respuesta o con un 5xx la escritura pudo haber entrado.
+        if (!(e instanceof ErrorApi) || e.estado === 404 || e.estado >= 500) await cargarRef.current()
         return
       }
       if ((await cargarRef.current()) !== '') toast.advertencia('Se marcó como repuesto, pero no se pudo actualizar la lista.')
@@ -201,7 +204,14 @@ export function Faltantes() {
       {cargados?.error && (
         <div className="alert alert-danger d-flex justify-content-between align-items-center gap-2" role="alert">
           <span>{cargados.error}</span>
-          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => void cargar()}>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-danger"
+            onClick={() => {
+              setDatos(null)
+              void cargar()
+            }}
+          >
             Reintentar
           </button>
         </div>
