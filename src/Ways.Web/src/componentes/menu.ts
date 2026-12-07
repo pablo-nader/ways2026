@@ -219,3 +219,20 @@ export function esRutaActiva(pathname: string, entrada: EntradaDeMenu): boolean 
 function estaBajo(pathname: string, ruta: string) {
   return pathname === ruta || pathname.startsWith(`${ruta}/`)
 }
+
+/**
+ * Desplazamiento horizontal que deja un panel de borde `izquierda`/`derecha` dentro de un viewport de
+ * `anchoViewport`, con `margen` de aire. Si el panel es más ancho que el espacio disponible, gana el
+ * borde izquierdo para que el primer encabezado siempre se lea.
+ */
+export function desplazamientoParaQuedarDentro(
+  izquierda: number,
+  derecha: number,
+  anchoViewport: number,
+  margen: number,
+): number {
+  if (derecha - izquierda > anchoViewport - 2 * margen) return margen - izquierda
+  if (derecha > anchoViewport - margen) return anchoViewport - margen - derecha
+  if (izquierda < margen) return margen - izquierda
+  return 0
+}

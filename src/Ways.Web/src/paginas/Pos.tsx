@@ -46,6 +46,7 @@ import { esSaldoEstimado, nombreCompletoDeCliente, saldosDeUnPagoACuenta } from 
 import { corriendoEnTauri, establecerTokenDeSesionBearer } from '../api/entornoTauri'
 import { terminarSesionLocalDelPos } from '../pos/finDeSesionLocal'
 import { PrecioUnitarioDeLinea } from '../pos/PrecioUnitarioDeLinea'
+import { pendientesSinSincronizar } from '../pos/estadoDeSincronizacion'
 import { importeDeEnvioAplicado, importeDeEnvioVigente, mensajeDeRechazoDeEnvio, motivoDeEnvioPendiente } from '../pos/envio'
 import { clienteDeOfertas } from '../api/ofertas'
 import {
@@ -3306,6 +3307,11 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
     },
     puedeSincronizar,
     sincronizando: sincronizacionOffline.sincronizando,
+    sincronizacion: {
+      ultimaEn: sincronizacionOffline.verificadaEn ?? sincronizacionOffline.instantanea?.momento ?? null,
+      pendientes: pendientesSinSincronizar(sincronizacionOffline.outboxCount, sincronizacionOffline.ventasConError.length),
+      enLinea: sincronizacionOffline.enLinea,
+    },
   }
   useRegistroDeAccionesDePos(estadoDeAcciones, {
     abrirTurno: () => setGateTurno(true),
@@ -3335,36 +3341,19 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
       )}
       {!modoPresupuesto && puntoVentaSeleccionada && (
         <div className="d-flex align-items-center flex-wrap gap-2">
-          {/* stage-pos-venta-offline-web (Parte C, "el cajero siempre tiene que ver cuántas
-              ventas quedan sin sincronizar"): SIEMPRE visible, incluso en 0 — nunca solo cuando
-              hay algo pendiente, así el cajero nunca tiene que preguntarse si el indicador
-              existe. */}
-          <span
-            className={`badge text-nowrap ${sincronizacionOffline.outboxCount > 0 ? 'bg-warning text-dark' : 'bg-body-secondary text-body border'}`}
-            title="Ventas registradas sin conexión que todavía no se sincronizaron con el servidor"
-          >
-            Sin sincronizar: {sincronizacionOffline.outboxCount}
-          </span>
           {sincronizacionOffline.sincronizacionInicialPendiente && (
             <span className="text-muted small">Sincronizando con el servidor antes de cobrar…</span>
           )}
-          {/* Controles de sincronización: solo en un dispositivo que ya tiene instantánea local
-              (el POS de escritorio) — la app web no tiene nada que sincronizar. */}
-          {sincronizacionOffline.instantanea && (
-            <span className="d-flex align-items-center gap-2 small">
-              {/* En el header del shell, "Sincronizar" vive en el menú Sistema. */}
-              {!enHeader && (
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary btn-sm"
-                  disabled={sincronizacionOffline.sincronizando}
-                  onClick={() => void sincronizacionOffline.sincronizarAhora()}
-                >
-                  {sincronizacionOffline.sincronizando ? 'Sincronizando…' : 'Sincronizar ahora'}
-                </button>
-              )}
-              <span className="text-muted text-nowrap">Precios de {formatearVejezDeInstantanea(sincronizacionOffline.verificadaEn ?? sincronizacionOffline.instantanea.momento, new Date())}</span>
-            </span>
+          {/* En el header del shell, la sincronización vive en el botón del indicador. */}
+          {!enHeader && sincronizacionOffline.instantanea && (
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-sm"
+              disabled={sincronizacionOffline.sincronizando}
+              onClick={() => void sincronizacionOffline.sincronizarAhora()}
+            >
+              {sincronizacionOffline.sincronizando ? 'Sincronizando…' : 'Sincronizar ahora'}
+            </button>
           )}
           {/* judgment-day ronda 1 (CRITICAL): reemplaza al viejo `errorDeDrenado` (un string único
               para el ítem más viejo, que además frenaba TODO el drenado) — ahora cada venta

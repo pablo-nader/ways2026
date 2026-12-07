@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DESCRIPTORES_DE_CATALOGO } from '../api/catalogos'
 import { ROL } from '../api/tipos'
 import type { UsuarioAutenticado } from '../api/tipos'
-import { construirMenu, esRutaActiva } from './menu'
+import { construirMenu, desplazamientoParaQuedarDentro, esRutaActiva } from './menu'
 import type { EnlaceDeMenu, EntradaDeMenu } from './menu'
 
 function usuarioConRol(rolId: number): UsuarioAutenticado {
@@ -346,5 +346,16 @@ describe('esRutaActiva', () => {
       const entradasActivas = menu.filter((entrada) => esRutaActiva(ruta, entrada)).map((entrada) => entrada.etiqueta)
       expect(entradasActivas, ruta).toHaveLength(1)
     }
+  })
+})
+
+describe('desplazamientoParaQuedarDentro', () => {
+  it.each([
+    ['ya está dentro', 100, 600, 1280, 0],
+    ['se sale por la izquierda', -120, 330, 1280, 128],
+    ['se sale por la derecha', 700, 1300, 1280, -28],
+    ['más ancho que el viewport: gana el borde izquierdo', -50, 1400, 1280, 58],
+  ])('%s', (_caso, izquierda, derecha, ancho, esperado) => {
+    expect(desplazamientoParaQuedarDentro(izquierda, derecha, ancho, 8)).toBe(esperado)
   })
 })

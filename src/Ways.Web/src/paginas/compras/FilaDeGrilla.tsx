@@ -3,11 +3,13 @@ import {
   cambiosAlEscribirCodigo,
   cambiosAlCambiarUnidadDeMedida,
   cambiosAlEscribirDetalle,
-  cantidadDeLinea,
+  cambiosAlCambiarCantidad,
   DECIMALES_DE_IMPUESTO_INTERNO,
   diferenciaDePrecioPorBulto,
+  esLineaDeCantidadNegativa,
   lineaTieneDatos,
   mensajeDeCantidadDeBultos,
+  textoDeBultos,
   tipoDeLinea,
   type LineaDeCompraFormulario,
   type UnidadDeMedidaDeLinea,
@@ -18,7 +20,6 @@ import { CampoFecha } from '../../componentes/CampoFecha'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { formatearImporte } from '../../formato/importes'
 import { ComboboxDeArticulos } from './ComboboxDeArticulos'
-import { parsearNumeroDecimal } from '../../formato/numeros'
 
 const LARGO_MAXIMO_CODIGO_PROVEEDOR = 50
 
@@ -90,6 +91,8 @@ export function FilaDeGrilla({
   const pista = pistaDelCodigo(linea, idProveedor, consulta)
   const mostrarLote = !esConcepto && linea.controlaLote
   const clave = linea.clave
+  const negativa = esLineaDeCantidadNegativa(linea)
+  const textoDeBulto = textoDeBultos(linea)
 
   return (
     <>
@@ -143,19 +146,19 @@ export function FilaDeGrilla({
         <td style={{ width: 110 }}>
           <input
             {...atributosDeCampoDeCantidad(restriccion)}
-            className={clase('cantidad', fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '')}
+            className={clase('cantidad', [fraccionEnUnidad || problemaDeBultos !== null ? 'is-invalid' : '', negativa ? 'text-danger' : ''].filter(Boolean).join(' '))}
             aria-label={nombre('Cantidad')}
             aria-invalid={marca('cantidad') || fraccionEnUnidad || problemaDeBultos !== null || undefined}
             data-celda="cantidad"
             value={linea.cantidad}
             disabled={disabled}
-            onChange={(e) => onCambio(clave, { cantidad: e.target.value })}
+            onChange={(e) => onCambio(clave, cambiosAlCambiarCantidad(e.target.value))}
           />
           {fraccionEnUnidad && <div className="invalid-feedback d-block">{MENSAJE_DE_CANTIDAD_ENTERA}</div>}
           {problemaDeBultos !== null && <div className="invalid-feedback d-block">{problemaDeBultos}</div>}
-          {esBulto && linea.unidadesPorBulto !== null && !invalidos.includes('cantidad') && (
-            <div className="small text-muted">
-              = {cantidadDeLinea(0, parsearNumeroDecimal(linea.cantidad) ?? 0, linea.unidadesPorBulto)} un. ({linea.unidadesPorBulto} por bulto)
+          {textoDeBulto !== null && !invalidos.includes('cantidad') && (
+            <div className={`small ${negativa ? 'text-danger' : 'text-muted'}`} title="Unidades que ingresan al stock" data-aviso="bultos">
+              {textoDeBulto}
             </div>
           )}
         </td>
@@ -169,7 +172,7 @@ export function FilaDeGrilla({
             decimales={4}
             valor={linea.importe}
             disabled={disabled}
-            onChange={(v) => onCambio(clave, { importe: v })}
+            onChange={(v) => onCambio(clave, v === linea.importe ? { importe: v } : { importe: v, precargaDeCosto: null })}
           />
           {diferenciaPorBulto && (
             <div className="small text-warning-emphasis" data-aviso="precio-por-bulto">
@@ -188,7 +191,7 @@ export function FilaDeGrilla({
             data-celda="descuento"
             placeholder="%"
             valor={linea.descuentoPorcentaje}
-            disabled={disabled}
+            disabled={disabled || negativa}
             onChange={(v) => onCambio(clave, { descuentoPorcentaje: v })}
           />
           {linea.descuentoPorcentaje !== null && linea.descuentoPorcentaje > 100 && (
@@ -221,12 +224,12 @@ export function FilaDeGrilla({
               data-celda="impuesto-interno"
               decimales={DECIMALES_DE_IMPUESTO_INTERNO}
               valor={tieneDatos ? impuestoInterno : null}
-              disabled={disabled}
+              disabled={disabled || negativa}
               onChange={(v) => onCambio(clave, { impuestoInterno: linea.impuestoInterno === null && v === impuestoInterno ? null : v })}
             />
           ) : null}
         </td>
-        <td className="text-end" style={{ width: 120 }} data-celda="total">
+        <td className={`text-end${total < 0 ? ' text-danger' : ''}`} style={{ width: 120 }} data-celda="total">
           {tieneDatos ? formatearImporte(total, { simbolo: true }) : ''}
         </td>
         <td className="text-center" style={{ width: 44 }}>

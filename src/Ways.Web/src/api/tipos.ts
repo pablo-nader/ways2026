@@ -920,6 +920,10 @@ export type AltaArticulo = {
   /** El servidor crea una familia con ese nombre en la misma transacción del alta y el artículo es su referencia. No se
    * manda junto con `idFamilia` (400 `familia_existente_y_nueva`); 409 `familia_nombre_duplicado` si el nombre está en uso. */
   nombreFamiliaNueva?: string | null
+  /** Código de barras con el que nace el artículo (hasta 50 caracteres; en blanco = ninguno). Solo en el alta: 409 `codigo_barra_duplicado`, 400 `codigo_barra_muy_largo`. */
+  codigoBarra?: string | null
+  /** Precio de la lista General con el que nace el artículo, en la misma transacción. Solo `POST /api/articulos`: 400 `precio_invalido`, 400 `precio_general_con_familia` (junto con `idFamilia`), 409 `lista_precio_default_inexistente`, 400 `lista_no_es_fija`. */
+  precioGeneral?: number | null
 }
 
 /** Lo que el cliente elige cuando el artículo escrito pertenece a una familia (espejo de
@@ -932,7 +936,7 @@ export type AlcanceDeFamilia = 'Familia' | 'SoloEste'
  * decide qué se escribe cuando el artículo es miembro de una familia. */
 export type EdicionArticulo = Omit<
   AltaArticulo,
-  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva'
+  'codigoInterno' | 'codigoProveedor' | 'idFamilia' | 'nombreFamiliaNueva' | 'costoListaPor' | 'costoListaIncluyeIva' | 'codigoBarra' | 'precioGeneral'
 > & {
   /** `null` conserva lo guardado: lo manda quien no ve los costos. */
   costoListaPor: CostoListaPor | null
@@ -2967,7 +2971,67 @@ export type SolicitudDePagoDeCompra = {
   lineas: LineaDePagoSolicitud[]
   concepto: string | null
   aplicaciones?: AplicacionDePagoSolicitada[]
+  /** Crédito de notas de crédito del proveedor que baja el saldo de la compra (de 0 a 20, cada nota una vez). */
+  notasDeCredito?: AplicacionDeNotaDeCreditoSolicitada[]
   cerrarEnCero?: boolean
+}
+
+/** Parte del crédito disponible de una nota de crédito de compra que se aplica a la factura (espejo de `AplicacionDeNotaDeCreditoExistente`). */
+export type AplicacionDeNotaDeCreditoSolicitada = { idNotaDeCredito: number; importe: number }
+
+export type OrigenDeAplicacionDeNotaDeCredito = 'Manual' | 'Automatica'
+
+/** Una aplicación viva de una nota de crédito a una factura, vista desde la factura (espejo de `AplicacionDeNotaDeCreditoALaCompra`). */
+export type AplicacionDeNotaDeCreditoALaCompra = {
+  idAplicacion: number
+  idNotaDeCredito: number
+  numeroExterno: string | null
+  importe: number
+  fecha: string
+  origen: OrigenDeAplicacionDeNotaDeCredito
+}
+
+/** Respuesta de `GET /api/compras/{id}/notas-de-credito-aplicadas` (espejo de `NotasDeCreditoAplicadas`). */
+export type NotasDeCreditoAplicadas = {
+  idComprobanteCompra: number
+  totalAplicado: number
+  aplicaciones: AplicacionDeNotaDeCreditoALaCompra[]
+}
+
+/** Una nota de crédito confirmada con crédito para aplicar (espejo de `NotaDeCreditoDisponible`). `fechaComprobante` es `yyyy-MM-dd`. */
+export type NotaDeCreditoDisponible = {
+  idNotaDeCredito: number
+  idProveedor: number
+  numeroExterno: string | null
+  fechaComprobante: string | null
+  total: number
+  disponible: number
+}
+
+/** Respuesta de `GET /api/compras/{id}/notas-de-credito-aplicables` y `GET /api/proveedores/{id}/notas-de-credito-disponibles`. */
+export type NotasDeCreditoDisponibles = { notas: NotaDeCreditoDisponible[] }
+
+/** Una aplicación viva de una nota de crédito, vista desde la nota (espejo de `AplicacionDeNotaDeCreditoListada`). */
+export type AplicacionDeNotaDeCreditoListada = {
+  id: number
+  idComprobanteCompra: number
+  importe: number
+  fecha: string
+  origen: OrigenDeAplicacionDeNotaDeCredito
+}
+
+/** Estado de una nota de crédito de compra: respuesta de `GET`, `POST` y `DELETE` de `/api/compras/{id}/aplicaciones-de-nota-de-credito`. */
+export type EstadoDeNotaDeCreditoDeCompra = {
+  idNotaDeCredito: number
+  total: number
+  aplicado: number
+  disponible: number
+  aplicaciones: AplicacionDeNotaDeCreditoListada[]
+}
+
+/** Cuerpo de `POST /api/compras/{id}/aplicaciones-de-nota-de-credito`: de 1 a 20 facturas del mismo proveedor, cada una una vez. */
+export type SolicitudDeAplicarNotaDeCredito = {
+  aplicaciones: { idComprobanteCompra: number; importe: number }[]
 }
 
 /** Una aplicación viva de un pago a la compra, tal como la devuelve el pago de una compra (espejo de `AplicacionALaCompraListada`). */
@@ -2985,6 +3049,8 @@ export type ResultadoDePagoDeCompra = {
   aplicaciones: AplicacionALaCompraListada[]
   disponibleDelPago: number | null
   redondeo?: number | null
+  /** Aplicaciones vivas de notas de crédito a la compra. */
+  notasDeCredito?: AplicacionDeNotaDeCreditoALaCompra[]
 }
 
 /** Respuesta de `POST /api/compras/{id}/ajuste-de-redondeo` (espejo de `ResultadoDeRedondeoDeCompra`): `redondeo` es lo
@@ -3712,6 +3778,8 @@ export const CATALOGO_DE_ACCIONES_AUDITADAS: { valor: string; etiqueta: string }
   { valor: 'pago.reasignacion', etiqueta: 'Reasignación de pago de sueldo' },
   { valor: 'cobro.aplicacion', etiqueta: 'Aplicación de cobro a ventas' },
   { valor: 'cobro.desaplicacion', etiqueta: 'Desaplicación de cobro de una venta' },
+  { valor: 'compra.notaaplicacion', etiqueta: 'Aplicación de nota de crédito a facturas' },
+  { valor: 'compra.notadesaplicacion', etiqueta: 'Desaplicación de nota de crédito de una factura' },
   { valor: 'stock.ajuste', etiqueta: 'Ajuste de stock' },
   { valor: 'stock.decomiso', etiqueta: 'Decomiso de stock' },
   { valor: 'stock.conteo', etiqueta: 'Conteo de inventario' },

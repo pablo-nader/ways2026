@@ -3,12 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CompraEditor } from './CompraEditor'
-import { cargarConcepto, filaDeItems } from './compras/ayudasDePruebaDeGrilla'
+import { cargarConcepto, cargarFila, celdaDeItems, filaDeItems, respuestaDeOpcionesDeCompra } from './compras/ayudasDePruebaDeGrilla'
 import { ROL } from '../api/tipos'
 import type {
   AlicuotaIvaListado,
   CompraDetalle,
-  EmpresaListado,
   ProveedorListado,
   PuntoVentaListado,
   TipoComprobanteListado,
@@ -16,7 +15,7 @@ import type {
 } from '../api/tipos'
 
 // Precio final (precios con IVA incluido) y percepciones en el editor de compras: pre-carga desde
-// proveedor y empresa, recálculo mientras el importe no se tocó, quitar/agregar y qué se envía.
+// proveedor (la alícuota la resuelve el servidor), recálculo mientras la fila no está a mano, A mano / Recalcular y qué se envía.
 
 const apiGetMock = vi.fn()
 const apiPostMock = vi.fn()
@@ -127,17 +126,6 @@ const puntoVenta: PuntoVentaListado = {
   modo: 'Web',
 }
 
-const empresa: EmpresaListado = {
-  id: 10,
-  idTenant: 1,
-  razonSocial: 'Empresa Demo',
-  nombreFantasia: null,
-  cuit: null,
-  nombreTenant: 'Tenant Demo',
-  alicuotaPercepcionIibb: 3,
-  alicuotaPercepcionIva: 1.5,
-}
-
 function compraFixture(sobrescribir: Partial<CompraDetalle> = {}): CompraDetalle {
   return {
     id: 1,
@@ -191,17 +179,17 @@ function compraFixture(sobrescribir: Partial<CompraDetalle> = {}): CompraDetalle
 function mockearReferencia(
   proveedores: ProveedorListado[] = [proveedorFixture()],
   sobrescribirGet?: (ruta: string) => Promise<unknown> | undefined,
+  alicuotasDeLaEmpresa = { iva: 1.5 as number | null, iibb: 3 as number | null },
 ) {
   apiGetMock.mockImplementation((ruta: string) => {
     const propia = sobrescribirGet?.(ruta)
     if (propia) return propia
     if (ruta.startsWith('/proveedores')) {
-      return Promise.resolve({ items: proveedores, total: proveedores.length, pagina: 1, tamanio: 200 })
+      return Promise.resolve(respuestaDeOpcionesDeCompra(proveedores, { alicuotasDeLaEmpresa }))
     }
     if (ruta === '/catalogos-fiscales/tipos-comprobante') return Promise.resolve([tipoFA, tipoRM])
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve([alicuota21])
     if (ruta === '/puntos-venta') return Promise.resolve([puntoVenta])
-    if (ruta === '/empresas') return Promise.resolve([empresa])
     if (ruta === '/catalogos/listas-precio') return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
@@ -272,7 +260,7 @@ describe('CompraEditor — precios con IVA incluido', () => {
     expect(screen.getByText('$ 1.210,00')).toBeInTheDocument()
   })
 
-  it('el tilde se puede cambiar a mano y descarta el IVA impreso, que pertenecía al desglose anterior', async () => {
+  it('el tilde se puede cambiar a mano, descarta el IVA impreso y reinterpreta el importe sin cambiar lo que cuesta', async () => {
     mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -288,7 +276,8 @@ describe('CompraEditor — precios con IVA incluido', () => {
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
     expect(screen.queryByText(/Calculado:/)).not.toBeInTheDocument()
-    expect(screen.getByText('$ 1.464,10')).toBeInTheDocument()
+    expect(celdaDeItems(0, 'Importe')).toHaveValue('1.000,0000')
+    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
   })
 
   it('un remito que no discrimina no ofrece el tilde y no manda el modo aunque el proveedor lo traiga', async () => {
@@ -324,7 +313,7 @@ describe('CompraEditor — precios con IVA incluido', () => {
 })
 
 describe('CompraEditor — percepciones', () => {
-  it('elegir proveedor, tipo y punto de venta pre-carga IIBB e IVA con base en el neto gravado', async () => {
+  it('elegir proveedor, tipo y punto de venta deja las dos filas fijas con la alícuota del servidor y la base del neto gravado', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -334,11 +323,28 @@ describe('CompraEditor — percepciones', () => {
     expect(within(tabla).getByLabelText('Base imponible Percepción IIBB')).toHaveValue('1.000,00')
     expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
+    expect(within(tabla).getByLabelText('Alícuota Percepción IVA')).toHaveValue('1,500')
     expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00')
-    expect(within(tabla).getAllByText('Sugerida')).toHaveLength(2)
+    expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
+    expect(within(tabla).queryByRole('button', { name: /Quitar|Recalcular/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^\+ Percepción/ })).not.toBeInTheDocument()
   })
 
-  it('mientras el importe no se tocó, la percepción sigue al neto cuando cambian las líneas', async () => {
+  it('el bloque Impuestos agrupa el desglose y las percepciones, y Totales queda aparte', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+
+    const impuestos = screen.getByRole('region', { name: 'Impuestos' })
+    const totales = screen.getByRole('region', { name: 'Totales' })
+    expect(within(impuestos).getByRole('table', { name: 'Desglose de IVA' })).toBeInTheDocument()
+    expect(within(impuestos).getByRole('table', { name: 'Percepciones' })).toBeInTheDocument()
+    expect(within(totales).getByText('$ 1.255,00')).toBeInTheDocument()
+    expect(within(totales).queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('mientras la fila es automática, la percepción sigue al neto cuando cambian las líneas', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -352,7 +358,7 @@ describe('CompraEditor — percepciones', () => {
     expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('60,00')
   })
 
-  it('corregir el importe con el de la factura lo congela: un cambio de líneas ya no lo pisa', async () => {
+  it('tipear el importe de la factura deja la fila "A mano": un cambio de líneas ya no la pisa', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -370,45 +376,70 @@ describe('CompraEditor — percepciones', () => {
 
     const tabla = tablaDePercepciones()
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('31,07')
+    expect(within(tabla).getAllByText('A mano')).toHaveLength(1)
     // la otra sigue automática y sí se recalcula: 1,5% de 2.000
     expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('30,00')
   })
 
-  it('quitar una percepción la retira del total y un cambio de líneas no la vuelve a agregar', async () => {
+  it('pasar por el importe de una fila automática sin cambiarlo no la deja "A mano"', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
     await cargarConcepto(usuario, '1210')
 
-    const fila = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB').closest('tr') as HTMLElement
-    await usuario.click(within(fila).getByRole('button', { name: 'Quitar' }))
+    await usuario.click(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB'))
+    await usuario.click(document.body)
 
-    expect(within(tablaDePercepciones()).queryByLabelText('Importe Percepción IIBB')).not.toBeInTheDocument()
-    expect(screen.getByText('$ 1.225,00')).toBeInTheDocument()
-
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
     const costo = within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
     await usuario.clear(costo)
     await usuario.type(costo, '2420')
     await usuario.tab()
-    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
-
-    expect(within(tablaDePercepciones()).queryByLabelText('Importe Percepción IIBB')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Percepción IIBB' })).toBeInTheDocument()
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('60,00')
   })
 
-  it('se puede agregar a mano una percepción quitada, ya congelada con la base vigente', async () => {
+  it('Recalcular devuelve la fila a mano al cálculo automático y vuelve a seguir las líneas', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
     await cargarConcepto(usuario, '1210')
-    const fila = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB').closest('tr') as HTMLElement
-    await usuario.click(within(fila).getByRole('button', { name: 'Quitar' }))
+    const importe = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '31,07')
+    await usuario.tab()
 
-    await usuario.click(screen.getByRole('button', { name: '+ Percepción IIBB' }))
+    await usuario.click(within(tablaDePercepciones()).getByRole('button', { name: 'Recalcular Percepción IIBB' }))
 
     const tabla = tablaDePercepciones()
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
-    expect(within(tabla).queryAllByText('Sugerida')).toHaveLength(1)
+    expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
+    const costo = within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
+    await usuario.clear(costo)
+    await usuario.type(costo, '2420')
+    await usuario.tab()
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('60,00')
+  })
+
+  it('tipear la alícuota recalcula el importe en vivo y no deja la fila "A mano"', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+
+    const alicuotaIibb = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuotaIibb)
+    await usuario.type(alicuotaIibb, '5')
+    await usuario.click(document.body)
+
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('50,00')
+    expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
+    const costo = within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)
+    await usuario.clear(costo)
+    await usuario.type(costo, '2420')
+    await usuario.tab()
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('100,00')
   })
 
   it('al guardar manda cada percepción con el importe de la factura, base y alícuota informativas', async () => {
@@ -432,14 +463,57 @@ describe('CompraEditor — percepciones', () => {
     ])
   })
 
-  it('un proveedor que no percibe, o una empresa sin alícuota, no pre-carga nada pero deja agregarla a mano', async () => {
+  it('un proveedor que no percibe deja las filas con la alícuota vacía y sin importe: no suman ni se envían', async () => {
+    mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
+    apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('')
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('')
+    expect(within(tabla).getByLabelText('Alícuota Percepción IVA')).toHaveValue('')
+    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    const [, cuerpo] = apiPostMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(cuerpo.percepciones).toBeNull()
+  })
+
+  it('en un proveedor que no percibe, tipear una alícuota calcula la percepción igual', async () => {
     mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
 
-    expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Percepción IIBB' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Percepción IVA' })).toBeInTheDocument()
+    await usuario.type(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB'), '2')
+    await usuario.click(document.body)
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('20,00')
+  })
+
+  it('cambiar de proveedor toma la alícuota del servidor para el nuevo y suelta la tipeada', async () => {
+    mockearReferencia([
+      proveedorFixture({ id: 1 }),
+      proveedorFixture({ id: 2, razonSocial: 'Proveedor Dos SA', percibeIibb: false }),
+    ])
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+    const alicuotaIibb = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuotaIibb)
+    await usuario.type(alicuotaIibb, '5')
+    await usuario.click(document.body)
+
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
+
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('')
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('')
+    expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00')
   })
 
   it('un tipo que no registra libro IVA no muestra el bloque de percepciones', async () => {
@@ -448,24 +522,30 @@ describe('CompraEditor — percepciones', () => {
     await prepararCompraNueva(usuario, '7')
 
     expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '+ Percepción IIBB' })).not.toBeInTheDocument()
   })
 
-  it('cambiar de factura a remito retira las sugeridas del total', async () => {
+  it('cambiar de factura a remito retira las percepciones del total, y al volver la fila a mano conserva su importe', async () => {
     mockearReferencia()
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
     await cargarConcepto(usuario, '1210')
     expect(screen.getByText('$ 1.255,00')).toBeInTheDocument()
+    const importe = within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '7')
+    await usuario.tab()
 
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
 
     expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-    const total = screen.getByText('Total', { selector: 'div.small' }).parentElement as HTMLElement
-    expect(within(total).getByText('$ 1.210,00')).toBeInTheDocument()
+    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.210,00')
+
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+
+    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toHaveValue('7,00')
   })
 
-  it('un borrador existente muestra lo guardado, sin recalcularlo, y lo reenvía al guardar', async () => {
+  it('un borrador existente conserva lo guardado a mano y completa la fila que falta con la alícuota del servidor', async () => {
     mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
     apiPutMock.mockResolvedValue(compraFixture())
     const usuario = userEvent.setup()
@@ -474,8 +554,9 @@ describe('CompraEditor — percepciones', () => {
     await screen.findByDisplayValue('00012345')
 
     const tabla = tablaDePercepciones()
+    await waitFor(() => expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00'))
     expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
-    expect(within(tabla).queryByText('Sugerida')).not.toBeInTheDocument()
+    expect(within(tabla).getAllByText('A mano')).toHaveLength(1)
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
 
     await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
@@ -483,7 +564,97 @@ describe('CompraEditor — percepciones', () => {
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
     const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
     expect(cuerpo.preciosIncluyenIva).toBe(true)
-    expect(cuerpo.percepciones).toEqual([{ tipo: 'iibb', baseImponible: 1000, alicuota: 3, importe: 30 }])
+    expect(cuerpo.percepciones).toEqual([
+      { tipo: 'iibb', baseImponible: 1000, alicuota: 3, importe: 30 },
+      { tipo: 'iva', baseImponible: 1000, alicuota: 1.5, importe: 15 },
+    ])
+  })
+
+  it('abrir un borrador guardado solo con IIBB no cuenta como cambio: cancelar vuelve sin preguntar', async () => {
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    await waitFor(() => expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00'))
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('un cambio real sobre un borrador guardado sí pide confirmación al cancelar', async () => {
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    const importe = await within(await screen.findByRole('table', { name: 'Percepciones' })).findByLabelText('Importe Percepción IIBB')
+    await usuario.clear(importe)
+    await usuario.type(importe, '31')
+    await usuario.tab()
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(await screen.findByRole('alertdialog', { name: 'Descartar cambios' })).toBeInTheDocument()
+  })
+
+  it('una percepción a mano con importe negativo bloquea el guardado con un mensaje', async () => {
+    const guardada = compraFixture({ percepciones: [{ tipo: 'iibb', alicuota: 3, baseImponible: 1000, importe: -30 }] })
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(guardada) : undefined))
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    await usuario.click(await screen.findByRole('button', { name: 'Guardar borrador' }))
+
+    expect(await screen.findByText(/percepción a mano con base o importe negativo/)).toBeInTheDocument()
+    expect(apiPutMock).not.toHaveBeenCalled()
+  })
+
+  it('al pasar de factura a remito y volver, la alícuota tipeada en una fila automática se conserva', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1210')
+    const alicuota = within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')
+    await usuario.clear(alicuota)
+    await usuario.type(alicuota, '5')
+    await usuario.click(document.body)
+
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '7')
+    await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
+
+    const tabla = tablaDePercepciones()
+    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('5,000')
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('50,00')
+  })
+
+  it('editar una compra confirmada recalcula las percepciones con las reglas vigentes y pisa lo guardado', async () => {
+    const guardada = compraFixture({
+      estado: 'Confirmada',
+      percepciones: [{ tipo: 'iibb', alicuota: 9, baseImponible: 1000, importe: 90 }],
+    })
+    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/compras/1' ? Promise.resolve(guardada) : undefined))
+    apiPutMock.mockResolvedValue(guardada)
+    const usuario = userEvent.setup()
+
+    renderEditor(1)
+    await screen.findByDisplayValue('00012345')
+    await usuario.click(await screen.findByRole('button', { name: 'Editar compra' }))
+
+    const tabla = tablaDePercepciones()
+    await waitFor(() => expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000'))
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('30,00')
+    expect(within(tabla).getByLabelText('Importe Percepción IVA')).toHaveValue('15,00')
+    expect(within(tabla).queryByText('A mano')).not.toBeInTheDocument()
+
+    await usuario.click(screen.getByRole('button', { name: /Guardar cambios/ }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    const [, cuerpo] = apiPutMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(cuerpo.percepciones).toEqual([
+      { tipo: 'iibb', baseImponible: 1000, alicuota: 3, importe: 30 },
+      { tipo: 'iva', baseImponible: 1000, alicuota: 1.5, importe: 15 },
+    ])
   })
 
   it('una compra confirmada muestra las percepciones en solo lectura y sin controles de edición', async () => {
@@ -497,8 +668,9 @@ describe('CompraEditor — percepciones', () => {
     expect(within(tabla).getByText('Percepción IIBB')).toBeInTheDocument()
     expect(within(tabla).getByText('3%')).toBeInTheDocument()
     expect(within(tabla).getAllByText('$ 30,00').length).toBeGreaterThan(0)
-    expect(within(tabla).queryByRole('button', { name: 'Quitar' })).not.toBeInTheDocument()
+    expect(within(tabla).queryByRole('button', { name: /Quitar|Recalcular/ })).not.toBeInTheDocument()
     expect(screen.getByText('Los precios del comprobante incluyen IVA.')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Impuestos' })).getByRole('table', { name: 'Percepciones' })).toBe(tabla)
   })
 
   it('el vendedor ve tipo y alícuota pero no base ni importe', async () => {
@@ -523,7 +695,7 @@ describe('CompraEditor — percepciones', () => {
   })
 })
 
-describe('CompraEditor — borradores que arrancan de un origen y referencia que llega tarde', () => {
+describe('CompraEditor — borradores que arrancan de un origen', () => {
   const pago = {
     id: 5,
     fecha: '2026-08-15T12:00:00Z',
@@ -562,7 +734,7 @@ describe('CompraEditor — borradores que arrancan de un origen y referencia que
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toBeInTheDocument()
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
   })
 
   it('un borrador desde una orden sin costos aplica el modo del proveedor', async () => {
@@ -577,7 +749,7 @@ describe('CompraEditor — borradores que arrancan de un origen y referencia que
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(screen.getByRole('table', { name: 'Percepciones' })).toBeInTheDocument()
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
   })
 
   it('un borrador desde una orden con costos estimados conserva el modo de precios netos', async () => {
@@ -592,74 +764,11 @@ describe('CompraEditor — borradores que arrancan de un origen y referencia que
     await usuario.selectOptions(screen.getByLabelText('Tipo'), '5')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(screen.getByRole('table', { name: 'Percepciones' })).toBeInTheDocument()
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
   })
 
-  it('las sugerencias aparecen cuando las empresas terminan de cargar, si llegaron después de elegir', async () => {
-    let resolverEmpresas!: (lista: EmpresaListado[]) => void
-    mockearReferencia([proveedorFixture()], (ruta) =>
-      ruta === '/empresas'
-        ? new Promise<EmpresaListado[]>((resolver) => {
-            resolverEmpresas = resolver
-          })
-        : undefined,
-    )
-    const usuario = userEvent.setup()
-    await prepararCompraNueva(usuario)
-
-    expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-
-    resolverEmpresas([empresa])
-
-    const tabla = await screen.findByRole('table', { name: 'Percepciones' })
-    expect(within(tabla).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
-  })
-
-  it('la recomputación al llegar la referencia no pisa lo que el operador ya tocó', async () => {
-    let resolverEmpresas!: (lista: EmpresaListado[]) => void
-    mockearReferencia([proveedorFixture()], (ruta) =>
-      ruta === '/empresas'
-        ? new Promise<EmpresaListado[]>((resolver) => {
-            resolverEmpresas = resolver
-          })
-        : undefined,
-    )
-    const usuario = userEvent.setup()
-    await prepararCompraNueva(usuario)
-    await cargarConcepto(usuario, '1210')
-    await usuario.click(screen.getByRole('button', { name: '+ Percepción IIBB' }))
-    const importe = screen.getByLabelText('Importe Percepción IIBB')
-    await usuario.type(importe, '7')
-    await usuario.tab()
-
-    resolverEmpresas([empresa])
-
-    await screen.findByLabelText('Importe Percepción IVA')
-    expect(screen.getByLabelText('Importe Percepción IIBB')).toHaveValue('7,00')
-  })
-
-  it('si las empresas no cargan avisa junto a las percepciones que no se sugieren', async () => {
-    mockearReferencia([proveedorFixture()], (ruta) => (ruta === '/empresas' ? Promise.reject(new Error('403')) : undefined))
-    const usuario = userEvent.setup()
-    await prepararCompraNueva(usuario)
-
-    expect(await screen.findByText(/las percepciones no se sugieren/)).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: 'Percepciones' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Percepción IIBB' })).toBeInTheDocument()
-  })
-
-  it('sin error de empresas no muestra el aviso', async () => {
-    mockearReferencia()
-    const usuario = userEvent.setup()
-    await prepararCompraNueva(usuario)
-
-    expect(screen.queryByText(/las percepciones no se sugieren/)).not.toBeInTheDocument()
-  })
-
-  it('una percepción sugerida que da cero no se manda', async () => {
-    mockearReferencia([proveedorFixture()], (ruta) =>
-      ruta === '/empresas' ? Promise.resolve([{ ...empresa, alicuotaPercepcionIibb: 0 }]) : undefined,
-    )
+  it('una percepción automática que da cero no se manda', async () => {
+    mockearReferencia([proveedorFixture()], undefined, { iva: 1.5, iibb: 0 })
     apiPostMock.mockResolvedValue(compraFixture({ id: 99 }))
     const usuario = userEvent.setup()
     await prepararCompraNueva(usuario)
@@ -685,6 +794,49 @@ describe('CompraEditor — borradores que arrancan de un origen y referencia que
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
 
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(within(tablaDePercepciones()).getByLabelText('Importe Percepción IIBB')).toBeInTheDocument()
+    expect(within(tablaDePercepciones()).getByLabelText('Alícuota Percepción IIBB')).toHaveValue('3,000')
+  })
+})
+
+describe('CompraEditor — bloques Impuestos y Totales', () => {
+  it('un total negativo se pinta en el color de peligro y uno positivo no', async () => {
+    mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarConcepto(usuario, '1000')
+
+    const total = () => screen.getByText('Total', { selector: 'div' }).nextElementSibling as HTMLElement
+    const subtotal = () => screen.getByText('Subtotal con IVA', { selector: 'div' }).nextElementSibling as HTMLElement
+    await waitFor(() => expect(total()).toHaveTextContent('$ 1.000,00'))
+    expect(total()).not.toHaveClass('text-danger')
+
+    await cargarFila(usuario, 1, { detalle: 'Devolución', cantidad: '-1', importe: '1500', iva: '3' })
+
+    await waitFor(() => expect(total()).toHaveTextContent('-$ 500,00'))
+    expect(total()).toHaveClass('text-danger')
+    expect(subtotal()).toHaveClass('text-danger')
+  })
+
+  it('un neto negativo del desglose de IVA se pinta en el color de peligro', async () => {
+    mockearReferencia([proveedorFixture({ percibeIibb: false, percibeIva: false })])
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarFila(usuario, 0, { detalle: 'Devolución', cantidad: '-1', importe: '1000', iva: '3' })
+
+    const tabla = await screen.findByRole('table', { name: 'Desglose de IVA' })
+    const fila = within(tabla).getByText('21%').closest('tr') as HTMLElement
+    await waitFor(() => expect(within(fila).getByText('-$ 826,45')).toHaveClass('text-danger'))
+  })
+
+  it('las percepciones no se calculan sobre una base negativa: la base y el importe quedan en cero', async () => {
+    mockearReferencia()
+    const usuario = userEvent.setup()
+    await prepararCompraNueva(usuario)
+    await cargarFila(usuario, 0, { detalle: 'Devolución', cantidad: '-1', importe: '1000', iva: '3' })
+
+    const tabla = tablaDePercepciones()
+    await waitFor(() => expect(within(tabla).getByLabelText('Base imponible Percepción IIBB')).toHaveValue('0,00'))
+    expect(within(tabla).getByLabelText('Importe Percepción IIBB')).toHaveValue('0,00')
+    expect(within(tabla).getByLabelText('Base imponible Percepción IVA')).toHaveValue('0,00')
   })
 })
