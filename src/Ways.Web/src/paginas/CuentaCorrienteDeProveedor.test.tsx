@@ -1141,34 +1141,39 @@ describe('CuentaCorrienteDeProveedor — encabezado', () => {
 
 describe('CuentaCorrienteDeProveedor — Pagar desde el encabezado', () => {
   const compra = { id: 10, numeroExterno: 'FC-A 1', fechaComprobante: '2026-08-01', saldoPendiente: 120 }
-  const medio = {
-    id: 1,
-    nombre: 'Efectivo',
-    activo: true,
-    idEmpresa: null,
-    orden: 1,
-    comportamiento: 'Efectivo',
-    admiteVuelto: true,
-    requiereReferencia: false,
-    recargoPorcentaje: null,
-  }
+  const medio = { id: 1, nombre: 'Efectivo', activo: true, orden: 1, comportamiento: 'Efectivo', requiereReferencia: false }
 
-  function mockearPago(libro: () => Promise<unknown> = () => Promise.resolve(paginaFixture())) {
+  function mockearPago(
+    libro: () => Promise<unknown> = () => Promise.resolve(paginaFixture()),
+    compras: unknown[] = [compra],
+  ) {
     usuarioActual = usuarioFixture({ rolId: ROL.Admin, rol: 'Admin' })
     mockearRutasBase((ruta) => {
-      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: [compra], total: 1, pagina: 1, tamanio: 200 })
+      if (ruta.startsWith('/compras?')) return Promise.resolve({ items: compras, total: compras.length, pagina: 1, tamanio: 200 })
+      if (ruta === '/empresas') return Promise.resolve([{ id: 1, razonSocial: 'Empresa Demo' }])
       if (ruta === '/catalogos/medios-pago') return Promise.resolve([medio])
+      if (ruta === '/catalogos/areas') return Promise.resolve([{ id: 3, nombre: 'General', activo: true, orden: 1 }])
+      if (ruta === '/proveedores/opciones') {
+        return Promise.resolve([{ id: 1, razonSocial: 'Proveedor Uno SA', nombreFantasia: null }])
+      }
+      if (ruta.startsWith('/personal')) return Promise.resolve({ items: [], total: 0, pagina: 1, tamanio: 200 })
       if (ruta.includes('/cuenta-corriente')) return libro()
       return undefined
     })
-    apiPostMock.mockResolvedValue({ pago: { id: 9, importe: 120 }, pagado: 300, saldoPendiente: 0 })
+    apiPostMock.mockResolvedValue({ id: 9 })
+  }
+
+  async function abrir(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo pago' })
+    await within(dialogo).findByRole('option', { name: 'Efectivo' })
+    return dialogo
   }
 
   async function pagar(usuario: ReturnType<typeof userEvent.setup>) {
-    await usuario.click(await screen.findByRole('button', { name: 'Pagar' }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Pagar compra FC-A 1' })
-    await screen.findByRole('option', { name: 'Efectivo' })
+    const dialogo = await abrir(usuario)
     await usuario.selectOptions(within(dialogo).getByLabelText('Medio de la línea 1'), 'Efectivo')
+    await usuario.type(within(dialogo).getByLabelText('Importe de la línea 1'), '120')
     await usuario.click(within(dialogo).getByRole('button', { name: 'Registrar pago' }))
   }
 
@@ -1194,17 +1199,49 @@ describe('CuentaCorrienteDeProveedor — Pagar desde el encabezado', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('paga con el flujo de la grilla, relee el libro y deja el foco en el botón', async () => {
+  it('abre el alta de pago con este proveedor y sus compras pendientes', async () => {
     mockearPago()
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    const dialogo = await abrir(usuario)
+
+    expect(within(dialogo).getByLabelText('Categoría')).toHaveValue('Proveedor')
+    expect(within(dialogo).getByLabelText('Proveedor')).toHaveValue('1')
+    expect(await within(dialogo).findByRole('checkbox', { name: 'Aplicar a la compra FC-A 1' })).toBeInTheDocument()
+  })
+
+  it('una deuda sin compras pendientes se paga, relee el libro y deja el foco en el botón', async () => {
+    mockearPago(undefined, [])
     const usuario = userEvent.setup()
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     await pagar(usuario)
 
-    await toastDeExito('Pago registrado: $ 120,00.')
-    expect(apiPostMock).toHaveBeenCalledWith('/pagos/de-compra/10', expect.anything())
+    await toastDeExito('Pago registrado.')
+    expect(apiPostMock).toHaveBeenCalledWith(
+      '/pagos/administracion',
+      expect.objectContaining({ categoria: 'Proveedor', idProveedor: 1, concepto: 'Pago a Proveedor Uno SA' }),
+    )
     await waitFor(() => expect(llamadasAlLibro()).toHaveLength(2))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pagar' })).toHaveFocus())
+  })
+
+  it('un pago con resultado incierto cierra el modal, avisa, relee el libro y no deja reenviarlo', async () => {
+    mockearPago(undefined, [])
+    apiPostMock.mockRejectedValue(new Error('caído'))
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+
+    await pagar(usuario)
+
+    expect(await screen.findByText('No se pudo confirmar el resultado: verificá el listado antes de reintentar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(llamadasAlLibro()).toHaveLength(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pagar' })).not.toHaveAttribute('aria-disabled'))
+    const reabierto = await abrir(usuario)
+    expect(within(reabierto).getByLabelText('Importe de la línea 1')).toHaveValue('')
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
   })
 
   it('mientras se relee el saldo no se puede volver a pagar ni ajustar', async () => {
@@ -1218,7 +1255,7 @@ describe('CuentaCorrienteDeProveedor — Pagar desde el encabezado', () => {
     renderPantalla(1, { proveedor: proveedorFixture() })
 
     await pagar(usuario)
-    await toastDeExito('Pago registrado: $ 120,00.')
+    await toastDeExito('Pago registrado.')
 
     expect(screen.getByRole('button', { name: 'Pagar' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeDisabled()
