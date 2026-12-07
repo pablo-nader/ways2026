@@ -29,9 +29,13 @@ public partial class ServicioDeOrdenesDeCompra
         var domingo = fechas[^1];
 
         var proveedores = await LeerProveedoresActivosAsync(alcance.IdEmpresa, ct);
-        var reglas = await LeerReglasAsync(proveedores.Keys.ToList(), ct);
+        var idsProveedor = proveedores.Keys.ToList();
+        var reglas = await LeerReglasAsync(
+            db.ProveedoresDiasPedido.Where(d => idsProveedor.Contains(d.IdProveedor)), ct);
         // Un pedido del domingo puede entregarse hasta seis días después: esas órdenes lo dan por hecho.
-        var ordenes = await LeerOrdenesDelCalendarioAsync(idPuntoVenta, lunes, domingo.AddDays(6), ct);
+        var hasta = domingo.AddDays(6);
+        var ordenes = await LeerOrdenesDelCalendarioAsync(
+            OrdenesDelAlcance(idPuntoVenta).Where(o => o.FechaEsperada >= lunes && o.FechaEsperada <= hasta), ct);
 
         var entregas = ordenes.Where(o => CalendarioDePedidos.EsEntregaPendiente(o.Estado)).ToList();
 
@@ -87,9 +91,27 @@ public partial class ServicioDeOrdenesDeCompra
     {
         var alcance = await ResolverAlcanceDeCalendarioAsync(idPuntoVenta, ct);
 
-        var proveedores = await LeerProveedoresActivosAsync(alcance.IdEmpresa, ct);
-        var reglas = await LeerReglasAsync(proveedores.Keys.ToList(), ct);
-        var ordenes = await LeerOrdenesDelCalendarioAsync(idPuntoVenta, alcance.Hoy, alcance.Hoy.AddDays(6), ct);
+        // Se pide desde todas las pantallas: lee solo los renglones de hoy y las órdenes que podrían darlos por hechos.
+        var dia = CalendarioDePedidos.DiaIso(alcance.Hoy);
+        var enAlcance = ProveedoresEnAlcance(alcance.IdEmpresa);
+        var reglas = await LeerReglasAsync(
+            db.ProveedoresDiasPedido.Where(d => d.DiaPedido == dia && enAlcance.Any(p => p.Id == d.IdProveedor)), ct);
+
+        if (reglas.Count == 0)
+        {
+            return new PedidosPorHacerHoy(alcance.Hoy, 0);
+        }
+
+        var idsProveedor = reglas.Select(r => r.IdProveedor).Distinct().ToList();
+        var fechasDeEntrega = reglas
+            .Select(r => CalendarioDePedidos.FechaDeEntrega(alcance.Hoy, r.DiaEntrega))
+            .Distinct()
+            .ToList();
+        var ordenes = await LeerOrdenesDelCalendarioAsync(
+            OrdenesDelAlcance(idPuntoVenta).Where(o =>
+                idsProveedor.Contains(o.IdProveedor)
+                && o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value)),
+            ct);
 
         var cantidad = CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes).Count(p => p.Orden is null);
 
@@ -103,18 +125,17 @@ public partial class ServicioDeOrdenesDeCompra
             return new AlcanceDeCalendario(null, PeriodoDeConsulta.HoyLocal(reloj.Ahora, ZonaPorDefecto()));
         }
 
-        var idEmpresa = await db.PuntosVenta.AsNoTracking()
+        var puntoVenta = await db.PuntosVenta.AsNoTracking()
             .Where(pv => pv.Id == id)
-            .Select(pv => (int?)pv.IdEmpresa)
+            .Select(pv => new UbicacionDePuntoVenta(pv.Id, pv.IdEmpresa, pv.IdSucursal))
             .FirstOrDefaultAsync(ct)
             ?? throw ErrorDominio.NoEncontrado($"No existe el punto de venta {id}.");
-        var zonas = await ResolverZonasAsync([id], ct);
+        var zonas = await ResolverZonasDeAsync([puntoVenta], ct);
 
-        return new AlcanceDeCalendario(idEmpresa, PeriodoDeConsulta.HoyLocal(reloj.Ahora, zonas[id]));
+        return new AlcanceDeCalendario(puntoVenta.IdEmpresa, PeriodoDeConsulta.HoyLocal(reloj.Ahora, zonas[id]));
     }
 
-    private async Task<IReadOnlyDictionary<int, ProveedorActivo>> LeerProveedoresActivosAsync(
-        int? idEmpresa, CancellationToken ct)
+    private IQueryable<Proveedor> ProveedoresEnAlcance(int? idEmpresa)
     {
         var query = db.Proveedores.AsNoTracking().Where(p => p.Activo);
 
@@ -123,7 +144,13 @@ public partial class ServicioDeOrdenesDeCompra
             query = query.Where(p => p.IdEmpresa == null || p.IdEmpresa == empresa);
         }
 
-        var filas = await query
+        return query;
+    }
+
+    private async Task<IReadOnlyDictionary<int, ProveedorActivo>> LeerProveedoresActivosAsync(
+        int? idEmpresa, CancellationToken ct)
+    {
+        var filas = await ProveedoresEnAlcance(idEmpresa)
             .Select(p => new { p.Id, p.RazonSocial, p.NombreFantasia, p.SePideCualquierDia, p.DemoraEntregaDias })
             .ToListAsync(ct);
 
@@ -133,27 +160,25 @@ public partial class ServicioDeOrdenesDeCompra
                 p.Id, NombreVisible(p.RazonSocial, p.NombreFantasia), p.SePideCualquierDia, p.DemoraEntregaDias));
     }
 
-    private async Task<List<ReglaDeCalendario>> LeerReglasAsync(IReadOnlyList<int> idsProveedor, CancellationToken ct) =>
-        await db.ProveedoresDiasPedido.AsNoTracking()
-            .Where(d => idsProveedor.Contains(d.IdProveedor))
+    private static async Task<List<ReglaDeCalendario>> LeerReglasAsync(
+        IQueryable<ProveedorDiaPedido> dias, CancellationToken ct) =>
+        await dias.AsNoTracking()
             .Select(d => new ReglaDeCalendario(d.IdProveedor, d.DiaPedido, d.DiaEntrega))
             .ToListAsync(ct);
 
-    private async Task<List<OrdenDelCalendario>> LeerOrdenesDelCalendarioAsync(
-        int? idPuntoVenta, DateOnly desde, DateOnly hasta, CancellationToken ct)
+    private IQueryable<OrdenCompra> OrdenesDelAlcance(int? idPuntoVenta)
     {
-        var query = db.OrdenesCompra.AsNoTracking()
-            .Where(o => o.FechaEsperada >= desde && o.FechaEsperada <= hasta);
+        var query = db.OrdenesCompra.AsNoTracking();
 
-        if (idPuntoVenta is { } pv)
-        {
-            query = query.Where(o => o.IdPuntoVenta == pv);
-        }
+        return idPuntoVenta is { } pv ? query.Where(o => o.IdPuntoVenta == pv) : query;
+    }
 
-        return await query
+    /// <summary><paramref name="ordenes"/> ya viene limitada a órdenes con fecha esperada.</summary>
+    private static async Task<List<OrdenDelCalendario>> LeerOrdenesDelCalendarioAsync(
+        IQueryable<OrdenCompra> ordenes, CancellationToken ct) =>
+        await ordenes
             .Select(o => new OrdenDelCalendario(o.Id, o.Numero, o.IdProveedor, o.FechaEsperada!.Value, o.Estado))
             .ToListAsync(ct);
-    }
 
     /// <summary>El mismo total estimado que muestra el listado de órdenes.</summary>
     private async Task<Dictionary<int, decimal?>> LeerTotalesEstimadosAsync(IReadOnlyList<int> idsOrden, CancellationToken ct)

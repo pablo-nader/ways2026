@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
@@ -388,6 +390,128 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
         Assert.Equal(0, conteo.Cantidad);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"{Ruta}?idPuntoVenta={s.IdPv}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"{RutaDeHoy}?idPuntoVenta={s.IdPv}")).StatusCode);
+    }
+
+    private sealed record Comando(string Sql, IReadOnlyList<object?> Parametros);
+
+    private sealed class RegistroDeLecturas : DbCommandInterceptor
+    {
+        public List<Comando> Comandos { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Comandos.Add(new Comando(command.CommandText, command.Parameters.Cast<DbParameter>().Select(p => p.Value).ToList()));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class ContextoFijo(int idTenant) : IContextoDeUsuario
+    {
+        public bool EstaAutenticado => true;
+        public int UsuarioId => 1;
+        public string NombreUsuario => "contexto-fijo";
+        public RolConocido Rol => RolConocido.Admin;
+        public int? IdTenant => idTenant;
+    }
+
+    private async Task<(PedidosPorHacerHoy Resultado, IReadOnlyList<Comando> Comandos)> ContarRegistrandoAsync(
+        int idTenant, int idPuntoVenta, DateTimeOffset ahora)
+    {
+        var registro = new RegistroDeLecturas();
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, idTenant), registro);
+        var servicio = new ServicioDeOrdenesDeCompra(db, new RelojFijo(ahora), new ContextoFijo(idTenant));
+
+        return (await servicio.ContarPedidosPorHacerHoyAsync(idPuntoVenta), registro.Comandos);
+    }
+
+    [Fact]
+    public async Task UnaOrdenEsperadaSeisDiasDespuesDaElPedidoPorHechoEnLaSemanaYEnElConteo()
+    {
+        var e = await AprovisionarAsync("CalVentana", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var momento = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        int idPv, idProveedor, idAlicuota;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            idPv = await db.PuntosVenta.Where(x => x.IdTenant == e.IdTenant).Select(x => x.Id).SingleAsync();
+            idAlicuota = await db.AlicuotasIva.Where(a => a.Porcentaje == 0m).Select(a => a.Id).FirstAsync();
+            var proveedor = new Proveedor
+            {
+                IdTenant = e.IdTenant, RazonSocial = "Ventana", IdCondicionFiscal = e.IdCondicionFiscalCf,
+                SePideCualquierDia = false, CreatedAt = momento, UpdatedAt = momento
+            };
+            // Sábado → viernes y domingo → sábado: las dos entregas caen seis días después del pedido.
+            foreach (var (pedido, entrega) in new[] { (6, 5), (7, 6) })
+            {
+                proveedor.DiasDePedido.Add(new ProveedorDiaPedido
+                {
+                    IdTenant = e.IdTenant, DiaPedido = pedido, DiaEntrega = entrega, CreatedAt = momento, UpdatedAt = momento
+                });
+            }
+
+            db.Proveedores.Add(proveedor);
+            await db.SaveChangesAsync();
+            idProveedor = proveedor.Id;
+        }
+
+        async Task<int> OrdenAsync(int dia)
+        {
+            var respuesta = await admin.PostAsJsonAsync("/api/ordenes-compra", new SolicitudDeOrdenDeCompra(
+                idProveedor, idPv, Dia(dia), null,
+                [new LineaDeOrdenSolicitada(null, "Mercaderia", 1, 10m, IdAlicuotaIva: idAlicuota)]));
+            var cuerpo = await respuesta.Content.ReadAsStringAsync();
+            Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+            return JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, Json)!.Id;
+        }
+
+        var delSabado = await OrdenAsync(11);
+        var delDomingo = await OrdenAsync(12);
+
+        var semana = await SemanaAsync(admin, $"fecha=2026-12-06&idPuntoVenta={idPv}");
+        var (sabado, _) = await ContarRegistrandoAsync(e.IdTenant, idPv, SabadoANoche);
+        var (domingo, _) = await ContarRegistrandoAsync(e.IdTenant, idPv, DomingoANoche);
+
+        Assert.Equal([(idProveedor, Dia(11), (int?)delSabado)], Pedidos(semana, 5));
+        Assert.Equal([(idProveedor, Dia(12), (int?)delDomingo)], Pedidos(semana, 6));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 0), sabado);
+        Assert.Equal(new PedidosPorHacerHoy(Dia(6), 0), domingo);
+    }
+
+    /// <summary>Cláusulas bajo prueba, todas de costo y no de resultado: el conteo resuelve el punto de venta una vez, lee solo
+    /// los renglones del día y pide órdenes solo de esos proveedores y esas fechas de entrega.</summary>
+    [Fact]
+    public async Task ElConteoLeeSoloLosRenglonesDeHoyYLasOrdenesQuePodrianCumplirlos()
+    {
+        var s = await SembrarAsync("CalLecturas");
+
+        var (resultado, comandos) = await ContarRegistrandoAsync(s.E.IdTenant, s.IdPv, SabadoANoche);
+
+        Assert.Equal(2, resultado.Cantidad);
+        Assert.Single(comandos, c => c.Sql.Contains("FROM puntos_venta"));
+        var reglas = Assert.Single(comandos, c => c.Sql.Contains("FROM proveedores_dias_pedido"));
+        Assert.Contains("dia_pedido = @", reglas.Sql);
+        var ordenes = Assert.Single(comandos, c => c.Sql.Contains("FROM ordenes_compra"));
+        Assert.Equal(
+            new[] { s.Bebidas, s.Lacteos, s.Verduleria }.Order(),
+            Assert.Single(ordenes.Parametros.OfType<IEnumerable<int>>()).Order());
+        // Entregas de los renglones del sábado: martes 8, sábado 5 y domingo 6.
+        Assert.Equal(
+            [Dia(5), Dia(6), Dia(8)],
+            Assert.Single(ordenes.Parametros.OfType<IEnumerable<DateOnly>>()).Order());
+    }
+
+    [Fact]
+    public async Task SinRenglonesParaHoyElConteoNoConsultaOrdenes()
+    {
+        var s = await SembrarAsync("CalSinRenglones");
+
+        // El domingo 6 ningún proveedor sembrado tiene renglón de pedido.
+        var (resultado, comandos) = await ContarRegistrandoAsync(s.E.IdTenant, s.IdPv, DomingoANoche);
+
+        Assert.Equal(new PedidosPorHacerHoy(Dia(6), 0), resultado);
+        Assert.DoesNotContain(comandos, c => c.Sql.Contains("ordenes_compra"));
     }
 
     [Fact]
