@@ -483,7 +483,8 @@ export function itemAFormulario(clave: number, item: ItemDeCompra): LineaDeCompr
 /** stage-16-ordenes-de-compra, Slice 6: una fila de `CoberturaDeArticulo` (`Pendiente > 0`) de una
  * orden de compra → una fila de la grilla de recepción. La cantidad arranca en el pendiente; el
  * importe, en el `costoEstimado` de la OC (vacío — nunca 0 — cuando nunca se cotizó, para que el
- * operador lo confirme). La descripción sale de la línea original de la orden, nunca inventada. */
+ * operador lo confirme). La descripción, la alícuota y el código del proveedor salen de la línea original de la orden,
+ * nunca inventados: sin la alícuota en la fila, cambiar el modo de precios no puede convertir el importe neto. */
 export function lineaDesdeCoberturaDeOrden(
   clave: number,
   cobertura: CoberturaDeArticulo,
@@ -496,6 +497,10 @@ export function lineaDesdeCoberturaDeOrden(
     descripcion: itemOriginal?.descripcion ?? `Artículo #${cobertura.idArticulo}`,
     cantidad: String(cobertura.pendiente),
     importe: cobertura.costoEstimado,
+    idAlicuotaIva: itemOriginal !== undefined && itemOriginal.idAlicuotaIva > 0 ? itemOriginal.idAlicuotaIva : '',
+    // Igual que al reabrir una compra guardada: un código que ya vino con la línea no se vuelve a consultar.
+    codigoProveedor: itemOriginal?.codigoProveedor ?? '',
+    codigoConsultado: itemOriginal?.codigoProveedor ?? '',
   }
 }
 

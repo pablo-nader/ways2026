@@ -101,7 +101,9 @@ public sealed record PropagacionDeLote(IReadOnlyList<int> Actualizadas, IReadOnl
 /// en unidades; <see cref="Unidades"/> las sueltas (la <c>cantidadPedida</c> de la solicitud). <see cref="Total"/> es el neto
 /// sin IVA después del descuento y <see cref="TotalConIva"/> el mismo con el IVA de la alícuota; ambos son <c>null</c> en una
 /// línea sin cotizar. Los importes y el descuento van <c>null</c> para quien no ve costos. <see cref="CostoUnitarioEstimado"/> es el
-/// valor que el cliente reenvía como <see cref="LineaDeOrdenSolicitada.CostoEstimadoCargado"/> al editar una orden de un lote.</summary>
+/// valor que el cliente reenvía como <see cref="LineaDeOrdenSolicitada.CostoEstimadoCargado"/> al editar una orden de un lote.
+/// <see cref="CodigoProveedor"/> es el código con el que el proveedor de la orden identifica el artículo de la línea; solo lo completa
+/// el detalle (<c>GET /{id}</c>) y es <c>null</c> sin artículo, sin código vivo o en las respuestas de escritura.</summary>
 public sealed record ItemDeOrden(
     int Orden,
     int? IdArticulo,
@@ -116,7 +118,8 @@ public sealed record ItemDeOrden(
     decimal PorcentajeIva = 0m,
     decimal? Total = null,
     decimal? TotalConIva = null,
-    bool CostoEstimadoManual = false);
+    bool CostoEstimadoManual = false,
+    string? CodigoProveedor = null);
 
 /// <summary>Respuesta de <c>POST /api/ordenes-compra</c>, <c>PUT /api/ordenes-compra/{id}</c> y <c>POST /{id}/anular</c>:
 /// header + items. El detalle con cobertura y desvío es <see cref="OrdenDeCompraDetalle"/>, de <c>GET /{id}</c>.

@@ -523,6 +523,41 @@ describe('lineaDesdeCoberturaDeOrden', () => {
     expect(l).toMatchObject({ clave: 5, idArticulo: 10, descripcion: 'Fideos', cantidad: '7', importe: 12.5, idAlicuotaIva: '' })
   })
 
+  it('trae del item de la orden la alícuota y el código del proveedor, y lo marca como ya consultado', () => {
+    const l = lineaDesdeCoberturaDeOrden(
+      5,
+      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+      [
+        { idArticulo: 11, descripcion: 'Otro', idAlicuotaIva: 4, codigoProveedor: 'X-9' } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number],
+        { idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: 'FID-500' } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number],
+      ],
+    )
+    expect(l).toMatchObject({ idAlicuotaIva: 3, codigoProveedor: 'FID-500', codigoConsultado: 'FID-500' })
+  })
+
+  it('sin código en el item deja el código vacío', () => {
+    const l = lineaDesdeCoberturaDeOrden(
+      5,
+      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+      [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+    )
+    expect(l).toMatchObject({ idAlicuotaIva: 3, codigoProveedor: '', codigoConsultado: '' })
+  })
+
+  it('una línea precargada de la orden pasa a Remito (precio con IVA) y vuelve al neto sin perder centavos', () => {
+    const neta = lineaDesdeCoberturaDeOrden(
+      5,
+      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+      [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+    )
+    const netos = { discriminaIva: true, preciosIncluyenIva: false }
+    const remito = { discriminaIva: false, preciosIncluyenIva: false }
+    const [enRemito] = reconvertirImportesPorModo([neta], netos, remito, { 3: 21 })
+    expect(enRemito.importe).toBe(121)
+    const [deNuevoNeta] = reconvertirImportesPorModo([enRemito], remito, netos, { 3: 21 })
+    expect(deNuevoNeta.importe).toBe(100)
+  })
+
   it('un artículo nunca cotizado deja el importe vacío, no 0', () => {
     const l = lineaDesdeCoberturaDeOrden(
       5,

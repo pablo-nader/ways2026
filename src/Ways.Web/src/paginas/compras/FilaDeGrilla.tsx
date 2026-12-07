@@ -26,7 +26,7 @@ import { MarcaSinCosto } from './MarcaSinCosto'
 
 const LARGO_MAXIMO_CODIGO_PROVEEDOR = 50
 
-/** Qué documento arma la grilla: una compra o una orden de compra (costo estimado sin IVA, sin lote ni impuestos internos). */
+/** Qué documento arma la grilla: una compra o una orden de compra (costo estimado final, con IVA, sin lote ni impuestos internos). */
 export type VarianteDeGrilla = 'compra' | 'orden'
 
 type Props = {

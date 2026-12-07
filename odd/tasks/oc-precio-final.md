@@ -10,13 +10,19 @@ El servidor sigue guardando el costo NETO (`ItemOrdenCompra.CostoUnitarioEstimad
 - Guardar: final → neto (÷ (1 + alícuota), 4 decimales). Invariante: si el final mostrado es el derivado de `costoEstimadoCargado`, se reenvía ese neto tal cual (el servidor compara por igualdad exacta para decidir "costo manual").
 - Precargas (Volver a pedir faltantes): llegan netas y se llevan a final cuando el catálogo de alícuotas está cargado.
 - Detalle de solo lectura: costo estimado y real finales; total de la línea = `totalConIva`.
-- Sin tocar: OC → compra (`lineaDesdeCoberturaDeOrden`).
+- OC → compra (`lineaDesdeCoberturaDeOrden`): ver T5.
 
 ## Tareas
 - [x] T1 Modo de precios final y conversión neto/final en `api/ordenesDeCompra.ts` (carga, guardado, precarga, totales).
 - [x] T2 Editor y modal recurrente consumen `MODO_DE_PRECIOS_DE_ORDEN` (grilla y bloque de totales con `conIva`).
 - [x] T3 Vista de solo lectura con costos finales y total con IVA.
 - [x] T4 Tests: conversión, invarianza neto→final→neto (21 / 10,5 / 27 / 0 %, 0,01, por bulto), pantallas.
+- [x] T5 OC→compra: códigos y alícuota. Al crear una compra desde la OC la línea no traía el código del proveedor ni la alícuota; sin alícuota, `reconvertirImportesPorModo` no convierte el neto al pasar a Remito (precio con IVA) y el precio quedaba bajo.
+  - Servidor: `ItemDeOrden.CodigoProveedor` (el código vivo más antiguo del proveedor de la orden, una consulta por detalle; `null` sin artículo, sin código vivo o si el vivo es de otro proveedor; solo en `GET /{id}`, las respuestas de escritura lo dejan `null`).
+  - Web: `lineaDesdeCoberturaDeOrden` toma `idAlicuotaIva`, `codigoProveedor` y `codigoConsultado` del item. El importe sigue siendo `costoEstimado` (neto de IVA).
+  - La cobertura siempre encuentra el item (pendiente > 0 implica pedida > 0), así que la alícuota nunca queda vacía en estas líneas y no hace falta un guardia asíncrono en `completarConArticulo`.
+  - Hallazgo: `costoEstimado` es el promedio ponderado de `CostoUnitarioEstimado`, que se guarda ANTES del descuento; la compra no hereda el descuento de la OC. Comportamiento previo, fuera de este arreglo.
+  - RED: `ElDetalleTraeElCodigoDelProveedorDeLaOrdenPorLinea` falla con KeyNotFoundException (no existe `codigoProveedor`); Vitest `lineaDesdeCoberturaDeOrden`: 3 failed (alícuota/código y ida y vuelta a Remito 100 → 100 en vez de 121).
 
 ## Checks
 vitest (api, ordenesDeCompra, compras, OrdenDeCompra, OrdenesDeCompra), suite completa, `tsc -b`, oxlint.
