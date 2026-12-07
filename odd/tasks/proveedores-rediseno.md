@@ -76,3 +76,4 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Sin leyendas explicativas: el CUIT solo muestra errores. La edición omite `pedidos` si no cambiaron.
 - Judgment-day: un arreglo (días pisados desde una fila vieja, foco, anuncio de errores), re-juicio limpio: APPROVED.
 - Verificación: web 12094 tests verdes, `tsc -b` y oxlint limpios.
+- Comparación visual con el prototipo (oscuro y claro): `estilos/gestion.css` acotado a `.ws-gestion`; dos arreglos juzgados, re-juicio final limpio.
