@@ -401,6 +401,10 @@
   color: var(--ws-brand-ink);
 }
 
+.ws-cal-boton.active {
+  box-shadow: inset 0 -2px 0 var(--ws-brand);
+}
+
 .ws-cal-boton-insignia {
   position: absolute;
   top: -4px;
@@ -576,7 +580,6 @@
 }
 
 .ws-chip-detalle {
-  opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 
@@ -584,6 +587,11 @@
 .ws-chip-parcial {
   background-color: var(--ws-surface-sunken);
   color: var(--ws-ink-muted);
+}
+
+.ws-cal-dia-hoy .ws-chip-hecho,
+.ws-cal-dia-hoy .ws-chip-parcial {
+  background-color: var(--ws-surface);
 }
 
 .ws-chip-porhacer {
