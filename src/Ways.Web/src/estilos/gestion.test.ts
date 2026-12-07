@@ -15,6 +15,15 @@ describe('gestion.css', () => {
     expect(selectores.filter((s) => !s.startsWith('.ws-gestion '))).toEqual([])
   })
 
+  it('el modal ancho nunca ocupa más que la pantalla menos sus márgenes', () => {
+    expect(css).toMatch(/\.ws-gestion \.modal-xl \{\s*--bs-modal-width: min\(1140px, calc\(100vw - 2 \* var\(--ws-space-6\)\)\);/)
+  })
+
+  it('el relleno derecho propio no pisa el del ícono de un campo inválido', () => {
+    expect(css).toMatch(/\.form-control:not\(\.is-invalid\) \{\s*padding-right: 0\.625rem;/)
+    expect(css).not.toMatch(/\.modal-body \.form-control \{\s*padding-right/)
+  })
+
   it('no declara colores literales', () => {
     expect([...css.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla)\(/g)].map((m) => m[0])).toEqual([])
   })

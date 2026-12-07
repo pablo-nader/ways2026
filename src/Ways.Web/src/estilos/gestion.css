@@ -169,8 +169,9 @@
   --bs-modal-header-padding: var(--ws-space-4) 1.25rem;
 }
 
+/* En pantallas angostas el diálogo conserva el mismo margen que arriba y abajo. */
 .ws-gestion .modal-xl {
-  --bs-modal-width: 1140px;
+  --bs-modal-width: min(1140px, calc(100vw - 2 * var(--ws-space-6)));
 }
 
 .ws-gestion .modal-sm {
@@ -220,7 +221,8 @@
   font-size: 0.875rem;
 }
 
-.ws-gestion .modal-body .form-control {
+/* Un campo inválido conserva el lugar que Bootstrap le deja a su ícono. */
+.ws-gestion .modal-body .form-control:not(.is-invalid) {
   padding-right: 0.625rem;
 }
 

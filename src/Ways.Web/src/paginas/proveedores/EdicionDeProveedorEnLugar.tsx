@@ -90,6 +90,8 @@ export function EdicionDeProveedorEnLugar({ idProveedor, focoDeReserva, onGuarda
     return (
       <Modal
         titulo="Editar proveedor"
+        centrado
+        clase="ws-gestion"
         focoDeReserva={focoDeReserva}
         pie={
           errorDeLectura ? (

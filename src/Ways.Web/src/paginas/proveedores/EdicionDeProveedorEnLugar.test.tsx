@@ -76,6 +76,19 @@ describe('EdicionDeProveedorEnLugar', () => {
     expect(screen.queryByText('No se pudieron cargar las condiciones fiscales.')).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['mientras carga', () => new Promise(() => {})],
+    ['cuando la lectura falla', () => Promise.reject(new Error('caído'))],
+  ])('el diálogo de espera lleva el mismo estilo que el formulario %s', async (_caso, condiciones) => {
+    condicionesMock.mockImplementation(condiciones)
+
+    montar()
+    if (_caso === 'cuando la lectura falla') await screen.findByRole('button', { name: 'Reintentar' })
+
+    expect(screen.getByRole('dialog', { name: 'Editar proveedor' })).toHaveClass('ws-gestion')
+    expect(screen.getByRole('document')).toHaveClass('modal-dialog-centered')
+  })
+
   it('carga los pedidos del proveedor y, sin cambios, no los manda al guardar', async () => {
     condicionesMock.mockResolvedValue([{ id: 1, nombre: 'Responsable Inscripto' }])
     actualizarMock.mockResolvedValue(proveedor)
