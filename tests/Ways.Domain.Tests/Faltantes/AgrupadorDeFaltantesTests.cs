@@ -111,4 +111,10 @@ public class AgrupadorDeFaltantesTests
     [Fact]
     public void BuscarEnTextoLibreIgnoraAcentos() =>
         Assert.True(AgrupadorDeFaltantes.Coincide(Renglon(1, "Azúcar rubia"), "azucar"));
+
+    [Theory]
+    [InlineData("panales")]
+    [InlineData("pañales")]
+    public void BuscarTomaLaEnieComoEne(string buscar) =>
+        Assert.True(AgrupadorDeFaltantes.Coincide(Renglon(1, "Pañales talle M"), buscar));
 }

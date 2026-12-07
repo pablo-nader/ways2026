@@ -27,10 +27,11 @@ public sealed record GrupoDeFaltantes(
 /// <summary>Agrupa por empresa y artículo; el texto libre, por <see cref="ReglaDeFaltantes.NormalizarTexto"/>.</summary>
 public static class AgrupadorDeFaltantes
 {
-    /// <summary>Busca en la descripción que se muestra y en el código del artículo.</summary>
+    /// <summary>Busca en la descripción que se muestra y en el código del artículo. A diferencia del agrupado, la ñ
+    /// se busca como n, igual que el resto de las búsquedas del sistema.</summary>
     public static bool Coincide(RenglonDeFaltante renglon, string? buscar)
     {
-        var buscado = ReglaDeFaltantes.NormalizarTexto(buscar ?? string.Empty);
+        var buscado = ParaBuscar(buscar ?? string.Empty);
 
         return Contiene(renglon.Articulo?.Nombre ?? renglon.Descripcion, buscado)
             || (renglon.Articulo is { } articulo && Contiene(articulo.Codigo, buscado));
@@ -48,7 +49,9 @@ public static class AgrupadorDeFaltantes
             .ToList();
 
     private static bool Contiene(string texto, string buscado) =>
-        ReglaDeFaltantes.NormalizarTexto(texto).Contains(buscado, StringComparison.Ordinal);
+        ParaBuscar(texto).Contains(buscado, StringComparison.Ordinal);
+
+    private static string ParaBuscar(string texto) => ReglaDeFaltantes.NormalizarTexto(texto).Replace('ñ', 'n');
 
     private static GrupoDeFaltantes Resumir(
         IGrouping<(int IdEmpresa, int? IdArticulo, string? Texto), RenglonDeFaltante> grupo)
