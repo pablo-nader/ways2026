@@ -105,6 +105,20 @@ public class ManejadorDeErroresOrdenesDeCompraTests
         Assert.Equal("orden_de_item_duplicado", codigo);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UxOrdenesCompraRecurrentesClaveSeTraduceA409ClaveDeIdempotenciaReutilizada(bool caminoRawAdo)
+    {
+        var postgres = CrearExcepcion("23505", "ux_ordenes_compra_recurrentes_clave");
+        Exception excepcion = caminoRawAdo ? postgres : new DbUpdateException("dup", postgres);
+
+        var (estado, codigo) = await ManejarAsync(excepcion);
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("clave_de_idempotencia_reutilizada", codigo);
+    }
+
     // ---- ClasificarCheckDeOrdenesDeCompra (detrás del guard de prefijo) ------------------------
 
     [Fact]
@@ -115,6 +129,28 @@ public class ManejadorDeErroresOrdenesDeCompraTests
 
         Assert.Equal(StatusCodes.Status409Conflict, estado);
         Assert.Equal("orden_compra_sin_numero", codigo);
+    }
+
+    [Theory]
+    [InlineData("ck_ordenes_compra_recurrentes_dias", "lote_dias_invalidos")]
+    [InlineData("ck_ordenes_compra_recurrentes_rango", "lote_rango_invalido")]
+    public async Task LasChecksDelLoteRecurrenteSeTraducenA400ConSuCodigo(string constraint, string codigoEsperado)
+    {
+        var postgres = CrearExcepcion("23514", constraint);
+        var (estado, codigo) = await ManejarAsync(new DbUpdateException("check", postgres));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, estado);
+        Assert.Equal(codigoEsperado, codigo);
+    }
+
+    [Fact]
+    public async Task LaFkDeLaOrdenAlLoteRecurrenteSeTraduceAlGenerico400ReferenciaInvalida()
+    {
+        var postgres = CrearExcepcion("23503", "fk_ordenes_compra_orden_compra_recurrente");
+        var (estado, codigo) = await ManejarAsync(new DbUpdateException("fk", postgres));
+
+        Assert.Equal(StatusCodes.Status400BadRequest, estado);
+        Assert.Equal("referencia_invalida", codigo);
     }
 
     [Fact]

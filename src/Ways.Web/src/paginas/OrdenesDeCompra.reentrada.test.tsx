@@ -46,7 +46,6 @@ beforeEach(() => {
           numero: 12,
           fechaEmision: '2026-08-01T12:00:00Z',
           fechaEsperada: '2026-08-15',
-          estado: 'Enviada',
           estadoOc: 'Pendiente',
           nombreProveedor: 'Proveedor Uno SA',
           nombrePuntoVenta: 'Local Centro',
