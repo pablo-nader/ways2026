@@ -14,6 +14,10 @@ import { Modal } from '../../componentes/Modal'
 import { useIdDePuntoVentaDeSesion } from '../../puntoVenta/useIdDePuntoVentaDeSesion'
 import { claseDeSaldo } from './grillaDeProveedores'
 
+function fechaDeHoy(): string {
+  return rangoDeLosUltimosDias(0).hasta
+}
+
 type Props = {
   idProveedor: number
   razonSocial: string
@@ -41,12 +45,12 @@ export function ModalDeAjusteDeProveedor({
 }: Props) {
   const idDeSesion = useIdDePuntoVentaDeSesion()
   const idDescripcion = useId()
-  const [hoy] = useState(() => rangoDeLosUltimosDias(0).hasta)
+  const hoy = fechaDeHoy()
   const [idPuntoVenta, setIdPuntoVenta] = useState<number>(
     () => (puntosVenta.find((p) => p.id === idDeSesion) ?? puntosVenta[0]).id,
   )
   const [importe, setImporte] = useState<number | null>(null)
-  const [fecha, setFecha] = useState(hoy)
+  const [fecha, setFecha] = useState(fechaDeHoy)
   const [detalle, setDetalle] = useState('')
 
   const [registrando, setRegistrando] = useState(false)
@@ -71,8 +75,14 @@ export function ModalDeAjusteDeProveedor({
 
     let movimiento: MovimientoDeCuentaDeProveedor
     try {
-      // Con la fecha sin tocar no se manda: el servidor usa el momento actual en la zona del punto de venta.
-      const solicitud = aSolicitudDeAjusteDeProveedor(idPuntoVenta, importe, detalle, fecha === hoy ? undefined : fecha)
+      // La fecha de hoy no se manda: el servidor usa el momento actual en la zona del punto de venta. "Hoy" se calcula al
+      // enviar, así una fecha que quedó en pantalla pasada la medianoche viaja.
+      const solicitud = aSolicitudDeAjusteDeProveedor(
+        idPuntoVenta,
+        importe,
+        detalle,
+        fecha === fechaDeHoy() ? undefined : fecha,
+      )
       movimiento = await clienteDeCuentaCorrienteDeProveedor.registrarAjuste(idProveedor, solicitud)
     } catch (e) {
       setError(e instanceof ErrorApi ? e.message : 'No se pudo registrar el ajuste.')

@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ContextType } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CuentaCorrienteDeProveedor } from './CuentaCorrienteDeProveedor'
 import { Toaster } from '../toasts/Toaster'
 import { ErrorApi } from '../api/cliente'
@@ -1340,5 +1340,148 @@ describe('CuentaCorrienteDeProveedor — campos del ajuste manual', () => {
 
     await waitFor(() => expect(screen.queryByText('Actualizando…')).not.toBeInTheDocument())
     expect(lecturas).toBe(3)
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — después de escribir', () => {
+  const TIPOS = ['Compra', 'Pago', 'Nota de crédito', 'Ajuste', 'Redondeo']
+
+  /** La primera lectura del libro responde y la relectura posterior a la escritura queda en manos del test. */
+  function mockearConRelecturaPendiente(rolId: number = ROL.Supervisor) {
+    usuarioActual = usuarioFixture({ rolId })
+    const relectura: { resolver: (v: PaginaDeEstadoDeCuentaDeProveedor) => void } = { resolver: () => {} }
+    let registrado = false
+    const filas = { items: [movimientoFixture({ saldoPendienteDeLaCompra: 120 })] }
+    mockearRutasBase((ruta) => {
+      if (!ruta.includes('/cuenta-corriente')) return undefined
+      return registrado ? new Promise((r) => (relectura.resolver = r)) : Promise.resolve(paginaFixture(filas))
+    })
+    apiPostMock.mockImplementation(() => {
+      registrado = true
+      return Promise.resolve(movimientoFixture({ tipo: 'Ajuste', importe: 150 }))
+    })
+    return { relectura, nueva: paginaFixture({ ...filas, header: { idProveedor: 1, saldo: 650 } }) }
+  }
+
+  async function registrarUnAjuste(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.click(await screen.findByRole('button', { name: 'Ajuste manual' }))
+    await usuario.type(screen.getByLabelText('Importe'), '150')
+    await usuario.type(screen.getByLabelText('Motivo'), 'motivo válido')
+    await usuario.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
+    await toastDeExito('Ajuste registrado: $ 150,00.')
+  }
+
+  it('apagar todas las pastillas no descarta la relectura en vuelo ni habilita sobre el saldo viejo', async () => {
+    const { relectura, nueva } = mockearConRelecturaPendiente(ROL.Admin)
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    await registrarUnAjuste(usuario)
+
+    const pastillas = within(screen.getByRole('group', { name: 'Filtrar por tipo' }))
+    for (const nombre of TIPOS) await usuario.click(pastillas.getByRole('button', { name: nombre }))
+
+    expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Pagar' })).toHaveAttribute('aria-disabled', 'true')
+
+    // La relectura que quedó en vuelo es la última pedida antes de apagar la última pastilla.
+    await act(async () => relectura.resolver(nueva))
+
+    expect(screen.getByText('$ 650,00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ajuste manual' })).toBeEnabled()
+    expect(screen.queryByText('Compra #10')).not.toBeInTheDocument()
+  })
+
+  it('el Pagar de una fila queda deshabilitado mientras se relee', async () => {
+    const { relectura, nueva } = mockearConRelecturaPendiente(ROL.Admin)
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    await registrarUnAjuste(usuario)
+
+    expect(screen.getByRole('button', { name: 'Pagar Compra #10' })).toBeDisabled()
+
+    await act(async () => relectura.resolver(nueva))
+    expect(screen.getByRole('button', { name: 'Pagar Compra #10' })).toBeEnabled()
+  })
+
+  // jsdom no implementa la regla de focus-fixup: acá se la simula sacando el foco en el instante en que React deshabilita
+  // el botón. No prueba el comportamiento de un navegador real.
+  it('tras un ajuste el foco vuelve a "Ajuste manual" cuando termina la relectura', async () => {
+    const { relectura, nueva } = mockearConRelecturaPendiente()
+    const usuario = userEvent.setup()
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    const boton = screen.getByRole('button', { name: 'Ajuste manual' })
+    await waitFor(() => expect(boton).toBeEnabled())
+    const ponerAtributo = boton.setAttribute.bind(boton)
+    vi.spyOn(boton, 'setAttribute').mockImplementation((nombre, valor) => {
+      ponerAtributo(nombre, valor)
+      if (nombre !== 'disabled') return
+      document.body.tabIndex = -1
+      document.body.focus()
+      document.body.removeAttribute('tabindex')
+    })
+
+    await registrarUnAjuste(usuario)
+
+    expect(boton).toBeDisabled()
+    expect(document.body).toHaveFocus()
+
+    await act(async () => relectura.resolver(nueva))
+
+    expect(boton).toHaveFocus()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — cambio de proveedor en la ruta', () => {
+  it('no muestra los datos del proveedor anterior mientras carga el nuevo', async () => {
+    mockearRutasBase((ruta) => {
+      if (ruta === '/proveedores/1') return Promise.resolve(proveedorFixture({ cuit: '30-70897654-3' }))
+      if (ruta === '/proveedores/2') return new Promise(() => {})
+      return undefined
+    })
+    render(
+      <MemoryRouter initialEntries={['/proveedores/1/cuenta-corriente']}>
+        <Link to="/proveedores/2/cuenta-corriente">Ir al otro</Link>
+        <Routes>
+          <Route path="/proveedores/:id/cuenta-corriente" element={<CuentaCorrienteDeProveedor />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByText('CUIT 30-70897654-3')
+
+    await userEvent.click(screen.getByRole('link', { name: 'Ir al otro' }))
+
+    expect(screen.queryByText('CUIT 30-70897654-3')).not.toBeInTheDocument()
+    expect(screen.queryByText('Proveedor Uno SA')).not.toBeInTheDocument()
+  })
+})
+
+describe('CuentaCorrienteDeProveedor — la medianoche con el ajuste abierto', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('la fecha que quedó en pantalla se manda cuando ya dejó de ser hoy', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 7, 10, 23, 59))
+    mockearRutasBase()
+    apiPostMock.mockResolvedValue(movimientoFixture({ tipo: 'Ajuste', importe: 10 }))
+    renderPantalla(1, { proveedor: proveedorFixture() })
+    await screen.findByText('Compra #10')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajuste manual' }))
+    await userEvent.type(screen.getByLabelText('Importe'), '10')
+    await userEvent.type(screen.getByLabelText('Motivo'), 'motivo válido')
+
+    vi.setSystemTime(new Date(2026, 7, 11, 0, 1))
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar ajuste' }))
+
+    await waitFor(() =>
+      expect(apiPostMock).toHaveBeenCalledWith(
+        '/proveedores/1/cuenta-corriente/ajustes',
+        expect.objectContaining({ fecha: '2026-08-10' }),
+      ),
+    )
   })
 })

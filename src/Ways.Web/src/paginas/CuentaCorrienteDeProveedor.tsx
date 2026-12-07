@@ -108,12 +108,15 @@ function PantallaCuentaCorrienteDeProveedor({
   const lecturaDescartadaRef = useRef(false)
   /** Hubo una escritura y su relectura todavía no llegó: el saldo en pantalla es viejo. */
   const [refrescando, setRefrescando] = useState(false)
+  /** La misma espera, para el efecto de carga, que no puede descartar esa relectura. */
+  const releyendoRef = useRef(false)
 
   const [modalAjusteAbierto, setModalAjusteAbierto] = useState(false)
   const [pagoAbierto, setPagoAbierto] = useState(false)
   const [compraAPagar, setCompraAPagar] = useState<{ idCompra: number; saldoPendiente: number } | null>(null)
-  const disparadorDePagoRef = useRef<HTMLElement | null>(null)
-  const huboPagoAbiertoRef = useRef(false)
+  /** El botón que abrió el pago o el ajuste: destino del foco al cerrar. */
+  const disparadorRef = useRef<HTMLElement | null>(null)
+  const huboDialogoRef = useRef(false)
   const contenedorRef = useRef<HTMLDivElement>(null)
 
   const { usuario } = useAuth()
@@ -186,38 +189,42 @@ function PantallaCuentaCorrienteDeProveedor({
       .finally(() => {
         if (generacionRef.current !== miGeneracion) return
         setCargando(false)
+        releyendoRef.current = false
         setRefrescando(false)
       })
   }, [idProveedor, filtros, orden])
 
   useEffect(() => {
-    // Con todas las pastillas apagadas no hay nada que pedir: se descarta lo que estuviera en vuelo.
+    // Con todas las pastillas apagadas no hay nada que pedir: se descarta lo que estuviera en vuelo, salvo la relectura
+    // posterior a una escritura, que es la única que trae el saldo nuevo.
     if (filtros.tipos.length === 0) {
+      if (releyendoRef.current) return
       generacionRef.current += 1
       setCargando(false)
-      setRefrescando(false)
       return
     }
     cargar()
   }, [cargar, filtros.tipos])
 
-  // `Modal` restaura el foco antes de que el botón Pagar deje de estar deshabilitado, así que puede perderlo: se lo
-  // devuelve acá. Si la relectura sacó el botón, el foco va a la pantalla. Solo actúa si quedó en `<body>`.
-  const hayPago = pagoAbierto || compraAPagar !== null
+  // La escritura que cierra un diálogo deja inerte su disparador, así que el foco se puede perder: se lo devuelve acá. Un
+  // disparador `disabled` no lo puede recibir hasta que termina la relectura; si la relectura lo sacó, el foco va a la
+  // pantalla. Solo actúa si quedó en `<body>`.
+  const hayDialogo = pagoAbierto || compraAPagar !== null || modalAjusteAbierto
   useEffect(() => {
-    if (hayPago) {
-      huboPagoAbiertoRef.current = true
+    if (hayDialogo) {
+      huboDialogoRef.current = true
       return
     }
-    if (!huboPagoAbiertoRef.current) return
+    if (!huboDialogoRef.current) return
 
-    if (!refrescando) huboPagoAbiertoRef.current = false
+    const disparador = disparadorRef.current
+    if (refrescando && disparador?.matches(':disabled')) return
+    if (!refrescando) huboDialogoRef.current = false
     if (document.activeElement !== document.body) return
 
-    const disparador = disparadorDePagoRef.current
     const destino = disparador?.isConnected && !disparador.matches(':disabled') ? disparador : contenedorRef.current
     destino?.focus()
-  }, [hayPago, refrescando])
+  }, [hayDialogo, refrescando])
 
   // Ascendente → descendente → orden del libro. Cambiar el orden vuelve a la página 1 y conserva el rango; los dos
   // setState se agrupan en un solo render, es decir en una sola consulta.
@@ -248,6 +255,7 @@ function PantallaCuentaCorrienteDeProveedor({
 
   /** La relectura va aparte de la escritura (regla 6). También corre con las pastillas apagadas, por el saldo. */
   function releerTrasEscribir() {
+    releyendoRef.current = true
     setRefrescando(true)
     cargar()
   }
@@ -315,7 +323,10 @@ function PantallaCuentaCorrienteDeProveedor({
                     className="btn btn-outline-secondary d-inline-flex align-items-center gap-1 text-nowrap"
                     disabled={!puedeAjustar || refrescando}
                     title={motivoBloqueoAjuste}
-                    onClick={() => setModalAjusteAbierto(true)}
+                    onClick={(evento) => {
+                      disparadorRef.current = evento.currentTarget
+                      setModalAjusteAbierto(true)
+                    }}
                   >
                     <Icono icono="ajuste" />
                     Ajuste manual
@@ -329,7 +340,7 @@ function PantallaCuentaCorrienteDeProveedor({
                     aria-disabled={motivoDePago !== null || refrescando ? true : undefined}
                     onClick={(evento) => {
                       if (motivoDePago !== null || refrescando) return
-                      disparadorDePagoRef.current = evento.currentTarget
+                      disparadorRef.current = evento.currentTarget
                       setPagoAbierto(true)
                     }}
                   >
@@ -480,7 +491,7 @@ function PantallaCuentaCorrienteDeProveedor({
                                 etiqueta={`Pagar ${referenciaDeMovimiento(m)}`}
                                 disabled={refrescando}
                                 onClick={(evento) => {
-                                  disparadorDePagoRef.current = evento.currentTarget
+                                  disparadorRef.current = evento.currentTarget
                                   setCompraAPagar(pagable)
                                 }}
                               />
@@ -533,7 +544,7 @@ function PantallaCuentaCorrienteDeProveedor({
       {pagoAbierto && (
         <PagoAProveedor
           proveedor={{ id: idProveedor, razonSocial }}
-          focoDeReserva={disparadorDePagoRef}
+          focoDeReserva={disparadorRef}
           onCerrar={() => setPagoAbierto(false)}
           onPagado={alPagar}
         />
@@ -544,7 +555,7 @@ function PantallaCuentaCorrienteDeProveedor({
           idCompra={compraAPagar.idCompra}
           etiquetaDeLaCompra={`#${compraAPagar.idCompra}`}
           saldoPendiente={compraAPagar.saldoPendiente}
-          focoDeReserva={disparadorDePagoRef}
+          focoDeReserva={disparadorRef}
           onCerrar={() => setCompraAPagar(null)}
           onPagado={alPagar}
         />
@@ -679,7 +690,8 @@ export function CuentaCorrienteDeProveedor() {
     <PantallaCuentaCorrienteDeProveedor
       key={idProveedor}
       idProveedor={idProveedor}
-      proveedorInfo={proveedorInfo}
+      // Al cambiar de ruta, el estado todavía trae al proveedor anterior hasta que corre el efecto.
+      proveedorInfo={proveedorInfo?.id === idProveedor ? proveedorInfo : null}
       cargandoProveedor={cargandoProveedor}
       errorProveedor={errorProveedor}
       puntosVenta={puntosVenta}
