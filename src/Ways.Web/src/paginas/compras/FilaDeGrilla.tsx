@@ -22,6 +22,7 @@ import { CampoFecha } from '../../componentes/CampoFecha'
 import { CampoImporte } from '../../componentes/CampoImporte'
 import { formatearImporte } from '../../formato/importes'
 import { ComboboxDeArticulos } from './ComboboxDeArticulos'
+import { MarcaSinCosto } from './MarcaSinCosto'
 
 const LARGO_MAXIMO_CODIGO_PROVEEDOR = 50
 
@@ -209,6 +210,11 @@ export function FilaDeGrilla({
             >
               <div>Registra {formatearImporte(diferenciaPorBulto.registrado, { simbolo: true })}</div>
               <div>Diferencia {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}</div>
+            </div>
+          )}
+          {!esOrden && !esConcepto && !linea.actualizaCosto && (
+            <div className="text-end">
+              <MarcaSinCosto />
             </div>
           )}
           {esOrden && linea.costoEstimadoManual === true && (

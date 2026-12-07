@@ -2,6 +2,7 @@ import { itemAFormulario, textoDeBultos } from '../../api/compras'
 import type { ItemDeCompra } from '../../api/tipos'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
 import { formatearImporte } from '../../formato/importes'
+import { MarcaSinCosto } from './MarcaSinCosto'
 import { fechaDeCalendarioATexto } from './reglasDePagosDeCompra'
 
 function moneda(valor: number | null): string {
@@ -90,7 +91,10 @@ export function TablaDeItemsDeSoloLectura({ items }: { items: ItemDeCompra[] }) 
                   {bultos !== null && <span className="small text-muted me-2">{bultos}</span>}
                   {linea.cantidad}
                 </td>
-                <td className="text-end text-nowrap">{moneda(linea.importe)}</td>
+                <td className="text-end text-nowrap">
+                  {item.idArticulo !== null && !item.actualizaCosto && <MarcaSinCosto />}
+                  {moneda(linea.importe)}
+                </td>
                 <td className="text-end text-nowrap text-muted">{descuento(item.descuento, linea.descuentoPorcentaje)}</td>
                 <td className="text-nowrap text-muted">{porcentaje(item.porcentajeIva)}</td>
                 <td className="text-end text-nowrap text-muted">{item.impuestoInterno === 0 ? '—' : moneda(item.impuestoInterno)}</td>

@@ -1,6 +1,9 @@
 import { ErrorApi } from '../../api/cliente'
 import { mensajeDeCodigoDeCompra } from './erroresDeCompra'
 
+export const AVISO_DE_EDICION_DE_COMPRA =
+  'Los cambios ajustan el stock, la cuenta del proveedor y los costos por diferencia. Si el total baja de lo pagado, se liberan pagos aplicados (vuelven a quedar a cuenta). Si cambia el total, se revierte el redondeo.'
+
 export const MENSAJE_DE_CAMBIO_CONCURRENTE = 'La compra cambió mientras la editabas; recargala.'
 
 const MENSAJE_POR_DEFECTO = 'No se pudieron guardar los cambios de la compra.'

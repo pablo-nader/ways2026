@@ -549,7 +549,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     expect(enviadas()).toHaveLength(0)
   })
 
-  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, sin leyenda en la fila ni columna para cambiarlo', async () => {
+  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, lo marca con un ícono en la fila y no ofrece una columna para cambiarlo', async () => {
     const usuario = userEvent.setup()
     const { enviadas } = montar({
       inicial: [
@@ -560,7 +560,9 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     })
 
     expect(screen.queryByLabelText('Actualiza costo')).not.toBeInTheDocument()
-    expect(screen.queryByText(/No actualiza el costo/)).not.toBeInTheDocument()
+    const marca = within(filaDeItems(0)).getByRole('img', { name: 'No actualiza el costo del artículo' })
+    expect(marca).toHaveAttribute('title', 'No actualiza el costo del artículo')
+    expect(screen.getAllByRole('img', { name: 'No actualiza el costo del artículo' })).toHaveLength(1)
     expect(enviadas().map((l) => l.actualizaCosto)).toEqual([false, true, false])
 
     await usuario.clear(campo(0, 'Cantidad'))

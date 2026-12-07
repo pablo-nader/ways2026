@@ -59,6 +59,24 @@ describe('TablaDeItemsDeSoloLectura', () => {
     expect(screen.getAllByRole('row').slice(1).map((f) => f.querySelectorAll('td')[1].textContent)).toEqual(['Barato', 'Caro'])
   })
 
+  it('marca con un ícono, sin columna propia, solo la línea de artículo que no actualiza el costo', () => {
+    render(
+      <TablaDeItemsDeSoloLectura
+        items={[
+          item({ orden: 1, descripcion: 'Congelado', actualizaCosto: false }),
+          item({ orden: 2, descripcion: 'Normal' }),
+          item({ orden: 3, descripcion: 'Flete', idArticulo: null, actualizaCosto: false }),
+        ]}
+      />,
+    )
+
+    const marcas = screen.getAllByRole('img', { name: 'No actualiza el costo del artículo' })
+    expect(marcas).toHaveLength(1)
+    expect(marcas[0]).toHaveAttribute('title', 'No actualiza el costo del artículo')
+    expect(marcas[0].closest('tr')).toHaveTextContent('Congelado')
+    expect(columnas()).toHaveLength(9)
+  })
+
   it('el lote y el vencimiento, si la línea los trae, se dicen bajo el detalle', () => {
     render(<TablaDeItemsDeSoloLectura items={[item({ codigoLote: 'L-9', fechaVencimiento: '2027-03-31' })]} />)
 

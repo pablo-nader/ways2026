@@ -312,6 +312,7 @@ Proveedores calendar opens `/ordenes-compra/nueva` with `location.state = { idPr
 - Deviations: precio sugerido has no column and is shown under the detail; "Pendiente de asociar", "Buscando…" and the code lookup error stay under the code cell; a quick-created article with bultos enters the row as Bulto only when no quantity was typed.
 - Consequence of the read-only base: a percepción base can no longer be typed; an "A mano" row keeps the base it had when it was frozen until "Recalcular".
 - Checks: vitest 11983/11983 (397 files), `tsc -b` and `npm run lint` clean. Tests were updated after the implementation (no observed RED). No visual check in a browser.
+- Restored until the owner decides (production behavior): the warning while editing a confirmed purchase (same text) and the "does not update the article cost" information, as an icon in the editor row and the read-only grid (still 9 columns). RED observed.
 
 ### S20 follow-up: reviewer findings and browser check (writer, 2026-12-07)
 - [x] Percepcion base: every row (also "A mano", reopened drafts) follows the current computed base; manual amounts stay; a rate change recomputes over the current base. Loading a draft changes no amount or total. Editing a confirmada still recomputes the percepciones (owner decision 2). This replaces the "Consequence of the read-only base" line above. RED observed (3 tests) before the fix.

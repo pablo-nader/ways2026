@@ -85,7 +85,7 @@ import {
 } from './compras/proveedorDeCompra'
 import { mensajeDeErrorDeCompra } from './compras/erroresDeCompra'
 import { AvisoDeNumeroDuplicado } from './compras/AvisoDeNumeroDuplicado'
-import { mensajeDeErrorDeEdicion } from './compras/errorDeEdicionDeCompra'
+import { AVISO_DE_EDICION_DE_COMPRA, mensajeDeErrorDeEdicion } from './compras/errorDeEdicionDeCompra'
 import { CampoNumeroDeComprobante } from './compras/CampoNumeroDeComprobante'
 import { useDuplicadosDeCompra } from './compras/useDuplicadosDeCompra'
 import { SelectorDeFacturaAsociada } from './compras/SelectorDeFacturaAsociada'
@@ -1676,6 +1676,11 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
 
         {mostrarFormulario ? (
           <>
+            {editando && (
+              <div className="alert alert-warning py-1 px-2 small" role="status">
+                {AVISO_DE_EDICION_DE_COMPRA}
+              </div>
+            )}
             <GrillaDeItemsDeCompra
               lineas={lineas}
               alicuotas={alicuotas ?? []}

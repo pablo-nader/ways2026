@@ -3438,7 +3438,7 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
     expect(screen.queryByRole('button', { name: 'Editar compra' })).not.toBeInTheDocument()
   })
 
-  it('en edición habilita el encabezado y la grilla sin leyenda de efectos y quita las demás acciones', async () => {
+  it('en edición habilita el encabezado y la grilla, muestra el aviso de efectos y quita las demás acciones', async () => {
     const usuario = userEvent.setup()
     await renderizarConfirmada()
     await entrarEnEdicion(usuario)
@@ -3446,7 +3446,11 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
     await waitFor(() => expect(screen.getByLabelText('Proveedor')).toBeEnabled())
     expect(screen.getByLabelText('Observaciones')).toBeEnabled()
     expect(within(filaDeItems(0)).getByLabelText(/^Cantidad, línea \d+$/)).toBeEnabled()
-    expect(screen.queryByText(/Los cambios ajustan el stock/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Los cambios ajustan el stock, la cuenta del proveedor y los costos por diferencia. Si el total baja de lo pagado, se liberan pagos aplicados (vuelven a quedar a cuenta). Si cambia el total, se revierte el redondeo.',
+      ),
+    ).toBeInTheDocument()
 
     for (const nombre of ['Anular compra', 'Ajustar redondeo', 'Pagar', 'Aplicar', 'Editar compra', 'Guardar', 'Guardar borrador', 'Descartar borrador']) {
       expect(screen.queryByRole('button', { name: nombre })).not.toBeInTheDocument()
