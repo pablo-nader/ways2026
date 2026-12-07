@@ -397,14 +397,14 @@ describe('CompraEditor — aplicación de notas de crédito a facturas', () => {
 describe('CompraEditor — factura que corrige una nota de crédito confirmada', () => {
   const nota = compra({ estado: 'Confirmada', fechaRecepcion: '2026-08-05T12:00:00Z', idComprobanteCompraAsociado: ID_COMPRA_FACTURA_ASOCIABLE })
 
-  function mockearConFactura(factura: Promise<CompraDetalle>) {
+  function mockearConFactura(factura: () => Promise<CompraDetalle>) {
     mockearApi(nota)
     const base = apiGetMock.getMockImplementation() as (ruta: string) => Promise<unknown>
-    apiGetMock.mockImplementation((ruta: string) => (ruta === `/compras/${ID_COMPRA_FACTURA_ASOCIABLE}` ? factura : base(ruta)))
+    apiGetMock.mockImplementation((ruta: string) => (ruta === `/compras/${ID_COMPRA_FACTURA_ASOCIABLE}` ? factura() : base(ruta)))
   }
 
   it('la identifica con el código de su tipo y el número del proveedor, con link a ella', async () => {
-    mockearConFactura(Promise.resolve(compra({ id: ID_COMPRA_FACTURA_ASOCIABLE, idTipoComprobante: ID_FACTURA, numeroExterno: '0001-00000099' })))
+    mockearConFactura(() => Promise.resolve(compra({ id: ID_COMPRA_FACTURA_ASOCIABLE, idTipoComprobante: ID_FACTURA, numeroExterno: '0001-00000099' })))
     renderEditor()
 
     const link = await screen.findByRole('link', { name: 'C-FA 0001-00000099' })
@@ -414,9 +414,11 @@ describe('CompraEditor — factura que corrige una nota de crédito confirmada',
   })
 
   it('si la factura no se puede leer cae al id interno, sin perder el link', async () => {
-    mockearConFactura(Promise.reject(new Error('sin red')))
+    mockearConFactura(() => Promise.reject(new Error('sin red')))
     renderEditor()
 
+    // Sin esperar la lectura, el `#id` del estado de carga haría pasar el test sin que falle nada.
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith(`/compras/${ID_COMPRA_FACTURA_ASOCIABLE}`))
     const link = await screen.findByRole('link', { name: `#${ID_COMPRA_FACTURA_ASOCIABLE}` })
 
     expect(link).toHaveAttribute('href', `/compras/${ID_COMPRA_FACTURA_ASOCIABLE}`)

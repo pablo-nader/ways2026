@@ -191,18 +191,21 @@ export function FilaDeGrilla({
           {problemaDeBultos !== null && <div className="invalid-feedback d-block">{problemaDeBultos}</div>}
         </td>
         <td style={{ width: 150 }}>
-          <CampoImporte
-            className={clase('importe')}
-            aria-label={nombre(esOrden ? 'Costo estimado' : 'Importe')}
-            aria-invalid={marca('importe') || undefined}
-            data-celda="importe"
-            placeholder={esBulto ? 'por bulto' : undefined}
-            decimales={4}
-            decimalesMinimos={2}
-            valor={linea.importe}
-            disabled={disabled}
-            onChange={(v) => onCambio(clave, v === linea.importe ? { importe: v } : { importe: v, precargaDeCosto: null })}
-          />
+          <div className="d-flex align-items-center">
+            {!esOrden && !esConcepto && !linea.actualizaCosto && <MarcaSinCosto />}
+            <CampoImporte
+              className={clase('importe')}
+              aria-label={nombre(esOrden ? 'Costo estimado' : 'Importe')}
+              aria-invalid={marca('importe') || undefined}
+              data-celda="importe"
+              placeholder={esBulto ? 'por bulto' : undefined}
+              decimales={4}
+              decimalesMinimos={2}
+              valor={linea.importe}
+              disabled={disabled}
+              onChange={(v) => onCambio(clave, v === linea.importe ? { importe: v } : { importe: v, precargaDeCosto: null })}
+            />
+          </div>
           {diferenciaPorBulto && (
             <div
               className="compra-aviso text-warning-emphasis text-end"
@@ -211,11 +214,6 @@ export function FilaDeGrilla({
             >
               <div>Registra {formatearImporte(diferenciaPorBulto.registrado, { simbolo: true })}</div>
               <div>Diferencia {formatearImporte(Math.abs(diferenciaPorBulto.diferencia), { simbolo: true })}</div>
-            </div>
-          )}
-          {!esOrden && !esConcepto && !linea.actualizaCosto && (
-            <div className="text-end">
-              <MarcaSinCosto />
             </div>
           )}
           {esOrden && linea.costoEstimadoManual === true && (
