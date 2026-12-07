@@ -10,4 +10,9 @@ describe('pagos.css', () => {
     expect(angosto).toMatch(/\.ws-pago__linea > :nth-child\(3\) \{\s*grid-column: 1 \/ 3;\s*grid-row: 2;/)
     expect(angosto).toMatch(/\.ws-pago__linea > :nth-child\(4\) \{\s*grid-column: 3;\s*grid-row: 1;/)
   })
+
+  it('en pantallas angostas el importe aplicado y las acciones de cada compra pasan a la segunda línea', () => {
+    expect(pagosCss).toMatch(/\.ws-compras-del-pago tr > :nth-child\(4\) \{\s*grid-row: 2;\s*grid-column: 2;/)
+    expect(pagosCss).toMatch(/\.ws-compras-del-pago tr > :nth-child\(5\) \{\s*grid-row: 2;\s*grid-column: 3;/)
+  })
 })

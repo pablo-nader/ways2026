@@ -21,6 +21,7 @@ import type {
   PagoDeAdministracionListado,
   OrigenFondosPago,
   PaginaDePagosDeAdministracion,
+  ResultadoDeActualizarAplicacion,
   SolicitudDeEdicionDePago,
   SolicitudDeEdicionDePagoConLineas,
   SolicitudDePagoConLineas,
@@ -154,6 +155,11 @@ export const clienteDePagosDeAdministracion = {
    * es un tope estricto (a diferencia del alta, sin tolerancia de redondeo). */
   aplicar: (id: number, aplicaciones: readonly AplicacionSolicitada[]) =>
     api.post<PagoDeAdministracionListado>(`/pagos/${id}/aplicaciones`, { aplicaciones }),
+  /** `PUT /api/pagos/{id}/aplicaciones/{idAplicacion}` — `importe` es el importe NUEVO de la aplicación, no la diferencia. */
+  actualizarAplicacion: (id: number, idAplicacion: number, importe: number) =>
+    api.put<ResultadoDeActualizarAplicacion>(`/pagos/${id}/aplicaciones/${idAplicacion}`, { importe }),
+  /** `POST /api/pagos/{id}/ajuste-de-redondeo` — cierra en cero todo lo que el pago tiene sin aplicar, si entra en la tolerancia. */
+  cerrarEnCero: (id: number) => api.post<unknown>(`/pagos/${id}/ajuste-de-redondeo`),
   /** `DELETE /api/pagos/administracion/{id}` — 204 sin cuerpo. */
   eliminar: (id: number) => api.delete<void>(`/pagos/administracion/${id}`),
   /** `POST /api/pagos/administracion/{id}/reasignar-personal` (solo Admin): mueve un pago de sueldo a la cuenta de
