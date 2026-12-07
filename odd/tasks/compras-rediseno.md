@@ -322,3 +322,10 @@ Proveedores calendar opens `/ordenes-compra/nueva` with `location.state = { idPr
 - Still differing: concept lines have no Imp. internos input (`admiteImpuestoInterno` requires an article); "10.5%" in the IVA select and breakdown is the catalog name; type code shows as stored (`C-FA`); extras kept (Recibida, precio sugerido, Concepto chip, apply-price panel, "Precios con IVA incluido"); the new order screen shows an empty Impuestos card before the first line.
 - The visual changes were implemented before their tests were updated (no RED for them).
 - Checks: full `npx vitest run` 12091/12093 (401 files); the 2 failures were 5 s timeouts in `Pos.test.tsx` and `Tenants.test.tsx` (untouched), which pass alone (672/672). `npx tsc -b` and `npm run lint` exit 0 (existing warnings only).
+
+### S20 judgment
+
+- JUDGMENT: APPROVED. Round 1 confirmed a critical stale percepcion base (fixed in 58c99f49) and the unnamed corrected invoice (845872fd); the first re-judgment confirmed a hidden create-article button (a2c8054a); the second found nothing.
+- Visual check against the prototype with the local stack; layout fixes in 7c05d282.
+- Pending owner decision: the confirmed-purchase edit warning and the "updates article cost" mark were restored (73fca69d) until the owner decides.
+- Suspects, not fixed: both IVA breakdown columns are named "IVA"; quick and full article dialogs share the title "Nuevo artículo"; "(incluidas en lo pagado)" legend under applied credit notes.
