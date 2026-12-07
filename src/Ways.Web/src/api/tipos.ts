@@ -962,6 +962,20 @@ export type GuardadoDeAltaDeArticulo = {
   precios?: PrecioDelGuardado[]
 }
 
+/** Cuerpo de `PUT /api/articulos/{id}/guardado`: la edición completa en una sola transacción. `datos` es el mismo pedido de
+ * `PUT /api/articulos/{id}` y lleva el `alcance` también para los precios. Una parte ausente no se toca: `codigosBarra` y
+ * `codigosProveedor` son la lista COMPLETA deseada (`[]` borra todos); cada entrada de `precios` abre una fila de precio nueva, así
+ * que solo viajan los que cambian; `cancelarProgramados` son las listas cuyo precio programado se cancela. */
+export type GuardadoDeEdicionDeArticulo = {
+  datos: EdicionArticulo
+  disponibleVenta?: boolean
+  disponibleOnline?: boolean
+  codigosBarra?: string[]
+  codigosProveedor?: CodigoProveedorDelGuardado[]
+  precios?: PrecioDelGuardado[]
+  cancelarProgramados?: number[]
+}
+
 export type CodigoBarraListado = { id: number; idArticulo: number; codigo: string; activo: boolean }
 export type AltaCodigoBarra = { codigo: string }
 export type AltaCodigoProveedor = { idProveedor: number; codigo: string }

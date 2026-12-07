@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { subirImagenDeArticulo, copiaDeFalloDeTienda, validarImagenDeArticulo } from '../../../api/catalogoWeb'
 import { clienteDeArticulos } from '../../../api/articulos'
 import { ErrorApi } from '../../../api/cliente'
-import { clienteDeParametros } from '../../../api/parametros'
 import type { CategoriaListado, FamiliaDetalle, GrupoListado, MarcaListado, ProveedorListado } from '../../../api/tipos'
 import { Modal } from '../../../componentes/Modal'
 import { idDePanel, idDePestana } from '../../../componentes/idsDeTabs'
@@ -44,7 +43,8 @@ import { PasoDeFamilia } from './PasoDeFamilia'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
 import { PestanaPrecios } from './PestanaPrecios'
-import { calcularSugerenciaDePrecio, MULTIPLO_DE_REDONDEO_POR_DEFECTO, multiploDeRedondeoDelParametro } from './sugerenciaDePrecio'
+import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
+import { useMultiploDeRedondeo } from './useMultiploDeRedondeo'
 import '../../../estilos/editor-articulo.css'
 
 export type CatalogosDeArticulo = ReturnType<typeof useCatalogosDeArticulo>
@@ -81,30 +81,6 @@ function sinFamilia(previo: EstadoDelEditor, nombreNueva: string): EstadoDelEdit
     formulario: { ...previo.formulario, idFamilia: '', nombreFamiliaNueva: nombreNueva },
     precios: previo.formulario.idFamilia === '' ? previo.precios : {},
   }
-}
-
-/** El múltiplo de redondeo de la sugerencia es un parámetro de la empresa. Hasta que se lee no hay sugerencia, para no mostrar un
- * precio redondeado con otro múltiplo; si no se puede leer se usa el default declarado. */
-function useMultiploDeRedondeo(idEmpresa: number | null): number | null {
-  const [leido, setLeido] = useState<{ idEmpresa: number; multiplo: number } | null>(null)
-
-  useEffect(() => {
-    if (idEmpresa === null) return
-    let vigente = true
-    clienteDeParametros
-      .resolver('redondeo_sugerencia_precio', idEmpresa, null)
-      .then((parametro) => {
-        if (vigente) setLeido({ idEmpresa, multiplo: multiploDeRedondeoDelParametro(parametro.valor) })
-      })
-      .catch(() => {
-        if (vigente) setLeido({ idEmpresa, multiplo: MULTIPLO_DE_REDONDEO_POR_DEFECTO })
-      })
-    return () => {
-      vigente = false
-    }
-  }, [idEmpresa])
-
-  return leido !== null && leido.idEmpresa === idEmpresa ? leido.multiplo : null
 }
 
 function IconoDeEnlace() {

@@ -35,9 +35,12 @@ type Props = {
   errorDeImagen: string
   onElegirImagen: (archivo: File | null) => void
   onAlta: (padron: PadronDeAltaRapida) => void
+  /** Solo en la edición: el código no se cambia y la imagen guardada se puede reemplazar o quitar. `urlDeLaImagen` es la guardada, o
+   * `null` si el artículo no tiene. */
+  edicion?: { urlDeLaImagen: string | null }
 }
 
-function VistaPreviaDeImagen({ archivo }: { archivo: File | null }) {
+function VistaPreviaDeImagen({ archivo, urlGuardada = null }: { archivo: File | null; urlGuardada?: string | null }) {
   const [url, setUrl] = useState<string | null>(null)
 
   useEffect(() => {
@@ -50,10 +53,12 @@ function VistaPreviaDeImagen({ archivo }: { archivo: File | null }) {
     return () => URL.revokeObjectURL(creada)
   }, [archivo])
 
+  const mostrada = url ?? urlGuardada
+
   return (
     <div className="ws-ed-imagen">
-      {url !== null ? (
-        <img src={url} alt="Vista previa de la imagen" />
+      {mostrada !== null ? (
+        <img src={mostrada} alt="Vista previa de la imagen" />
       ) : (
         <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -137,8 +142,12 @@ export function PestanaGeneral({
   errorDeImagen,
   onElegirImagen,
   onAlta,
+  edicion,
 }: Props) {
   const f = estado.formulario
+  const enEdicion = edicion !== undefined
+  const guardadaVigente = edicion?.urlDeLaImagen != null && estado.quitarImagen !== true ? edicion.urlDeLaImagen : null
+  const hayImagen = estado.imagen !== null || guardadaVigente !== null
   const porImporte = f.unidadVenta === 'Importe'
   const teclaRechazada = errorDeTecla !== null && errorDeTecla.tecla === f.teclaAtajo
 
@@ -170,7 +179,8 @@ export function PestanaGeneral({
                 id="ed-codigo-interno"
                 className="form-control"
                 maxLength={30}
-                placeholder="Se autogenera"
+                placeholder={enEdicion ? undefined : 'Se autogenera'}
+                readOnly={enEdicion}
                 value={f.codigoInterno}
                 onChange={(e) => cambiar({ codigoInterno: e.target.value })}
               />
@@ -434,10 +444,10 @@ export function PestanaGeneral({
           </div>
 
           <div className="ws-ed-imagen-campo">
-            <VistaPreviaDeImagen archivo={estado.imagen} />
+            <VistaPreviaDeImagen archivo={estado.imagen} urlGuardada={guardadaVigente} />
             <div className="ws-ed-pila">
               <label className="btn btn-outline-secondary mb-0">
-                {estado.imagen === null ? 'Subir imagen' : 'Cambiar imagen'}
+                {hayImagen ? 'Cambiar imagen' : 'Subir imagen'}
                 <input
                   type="file"
                   className="visually-hidden"
@@ -449,8 +459,15 @@ export function PestanaGeneral({
                   }}
                 />
               </label>
-              {estado.imagen !== null && (
-                <button type="button" className="btn btn-link p-0 text-start" onClick={() => onElegirImagen(null)}>
+              {hayImagen && (
+                <button
+                  type="button"
+                  className="btn btn-link p-0 text-start"
+                  onClick={() => {
+                    if (estado.imagen !== null) onElegirImagen(null)
+                    else alCambiar((previo) => ({ ...previo, quitarImagen: true }))
+                  }}
+                >
                   Quitar imagen
                 </button>
               )}
