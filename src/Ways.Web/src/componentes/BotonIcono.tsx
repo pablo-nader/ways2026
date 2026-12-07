@@ -24,6 +24,8 @@ export type IconoDeAccion =
   | 'reloj'
   | 'recurrente'
   | 'cuentaCorriente'
+  | 'calendario'
+  | 'listo'
 
 const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   eliminar: 'Eliminar',
@@ -48,6 +50,8 @@ const ETIQUETA_POR_DEFECTO: Record<IconoDeAccion, string> = {
   reloj: 'Atrasada',
   recurrente: 'Recurrente',
   cuentaCorriente: 'Cuenta corriente',
+  calendario: 'Calendario',
+  listo: 'Listo',
 }
 
 const VARIANTE: Record<IconoDeAccion, string> = {
@@ -73,6 +77,8 @@ const VARIANTE: Record<IconoDeAccion, string> = {
   reloj: 'btn-outline-danger',
   recurrente: 'btn-outline-secondary',
   cuentaCorriente: 'btn-outline-secondary',
+  calendario: 'btn-outline-secondary',
+  listo: 'btn-outline-success',
 }
 
 const PAPELERA = (
@@ -122,6 +128,13 @@ const TRAZADOS: Record<IconoDeAccion, ReactNode> = {
       <path d="M8 9h8M8 13h8M8 17h5" />
     </>
   ),
+  calendario: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
+  listo: <path d="M5 12l5 5L20 7" />,
   reactivar: (
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
