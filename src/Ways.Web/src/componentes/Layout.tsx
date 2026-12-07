@@ -6,6 +6,7 @@ import { useAuth } from '../auth/useAuth'
 import { ProveedorDeBorradoresDeTicket } from '../pos/BorradorDeTicketContext'
 import { colorDePuntoVenta } from '../puntoVenta/colorDePuntoVenta'
 import { usePuntoVenta } from '../puntoVenta/usePuntoVenta'
+import { BotonDeCalendario } from './BotonDeCalendario'
 import { FondoCircuito } from './FondoCircuito'
 import { MenuDeUsuario } from './MenuDeUsuario'
 import { MenuDesplegable } from './MenuDesplegable'
@@ -70,9 +71,12 @@ export function Layout() {
 
         <nav className="navbar navbar-expand-lg bg-body border-top-0 ways-navbar ways-navbar-admin">
           <div className="ways-navbar-interior">
-            <Link className="navbar-brand ways-brand" to="/" aria-label="Ways, ir al inicio">
-              Ways
-            </Link>
+            <div className="d-flex align-items-center me-2">
+              <Link className="navbar-brand ways-brand" to="/" aria-label="Ways, ir al inicio">
+                Ways
+              </Link>
+              {usuario && puedeOperarPos(usuario.rolId) && <BotonDeCalendario idPuntoVenta={puntoVenta?.id ?? null} />}
+            </div>
 
             <button
               type="button"

@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { aAlta, formularioVacio } from '../articulos/FormularioArticulo'
 import {
   aAltaRapida,
-  erroresDeAltaRapida,
+  erroresDeAltaRapida, etiquetaDeAlicuota,
   formularioInicialDeAltaRapida,
+  precargaDeAltaCompleta,
   PRECIO_MAXIMO,
   rechazoDeAltaRapida,
   type ContextoDeAltaRapida,
@@ -44,6 +45,7 @@ describe('formularioInicialDeAltaRapida', () => {
       idGrupo: '',
       idAlicuotaIva: 3,
       unidadVenta: 'Unidad',
+      unidadesPorBulto: '',
       costo: 123.45,
       margen: null,
       precio: null,
@@ -53,6 +55,20 @@ describe('formularioInicialDeAltaRapida', () => {
   it('sin costo en la fila no inventa uno', () => {
     expect(formularioInicialDeAltaRapida({ campos: { costoLista: '' } }).costo).toBeNull()
     expect(formularioInicialDeAltaRapida({}).costo).toBeNull()
+  })
+})
+
+describe('unidades por bulto', () => {
+  it('viaja como número en el alta y como texto al formulario completo; vacío viaja nulo', () => {
+    expect(aAltaRapida(formulario({ unidadesPorBulto: '12,5' }), EFECTIVOS, CONTEXTO).unidadesPorBulto).toBe(12.5)
+    expect(aAltaRapida(formulario(), EFECTIVOS, CONTEXTO).unidadesPorBulto).toBeNull()
+    expect(precargaDeAltaCompleta(formulario({ unidadesPorBulto: '6' }), EFECTIVOS, CONTEXTO).campos?.unidadesPorBulto).toBe('6')
+  })
+
+  it('lo que no entra en la columna es un error del campo, y el rechazo del servidor también', () => {
+    expect(erroresDeAltaRapida(formulario({ unidadesPorBulto: '100000000' }), EFECTIVOS).unidadesPorBulto).toBeDefined()
+    expect(erroresDeAltaRapida(formulario({ unidadesPorBulto: '99999999,99' }), EFECTIVOS).unidadesPorBulto).toBeUndefined()
+    expect(rechazoDeAltaRapida(new ErrorApi(400, 'unidades_por_bulto_invalido', 'x')).campo).toBe('unidadesPorBulto')
   })
 })
 
@@ -172,5 +188,15 @@ describe('rechazoDeAltaRapida', () => {
     expect(rechazoDeAltaRapida(new Error('sin red')).campo).toBeNull()
     expect(rechazoDeAltaRapida(new Error('sin red')).mensaje).toContain('No se pudo crear el artículo.')
     expect(rechazo(409, 'codigo_proveedor_duplicado').campo).toBeNull()
+  })
+})
+
+describe('etiquetaDeAlicuota', () => {
+  it.each([
+    [{ nombre: '21%', porcentaje: 21 }, '21%'],
+    [{ nombre: 'Exento', porcentaje: 0 }, 'Exento (0%)'],
+    [{ nombre: 'Reducida', porcentaje: 10.5 }, 'Reducida (10,5%)'],
+  ])('%j se rotula %s, sin repetir el porcentaje', (alicuota, etiqueta) => {
+    expect(etiquetaDeAlicuota(alicuota)).toBe(etiqueta)
   })
 })

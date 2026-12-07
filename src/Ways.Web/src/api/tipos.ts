@@ -3219,7 +3219,13 @@ export type PaginaDeEstadoDeCuentaDeProveedor = {
 /** Cuerpo de `POST /api/proveedores/{id}/cuenta-corriente/ajustes` — deliberadamente SIN `tipo`
  * ni `saldoResultante` (design decisión 15, `dto-contract-honesty`): ningún endpoint de esta etapa
  * acepta un saldo o un delta ya calculado por el cliente. */
-export type SolicitudDeAjusteDeProveedor = { idPuntoVenta: number; importe: number; detalle: string }
+export type SolicitudDeAjusteDeProveedor = {
+  idPuntoVenta: number
+  importe: number
+  detalle: string
+  /** `YYYY-MM-DD`, no futura. Sin ella el ajuste queda con el momento actual. */
+  fecha?: string
+}
 
 // --- Stock: transferencias y conteo de inventario (stage-8, Slice 6) -----------------------
 // Espejo de `Ways.Application.Stock.Contratos` — ningún request lleva un delta como input

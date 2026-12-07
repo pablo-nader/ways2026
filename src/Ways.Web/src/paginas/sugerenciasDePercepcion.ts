@@ -138,15 +138,15 @@ export function alElegirProveedor(
   )
 }
 
-/** Llena base e importe de las filas automáticas a partir de la base vigente de cada impuesto; las demás quedan como
- * están. Es una función de los datos del render: no se guarda en el estado. */
+/** La base de TODA fila es la vigente de su impuesto (no se edita). El importe se deriva solo en las automáticas: el de una
+ * fila "A mano" queda como se tipeó o se guardó. Es una función de los datos del render. */
 export function resolverPercepciones(
   percepciones: PercepcionFormulario[],
   bases: Record<TipoDePercepcion, number>,
 ): PercepcionFormulario[] {
   return percepciones.map((p) => {
-    if (!p.automatica) return p
     const base = bases[p.tipo]
+    if (!p.automatica) return { ...p, baseImponible: base }
     return {
       ...p,
       baseImponible: base,
@@ -157,22 +157,22 @@ export function resolverPercepciones(
 
 function hayCambioReal(
   resuelta: PercepcionFormulario,
-  cambios: Partial<Pick<PercepcionFormulario, 'baseImponible' | 'alicuota' | 'importe'>>,
+  cambios: Partial<Pick<PercepcionFormulario, 'alicuota' | 'importe'>>,
 ): boolean {
   return (Object.keys(cambios) as (keyof typeof cambios)[]).some((campo) => cambios[campo] !== resuelta[campo])
 }
 
 /** Cambio manual de una fila. Parte de la fila ya resuelta (lo que el operador ve). Tipear el importe lo deja tal cual,
- * porque manda la factura, y congela la fila ("A mano"); tipear la base la congela y re-propone el importe. Tipear solo la
- * alícuota de una fila automática la mantiene automática: base e importe siguen derivándose en vivo. */
+ * porque manda la factura, y la fila queda "A mano". Tipear la alícuota de una fila automática la mantiene automática; en
+ * una fila "A mano" re-propone el importe sobre la base vigente. */
 export function editarPercepcion(
   resuelta: PercepcionFormulario,
-  cambios: Partial<Pick<PercepcionFormulario, 'baseImponible' | 'alicuota' | 'importe'>>,
+  cambios: Partial<Pick<PercepcionFormulario, 'alicuota' | 'importe'>>,
 ): PercepcionFormulario {
   // Pasar por un campo y salir sin cambiarlo emite el mismo valor al perder el foco: no es un cambio del operador.
   if (!hayCambioReal(resuelta, cambios)) return resuelta
 
-  const soloAlicuota = 'alicuota' in cambios && !('baseImponible' in cambios) && !('importe' in cambios)
+  const soloAlicuota = 'alicuota' in cambios && !('importe' in cambios)
   if (soloAlicuota && resuelta.automatica) {
     return { tipo: resuelta.tipo, baseImponible: null, alicuota: cambios.alicuota ?? null, importe: null, automatica: true, alicuotaPropia: true }
   }

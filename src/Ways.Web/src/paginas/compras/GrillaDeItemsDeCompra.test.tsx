@@ -215,19 +215,27 @@ async function escribirCodigoYSalir(usuario: ReturnType<typeof userEvent.setup>,
 
 /** El "+" abre el alta rápida; desde ella se pasa al formulario completo del ABM, que es el que ejercitan estas pruebas. */
 async function pasarAlFormularioCompleto(usuario: ReturnType<typeof userEvent.setup>) {
-  const rapida = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  const rapida = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await usuario.click(within(rapida).getByRole('button', { name: 'Formulario completo' }))
   return screen.findByRole('dialog', { name: 'Nuevo artículo' })
 }
 
 async function abrirAlta(usuario: ReturnType<typeof userEvent.setup>) {
-  await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
+  await pedirAlta(usuario)
   const dialogo = await pasarAlFormularioCompleto(usuario)
   // Los catálogos del formulario llegan después de que el diálogo se pinta: la opción es la única prueba de que aterrizaron.
   await within(dialogo).findByRole('option', { name: 'Almacén' })
   await within(dialogo).findByRole('option', { name: '21% (21%)' })
   await within(dialogo).findByRole('option', { name: 'Proveedor Uno SA' })
   return dialogo
+}
+
+/** El "+" solo está en una fila con texto sin artículo; en una vacía el alta se pide con Ctrl+Enter. */
+async function pedirAlta(usuario: ReturnType<typeof userEvent.setup>) {
+  const mas = within(filaDeItems(0)).queryByRole('button', { name: /^Crear artículo, línea \d+$/ })
+  if (mas) return usuario.click(mas)
+  await usuario.click(campo(0, 'Detalle'))
+  await usuario.keyboard('{Control>}{Enter}{/Control}')
 }
 
 /** No elige el Área: el alta la completa sola con la primera activa cuando llega el catálogo. */
@@ -255,12 +263,12 @@ beforeEach(() => {
 })
 
 describe('GrillaDeItemsDeCompra — estructura', () => {
-  it('muestra las columnas Código, Detalle, UM, Cantidad, Importe, Descuento, IVA, Imp. internos y Total, en ese orden', () => {
+  it('muestra las columnas Código, Detalle, UM, Cantidad, Importe, Desc., IVA, Imp. internos y Total, en ese orden', () => {
     montar()
     const encabezados = within(screen.getByRole('table', { name: 'Items de la compra' }))
       .getAllByRole('columnheader')
       .map((c) => c.textContent)
-    expect(encabezados.slice(0, 9)).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Importe', 'Descuento', 'IVA', 'Imp. internos', 'Total'])
+    expect(encabezados.slice(0, 9)).toEqual(['Código', 'Detalle', 'UM', 'Cantidad', 'Importe', 'Desc.', 'IVA', 'Imp. internos', 'Total'])
   })
 
   it('siempre hay exactamente una fila vacía al final: al tipear en ella aparece otra, y al vaciarla vuelve a haber una sola', async () => {
@@ -421,7 +429,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
 
     expect(enviadas()[0].costoUnitario).toBe(33.3333)
     expect(within(filaDeItems(0)).getByText('$ 100,00')).toBeInTheDocument()
-    expect(within(filaDeItems(0)).queryByText(/no se divide exacto/)).not.toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByTitle(/no se divide exacto/)).not.toBeInTheDocument()
   })
 
   it('si el costo por unidad redondeado hace que la línea no sume cantidad × importe, la fila avisa el total que se registra y la diferencia, sin bloquear', async () => {
@@ -435,10 +443,8 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     await usuario.type(campo(0, 'Importe'), '100')
 
     expect(
-      within(filaDeItems(0)).getByText(
-        'El precio por bulto no se divide exacto entre 3 unidades: la línea se registra por $ 99.999,90 (diferencia de $ 0,10).',
-      ),
-    ).toBeInTheDocument()
+      within(filaDeItems(0)).getByTitle('El precio por bulto no se divide exacto entre 3 unidades'),
+    ).toHaveTextContent('Registra $ 99.999,90Diferencia $ 0,10')
     // el Total es lo que viaja, no cantidad × importe (100.000,00)
     expect(filaDeItems(0).querySelector('[data-celda="total"]')).toHaveTextContent('$ 99.999,90')
     expect(enviadas()).toHaveLength(1)
@@ -455,7 +461,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '120')
 
-    expect(within(filaDeItems(0)).queryByText(/no se divide exacto/)).not.toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByTitle(/no se divide exacto/)).not.toBeInTheDocument()
     expect(filaDeItems(0).querySelector('[data-celda="total"]')).toHaveTextContent('$ 120.000,00')
   })
 
@@ -493,7 +499,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
 
     expect(campo(0, 'UM')).toHaveValue('Bulto')
     expect(campo(0, 'Cantidad')).toHaveValue('2')
-    expect(campo(0, 'Importe')).toHaveValue('120,0000')
+    expect(campo(0, 'Importe')).toHaveValue('120,00')
   })
 
   it('una línea guardada que mezcla unidades sueltas y bultos se reabre como Unidad con la cantidad total y se reenvía igual si no se toca', () => {
@@ -543,7 +549,7 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     expect(enviadas()).toHaveLength(0)
   })
 
-  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, lo avisa en la fila y no ofrece una columna para cambiarlo', async () => {
+  it('una línea cargada con actualizaCosto false lo conserva aunque se edite, lo marca con un ícono en la fila y no ofrece una columna para cambiarlo', async () => {
     const usuario = userEvent.setup()
     const { enviadas } = montar({
       inicial: [
@@ -554,9 +560,9 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     })
 
     expect(screen.queryByLabelText('Actualiza costo')).not.toBeInTheDocument()
-    expect(within(filaDeItems(0)).getByText('No actualiza el costo del artículo')).toBeInTheDocument()
-    expect(within(filaDeItems(1)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
-    expect(within(filaDeItems(2)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
+    const marca = within(filaDeItems(0)).getByRole('img', { name: 'No actualiza el costo del artículo' })
+    expect(marca).toHaveAttribute('title', 'No actualiza el costo del artículo')
+    expect(screen.getAllByRole('img', { name: 'No actualiza el costo del artículo' })).toHaveLength(1)
     expect(enviadas().map((l) => l.actualizaCosto)).toEqual([false, true, false])
 
     await usuario.clear(campo(0, 'Cantidad'))
@@ -576,7 +582,6 @@ describe('GrillaDeItemsDeCompra — UM, cantidad e importe', () => {
     await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
 
     expect(enviadas()[0]).toMatchObject({ idArticulo: 40, actualizaCosto: true })
-    expect(within(filaDeItems(0)).queryByText('No actualiza el costo del artículo')).not.toBeInTheDocument()
   })
 })
 
@@ -603,7 +608,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     expect(campo(0, 'Detalle')).toHaveAttribute('readonly')
     expect(campo(0, 'Detalle')).toHaveClass('bg-body-secondary')
     expect(campo(0, 'UM')).toHaveValue('Bulto')
-    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,00')
     expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
     expect(campo(0, 'IVA')).toHaveValue('4')
     expect(terminosBuscados()).toEqual(['AB-1'])
@@ -708,13 +713,13 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     expect(campo(0, 'Detalle')).not.toHaveAttribute('readonly')
   })
 
-  it('sin proveedor no se consulta nada y la fila avisa por qué', async () => {
+  it('sin proveedor no se consulta nada y la fila no pone ninguna pista', async () => {
     const usuario = userEvent.setup()
     const { enviadas } = montar({ idProveedor: null })
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    expect(within(filaDeItems(0)).getByText('Elegí un proveedor para buscar el código.')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByText(/Elegí un proveedor/)).not.toBeInTheDocument()
     expect(terminosBuscados()).toEqual([])
     await usuario.type(campo(0, 'Detalle'), 'Flete')
     await usuario.type(campo(0, 'Cantidad'), '1')
@@ -754,7 +759,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     const usuario = userEvent.setup()
     montar()
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('2.400,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('2.400,00'))
 
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '150')
@@ -762,7 +767,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     await usuario.tab()
     await act(async () => {})
 
-    expect(campo(0, 'Importe')).toHaveValue('150,0000')
+    expect(campo(0, 'Importe')).toHaveValue('150,00')
     expect(terminosBuscados()).toEqual(['AB-1'])
   })
 
@@ -791,7 +796,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     montar()
 
     await escribirCodigoYSalir(usuario, 0, 'N-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('80,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('80,00'))
     expect(campo(0, 'Descuento (%)')).toHaveValue('')
 
     await escribirCodigoYSalir(usuario, 1, 'S-1')
@@ -828,8 +833,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
 
     expect(terminosBuscados()).toEqual([])
     expect(campo(0, 'Detalle')).toHaveValue('Fideos 500g')
-    expect(campo(0, 'Importe')).toHaveValue('100,0000')
-    expect(within(filaDeItems(0)).getByText('No actualiza el costo del artículo')).toBeInTheDocument()
+    expect(campo(0, 'Importe')).toHaveValue('100,00')
     expect(enviadas()[0]).toMatchObject({ idArticulo: 10, codigoProveedor: 'AB-1', costoUnitario: 100, descuento: 50, actualizaCosto: false })
   })
 
@@ -847,7 +851,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     })
 
     expect(campo(0, 'IVA')).toHaveValue('3')
-    expect(campo(0, 'Importe')).toHaveValue('1.200,0000')
+    expect(campo(0, 'Importe')).toHaveValue('1.200,00')
   })
 
   it('una consulta que nunca responde se da por fallida a los 15 s: la fila lo dice, guardar deja de esperar y el próximo blur reintenta', async () => {
@@ -1068,7 +1072,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
 
     expect(campo(0, 'Detalle')).toHaveValue('Leche en polvo 800g')
     expect(campo(0, 'UM')).toHaveValue('Bulto')
-    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,00')
     expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
     expect(campo(0, 'IVA')).toHaveValue('4')
     // elegido por búsqueda: el Detalle sigue editable (se puede buscar otro)
@@ -1096,7 +1100,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.type(campo(0, 'Cantidad'), '2')
 
       expect(enviadas()[0]).toMatchObject({ bultos: 2, unidadesPorBulto: 12, costoUnitario: 100.8333 })
-      expect(within(filaDeItems(0)).queryByText(/no se divide exacto/)).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByTitle(/no se divide exacto/)).not.toBeInTheDocument()
 
       await usuario.selectOptions(campo(0, 'UM'), 'Unidad')
       expect(campo(0, 'Importe')).toHaveValue('100,8333')
@@ -1108,12 +1112,12 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await precargar(usuario, 100)
 
       expect(campo(0, 'UM')).toHaveValue('Bulto')
-      expect(campo(0, 'Importe')).toHaveValue('1.200,0000')
+      expect(campo(0, 'Importe')).toHaveValue('1.200,00')
       await usuario.type(campo(0, 'Cantidad'), '1')
       expect(enviadas()[0]).toMatchObject({ bultos: 1, costoUnitario: 100 })
 
       await usuario.selectOptions(campo(0, 'UM'), 'Unidad')
-      expect(campo(0, 'Importe')).toHaveValue('100,0000')
+      expect(campo(0, 'Importe')).toHaveValue('100,00')
       expect(campo(0, 'Cantidad')).toHaveValue('1')
       expect(enviadas()[0]).toMatchObject({ unidades: 1, bultos: null, costoUnitario: 100 })
     })
@@ -1128,7 +1132,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     await screen.findByRole('option', { name: /Leche en polvo 800g/ })
     await usuario.keyboard('{ArrowDown}{Tab}')
 
-    expect(campo(0, 'Importe')).toHaveValue('2.400,0000')
+    expect(campo(0, 'Importe')).toHaveValue('2.400,00')
     // el artículo trae bultos: la UM es la próxima celda editable
     expect(campo(0, 'UM')).toHaveFocus()
   })
@@ -1166,7 +1170,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     const { enviadas } = montar({
       inicial: [{ ...itemAFormulario(1, itemFixture({ codigoLote: 'L-1', fechaVencimiento: '2026-12-01' })), unidadesPorBulto: 12 }],
     })
-    expect(screen.getByLabelText(/^Código de lote, línea \d+$/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Código de lote, línea \d+$/)).toHaveAttribute('placeholder', 'Código de lote')
+    expect(screen.getByText('Lote / Vence')).toBeInTheDocument()
 
     await usuario.type(campo(0, 'Detalle'), ' (revisado)')
 
@@ -1179,7 +1184,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
     respuestas['leche'] = () => pagina([LECHE])
     const usuario = userEvent.setup()
     montar()
-    expect(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ })).toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByRole('button', { name: /^Crear artículo, línea \d+$/ })).not.toBeInTheDocument()
 
     await usuario.type(campo(0, 'Código'), 'ZZ-9')
     await usuario.type(campo(0, 'Detalle'), 'leche')
@@ -1395,7 +1400,6 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         expect(cuerpo).toMatchObject({ idProveedorHabitual: 2, codigoProveedor: null })
         expect(campo(0, 'Código')).toHaveValue('AB-1')
         expect(captura.lineas[0].codigoConsultado).toBe('')
-        expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
       })
 
       it('si el operador vuelve al proveedor de la compra, el campo se habilita y el código viaja', async () => {
@@ -1500,8 +1504,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
       await usuario.keyboard('{Control>}{Enter}{/Control}')
 
-      const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
-      expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Cosa nueva')
+      const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
+      expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Cosa nueva')
     })
 
     it('cancelar el alta deja la fila como estaba y devuelve el foco al "+"', async () => {
@@ -1591,7 +1595,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         expect(apiPostMock).not.toHaveBeenCalled()
         expect(campo(0, 'Código')).toHaveValue('AB-1')
         expect(campo(0, 'Detalle')).toHaveValue('Cosa nueva')
-        expect(campo(0, 'Importe')).toHaveValue('7,5000')
+        expect(campo(0, 'Importe')).toHaveValue('7,50')
         expect(captura.lineas[0].idArticulo).toBe('')
       })
     })
@@ -1601,7 +1605,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
       montar({ idProveedor: null })
 
       await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
-      await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
+      await pedirAlta(usuario)
       const dialogo = await pasarAlFormularioCompleto(usuario)
       await within(dialogo).findByRole('option', { name: 'Almacén' })
 
@@ -1620,7 +1624,7 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
         const usuario = userEvent.setup()
         montar()
         await usuario.type(campo(0, 'Detalle'), 'Cosa nueva')
-        await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
+        await pedirAlta(usuario)
         return pasarAlFormularioCompleto(usuario)
       }
 
@@ -1951,7 +1955,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
     const usuario = userEvent.setup()
     montar()
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('200,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('200,00'))
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '150')
     await usuario.type(campo(0, 'Descuento (%)'), '5')
@@ -1960,7 +1964,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
     await proveedor(usuario, '2')
 
     await waitFor(() => expect(campo(0, 'Detalle')).toHaveValue('Leche del dos'))
-    expect(campo(0, 'Importe')).toHaveValue('300,0000')
+    expect(campo(0, 'Importe')).toHaveValue('300,00')
     expect(campo(0, 'Descuento (%)')).toHaveValue('20,00')
     expect(campo(0, 'IVA')).toHaveValue('4')
   })
@@ -1988,7 +1992,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await waitFor(() => expect(campo(0, 'Detalle')).toHaveValue('Leche del dos'))
       expect(campo(0, 'Código')).toHaveValue('AB-1')
       expect(campo(0, 'Cantidad')).toHaveDisplayValue('3')
-      expect(campo(0, 'Importe')).toHaveValue('300,0000')
+      expect(campo(0, 'Importe')).toHaveValue('300,00')
       expect(campo(0, 'Descuento (%)')).toHaveValue('20,00')
       expect(campo(0, 'IVA')).toHaveValue('3')
       expect(enviadas()[0]).toMatchObject({ idArticulo: 51, unidades: 3, costoUnitario: 300, descuento: 180, idAlicuotaIva: 3, actualizaCosto: true })
@@ -2019,7 +2023,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
 
       await waitFor(() => expect(campo(0, 'Detalle')).toHaveValue('Leche del dos'))
       expect(campo(0, 'IVA')).toHaveValue('4')
-      expect(campo(0, 'Importe')).toHaveValue('200,0000')
+      expect(campo(0, 'Importe')).toHaveValue('200,00')
     })
 
     it('si el proveedor nuevo no tiene el código, la fila queda pendiente y sin ningún valor: ni del artículo anterior ni del operador', async () => {
@@ -2050,7 +2054,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await waitFor(() => expect(busquedasConProveedor()).toContain('AB-1&idProveedor=2'))
       await act(async () => {})
       expect(campo(0, 'Detalle')).toHaveValue('Leche del uno')
-      expect(campo(0, 'Importe')).toHaveValue('200,0000')
+      expect(campo(0, 'Importe')).toHaveValue('200,00')
       expect(campo(0, 'Descuento (%)')).toHaveValue('10,00')
       expect(campo(0, 'IVA')).toHaveValue('4')
       await usuario.type(campo(0, 'Cantidad'), '1')
@@ -2076,7 +2080,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await usuario.tab()
 
       await waitFor(() => expect(campo(0, 'Detalle')).toHaveValue('Leche del dos'))
-      expect(campo(0, 'Importe')).toHaveValue('300,0000')
+      expect(campo(0, 'Importe')).toHaveValue('300,00')
       expect(campo(0, 'Descuento (%)')).toHaveValue('20,00')
       expect(campo(0, 'IVA')).toHaveValue('3')
     })
@@ -2118,9 +2122,9 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       expect(busquedasConProveedor()).toEqual([])
       expect(campo(0, 'Detalle')).toHaveValue('Fideos 500g')
       expect(campo(0, 'Código')).toHaveValue('DR-1')
-      expect(campo(0, 'Importe')).toHaveValue('100,0000')
+      expect(campo(0, 'Importe')).toHaveValue('100,00')
       expect(campo(1, 'Detalle')).toHaveValue('Flete')
-      expect(campo(1, 'Importe')).toHaveValue('50,0000')
+      expect(campo(1, 'Importe')).toHaveValue('50,00')
     })
 
     it('una fila creada con "+" conserva su artículo y su código, y no se consulta', async () => {
@@ -2143,35 +2147,19 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
   })
 
   describe('pista de asociación del código (T2)', () => {
-    it('un artículo elegido buscando con un código tipeado avisa que se asociará al confirmar', async () => {
+    it('un artículo elegido buscando con un código tipeado no pone ninguna leyenda en la fila', async () => {
       respuestas['yerba'] = () => pagina([articuloFixture({ id: 40, nombre: 'Yerba 1kg', codigoInterno: 'ART-40' })])
       const usuario = userEvent.setup()
       montar()
       await usuario.type(campo(0, 'Detalle'), 'yerba')
       await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
 
       await usuario.type(campo(0, 'Código'), 'ZZ-9')
       await usuario.tab()
       await act(async () => {})
 
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
-    })
-
-    it('un artículo creado con "+" avisa solo cuando el código se cambia después de crearlo', async () => {
-      apiPostMock.mockResolvedValue(articuloFixture({ id: 77, nombre: 'Yerba nueva', idProveedorHabitual: 1 }))
-      const usuario = userEvent.setup()
-      montar()
-      await usuario.type(campo(0, 'Código'), 'AB-1')
-      await usuario.type(campo(0, 'Detalle'), 'Yerba nueva')
-      await guardarAlta(usuario, await abrirAlta(usuario))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
-
-      await usuario.type(campo(0, 'Código'), '7')
-
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
     })
 
     it('una fila resuelta por su código no muestra ninguna pista: ya está asociado', async () => {
@@ -2182,11 +2170,11 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await escribirCodigoYSalir(usuario, 0, 'AB-1')
       await waitFor(() => expect(campo(0, 'Detalle')).toHaveAttribute('readonly'))
 
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
-    it('un código que no se encontró y DESPUÉS un artículo elegido buscando: avisa que se asociará, sin importar el orden', async () => {
+    it('un código que no se encontró deja de estar pendiente al elegir un artículo buscando', async () => {
       respuestas['yerba'] = () => pagina([articuloFixture({ id: 40, nombre: 'Yerba 1kg', codigoInterno: 'ART-40' })])
       const usuario = userEvent.setup()
       montar()
@@ -2196,14 +2184,13 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await usuario.type(campo(0, 'Detalle'), 'yerba')
       await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
 
-      expect(within(filaDeItems(0)).getByText('Se asociará al artículo al confirmar.')).toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
     it('una línea cargada de un borrador con su código guardado no muestra ninguna pista mientras no se toque', () => {
       montar({ inicial: [itemAFormulario(1, itemFixture({ codigoProveedor: 'DR-1' }))] })
 
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
       expect(within(filaDeItems(0)).queryByText('Pendiente de asociar')).not.toBeInTheDocument()
     })
 
@@ -2214,7 +2201,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
       await escribirCodigoYSalir(usuario, 0, 'ZZ-9')
 
       await within(filaDeItems(0)).findByText('Pendiente de asociar')
-      expect(within(filaDeItems(0)).queryByText('Se asociará al artículo al confirmar.')).not.toBeInTheDocument()
+      expect(within(filaDeItems(0)).queryByText(/Se asociará/)).not.toBeInTheDocument()
     })
   })
 
@@ -2246,7 +2233,7 @@ describe('GrillaDeItemsDeCompra — cambio de proveedor', () => {
     expect(campo(0, 'Detalle')).toHaveValue('')
     expect(campo(0, 'Código')).toHaveValue('AB-1')
     expect(campo(0, 'Importe')).toHaveValue('')
-    expect(within(filaDeItems(0)).getByText('Elegí un proveedor para buscar el código.')).toBeInTheDocument()
+    expect(within(filaDeItems(0)).queryByText(/Elegí un proveedor/)).not.toBeInTheDocument()
     expect(busquedasConProveedor()).toEqual(['AB-1&idProveedor=1'])
   })
 })
@@ -2261,7 +2248,7 @@ describe('GrillaDeItemsDeCompra — precarga según el modo de precios', () => {
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('100,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('100,00'))
   })
 
   it('con precios con IVA incluido, o en un comprobante que no discrimina, se carga tal cual', async () => {
@@ -2269,7 +2256,7 @@ describe('GrillaDeItemsDeCompra — precarga según el modo de precios', () => {
     const usuario = userEvent.setup()
     montar({ discriminaIva: true, preciosFinales: true })
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('121,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('121,00'))
   })
 
   it('un comprobante que no discrimina IVA carga el costo tal cual', async () => {
@@ -2277,7 +2264,7 @@ describe('GrillaDeItemsDeCompra — precarga según el modo de precios', () => {
     const usuario = userEvent.setup()
     montar({ discriminaIva: false })
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('121,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('121,00'))
   })
 
   it('cambiar el modo después NO reescribe el importe que ya está en la fila', async () => {
@@ -2285,11 +2272,11 @@ describe('GrillaDeItemsDeCompra — precarga según el modo de precios', () => {
     const usuario = userEvent.setup()
     const { rerender, captura } = montar({ discriminaIva: true, preciosFinales: false })
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('100,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('100,00'))
 
     rerender(<Arnes captura={captura} discriminaIva preciosFinales />)
 
-    expect(campo(0, 'Importe')).toHaveValue('100,0000')
+    expect(campo(0, 'Importe')).toHaveValue('100,00')
   })
 
   it('elegir el artículo buscando también extrae el IVA en modo neto', async () => {
@@ -2300,7 +2287,7 @@ describe('GrillaDeItemsDeCompra — precarga según el modo de precios', () => {
     await usuario.type(campo(0, 'Detalle'), 'leche')
     await usuario.click(await screen.findByRole('option', { name: /Leche/ }))
 
-    expect(campo(0, 'Importe')).toHaveValue('100,0000')
+    expect(campo(0, 'Importe')).toHaveValue('100,00')
   })
 })
 
@@ -2323,7 +2310,7 @@ describe('GrillaDeItemsDeCompra — costo de lista cargado por bulto y sin IVA',
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.200,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.200,00'))
   })
 
   it('con precios con IVA incluido precarga el costo del bulto con IVA', async () => {
@@ -2333,7 +2320,7 @@ describe('GrillaDeItemsDeCompra — costo de lista cargado por bulto y sin IVA',
 
     await escribirCodigoYSalir(usuario, 0, 'AB-1')
 
-    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.452,0000'))
+    await waitFor(() => expect(campo(0, 'Importe')).toHaveValue('1.452,00'))
   })
 })
 
@@ -2456,8 +2443,10 @@ describe('GrillaDeItemsDeCompra — accesibilidad', () => {
         expect(screen.getByLabelText(`${celda}, línea ${linea}`)).toBeInTheDocument()
       }
     }
-    expect(screen.getByRole('button', { name: 'Quitar línea 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Crear artículo, línea 2' })).toBeInTheDocument()
+    const quitar = screen.getByRole('button', { name: 'Quitar línea 1' })
+    expect(quitar.querySelector('svg')).not.toBeNull()
+    expect(quitar).toHaveTextContent('')
+    expect(screen.queryByRole('button', { name: 'Crear artículo, línea 2' })).not.toBeInTheDocument()
   })
 
   const tresFilas = () => [
@@ -2612,5 +2601,20 @@ describe('GrillaDeItemsDeCompra — marca de importe precargado', () => {
     await usuario.clear(campo(0, 'Importe'))
     await usuario.type(campo(0, 'Importe'), '90')
     expect(captura.lineas[0].precargaDeCosto).toBeNull()
+  })
+})
+
+describe('GrillaDeItemsDeCompra — crear artículo desde un código sin asociar', () => {
+  it('con el Detalle vacío, un código tipeado alcanza para ofrecer el "+"; sin texto ni código no aparece', async () => {
+    const usuario = userEvent.setup()
+    montar()
+    expect(screen.queryByRole('button', { name: 'Crear artículo, línea 1' })).not.toBeInTheDocument()
+
+    await escribirCodigoYSalir(usuario, 0, 'ZZ-9')
+    await within(filaDeItems(0)).findByText('Pendiente de asociar')
+
+    expect(campo(0, 'Detalle')).toHaveValue('')
+    await usuario.click(screen.getByRole('button', { name: 'Crear artículo, línea 1' }))
+    expect(await screen.findByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
   })
 })

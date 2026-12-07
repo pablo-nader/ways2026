@@ -14,6 +14,8 @@ type Props = {
   texto: string
   /** `true` mientras la fila tiene un artículo: no se ofrece crear otro desde ahí. */
   conArticulo: boolean
+  /** La fila tiene un código de proveedor: alcanza para ofrecer el "+" aunque el Detalle esté vacío. */
+  conCodigo?: boolean
   /** El artículo se resolvió por código: el Detalle se muestra pero no se edita. */
   soloLectura: boolean
   disabled: boolean
@@ -45,6 +47,7 @@ export function ComboboxDeArticulos({
   etiquetaDeCrear = 'Crear artículo',
   texto,
   conArticulo,
+  conCodigo = false,
   soloLectura,
   disabled,
   idProveedor,
@@ -194,11 +197,10 @@ export function ComboboxDeArticulos({
       : resultados.length === 0
         ? 'Sin resultados.'
         : `${resultados.length} ${resultados.length === 1 ? 'resultado' : 'resultados'}.`
-  const sinResultados = !buscando && terminoBuscado !== null && resultados.length === 0
 
   return (
     <div className="position-relative">
-      <div className="input-group input-group-sm flex-nowrap">
+      <div className="d-flex gap-1">
         <input
           ref={entradaRef}
           type="text"
@@ -221,7 +223,7 @@ export function ComboboxDeArticulos({
           onKeyDown={alTeclear}
           onBlur={() => setAbierta(false)}
         />
-        {!conArticulo && puedeCrear && (
+        {!conArticulo && puedeCrear && (texto.trim() !== '' || conCodigo) && (
           <button
             type="button"
             className="btn btn-outline-secondary btn-sm"
@@ -268,7 +270,6 @@ export function ComboboxDeArticulos({
         {anuncio}
       </div>
       {buscando && <div className="small text-muted">Buscando…</div>}
-      {sinResultados && !conArticulo && <div className="small text-muted">Sin resultados: se carga como concepto.</div>}
     </div>
   )
 }

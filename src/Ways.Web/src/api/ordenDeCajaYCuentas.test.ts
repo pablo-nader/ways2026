@@ -60,7 +60,8 @@ describe('etiquetas de la columna Tipo que el servidor replica para ordenar', ()
 })
 
 // Las claves son las de `ClavesDeOrden` de cada servicio; los tests `LasClavesAceptadasSonExactamenteLasColumnasDeDatosDeLaPantalla`
-// del backend fijan la misma lista.
+// del backend fijan la misma lista. El libro del proveedor es la excepción: el servidor acepta además `importe`, que la
+// pantalla no usa.
 describe('claves de orden de caja y cuentas', () => {
   it('cada listado acepta exactamente las claves que fija su espejo del backend', () => {
     expect([...COLUMNAS_ORDENABLES_DE_HISTORICO_DE_CAJAS]).toEqual([
@@ -78,7 +79,8 @@ describe('claves de orden de caja y cuentas', () => {
       'tipo',
       'referencia',
       'detalle',
-      'importe',
+      'debe',
+      'haber',
       'saldoResultante',
     ])
     expect([...COLUMNAS_ORDENABLES_DE_CUENTA_DE_PERSONAL]).toEqual([
@@ -126,10 +128,13 @@ describe('claves de orden de caja y cuentas', () => {
     ])
 
     const proveedor = new URLSearchParams(
-      construirQueryEstadoDeCuentaDeProveedor({ ...filtrosDeEstadoDeCuentaDeProveedorVacios(), historico: true, pagina: 3 }, orden).slice(1),
+      construirQueryEstadoDeCuentaDeProveedor(
+        { ...filtrosDeEstadoDeCuentaDeProveedorVacios(), historico: true, pagina: 3 },
+        { columna: 'debe', direccion: 'descendente' },
+      ).slice(1),
     )
     expect([proveedor.get('orden'), proveedor.get('direccion'), proveedor.get('historico'), proveedor.get('pagina')]).toEqual([
-      'importe',
+      'debe',
       'descendente',
       'true',
       '3',

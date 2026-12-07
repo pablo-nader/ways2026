@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   aSolicitudDeAjusteDeProveedor,
+  avisoDeMovimiento,
+  claseDeTipoDeMovimiento,
+  COLUMNAS_ORDENABLES_DE_CUENTA_DE_PROVEEDOR,
+  destinoDelComprobante,
+  errorDeAjusteDeProveedor,
+  TIPOS_DE_FILTRO,
+  textoDeSaldoConSentido,
   construirQueryEstadoDeCuentaDeProveedor,
   compraPagableDelMovimiento,
   esSaldoAFavor,
@@ -97,12 +104,15 @@ describe('esSaldoAFavor', () => {
 
 // ---- construirQueryEstadoDeCuentaDeProveedor: el filter builder -------------------------------
 
+const TODOS = TIPOS_DE_FILTRO.map((t) => t.clave)
+
 describe('construirQueryEstadoDeCuentaDeProveedor', () => {
   it('historico=true omite desde/hasta pero conserva pagina/tamanio', () => {
     const query = construirQueryEstadoDeCuentaDeProveedor({
       desde: '2026-07-01',
       hasta: '2026-08-01',
       historico: true,
+      tipos: TODOS,
       pagina: 2,
       tamanio: 25,
     })
@@ -118,6 +128,7 @@ describe('construirQueryEstadoDeCuentaDeProveedor', () => {
       desde: '2026-08-01',
       hasta: '2026-08-17',
       historico: false,
+      tipos: TODOS,
       pagina: 1,
       tamanio: 25,
     })
@@ -127,7 +138,7 @@ describe('construirQueryEstadoDeCuentaDeProveedor', () => {
   })
 
   it('desde/hasta vacíos se omiten (el servidor aplica su propio default de último mes)', () => {
-    const query = construirQueryEstadoDeCuentaDeProveedor({ desde: '', hasta: '', historico: false, pagina: 1, tamanio: 25 })
+    const query = construirQueryEstadoDeCuentaDeProveedor({ desde: '', hasta: '', historico: false, tipos: TODOS, pagina: 1, tamanio: 25 })
     expect(query).not.toContain('desde=')
     expect(query).not.toContain('hasta=')
     expect(query).toContain('pagina=1')
@@ -171,5 +182,143 @@ describe('compraPagableDelMovimiento', () => {
       compraPagableDelMovimiento(movimientoFixture({ tipo: 'Pago', idGasto: 3, saldoPendienteDeLaCompra: 320 })),
     ).toBeNull()
     expect(compraPagableDelMovimiento(movimientoFixture({ idComprobanteCompra: null, saldoPendienteDeLaCompra: 320 }))).toBeNull()
+  })
+})
+
+describe('tipos del filtro', () => {
+  const base = { desde: '', hasta: '', historico: true, pagina: 1, tamanio: 25 }
+  const tiposDe = (query: string) => new URLSearchParams(query).getAll('tipos')
+
+  it('ofrece las cinco pastillas con las claves que acepta el servidor, todas encendidas por defecto', () => {
+    expect(TIPOS_DE_FILTRO.map((t) => [t.clave, t.etiqueta])).toEqual([
+      ['compra', 'Compra'],
+      ['pago', 'Pago'],
+      ['notaDeCredito', 'Nota de crédito'],
+      ['ajuste', 'Ajuste'],
+      ['redondeo', 'Redondeo'],
+    ])
+    expect(filtrosDeEstadoDeCuentaDeProveedorVacios().tipos).toEqual(['compra', 'pago', 'notaDeCredito', 'ajuste', 'redondeo'])
+  })
+
+  it('con todos encendidos no viaja ningún `tipos`', () => {
+    expect(tiposDe(construirQueryEstadoDeCuentaDeProveedor({ ...base, tipos: TODOS }))).toEqual([])
+  })
+
+  it('con alguno apagado viaja un `tipos` por cada encendido', () => {
+    expect(tiposDe(construirQueryEstadoDeCuentaDeProveedor({ ...base, tipos: ['pago', 'ajuste'] }))).toEqual(['pago', 'ajuste'])
+  })
+})
+
+describe('columnas ordenables', () => {
+  it('son las siete columnas de la tabla', () => {
+    expect(COLUMNAS_ORDENABLES_DE_CUENTA_DE_PROVEEDOR).toEqual([
+      'fecha',
+      'tipo',
+      'referencia',
+      'detalle',
+      'debe',
+      'haber',
+      'saldoResultante',
+    ])
+  })
+})
+
+describe('destinoDelComprobante', () => {
+  it('un movimiento con pago lleva al pago, aunque también referencie una compra', () => {
+    expect(destinoDelComprobante(movimientoFixture({ tipo: 'Pago', idGasto: 7, idComprobanteCompra: 5 }), true)).toBe('/pagos?id=7')
+  })
+
+  it('sin permiso para abrir pagos, un movimiento con pago no tiene destino', () => {
+    expect(destinoDelComprobante(movimientoFixture({ tipo: 'Pago', idGasto: 7, idComprobanteCompra: 5 }), false)).toBeNull()
+  })
+
+  it('sin pago lleva a la compra', () => {
+    expect(destinoDelComprobante(movimientoFixture({ idComprobanteCompra: 5 }), false)).toBe('/compras/5')
+  })
+
+  it('sin pago ni compra, o sin texto de comprobante, no tiene destino', () => {
+    expect(destinoDelComprobante(movimientoFixture({ idComprobanteCompra: null, comprobante: 'x' }), true)).toBeNull()
+    expect(destinoDelComprobante(movimientoFixture({ comprobante: null }), true)).toBeNull()
+  })
+})
+
+describe('avisoDeMovimiento', () => {
+  it('compra con pendiente y nada cancelado: «Sin pagar»', () => {
+    expect(avisoDeMovimiento(movimientoFixture({ saldoPendienteDeLaCompra: 300, pagoParcialDeLaCompra: false }))).toEqual({
+      icono: 'reloj',
+      texto: 'Sin pagar',
+    })
+  })
+
+  it('compra con pago parcial: dice cuánto falta', () => {
+    expect(avisoDeMovimiento(movimientoFixture({ saldoPendienteDeLaCompra: 120.5, pagoParcialDeLaCompra: true }))).toEqual({
+      icono: 'reloj',
+      texto: 'Pago parcial · falta $ 120,50',
+    })
+  })
+
+  it('pago con disponible: «Sin aplicar»', () => {
+    expect(avisoDeMovimiento(movimientoFixture({ tipo: 'Pago', disponibleDelPago: 80 }))).toEqual({
+      icono: 'sinAplicar',
+      texto: 'Sin aplicar · $ 80,00',
+    })
+  })
+
+  it('saldado o sin dato: sin aviso', () => {
+    expect(avisoDeMovimiento(movimientoFixture({ saldoPendienteDeLaCompra: 0 }))).toBeNull()
+    expect(avisoDeMovimiento(movimientoFixture({ tipo: 'Pago', disponibleDelPago: 0 }))).toBeNull()
+    expect(avisoDeMovimiento(movimientoFixture())).toBeNull()
+  })
+})
+
+describe('claseDeTipoDeMovimiento', () => {
+  it.each([
+    [{ tipo: 'Compra' as const }, 'warning'],
+    [{ tipo: 'Compra' as const, esNotaDeCredito: true }, 'info'],
+    [{ tipo: 'Pago' as const }, 'success'],
+    [{ tipo: 'Ajuste' as const }, 'secondary'],
+    [{ tipo: 'Redondeo' as const }, 'secondary'],
+    [{ tipo: 'Apertura' as const }, 'secondary'],
+  ])('%o usa el color %s', (cambios, color) => {
+    expect(claseDeTipoDeMovimiento(movimientoFixture(cambios))).toBe(`bg-${color}-subtle text-${color}-emphasis`)
+  })
+})
+
+describe('textoDeSaldoConSentido', () => {
+  it('positivo es a pagar, negativo a favor y cero «En cero»', () => {
+    expect(textoDeSaldoConSentido(1500)).toBe('$ 1.500,00 a pagar')
+    expect(textoDeSaldoConSentido(-20)).toBe('$ 20,00 a favor')
+    expect(textoDeSaldoConSentido(0)).toBe('En cero')
+  })
+})
+
+describe('errorDeAjusteDeProveedor', () => {
+  it.each([[null], [0]])('importe %s: pide el importe', (importe) => {
+    expect(errorDeAjusteDeProveedor(importe, 'motivo válido', '2026-08-01')).toBe('Ingresá un importe.')
+  })
+
+  it('motivo de menos de cinco caracteres recortados: pide el mínimo', () => {
+    expect(errorDeAjusteDeProveedor(-5, '  abcd  ', '2026-08-01')).toBe('Contá el motivo del ajuste (al menos 5 caracteres).')
+  })
+
+  it('sin fecha válida: pide la fecha', () => {
+    expect(errorDeAjusteDeProveedor(5, 'abcde', '')).toBe('Elegí una fecha de hoy o anterior.')
+  })
+
+  it('con todo completo no hay error, con cualquier signo', () => {
+    expect(errorDeAjusteDeProveedor(-5, 'abcde', '2026-08-01')).toBeNull()
+    expect(errorDeAjusteDeProveedor(5, 'abcde', '2026-08-01')).toBeNull()
+  })
+})
+
+describe('aSolicitudDeAjusteDeProveedor con fecha', () => {
+  it('la fecha viaja solo cuando se pasa', () => {
+    expect(aSolicitudDeAjusteDeProveedor(7, 5, 'abcde', '2026-08-01')).toEqual({
+      idPuntoVenta: 7,
+      importe: 5,
+      detalle: 'abcde',
+      fecha: '2026-08-01',
+    })
+    expect(aSolicitudDeAjusteDeProveedor(7, 5, 'abcde')).not.toHaveProperty('fecha')
   })
 })

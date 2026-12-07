@@ -24,13 +24,14 @@ Fuente de verdad visual: artifact https://claude.ai/artifact/KeL12ooJwKQkDAoAeoa
 - [x] S3 backend cuenta corriente: marca de NC y tipo, pagos sin aplicar por fila, fecha elegida en el ajuste (sin futuro).
 - [x] S4a web: grilla con filtros por columna, totales y Pagar/Eliminar (#705).
 - [x] S4b web: modal + validador de CUIT + pedidos y entregas.
-- [ ] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
+- [x] S5 web: cuenta corriente + ajuste manual + links a comprobante/pago.
 
 ## Calendario de pedidos y entregas (alcance posterior, encolado tras S5)
 Prototipo: artifact CFo79tvWoZxqvW46EeYdeD, `project/Calendario.dc.html`. Consume los datos de S2.
-- [ ] C1 backend: endpoint de lectura semanal (pedidos por día desde las filas pedido→entrega, estado hecho/por hacer/vencido según OC del proveedor con esa fecha esperada; entregas = OC Pendiente/Parcial por fecha esperada con total; "A pagar" por día = suma de Pendiente; sugeridos del día incl. "cualquier día" con entrega por demora; conteo de pedidos por hacer hoy; "hoy" en zona de la empresa). Lotes recurrentes de OC aparecen solo como entregas. Lectura: Vendedor/Supervisor/Admin (mismo criterio que OC).
+- [x] C1 backend: endpoint de lectura semanal (pedidos por día desde las filas pedido→entrega, estado hecho/por hacer/vencido según OC del proveedor con esa fecha esperada; entregas = OC Pendiente/Parcial por fecha esperada con total; "A pagar" por día = suma de Pendiente; sugeridos del día incl. "cualquier día" con entrega por demora; conteo de pedidos por hacer hoy; "hoy" en zona de la empresa). Lotes recurrentes de OC aparecen solo como entregas. Lectura: Vendedor/Supervisor/Admin (mismo criterio que OC).
 - Contrato de navegación (acordado con el orquestador): OC nueva en `/ordenes-compra/nueva` con `location.state = { idProveedor, fechaEsperada }` (agregar `fechaEsperada` si falta; Reposicion.tsx ~128-131 ya usa el state); OC existente en `/ordenes-compra/{id}`. La sesión de Compras (S14) conserva ambas rutas y el state.
-- [ ] C2 web: botón de calendario con badge en la nav del back-office (sobre main con #663), ruta nueva, página semanal + panel lateral, chips que abren OC nueva con fecha esperada prellenada u OC existente; crear solo Admin.
+- [x] C2 web: botón de calendario con badge en la nav del back-office (sobre main con #663), ruta nueva, página semanal + panel lateral, chips que abren OC nueva con fecha esperada prellenada u OC existente; crear solo Admin.
+- Evidencia C1 (#706) y C2: hecho = OC no anulada del proveedor con fecha esperada igual a la entrega calculada; entregas pasadas no ofrecen crear; ruta `/ordenes-compra/calendario`. Judgment-day APPROVED en ambas, con comparación visual en oscuro y claro. Abierto: dos días de pedido con la misma entrega se cierran con una sola orden; las semanas pasadas usan los días de pedido actuales; el contador no se actualiza al anular una orden sin navegar.
 
 ## Decisiones / modelo (a completar por slice)
 - Coordinar con "Rediseño de Compras" (CUIT obligatorio para comprobantes fiscales, `percibeIva`/`percibeIibb` ya existen) y "Rediseño de Pagos" (modal de pago).
@@ -77,3 +78,8 @@ Modelo (migración `ProveedoresPedidosYEntregas`, docs/10 §2):
 - Judgment-day: un arreglo (días pisados desde una fila vieja, foco, anuncio de errores), re-juicio limpio: APPROVED.
 - Verificación: web 12094 tests verdes, `tsc -b` y oxlint limpios.
 - Comparación visual con el prototipo (oscuro y claro): `estilos/gestion.css` acotado a `.ws-gestion`; dos arreglos juzgados, re-juicio final limpio.
+
+### S5 (web, cuenta corriente)
+- Se conservan capacidades que el prototipo no muestra: pago por renglón (Admin), caja "Notas de crédito sin aplicar", "Ver histórico completo", "Volver a proveedores".
+- Diferencias: badge "Ajuste manual" (el servidor ordena por esa etiqueta), punto de venta del comprobante con 5 dígitos, el link al pago solo para Admin.
+- Judgment-day: arreglo de seis hallazgos más ajuste visual, re-juicios hasta quedar limpio: APPROVED.

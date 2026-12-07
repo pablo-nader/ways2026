@@ -1,6 +1,7 @@
 import { ErrorApi } from '../../api/cliente'
 import type { AltaArticulo } from '../../api/tipos'
 import { redondearImporte } from '../../formato/importes'
+import { parsearNumeroDecimal } from '../../formato/numeros'
 import { mensajeDeFalloDeEscritura } from '../familias/mensajes'
 import { aAlta, formularioVacio } from '../articulos/FormularioArticulo'
 import type { PrecargaDeAlta } from '../articulos/useFormularioDeArticulo'
@@ -10,6 +11,8 @@ export const LARGO_MAXIMO_NOMBRE = 150
 export const LARGO_MAXIMO_CODIGO_BARRA = 50
 /** `precios.precio` es `numeric(14,2)`: el servidor rechaza (`precio_invalido`) lo que se pase de este tope. */
 export const PRECIO_MAXIMO = 999999999999.99
+/** `articulos.unidades_por_bulto` es `numeric(10,2)`: el servidor rechaza (`unidades_por_bulto_invalido`) lo que se pase. */
+export const UNIDADES_POR_BULTO_MAXIMO = 99999999.99
 
 /** La unidad de venta que ofrece el alta rápida: "Por importe" necesita una tecla de atajo y queda para el formulario completo. */
 export type UnidadDeAltaRapida = 'Unidad' | 'Peso'
@@ -24,9 +27,11 @@ export type FormularioDeAltaRapida = CifrasDePrecio & {
   idGrupo: number | ''
   idAlicuotaIva: number | ''
   unidadVenta: UnidadDeAltaRapida
+  /** Texto del campo; vacío si el artículo no se compra por bulto. */
+  unidadesPorBulto: string
 }
 
-export type CampoConError = 'nombre' | 'codigoBarra' | 'idArea' | 'idAlicuotaIva' | 'costo' | 'precio'
+export type CampoConError = 'nombre' | 'codigoBarra' | 'idArea' | 'idAlicuotaIva' | 'unidadesPorBulto' | 'costo' | 'precio'
 
 export type ErroresDeAltaRapida = Partial<Record<CampoConError, string>>
 
@@ -53,6 +58,7 @@ export function formularioInicialDeAltaRapida(precarga: PrecargaDeAlta): Formula
     idGrupo: '',
     idAlicuotaIva: campos.idAlicuotaIva ?? '',
     unidadVenta: 'Unidad',
+    unidadesPorBulto: '',
     costo: costo !== null && Number.isFinite(costo) ? costo : null,
     margen: null,
     precio: null,
@@ -76,6 +82,7 @@ export function precargaDeAltaCompleta(
     idGrupo: f.idGrupo,
     idAlicuotaIva: efectivos.idAlicuotaIva,
     unidadVenta: f.unidadVenta,
+    unidadesPorBulto: f.unidadesPorBulto,
     costoLista: f.costo === null ? '' : String(redondearImporte(f.costo, 2)),
     costoListaPor: 'Unidad',
     costoListaIncluyeIva: contexto.costoIncluyeIva,
@@ -90,12 +97,16 @@ export function erroresDeAltaRapida(
   efectivos: { idArea: number | ''; idAlicuotaIva: number | '' },
 ): ErroresDeAltaRapida {
   const errores: ErroresDeAltaRapida = {}
-  if (f.nombre.trim() === '') errores.nombre = 'Ingresá la descripción.'
+  if (f.nombre.trim() === '') errores.nombre = 'Ingresá el nombre.'
   if (f.codigoBarra.trim().length > LARGO_MAXIMO_CODIGO_BARRA) {
     errores.codigoBarra = `Hasta ${LARGO_MAXIMO_CODIGO_BARRA} caracteres.`
   }
   if (efectivos.idArea === '') errores.idArea = 'Elegí el área.'
   if (efectivos.idAlicuotaIva === '') errores.idAlicuotaIva = 'Elegí el IVA.'
+  const porBulto = parsearNumeroDecimal(f.unidadesPorBulto)
+  if (f.unidadesPorBulto.trim() !== '' && (porBulto === null || porBulto > UNIDADES_POR_BULTO_MAXIMO)) {
+    errores.unidadesPorBulto = 'Las unidades por bulto no son válidas.'
+  }
   if (f.costo !== null && f.costo < 0) errores.costo = 'El costo no puede ser negativo.'
   if (f.precio !== null && (f.precio < 0 || f.precio > PRECIO_MAXIMO)) errores.precio = 'El precio no es válido.'
   return errores
@@ -121,6 +132,7 @@ export function aAltaRapida(
     idProveedorHabitual: contexto.idProveedor ?? '',
     idAlicuotaIva: efectivos.idAlicuotaIva,
     unidadVenta: f.unidadVenta,
+    unidadesPorBulto: f.unidadesPorBulto,
     costoLista: f.costo === null ? '' : String(f.costo),
     costoListaPor: 'Unidad',
     costoListaIncluyeIva: contexto.costoIncluyeIva,
@@ -146,6 +158,8 @@ export function rechazoDeAltaRapida(error: unknown): RechazoDeAltaRapida {
         return { campo: 'codigoBarra', mensaje: 'Ya hay un artículo con ese código de barras.' }
       case 'codigo_barra_muy_largo':
         return { campo: 'codigoBarra', mensaje: `Hasta ${LARGO_MAXIMO_CODIGO_BARRA} caracteres.` }
+      case 'unidades_por_bulto_invalido':
+        return { campo: 'unidadesPorBulto', mensaje: 'Las unidades por bulto no son válidas.' }
       case 'precio_invalido':
         return { campo: 'precio', mensaje: 'El precio no es válido.' }
       case 'precio_general_con_familia':
@@ -157,4 +171,9 @@ export function rechazoDeAltaRapida(error: unknown): RechazoDeAltaRapida {
     }
   }
   return { campo: null, mensaje: mensajeDeFalloDeEscritura(error, 'crear el artículo') }
+}
+
+/** Nombre de la alícuota para el selector: el porcentaje solo se agrega si el nombre del catálogo no lo dice ya. */
+export function etiquetaDeAlicuota(alicuota: { nombre: string; porcentaje: number }): string {
+  return alicuota.nombre.includes('%') ? alicuota.nombre : `${alicuota.nombre} (${String(alicuota.porcentaje).replace('.', ',')}%)`
 }

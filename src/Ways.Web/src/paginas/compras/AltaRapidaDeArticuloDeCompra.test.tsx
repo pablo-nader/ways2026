@@ -106,9 +106,9 @@ function montar(props: Partial<Parameters<typeof AltaRapidaDeArticuloDeCompra>[0
 
 /** Los catálogos llegan después de que el diálogo se pinta: la opción es la única prueba de que aterrizaron. */
 async function abrir() {
-  const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+  const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
   await within(dialogo).findByRole('option', { name: 'Almacén' })
-  await within(dialogo).findByRole('option', { name: '21% (21%)' })
+  await within(dialogo).findByRole('option', { name: '21%' })
   return dialogo
 }
 
@@ -133,13 +133,13 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
     const { onCreado } = montar()
     const dialogo = await abrir()
 
-    expect(within(dialogo).getByLabelText('Descripción')).toHaveValue('Yerba 1 kg')
+    expect(within(dialogo).getByLabelText('Nombre')).toHaveValue('Yerba 1 kg')
     expect(within(dialogo).getByLabelText('Costo con IVA')).toHaveValue('100,00')
     expect(within(dialogo).getByLabelText('Área')).toHaveValue('4')
 
     await usuario.type(within(dialogo).getByLabelText('Código de barras'), '7790001')
     await usuario.selectOptions(within(dialogo).getByLabelText('Grupo'), 'Yerbas')
-    await escribir(usuario, within(dialogo).getByLabelText('Margen (%)'), '50')
+    await escribir(usuario, within(dialogo).getByLabelText('Margen'), '50')
     await usuario.click(crear(dialogo))
 
     await waitFor(() => expect(onCreado).toHaveBeenCalledTimes(1))
@@ -202,13 +202,14 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
     await within(dialogo).findByRole('option', { name: 'Infusiones' })
     await within(dialogo).findByRole('option', { name: 'Taragüí' })
 
-    await escribir(usuario, within(dialogo).getByLabelText('Descripción'), 'Yerba corregida')
+    await escribir(usuario, within(dialogo).getByLabelText('Nombre'), 'Yerba corregida')
     await usuario.selectOptions(within(dialogo).getByLabelText('Grupo'), 'Yerbas')
     await usuario.selectOptions(within(dialogo).getByLabelText('Categoría'), 'Infusiones')
     await usuario.selectOptions(within(dialogo).getByLabelText('Marca'), 'Taragüí')
     await usuario.selectOptions(within(dialogo).getByLabelText('Unidad de venta'), 'Peso')
     await usuario.selectOptions(within(dialogo).getByLabelText('IVA'), '4')
     await escribir(usuario, within(dialogo).getByLabelText('Costo con IVA'), '99,5')
+    await escribir(usuario, within(dialogo).getByLabelText('Unidades por bulto'), '6')
     await usuario.click(within(dialogo).getByRole('button', { name: 'Formulario completo' }))
 
     expect(onFormularioCompleto).toHaveBeenCalledWith({
@@ -220,6 +221,7 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
         idMarca: 9,
         idAlicuotaIva: 4,
         unidadVenta: 'Peso',
+        unidadesPorBulto: '6',
         costoLista: '99.5',
         costoListaPor: 'Unidad',
         costoListaIncluyeIva: true,
@@ -227,6 +229,18 @@ describe('AltaRapidaDeArticuloDeCompra — alta', () => {
       },
       codigoProveedor: 'AB-1',
     })
+  })
+
+  it('agrupa costo, margen y precio bajo "Costo y precio de venta", sin leyendas', async () => {
+    montar()
+    const dialogo = await abrir()
+
+    const grupo = within(dialogo).getByRole('group', { name: 'Costo y precio de venta' })
+    for (const campo of ['Costo con IVA', 'Margen', 'Precio de venta']) {
+      expect(within(grupo).getByLabelText(campo)).toBeInTheDocument()
+    }
+    expect(within(grupo).queryByLabelText('Unidades por bulto')).not.toBeInTheDocument()
+    expect(dialogo).not.toHaveTextContent('Las listas derivadas')
   })
 
   it('Escape cierra el alta cuando no está guardando', async () => {
@@ -252,7 +266,7 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
     const usuario = userEvent.setup()
     montar()
     const dialogo = await abrir()
-    const margen = within(dialogo).getByLabelText('Margen (%)')
+    const margen = within(dialogo).getByLabelText('Margen')
     const precio = within(dialogo).getByLabelText('Precio de venta')
 
     await escribir(usuario, margen, '30')
@@ -269,7 +283,7 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
     montar()
     const dialogo = await abrir()
 
-    await escribir(usuario, within(dialogo).getByLabelText('Margen (%)'), '20')
+    await escribir(usuario, within(dialogo).getByLabelText('Margen'), '20')
     await escribir(usuario, within(dialogo).getByLabelText('Costo con IVA'), '200')
 
     expect(within(dialogo).getByLabelText('Precio de venta')).toHaveValue('240,00')
@@ -279,7 +293,7 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
     const usuario = userEvent.setup()
     montar({ costoIncluyeIva: false })
     const dialogo = await abrir()
-    await escribir(usuario, within(dialogo).getByLabelText('Margen (%)'), '50')
+    await escribir(usuario, within(dialogo).getByLabelText('Margen'), '50')
 
     expect(within(dialogo).getByLabelText('Precio de venta')).toHaveValue('181,50')
 
@@ -293,7 +307,7 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
     montar({ costoIncluyeIva: false })
     const dialogo = await abrir()
     const precio = within(dialogo).getByLabelText('Precio de venta')
-    const margen = within(dialogo).getByLabelText('Margen (%)')
+    const margen = within(dialogo).getByLabelText('Margen')
     await escribir(usuario, precio, '140,33')
     await usuario.tab()
     expect(margen).toHaveValue('15,98')
@@ -310,7 +324,7 @@ describe('AltaRapidaDeArticuloDeCompra — costo, margen y precio ligados', () =
 })
 
 describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
-  it('sin descripción no pide nada: marca el campo, lo enfoca y explica qué falta', async () => {
+  it('sin nombre no pide nada: marca el campo, lo enfoca y explica qué falta', async () => {
     const usuario = userEvent.setup()
     montar({ precarga: { campos: { nombre: '', idAlicuotaIva: 3 } } })
     const dialogo = await abrir()
@@ -318,10 +332,10 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
     await usuario.click(crear(dialogo))
 
     expect(apiPostMock).not.toHaveBeenCalled()
-    const descripcion = within(dialogo).getByLabelText('Descripción')
+    const descripcion = within(dialogo).getByLabelText('Nombre')
     expect(descripcion).toBeInvalid()
     expect(descripcion).toHaveFocus()
-    expect(within(dialogo).getByText('Ingresá la descripción.')).toBeInTheDocument()
+    expect(within(dialogo).getByText('Ingresá el nombre.')).toBeInTheDocument()
   })
 
   it('un código de barras repetido deja el modal abierto con el motivo en el campo, y se puede corregir y reintentar', async () => {
@@ -339,7 +353,7 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
     await waitFor(() => expect(codigo).toHaveFocus())
     expect(codigo).toBeInvalid()
     expect(onCreado).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog', { name: 'Crear artículo' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Nuevo artículo' })).toBeInTheDocument()
     expect(crear(dialogo)).toBeEnabled()
 
     await escribir(usuario, codigo, '7790002')
@@ -382,7 +396,7 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
   it('un catálogo requerido que no carga lo dice y bloquea el alta', async () => {
     responderCatalogos('/catalogos/areas')
     montar()
-    const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
 
     expect(await within(dialogo).findByText(/No se pudieron cargar las áreas\./)).toBeInTheDocument()
     expect(crear(dialogo)).toBeDisabled()
@@ -416,7 +430,7 @@ describe('AltaRapidaDeArticuloDeCompra — escritura en vuelo', () => {
     await usuario.click(crear(dialogo))
 
     expect(within(dialogo).getByRole('button', { name: 'Creando…' })).toBeDisabled()
-    expect(within(dialogo).getByLabelText('Descripción')).toBeDisabled()
+    expect(within(dialogo).getByLabelText('Nombre')).toBeDisabled()
     expect(within(dialogo).getByLabelText('Precio de venta')).toBeDisabled()
     expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled()
     expect(within(dialogo).getByRole('button', { name: 'Formulario completo' })).toBeDisabled()
@@ -453,5 +467,15 @@ describe('AltaRapidaDeArticuloDeCompra — escritura en vuelo', () => {
     await act(async () => rechazar(new ErrorApi(409, 'codigo_barra_duplicado', 'x')))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('AltaRapidaDeArticuloDeCompra — apertura', () => {
+  it('abre centrado y con el foco en el código de barras', async () => {
+    montar()
+    const dialogo = await abrir()
+
+    expect(within(dialogo).getByLabelText('Código de barras')).toHaveFocus()
+    expect(dialogo.querySelector('.modal-dialog')).toHaveClass('modal-dialog-centered')
   })
 })

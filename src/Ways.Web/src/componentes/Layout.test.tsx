@@ -60,6 +60,9 @@ vi.mock('../auth/useAuth', () => ({
 
 vi.mock('../puntoVenta/usePuntoVenta', () => ({ usePuntoVenta: () => estadoDePuntoVenta }))
 
+const porHacerHoyMock = vi.hoisted(() => vi.fn())
+vi.mock('../api/calendarioDePedidos', () => ({ clienteDeCalendarioDePedidos: { porHacerHoy: porHacerHoyMock, semana: vi.fn() } }))
+
 type EstadoDeRuta = { desde?: { pathname: string; search: string } }
 
 function Contenido() {
@@ -118,6 +121,8 @@ beforeEach(() => {
   usuarioActual = usuarioFixture()
   estadoDePuntoVenta = estadoConPuntosVenta([centro, norte], centro)
   cerrarSesionMock.mockClear()
+  porHacerHoyMock.mockReset()
+  porHacerHoyMock.mockImplementation(() => new Promise(() => {}))
 })
 
 describe('Layout — barra de navegación agrupada', () => {
@@ -399,5 +404,113 @@ describe('Layout — punto de venta en la cabecera', () => {
     renderLayout()
 
     expect(franja().className).toBe(`ways-nav ${color}`)
+  })
+})
+
+describe('Layout — botón del calendario de pedidos', () => {
+  const hoy = (cantidad: number) => Promise.resolve({ hoy: '2026-12-03', cantidad })
+  const boton = () => screen.getByTitle('Calendario de pedidos')
+  const insignia = () => boton().querySelector('.ws-cal-boton-insignia')
+
+  it.each([
+    ['Admin', ROL.Admin],
+    ['Supervisor', ROL.Supervisor],
+    ['Vendedor', ROL.Vendedor],
+  ])('%s lo ve junto a la marca, con la cantidad de hoy del punto de venta de la sesión', async (_nombre, rolId) => {
+    usuarioActual = usuarioFixture({ rolId })
+    porHacerHoyMock.mockImplementation(() => hoy(2))
+    renderLayout()
+
+    const enlace = await screen.findByRole('link', { name: 'Calendario de pedidos: 2 pedidos para hacer hoy' })
+    expect(enlace).toHaveAttribute('href', '/ordenes-compra/calendario')
+    expect(enlace).toBe(boton())
+    expect(insignia()).toHaveTextContent('2')
+    expect(screen.getByRole('link', { name: 'Ways, ir al inicio' }).nextElementSibling).toBe(enlace)
+    expect(porHacerHoyMock).toHaveBeenCalledWith(100)
+  })
+
+  it('Root no lo ve ni pide nada', () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Root, idTenant: null })
+    estadoDePuntoVenta = estadoConPuntosVenta([], null)
+    renderLayout()
+
+    expect(screen.queryByTitle('Calendario de pedidos')).not.toBeInTheDocument()
+    expect(porHacerHoyMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [0, 'Calendario de pedidos: 0 pedidos para hacer hoy'],
+    [1, 'Calendario de pedidos: 1 pedido para hacer hoy'],
+  ])('con %i la etiqueta es "%s" y la insignia solo aparece si hay alguno', async (cantidad, etiqueta) => {
+    porHacerHoyMock.mockImplementation(() => hoy(cantidad))
+    renderLayout()
+
+    await screen.findByRole('link', { name: etiqueta })
+    expect(insignia() === null).toBe(cantidad === 0)
+  })
+
+  it('si la lectura falla queda el botón sin cantidad ni aviso', async () => {
+    porHacerHoyMock.mockImplementation(() => Promise.reject(new Error('sin red')))
+    await act(async () => {
+      renderLayout()
+    })
+
+    expect(screen.getByRole('link', { name: 'Calendario de pedidos' })).toBeInTheDocument()
+    expect(insignia()).toBeNull()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('vuelve a pedir la cantidad al navegar', async () => {
+    const usuario = userEvent.setup()
+    porHacerHoyMock.mockImplementationOnce(() => hoy(2)).mockImplementation(() => hoy(1))
+    renderLayout()
+    await screen.findByRole('link', { name: 'Calendario de pedidos: 2 pedidos para hacer hoy' })
+
+    await usuario.click(boton())
+
+    await screen.findByRole('link', { name: 'Calendario de pedidos: 1 pedido para hacer hoy' })
+    expect(porHacerHoyMock).toHaveBeenCalledTimes(2)
+    expect(boton()).toHaveAttribute('aria-current', 'page')
+  })
+
+  it.each([
+    ['al recuperar el foco', () => window.dispatchEvent(new Event('focus'))],
+    ['al volver a estar visible', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('%s vuelve a pedir la cantidad', async (_caso, disparar) => {
+    porHacerHoyMock.mockImplementationOnce(() => hoy(2)).mockImplementation(() => hoy(1))
+    renderLayout()
+    await screen.findByRole('link', { name: 'Calendario de pedidos: 2 pedidos para hacer hoy' })
+
+    await act(async () => void disparar())
+
+    expect(boton()).toHaveAccessibleName('Calendario de pedidos: 1 pedido para hacer hoy')
+    expect(porHacerHoyMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('al cambiar de punto de venta no arrastra la cantidad ni una respuesta atrasada del anterior', async () => {
+    let resolverViejo: (valor: { hoy: string; cantidad: number }) => void = () => {}
+    porHacerHoyMock.mockImplementationOnce(() => new Promise((resolver) => (resolverViejo = resolver)))
+    porHacerHoyMock.mockImplementationOnce(() => hoy(3))
+    porHacerHoyMock.mockImplementation(() => new Promise(() => {}))
+    const arbol = () => (
+      <MemoryRouter>
+        <Routes>
+          <Route path="*" element={<Layout />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    const vista = render(arbol())
+
+    estadoDePuntoVenta = estadoConPuntosVenta([centro, norte], norte)
+    vista.rerender(arbol())
+    await screen.findByRole('link', { name: 'Calendario de pedidos: 3 pedidos para hacer hoy' })
+    expect(porHacerHoyMock).toHaveBeenLastCalledWith(101)
+
+    await act(async () => resolverViejo({ hoy: '2026-12-03', cantidad: 9 }))
+    expect(boton()).toHaveAccessibleName('Calendario de pedidos: 3 pedidos para hacer hoy')
+
+    estadoDePuntoVenta = estadoConPuntosVenta([centro, norte], centro)
+    vista.rerender(arbol())
+    expect(boton()).toHaveAccessibleName('Calendario de pedidos')
   })
 })

@@ -70,12 +70,12 @@ const CLASE_POR_TAMANO: Record<TamanoDeModal, string> = {
 
 type PropsModalBase = {
   titulo: string
+  /** Segunda línea de la cabecera, debajo del título. */
+  subtitulo?: React.ReactNode
   children: React.ReactNode
   pie?: React.ReactNode
   /** Contenido en la misma fila que el título (píldoras, un enlace). Queda fuera del nombre accesible del diálogo. */
   juntoAlTitulo?: React.ReactNode
-  /** Línea bajo el título, dentro del header. */
-  bajoElTitulo?: React.ReactNode
   tamano?: TamanoDeModal
   /** Opt-in a `modal-dialog-scrollable` de Bootstrap: header (y footer, si hay) quedan fijos y
    * solo el `modal-body` scrollea — pensado para contenidos largos (p. ej. el formulario completo
@@ -133,10 +133,10 @@ export type PropsModal = PropsModalBase &
  */
 export function Modal({
   titulo,
+  subtitulo,
   children,
   pie,
   juntoAlTitulo,
-  bajoElTitulo,
   tamano,
   desplazable = false,
   centrado = false,
@@ -303,13 +303,17 @@ export function Modal({
         <div className={claseDialogo} role="document">
           <div className="modal-content" ref={contenidoRef}>
             <div className="modal-header">
-              {juntoAlTitulo || bajoElTitulo ? (
+              {juntoAlTitulo || subtitulo ? (
                 <div className="modal-header-bloque">
-                  <div className="modal-header-fila">
-                    {encabezado}
-                    {juntoAlTitulo}
-                  </div>
-                  {bajoElTitulo}
+                  {juntoAlTitulo ? (
+                    <div className="modal-header-fila">
+                      {encabezado}
+                      {juntoAlTitulo}
+                    </div>
+                  ) : (
+                    encabezado
+                  )}
+                  {subtitulo && <div className="modal-subtitulo small text-muted">{subtitulo}</div>}
                 </div>
               ) : (
                 encabezado

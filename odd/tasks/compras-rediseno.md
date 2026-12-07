@@ -306,3 +306,26 @@ Proveedores calendar opens `/ordenes-compra/nueva` with `location.state = { idPr
 ### S19 judgment (2026-12-07)
 - Round 1: both judges confirmed F1 (the concurrent test did not force the race: now a deterministic interceptor test runs a competing committed request right before the lote INSERT; the 6-way test is documented as smoke), F2 (a soft-deleted lote hid from the key lookup while the unique index still covers it: the lookup ignores BajaLogica and a deleted lote answers 409 clave_de_idempotencia_reutilizada before reserving numbers), F3 (the 23505 was detected by message text: now SqlState + DbUpdateException.Entries, sound because the lote is saved alone first). Both re-judges RESOLVED, no new CRITICAL/WARNING. JUDGMENT: APPROVED.
 - Suspects (not fixed): a reused key with a different invalid payload answers 409 before 400 and a replay skips the cap/past-date/catalog checks by design; the web key ref has a single slot (edit then revert after a lost-but-landed attempt can create a duplicate); the replay lists current rows (later-deleted orders disappear); the key check runs before the tenant check; no negative test for a 23505 on orders/items.
+
+### S20 evidence (writer, 2026-12-07)
+- [x] Web-only corrective slice: the purchase editor follows the approved prototype. Impuestos (card) and Totales (sunken, sticky) in two columns; Totales lists Subtotal, Descuentos, Neto, IVA, Impuestos internos, Percepciones, Total and, when confirmed, Pagado / Pendiente. Percepciones: IVA then IIBB, base read-only, alícuota without padding zeros. The per-rate IVA stays editable (owner decision). Confirmed view shows the header as data; legends removed; trash and header icons; sortable 9-column read-only grid; quick article modal "Nuevo artículo" with Unidades por bulto (accepted by the existing POST /api/articulos).
+- Deviations: precio sugerido has no column and is shown under the detail; "Pendiente de asociar", "Buscando…" and the code lookup error stay under the code cell; a quick-created article with bultos enters the row as Bulto only when no quantity was typed.
+- Consequence of the read-only base: a percepción base can no longer be typed; an "A mano" row keeps the base it had when it was frozen until "Recalcular".
+- Checks: vitest 11983/11983 (397 files), `tsc -b` and `npm run lint` clean. Tests were updated after the implementation (no observed RED). No visual check in a browser.
+- Restored until the owner decides (production behavior): the warning while editing a confirmed purchase (same text) and the "does not update the article cost" information, as an icon in the editor row and the read-only grid (still 9 columns). RED observed.
+
+### S20 follow-up: reviewer findings and browser check (writer, 2026-12-07)
+- [x] Percepcion base: every row (also "A mano", reopened drafts) follows the current computed base; manual amounts stay; a rate change recomputes over the current base. Loading a draft changes no amount or total. Editing a confirmada still recomputes the percepciones (owner decision 2). This replaces the "Consequence of the read-only base" line above. RED observed (3 tests) before the fix.
+- [x] A confirmed credit note names the corrected invoice by type code and supplier number (`#id` if it cannot be read). RED observed.
+- [x] Checked in a real browser against the prototype (local stack, dark and light, 1440 and 900): grid min widths with horizontal scroll, compact pack-price warning, no duplicated IVA label, right-aligned numeric columns, Importe with 2 to 4 decimals, inline pack hint, ghost delete, footer and header buttons, read-only grid formats, theme danger color, quick article modal (centered, focus on barcode). Disabled header actions of a credit note look disabled again. OrdenDeCompra shares the grid and was checked.
+- "+" shows only on an unmatched line with detail text or a supplier code; Ctrl+Enter still works on an empty one.
+- Still differing: concept lines have no Imp. internos input (`admiteImpuestoInterno` requires an article); "10.5%" in the IVA select and breakdown is the catalog name; type code shows as stored (`C-FA`); extras kept (Recibida, precio sugerido, Concepto chip, apply-price panel, "Precios con IVA incluido"); the new order screen shows an empty Impuestos card before the first line.
+- The visual changes were implemented before their tests were updated (no RED for them).
+- Checks: full `npx vitest run` 12091/12093 (401 files); the 2 failures were 5 s timeouts in `Pos.test.tsx` and `Tenants.test.tsx` (untouched), which pass alone (672/672). `npx tsc -b` and `npm run lint` exit 0 (existing warnings only).
+
+### S20 judgment
+
+- JUDGMENT: APPROVED. Round 1 confirmed a critical stale percepcion base (fixed in 58c99f49) and the unnamed corrected invoice (845872fd); the first re-judgment confirmed a hidden create-article button (a2c8054a); the second found nothing.
+- Visual check against the prototype with the local stack; layout fixes in 7c05d282.
+- Pending owner decision: the confirmed-purchase edit warning and the "updates article cost" mark were restored (73fca69d) until the owner decides.
+- Suspects, not fixed: both IVA breakdown columns are named "IVA"; quick and full article dialogs share the title "Nuevo artículo"; "(incluidas en lo pagado)" legend under applied credit notes.

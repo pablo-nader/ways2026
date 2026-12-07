@@ -577,7 +577,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
             </>
           ) : undefined
         }
-        bajoElTitulo={
+        subtitulo={
           cargado && detalle !== null ? (
             <ResumenDeLaCabecera codigoInterno={detalle.codigoInterno} stockTotal={stockDelArticulo(grilla, detalle.id)} resumen={resumen} />
           ) : undefined

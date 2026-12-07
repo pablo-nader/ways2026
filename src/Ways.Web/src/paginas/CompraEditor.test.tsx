@@ -352,7 +352,7 @@ describe('CompraEditor — borrador existente', () => {
     expect(fila.getByLabelText(/^Detalle, línea \d+$/)).toHaveValue('Fideos 500g')
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toHaveValue('Unidad')
     expect(fila.getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('10')
-    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,0000')
+    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,00')
     expect(fila.getByLabelText(/^Descuento \(%\), línea \d+$/)).toHaveValue('5,00')
     await waitFor(() => expect(fila.getByLabelText(/^IVA, línea \d+$/)).toHaveValue('3'))
     expect(fila.getByText('$ 950,00')).toBeInTheDocument()
@@ -527,38 +527,41 @@ describe('CompraEditor — borrador existente', () => {
   })
 })
 
-describe('CompraEditor — aviso de carga asistida', () => {
-  const AVISO = 'Cargado por el asistente: revisá contra la factura antes de confirmar.'
+describe('CompraEditor — marca de carga asistida', () => {
+  const MARCA = 'Cargada por el asistente'
 
-  it('un borrador cargado por el asistente muestra el aviso de revisión', async () => {
+  it('un borrador cargado por el asistente lleva el ícono con su nombre, sin leyenda', async () => {
     mockearReferencia((ruta) =>
       ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Borrador', origen: 'Asistente' })) : undefined,
     )
     renderEditor()
 
-    expect(await screen.findByText(AVISO)).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: MARCA })).toBeInTheDocument()
+    expect(screen.queryByText(/asistente/i)).not.toBeInTheDocument()
   })
 
-  it('un borrador manual no muestra el aviso', async () => {
+  it('un borrador manual no lleva el ícono', async () => {
     mockearReferencia((ruta) =>
       ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Borrador', origen: 'Manual' })) : undefined,
     )
     renderEditor()
 
     await screen.findByDisplayValue('00012345')
-    expect(screen.queryByText(AVISO)).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: MARCA })).not.toBeInTheDocument()
   })
 
-  it('una compra confirmada del asistente ya no muestra el aviso', async () => {
+  it('una compra confirmada del asistente ya no lleva el ícono', async () => {
     mockearReferencia((ruta) =>
       ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada', origen: 'Asistente' })) : undefined,
     )
     renderEditor()
 
     await screen.findByText('Fideos 500g')
-    expect(screen.queryByText(AVISO)).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: MARCA })).not.toBeInTheDocument()
   })
 })
+
+const pendiente = () => within(screen.getByRole('region', { name: 'Totales' })).getByText('Pendiente').nextElementSibling
 
 /** El botón que confirma dentro del diálogo: su nombre es el mismo que el del botón del detalle que lo abre. */
 function botonConfirmarAnular() {
@@ -572,7 +575,7 @@ describe('CompraEditor — compra confirmada', () => {
 
     await screen.findByText('Fideos 500g')
     expect(screen.queryByLabelText(/^Importe, línea \d+$/)).not.toBeInTheDocument()
-    expect(screen.getByText('$ 114,95')).toBeInTheDocument() // precio sugerido
+    expect(screen.getByText('Precio sugerido $ 114,95')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Anular compra' })).toBeInTheDocument()
   })
 
@@ -934,8 +937,8 @@ describe('CompraEditor — compra nueva', () => {
     await completarEncabezadoDeCompraNueva(usuario)
     await usuario.type(screen.getByLabelText('Punto de venta del comprobante'), '3')
     await usuario.type(screen.getByLabelText('Número del comprobante'), '12345')
-    await usuario.clear(screen.getByLabelText('Fecha del comprobante'))
-    await usuario.type(screen.getByLabelText('Fecha del comprobante'), '01/08/2026')
+    await usuario.clear(screen.getByLabelText('Fecha'))
+    await usuario.type(screen.getByLabelText('Fecha'), '01/08/2026')
     await usuario.tab()
     await cargarConcepto(usuario, '500', 'Flete')
   }
@@ -1141,7 +1144,7 @@ describe('CompraEditor — descartar borrador', () => {
   async function renderizarBorrador() {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByRole('heading', { name: /Compra 0003-00012345/ })
   }
 
   it('el botón aparece en un borrador existente', async () => {
@@ -1161,7 +1164,7 @@ describe('CompraEditor — descartar borrador', () => {
   it.each(['Confirmada', 'Anulada'] as const)('no aparece en una compra %s', async (estado) => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado })) : undefined))
     renderEditor()
-    await screen.findByText('0003-00012345', { exact: false })
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     expect(screen.queryByRole('button', { name: 'Descartar borrador' })).not.toBeInTheDocument()
   })
@@ -1720,7 +1723,7 @@ describe('CompraEditor — role gating', () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture()) : undefined))
 
     renderEditorProtegido()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     // el gate de rol de la ruta lo dejó pasar — no lo mandó a "/".
     expect(screen.queryByText('Inicio (redirigido)')).not.toBeInTheDocument()
@@ -1728,7 +1731,7 @@ describe('CompraEditor — role gating', () => {
     expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Descartar borrador' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Proveedor')).toBeDisabled()
+    expect(screen.queryByLabelText('Proveedor')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^Importe, línea \d+$/)).not.toBeInTheDocument()
   })
 
@@ -1742,12 +1745,12 @@ describe('CompraEditor — role gating', () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(conExcise) : undefined))
 
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     const fila = screen.getByRole('row', { name: /Fideos 500g/ })
     expect(fila).toHaveTextContent('$ 80,00')
-    expect(screen.getByText('Impuestos internos', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 80,00')
-    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.229,50')
+    expect(screen.getByText('Impuestos internos', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 80,00')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.229,50')
   })
 
   it('un borrador con impuestos internos los suma al total del mirror, fuera de la base del IVA, y los envía al guardar', async () => {
@@ -1759,9 +1762,9 @@ describe('CompraEditor — role gating', () => {
     renderEditor()
     await screen.findByDisplayValue('00012345')
 
-    expect(screen.getByText('Impuestos internos', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 80,00')
-    expect(screen.getByText('IVA', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 199,50')
-    expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.229,50')
+    expect(screen.getByText('Impuestos internos', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 80,00')
+    expect(screen.getByText('IVA', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 199,50')
+    expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.229,50')
 
     await usuario.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
@@ -1773,9 +1776,9 @@ describe('CompraEditor — role gating', () => {
     mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ estado: 'Confirmada' })) : undefined))
 
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
-    expect(screen.queryByText('Impuestos internos', { selector: 'div' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Impuestos internos', { selector: 'span' })).not.toBeInTheDocument()
   })
 
   it.each(['Borrador', 'Confirmada'] as const)(
@@ -1789,14 +1792,15 @@ describe('CompraEditor — role gating', () => {
       mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(sinCostos) : undefined))
 
       renderEditorProtegido()
-      await screen.findByDisplayValue('00012345')
+      await screen.findByText('0003-00012345', { selector: 'dd' })
 
       const fila = screen.getByRole('row', { name: /Fideos 500g/ })
-      // importe, descuento, impuestos internos, total y precio sugerido.
-      expect(within(fila).getAllByText('—')).toHaveLength(5)
+      // importe, descuento, impuestos internos y total.
+      expect(within(fila).getAllByText('—')).toHaveLength(4)
+      expect(fila).not.toHaveTextContent('Precio sugerido')
       expect(fila.textContent).not.toMatch(/\$|NaN|0,00/)
-      expect(screen.getByText('Total', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.149,50')
-      expect(screen.getByText('Subtotal', { selector: 'div' }).nextElementSibling).toHaveTextContent('$ 1.000,00')
+      expect(screen.getByText('Total', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.149,50')
+      expect(screen.getByText('Subtotal', { selector: 'span' }).nextElementSibling).toHaveTextContent('$ 1.000,00')
       expect(screen.queryByText(/incompleta/)).not.toBeInTheDocument()
     },
   )
@@ -1885,7 +1889,7 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
 
     renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
 
-    expect(await screen.findByText(/Vinculada a la orden de compra/)).toBeInTheDocument()
+    expect(await screen.findByText(/Vinculada a OC/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '#30' })).toHaveAttribute('href', '/ordenes-compra/30')
 
     // Los proveedores/puntos de venta de referencia cargan en un fetch INDEPENDIENTE del de la
@@ -1896,7 +1900,7 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
       expect((screen.getByLabelText('Punto de venta') as HTMLSelectElement).value).toBe('2')
     })
     expect(within(filaDeItems(0)).getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('2') // Pendiente, no Pedida
-    expect(within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,0000') // CostoEstimado de la cobertura
+    expect(within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)).toHaveValue('100,00') // CostoEstimado de la cobertura
     expect(within(filaDeItems(0)).getByLabelText(/^Detalle, línea \d+$/)).toHaveValue('Yerba mate 1kg')
     expect(filasDeItems()).toHaveLength(2) // la fila precargada y la vacía del final
   })
@@ -1913,7 +1917,7 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
 
     renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
 
-    await screen.findByText(/Vinculada a la orden de compra/)
+    await screen.findByText(/Vinculada a OC/)
     expect(filasDeItems()).toHaveLength(2)
     expect(within(filaDeItems(0)).getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('3')
   })
@@ -1926,16 +1930,16 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
 
     renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
 
-    await screen.findByText(/Vinculada a la orden de compra/)
+    await screen.findByText(/Vinculada a OC/)
     expect(within(filaDeItems(0)).getByLabelText(/^Importe, línea \d+$/)).toHaveValue('')
   })
 
-  it('sin ?idOrdenCompra= no dispara ningún fetch a /ordenes-compra ni muestra el aviso de vínculo', async () => {
+  it('sin ?idOrdenCompra= no dispara ningún fetch a /ordenes-compra ni muestra el vínculo', async () => {
     mockearReferencia()
     renderEditor('nueva')
 
     await screen.findByLabelText('Proveedor')
-    expect(screen.queryByText(/Vinculada a la orden de compra/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Vinculada a OC/)).not.toBeInTheDocument()
     expect(apiGetMock.mock.calls.some((c: unknown[]) => (c[0] as string).startsWith('/ordenes-compra'))).toBe(false)
   })
 
@@ -2009,7 +2013,7 @@ describe('CompraEditor — pre-carga desde un pago (?desdePago=)', () => {
       expect((screen.getByLabelText('Proveedor') as HTMLSelectElement).value).toBe('1')
       expect((screen.getByLabelText('Punto de venta') as HTMLSelectElement).value).toBe('2')
     })
-    expect(screen.getByLabelText('Fecha del comprobante')).toHaveValue('15/08/2026')
+    expect(screen.getByLabelText('Fecha')).toHaveValue('15/08/2026')
     expect(screen.getByLabelText('Punto de venta del comprobante')).toHaveValue('0003')
     expect(screen.getByLabelText('Número del comprobante')).toHaveValue('00099999')
     expect(screen.getByLabelText('Observaciones')).toHaveValue('Pago de mercadería')
@@ -2107,7 +2111,7 @@ describe('CompraEditor — líneas por concepto', () => {
 
     const fila = within(filaDeItems(0))
     expect(fila.getByLabelText(/^Cantidad, línea \d+$/)).toHaveValue('1')
-    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('1.234,5600')
+    expect(fila.getByLabelText(/^Importe, línea \d+$/)).toHaveValue('1.234,56')
     // un concepto es siempre por unidad y no ofrece crear un artículo ya resuelto
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toBeDisabled()
     expect(fila.getByLabelText(/^UM, línea \d+$/)).toHaveValue('Unidad')
@@ -2164,7 +2168,7 @@ describe('CompraEditor — líneas por concepto', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
 
     await usuario.click(within(filaDeItems(0)).getByRole('button', { name: /^Crear artículo, línea \d+$/ }))
-    const dialogo = await screen.findByRole('dialog', { name: 'Crear artículo' })
+    const dialogo = await screen.findByRole('dialog', { name: 'Nuevo artículo' })
     await within(dialogo).findByRole('option', { name: 'Almacén' })
 
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
@@ -2516,7 +2520,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
 
     await screen.findByRole('button', { name: 'Pagar compra' })
     expect(screen.getByText('Pagado').nextElementSibling).toHaveTextContent('$ 400,00')
-    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 749,50')
+    expect(pendiente()).toHaveTextContent('$ 749,50')
   })
 
   it('una confirmada saldada muestra el saldo en cero y no ofrece pagar', async () => {
@@ -2524,7 +2528,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
     renderEditor()
 
     await screen.findByRole('button', { name: 'Anular compra' })
-    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
+    expect(pendiente()).toHaveTextContent('$ 0,00')
     expect(screen.getByRole('button', { name: 'Pagar compra (No tiene saldo pendiente)' })).toHaveAttribute('aria-disabled', 'true')
   })
 
@@ -2574,7 +2578,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
 
     await screen.findByText('Fideos 500g')
     expect(screen.queryByRole('button', { name: /^Pagar/  })).not.toBeInTheDocument()
-    expect(screen.queryByText('Saldo pendiente')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pendiente', { selector: 'span:not(.badge)' })).not.toBeInTheDocument()
   })
 
   it('un rol sin escritura no ve el botón Pagar', async () => {
@@ -2608,7 +2612,7 @@ describe('CompraEditor — pagar una compra confirmada', () => {
 
     await toastDeExito('Pago registrado: $ 1.149,50.')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
+    expect(pendiente()).toHaveTextContent('$ 0,00')
     expect(screen.getByRole('button', { name: 'Pagar compra (No tiene saldo pendiente)' })).toHaveAttribute('aria-disabled', 'true')
 
     const llamadas = apiPostMock.mock.calls.filter((call: unknown[]) => call[0] === '/pagos/de-compra/1')
@@ -2691,7 +2695,7 @@ describe('CompraEditor — ajustar el redondeo de una compra confirmada', () => 
 
     resolver({ idCompra: 1, redondeo: 3.5, pagado: 1149.5, saldoPendiente: 0 })
     await toastDeExito(/Redondeo aplicado: se perdonaron \$\s3,50/)
-    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
+    expect(pendiente()).toHaveTextContent('$ 0,00')
     expect(screen.queryByRole('button', { name: 'Ajustar redondeo' })).not.toBeInTheDocument()
     expect(apiPostMock.mock.calls.filter((call: unknown[]) => call[0] === '/compras/1/ajuste-de-redondeo')).toHaveLength(1)
     expect(apiGetMock.mock.calls.filter((call: unknown[]) => call[0] === '/compras/1')).toHaveLength(1)
@@ -2902,7 +2906,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     await montarConDosProveedores(usuario)
     await resolverPorCodigo(usuario, 0, 'AB-1', 'Del uno')
     await usuario.type(celda(0, 'Cantidad'), '3')
-    expect(celda(0, 'Importe')).toHaveValue('200,0000')
+    expect(celda(0, 'Importe')).toHaveValue('200,00')
 
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
 
@@ -2918,7 +2922,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('2')
     expect(celda(0, 'Código')).toHaveValue('AB-1')
     expect(celda(0, 'Cantidad')).toHaveDisplayValue('3')
-    expect(celda(0, 'Importe')).toHaveValue('300,0000')
+    expect(celda(0, 'Importe')).toHaveValue('300,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('20,00')
   })
 
@@ -2978,14 +2982,14 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     ])
     await resolverPorCodigo(usuario, 0, 'AB-1', 'Del uno')
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('242,0000')
+    expect(celda(0, 'Importe')).toHaveValue('242,00')
 
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '2')
     await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cambiar proveedor' }))
 
     await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Del dos'))
     expect(screen.getByLabelText('Precios con IVA incluido')).not.toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('300,0000')
+    expect(celda(0, 'Importe')).toHaveValue('300,00')
   })
 
   it('con una línea sobreviviente de importe tipeado el modo de precios se conserva', async () => {
@@ -3002,8 +3006,8 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
 
     await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Del dos'))
     expect(screen.getByLabelText('Precios con IVA incluido')).toBeChecked()
-    expect(celda(0, 'Importe')).toHaveValue('363,0000')
-    expect(celda(1, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('363,00')
+    expect(celda(1, 'Importe')).toHaveValue('500,00')
   })
 
   it('un concepto con Detalle tipeado y un código pendiente no se busca solo al cambiar de proveedor: conserva todo', async () => {
@@ -3020,7 +3024,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(busquedasDelProveedorDos()).toEqual([])
     expect(celda(0, 'Detalle')).toHaveValue('Flete')
-    expect(celda(0, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('500,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('5,00')
     expect(celda(0, 'IVA')).toHaveValue('3')
   })
@@ -3054,7 +3058,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('1')
     expect(celda(0, 'Detalle')).toHaveValue('Del uno')
     expect(celda(0, 'Código')).toHaveValue('AB-1')
-    expect(celda(0, 'Importe')).toHaveValue('200,0000')
+    expect(celda(0, 'Importe')).toHaveValue('200,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('10,00')
     await act(async () => {})
     expect(busquedasDelProveedorDos()).toEqual([])
@@ -3107,7 +3111,7 @@ describe('CompraEditor — cambiar el proveedor con líneas resueltas por códig
     expect(screen.getByLabelText('Proveedor')).toHaveValue('2')
     await waitFor(() => expect(celda(1, 'Detalle')).toHaveValue('Aparece en el dos'))
     expect(celda(0, 'Detalle')).toHaveValue('Flete')
-    expect(celda(0, 'Importe')).toHaveValue('500,0000')
+    expect(celda(0, 'Importe')).toHaveValue('500,00')
   })
 
   it('una línea cuyo artículo se eligió buscando no cuenta: cambiar el proveedor no pregunta ni la toca', async () => {
@@ -3167,7 +3171,7 @@ describe('CompraEditor — la pantalla queda inerte hasta que la navegación la 
     await completarEncabezadoDeCompraNueva(usuario)
     await usuario.type(screen.getByLabelText('Punto de venta del comprobante'), '3')
     await usuario.type(screen.getByLabelText('Número del comprobante'), '12345')
-    await usuario.type(screen.getByLabelText('Fecha del comprobante'), '01/08/2026')
+    await usuario.type(screen.getByLabelText('Fecha'), '01/08/2026')
     await usuario.tab()
     await cargarConcepto(usuario, '500', 'Flete')
 
@@ -3205,7 +3209,7 @@ describe('CompraEditor — datos del artículo que completa la pantalla (lote e 
 
     renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
 
-    await screen.findByText(/Vinculada a la orden de compra/)
+    await screen.findByText(/Vinculada a OC/)
     expect(await screen.findByLabelText(/^Fecha de vencimiento, línea \d+$/)).toBeInTheDocument()
     await waitFor(() => expect(within(filaDeItems(0)).getByLabelText(/^IVA, línea \d+$/)).toHaveValue('3'))
   })
@@ -3219,7 +3223,7 @@ describe('CompraEditor — datos del artículo que completa la pantalla (lote e 
     })
     const usuario = userEvent.setup()
     renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
-    await screen.findByText(/Vinculada a la orden de compra/)
+    await screen.findByText(/Vinculada a OC/)
     await waitFor(() => expect(within(filaDeItems(0)).getByLabelText(/^IVA, línea \d+$/)).toBeEnabled())
     await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith('/articulos/10'))
     await usuario.selectOptions(within(filaDeItems(0)).getByLabelText(/^IVA, línea \d+$/), '3')
@@ -3358,7 +3362,7 @@ describe('CompraEditor — aviso de número duplicado', () => {
     usuarioActual = usuarioFixture({ rolId: ROL.Vendedor, rol: 'Vendedor' })
     mockearDuplicados(() => Promise.resolve([duplicadoFixture()]))
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 700))
@@ -3375,7 +3379,7 @@ describe('CompraEditor — aviso de número duplicado', () => {
       return undefined
     })
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 700))
@@ -3409,14 +3413,15 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
 
     expect(screen.getByRole('button', { name: 'Editar compra' })).toBeEnabled()
     expect(screen.queryByLabelText(/^Cantidad, línea \d+$/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Observaciones')).toBeDisabled()
+    expect(screen.queryByLabelText('Observaciones')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Proveedor')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument()
   })
 
   it.each(['Borrador', 'Anulada'] as const)('no se ofrece en una compra %s', async (estado) => {
     mockearConfirmada(compraFixture({ estado }))
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByRole('heading', { name: /Compra 0003-00012345/ })
 
     expect(screen.queryByRole('button', { name: 'Editar compra' })).not.toBeInTheDocument()
   })
@@ -3428,7 +3433,7 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
     usuarioActual = usuarioFixture({ rolId, rol })
     mockearConfirmada()
     renderEditor()
-    await screen.findByDisplayValue('00012345')
+    await screen.findByText('0003-00012345', { selector: 'dd' })
 
     expect(screen.queryByRole('button', { name: 'Editar compra' })).not.toBeInTheDocument()
   })
@@ -3478,7 +3483,7 @@ describe('CompraEditor — editar una compra confirmada (E6-W1)', () => {
     expect(await screen.findByRole('button', { name: 'Editar compra' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^Cantidad, línea \d+$/)).not.toBeInTheDocument()
-    expect(screen.getByText('Saldo pendiente').nextElementSibling).toHaveTextContent('$ 0,00')
+    expect(pendiente()).toHaveTextContent('$ 0,00')
   })
 
   it('un doble click síncrono en Guardar cambios manda un solo PUT y deja todo inerte mientras está en vuelo', async () => {

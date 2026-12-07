@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import {
+  diaDeLaSemana,
+  estadoDeEntrega,
+  estadoDePedido,
+  etiquetaDeOrdenDelCalendario,
+  importeDelCalendario,
+  nombreCortoDeDia,
+  nombreLargoDeDia,
+  numeroDeDia,
+  sugeridosDelDia,
+  sumarDias,
+  textoDeEntrega,
+  textoDeRango,
+  textoDeLaEntrega,
+} from './vistaDelCalendario'
+
+const HOY = '2026-12-05'
+
+describe('fechas de calendario', () => {
+  it.each([
+    ['2026-11-30', 0, 'Lun', 'lunes', 30],
+    ['2026-12-02', 2, 'Mié', 'miércoles', 2],
+    ['2026-12-05', 5, 'Sáb', 'sábado', 5],
+    ['2026-12-06', 6, 'Dom', 'domingo', 6],
+  ])('%s es el día %i de una semana que empieza el lunes', (fecha, indice, corto, largo, numero) => {
+    expect(diaDeLaSemana(fecha)).toBe(indice)
+    expect(nombreCortoDeDia(fecha)).toBe(corto)
+    expect(nombreLargoDeDia(fecha)).toBe(largo)
+    expect(numeroDeDia(fecha)).toBe(numero)
+  })
+
+  it.each([
+    ['2026-11-30', 1, '2026-12-01'],
+    ['2026-12-31', 1, '2027-01-01'],
+    ['2028-03-01', -1, '2028-02-29'],
+    ['2026-11-30', -7, '2026-11-23'],
+    ['2026-12-05', 0, '2026-12-05'],
+  ])('sumarDias(%s, %i) da %s', (fecha, dias, esperada) => {
+    expect(sumarDias(fecha, dias)).toBe(esperada)
+  })
+
+  it.each([
+    ['2026-11-30', '2026-12-06', '30 nov – 6 dic'],
+    ['2026-12-07', '2026-12-13', '7 dic – 13 dic'],
+    ['2026-12-28', '2027-01-03', '28 dic – 3 ene'],
+  ])('el rango de %s a %s se lee "%s"', (desde, hasta, texto) => {
+    expect(textoDeRango(desde, hasta)).toBe(texto)
+  })
+
+  it('la entrega corta usa las tres primeras letras del día', () => {
+    expect(textoDeEntrega('2026-12-01')).toBe('entrega mar 1')
+    expect(textoDeEntrega('2026-12-02')).toBe('entrega mié 2')
+  })
+})
+
+describe('estados de los chips', () => {
+  const orden = { id: 7, numero: 39 }
+
+  it.each([
+    ['2026-12-04', null, 'vencido'],
+    ['2026-12-05', null, 'porHacer'],
+    ['2026-12-06', null, 'porHacer'],
+    ['2026-12-04', orden, 'hecho'],
+  ])('un pedido del %s con orden %j está %s (hoy 2026-12-05)', (fecha, ordenDelPedido, estado) => {
+    expect(estadoDePedido({ orden: ordenDelPedido }, fecha, HOY)).toBe(estado)
+  })
+
+  it.each([
+    ['2026-12-04', 'Pendiente', 'atrasada'],
+    ['2026-12-05', 'Pendiente', 'pendiente'],
+    ['2026-12-04', 'Parcial', 'parcial'],
+    ['2026-12-06', 'Parcial', 'parcial'],
+  ] as const)('una entrega del %s en estado %s se ve %s (hoy 2026-12-05)', (fecha, estado, vista) => {
+    expect(estadoDeEntrega({ estado }, fecha, HOY)).toBe(vista)
+  })
+
+  it('el número de orden se completa a cuatro cifras y sin número queda el id', () => {
+    expect(etiquetaDeOrdenDelCalendario({ id: 7, numero: 39 })).toBe('OC-0039')
+    expect(etiquetaDeOrdenDelCalendario({ id: 7, numero: 12345 })).toBe('OC-12345')
+    expect(etiquetaDeOrdenDelCalendario({ id: 7, numero: null })).toBe('OC #7')
+  })
+
+  it('los importes van sin decimales y cero es una raya', () => {
+    expect(importeDelCalendario(310000)).toBe('$ 310.000')
+    expect(importeDelCalendario(98500.5)).toBe('$ 98.501')
+    expect(importeDelCalendario(0)).toBe('—')
+  })
+
+  it.each([
+    ['2026-12-04', 'Parcial', 310000, 'OC-0039 · $ 310.000 · parcial'],
+    ['2026-12-04', 'Pendiente', 98500, 'OC-0039 · $ 98.500 · atrasada'],
+    ['2026-12-05', 'Pendiente', 98500, 'OC-0039 · $ 98.500'],
+    ['2026-12-06', 'Pendiente', null, 'OC-0039'],
+    ['2026-12-06', 'Parcial', null, 'OC-0039 · parcial'],
+  ] as const)('el detalle de una entrega del %s %s de %s es "%s"', (fecha, estado, totalEstimado, texto) => {
+    expect(textoDeLaEntrega({ id: 7, numero: 39, estado, totalEstimado }, fecha, HOY)).toBe(texto)
+  })
+})
+
+describe('sugeridosDelDia', () => {
+  const dia = {
+    fecha: '2026-12-01',
+    pedidos: [
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: { id: 7, numero: 39 } },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null },
+    ],
+  }
+
+  it('lista primero los de días fijos y después los de cualquier día con su entrega calculada', () => {
+    expect(sugeridosDelDia(dia, [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2 }])).toEqual([
+      { clave: 'fijo-1', idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', detalle: 'Entrega miércoles 2', orden: { id: 7, numero: 39 } },
+      { clave: 'fijo-2', idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', detalle: 'Entrega viernes 4', orden: null },
+      { clave: 'libre-3', idProveedor: 3, proveedor: 'Distribuidora Norte', fechaEntrega: '2026-12-03', detalle: 'Cualquier día · entrega jueves 3', orden: null },
+    ])
+  })
+
+  it('sin pedidos ni proveedores de cualquier día queda vacío', () => {
+    expect(sugeridosDelDia({ fecha: '2026-12-01', pedidos: [] }, [])).toEqual([])
+  })
+})

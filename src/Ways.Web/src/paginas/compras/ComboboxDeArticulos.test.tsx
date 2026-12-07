@@ -31,6 +31,7 @@ function Arnes({
   soloLectura = false,
   disabled = false,
   puedeCrear = true,
+  textoInicial = '',
 }: {
   eventos: Eventos
   idProveedor?: number | null
@@ -38,8 +39,9 @@ function Arnes({
   soloLectura?: boolean
   disabled?: boolean
   puedeCrear?: boolean
+  textoInicial?: string
 }) {
-  const [texto, setTexto] = useState('')
+  const [texto, setTexto] = useState(textoInicial)
   return (
     <div>
       <ComboboxDeArticulos
@@ -145,13 +147,14 @@ describe('ComboboxDeArticulos — búsqueda', () => {
     expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })
 
-  it('sin resultados avisa que se carga como concepto', async () => {
+  it('sin resultados se anuncia a quien usa lector de pantalla, sin leyenda visible', async () => {
     listarMock.mockImplementation(() => pagina([]))
     const usuario = userEvent.setup()
     montar()
 
     await usuario.type(screen.getByRole('combobox', { name: 'Detalle' }), 'yerba rara')
-    expect(await screen.findByText('Sin resultados: se carga como concepto.')).toBeInTheDocument()
+    expect(await screen.findByText('Sin resultados.')).toHaveClass('visually-hidden')
+    expect(screen.queryByText(/se carga como concepto/)).not.toBeInTheDocument()
   })
 
   it('si el foco ya salió del campo cuando llega la respuesta, no abre la lista', async () => {
@@ -356,6 +359,9 @@ describe('ComboboxDeArticulos — crear artículo', () => {
   it('el botón "+" pide crear, está fuera del orden de tabulación y se oculta con un artículo ya elegido', async () => {
     const usuario = userEvent.setup()
     const eventos = montar()
+    expect(screen.queryByRole('button', { name: 'Crear artículo' })).not.toBeInTheDocument()
+    await usuario.type(screen.getByRole('combobox', { name: 'Detalle' }), 'yerba rara')
+
     const mas = screen.getByRole('button', { name: 'Crear artículo' })
     expect(mas).toHaveAttribute('tabindex', '-1')
 
@@ -396,7 +402,7 @@ describe('ComboboxDeArticulos — crear artículo', () => {
   })
 
   it('deshabilitado, no se puede escribir ni crear', () => {
-    montar({ disabled: true })
+    montar({ disabled: true, textoInicial: 'yerba rara' })
     expect(screen.getByRole('combobox', { name: 'Detalle' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Crear artículo' })).toBeDisabled()
   })

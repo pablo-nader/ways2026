@@ -384,8 +384,11 @@ summary:focus-visible,
 .modal-header-bloque {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   min-width: 0;
+}
+
+.modal-header-fila + .modal-subtitulo {
+  margin-top: 6px;
 }
 
 .modal-header-fila {
