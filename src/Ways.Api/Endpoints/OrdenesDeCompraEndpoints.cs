@@ -58,6 +58,28 @@ public static class OrdenesDeCompraEndpoints
             "Cantidad de proveedores de días fijos con pedido hoy y sin orden (con varias entregas el pedido está hecho " +
             "apenas una tiene orden; los de cualquier día no cuentan), con el mismo alcance que /calendario.");
 
+        grupo.MapPost("/calendario/sin-pedido", async (
+            ServicioDeOrdenesDeCompra servicio, SolicitudDeSinPedido solicitud, CancellationToken ct) =>
+        {
+            var marca = await servicio.MarcarSinPedidoAsync(solicitud, ct);
+            return marca.Repetido ? Results.Ok(marca) : Results.Created("/api/ordenes-compra/calendario", marca);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Marca el día de pedido (fecha, yyyy-MM-dd) de un proveedor activo como sin pedido en un punto de venta: deja de contar como pendiente " +
+            "y cubre todas sus entregas de ese día; una orden del proveedor para ese día gana. Idempotente: un día ya marcado " +
+            "devuelve la marca con 200 y repetido = true. 404 si el proveedor o el punto de venta no existen, 409 proveedor_inactivo, 400 " +
+            "fecha_invalida fuera de 2000..2100.");
+
+        grupo.MapDelete("/calendario/sin-pedido", async (
+            ServicioDeOrdenesDeCompra servicio, int idProveedor, int idPuntoVenta, DateOnly fecha, CancellationToken ct) =>
+        {
+            await servicio.DesmarcarSinPedidoAsync(idProveedor, idPuntoVenta, fecha, ct);
+            return Results.NoContent();
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary("Quita la marca sin pedido de un día del proveedor en el punto de venta; 404 si ese día no está marcado.");
+
         grupo.MapGet("/{id:int}", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerDetalleAsync(id, ct))
         .WithSummary("Detalle de una orden de compra: header + items + cobertura por artículo + desvío de precio.");

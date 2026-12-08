@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
@@ -16,6 +16,7 @@ import { Cargando } from '../componentes/Cargando'
 import { useRevisionAlVolver } from '../componentes/useRevisionAlVolver'
 import { useIdDePuntoVentaDeSesion } from '../puntoVenta/useIdDePuntoVentaDeSesion'
 import {
+  agruparPorProveedor,
   diaDeLaSemana,
   estadoDeEntrega,
   estadoDePedido,
@@ -27,6 +28,7 @@ import {
   sugeridosDelDia,
   sumarDias,
   textoDeLaEntrega,
+  textoDeLaMarca,
   textoDelPedido,
   textoDeRango,
 } from './calendario/vistaDelCalendario'
@@ -64,6 +66,14 @@ function ChipDePedido({ pedido, fecha, hoy, puedeCrear }: { pedido: PedidoDelCal
       <Link className="ws-chip ws-chip-hecho" to={`/ordenes-compra/${pedido.orden.id}`} aria-label={`Pedido a ${pedido.proveedor} hecho: ${numero}, ${entrega}`}>
         <ContenidoDeChip icono={<Icono icono="listo" />} titulo={pedido.proveedor} detalle={`${numero} · ${entrega}`} />
       </Link>
+    )
+  }
+
+  if (pedido.sinPedido !== null) {
+    return (
+      <div className="ws-chip ws-chip-hecho ws-cal-sin-pedido" title={textoDeLaMarca(pedido.sinPedido)}>
+        <ContenidoDeChip icono={null} titulo={pedido.proveedor} detalle="sin pedido" />
+      </div>
     )
   }
 
@@ -120,35 +130,75 @@ function ColumnaDelDia({ dia, hoy, elegido, puedeCrear, alElegir }: PropsDeColum
   )
 }
 
-function PanelDelDia({ semana, dia, puedeCrear }: { semana: CalendarioDePedidosSemanal; dia: DiaDelCalendario; puedeCrear: boolean }) {
-  const sugeridos = sugeridosDelDia(dia, semana.proveedoresDeCualquierDia)
+type PropsDePanel = {
+  semana: CalendarioDePedidosSemanal
+  dia: DiaDelCalendario
+  puedeCrear: boolean
+  /** Marcar y desmarcar piden un punto de venta: sin uno elegido solo se ve la marca. */
+  puedeMarcar: boolean
+  escribiendo: boolean
+  falloDeEscritura: string
+  alCambiarMarca: (idProveedor: number, marcar: boolean) => void
+}
+
+function PanelDelDia({ semana, dia, puedeCrear, puedeMarcar, escribiendo, falloDeEscritura, alCambiarMarca }: PropsDePanel) {
+  const grupos = agruparPorProveedor(sugeridosDelDia(dia, semana.proveedoresDeCualquierDia))
 
   return (
     <aside className="ws-cal-panel" aria-labelledby="ws-cal-panel-titulo">
       <h2 id="ws-cal-panel-titulo">
         Pedidos del {nombreLargoDeDia(dia.fecha)} {numeroDeDia(dia.fecha)}
       </h2>
-      {sugeridos.map((sugerido) => (
-        <div className="ws-cal-sugerido" key={sugerido.clave}>
-          <span className="ws-cal-sugerido-datos">
-            <span className="ws-cal-sugerido-proveedor">{sugerido.proveedor}</span>
-            <span className="ws-cal-sugerido-detalle">{sugerido.detalle}</span>
-          </span>
-          {sugerido.orden !== null ? (
-            <Link className="ws-cal-sugerido-orden" to={`/ordenes-compra/${sugerido.orden.id}`}>
-              <Icono icono="listo" />
-              {etiquetaDeOrdenDelCalendario(sugerido.orden)}
-            </Link>
-          ) : (
-            seOfreceCrear(puedeCrear, sugerido.fechaEntrega, semana.hoy) && (
-              <Link className="btn btn-sm btn-primary flex-shrink-0" {...ordenNueva(sugerido.idProveedor, sugerido.fechaEntrega)} aria-label={`Crear orden para ${sugerido.proveedor}`}>
-                Crear orden
-              </Link>
-            )
+      {falloDeEscritura && (
+        <div className="alert alert-danger py-1 px-2 mb-0" role="alert">
+          {falloDeEscritura}
+        </div>
+      )}
+      {grupos.map((grupo) => (
+        <div className="d-flex flex-column gap-1" key={grupo.sugeridos[0].clave}>
+          {grupo.sugeridos.map((sugerido) => (
+            <div className={grupo.estado === 'sinPedido' ? 'ws-cal-sugerido ws-cal-sin-pedido' : 'ws-cal-sugerido'} key={sugerido.clave}>
+              <span className="ws-cal-sugerido-datos">
+                <span className="ws-cal-sugerido-proveedor">{sugerido.proveedor}</span>
+                <span className="ws-cal-sugerido-detalle">{sugerido.detalle}</span>
+              </span>
+              {sugerido.orden !== null ? (
+                <Link className="ws-cal-sugerido-orden" to={`/ordenes-compra/${sugerido.orden.id}`}>
+                  <Icono icono="listo" />
+                  {etiquetaDeOrdenDelCalendario(sugerido.orden)}
+                </Link>
+              ) : (
+                grupo.estado !== 'sinPedido' &&
+                seOfreceCrear(puedeCrear, sugerido.fechaEntrega, semana.hoy) && (
+                  <Link className="btn btn-sm btn-primary flex-shrink-0" {...ordenNueva(sugerido.idProveedor, sugerido.fechaEntrega)} aria-label={`Crear orden para ${sugerido.proveedor}`}>
+                    Crear orden
+                  </Link>
+                )
+              )}
+            </div>
+          ))}
+          {grupo.marcable && grupo.sinPedido !== null && (
+            <div className="d-flex align-items-center justify-content-end gap-2">
+              <span className="badge text-bg-secondary" title={textoDeLaMarca(grupo.sinPedido)}>
+                Sin pedido
+              </span>
+              {puedeMarcar && (
+                <button type="button" className="btn btn-sm btn-outline-secondary" disabled={escribiendo} aria-label={`Desmarcar sin pedido de ${grupo.proveedor}`} onClick={() => alCambiarMarca(grupo.idProveedor, false)}>
+                  Desmarcar
+                </button>
+              )}
+            </div>
+          )}
+          {grupo.marcable && grupo.estado === 'porHacer' && puedeMarcar && (
+            <div className="d-flex justify-content-end">
+              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={escribiendo} aria-label={`Marcar sin pedido a ${grupo.proveedor}`} onClick={() => alCambiarMarca(grupo.idProveedor, true)}>
+                Sin pedido
+              </button>
+            </div>
           )}
         </div>
       ))}
-      {sugeridos.length === 0 && <span className="text-muted">Sin pedidos para este día.</span>}
+      {grupos.length === 0 && <span className="text-muted">Sin pedidos para este día.</span>}
     </aside>
   )
 }
@@ -167,6 +217,10 @@ export function PedidosYEntregas() {
   const [intento, setIntento] = useState(0)
   const [lectura, setLectura] = useState<Lectura | null>(null)
   const revision = useRevisionAlVolver()
+  /** Una sola escritura de marca a la vez: el ref cubre dos clics en el mismo tick; el estado solo deshabilita los botones. */
+  const escribiendoRef = useRef(false)
+  const [escribiendo, setEscribiendo] = useState(false)
+  const [falloDeEscritura, setFalloDeEscritura] = useState('')
 
   /** Lo que se está viendo: releer la misma semana no la vacía. */
   const clave = `${fecha}|${idPuntoVenta}`
@@ -196,6 +250,25 @@ export function PedidosYEntregas() {
   function releer() {
     if (lectura?.error) setLectura(null)
     setIntento((previo) => previo + 1)
+  }
+
+  /** La marca es del día elegido, del proveedor y del punto de venta de la sesión. La relectura va aparte del try: una marca escrita no se informa como fallo. */
+  async function cambiarMarca(idProveedor: number, marcar: boolean) {
+    if (escribiendoRef.current || !dia || idPuntoVenta === null) return
+    escribiendoRef.current = true
+    setEscribiendo(true)
+    setFalloDeEscritura('')
+    try {
+      await (marcar
+        ? clienteDeCalendarioDePedidos.marcarSinPedido(idProveedor, idPuntoVenta, dia.fecha)
+        : clienteDeCalendarioDePedidos.desmarcarSinPedido(idProveedor, idPuntoVenta, dia.fecha))
+    } catch (error) {
+      setFalloDeEscritura(error instanceof ErrorApi ? error.message : 'No se pudo guardar el cambio.')
+    } finally {
+      escribiendoRef.current = false
+      setEscribiendo(false)
+    }
+    releer()
   }
 
   function volverAHoy() {
@@ -257,7 +330,9 @@ export function PedidosYEntregas() {
         )}
       </section>
 
-      {semana && dia && <PanelDelDia semana={semana} dia={dia} puedeCrear={puedeCrear} />}
+      {semana && dia && (
+        <PanelDelDia semana={semana} dia={dia} puedeCrear={puedeCrear} puedeMarcar={puedeCrear && idPuntoVenta !== null} escribiendo={escribiendo} falloDeEscritura={falloDeEscritura} alCambiarMarca={cambiarMarca} />
+      )}
     </div>
   )
 }

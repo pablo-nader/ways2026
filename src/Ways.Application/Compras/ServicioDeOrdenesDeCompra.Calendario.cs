@@ -8,7 +8,8 @@ namespace Ways.Application.Compras;
 
 /// <summary>
 /// Lecturas del calendario de pedidos y entregas. El alcance es el del listado de órdenes: <c>idPuntoVenta</c> opcional,
-/// que además fija la zona horaria de "hoy" y limita los proveedores a los de su empresa o compartidos.
+/// que además fija la zona horaria de "hoy" y limita los proveedores a los de su empresa o compartidos. Las marcas "sin
+/// pedido" se filtran igual que las órdenes: las del punto de venta pedido o, sin él, las de cualquiera.
 ///
 /// El nombre del proveedor (fantasía, si no razón social) va a todos los roles que leen el calendario, a diferencia del
 /// listado de órdenes: sin él los pedidos no se pueden identificar. Los importes siguen <see cref="PuedeVerCostos"/>.
@@ -37,6 +38,9 @@ public partial class ServicioDeOrdenesDeCompra
         var ordenes = await LeerOrdenesDelCalendarioAsync(
             OrdenesDelAlcance(idPuntoVenta).Where(o => o.FechaEsperada >= lunes && o.FechaEsperada <= hasta), ct);
 
+        var marcas = await LeerMarcasDeSinPedidoAsync(idsProveedor, idPuntoVenta, lunes, domingo, ct);
+        var marcadores = await LeerNombresDeUsuariosAsync(marcas.Select(m => m.IdUsuario).Distinct().ToList(), ct);
+
         var entregas = ordenes.Where(o => CalendarioDePedidos.EsEntregaPendiente(o.Estado)).ToList();
 
         var puedeVerCostos = PuedeVerCostos;
@@ -49,11 +53,14 @@ public partial class ServicioDeOrdenesDeCompra
         var dias = fechas
             .Select(dia =>
             {
-                var pedidos = CalendarioDePedidos.PedidosDelDia(dia, reglas, ordenes)
+                var pedidos = CalendarioDePedidos.PedidosDelDia(dia, reglas, ordenes, marcas)
                     .Select(p => new PedidoDelCalendario(
                         p.IdProveedor, proveedores[p.IdProveedor].Nombre, p.FechaEntrega,
                         p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null,
-                        proveedores[p.IdProveedor].SeCompraPersonalmente))
+                        proveedores[p.IdProveedor].SeCompraPersonalmente,
+                        p.SinPedido is { } marca
+                            ? new MarcaDeSinPedido(marcadores.GetValueOrDefault(marca.IdUsuario), marca.MarcadoEn)
+                            : null))
                     .OrderBy(p => p.Proveedor, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(p => p.IdProveedor)
                     .ThenBy(p => p.FechaEntrega)
@@ -88,7 +95,8 @@ public partial class ServicioDeOrdenesDeCompra
     }
 
     /// <summary>Los proveedores de días fijos con pedido hoy y todavía sin orden: con varias entregas el pedido está hecho
-    /// apenas una tiene orden. Los proveedores a los que se les pide cualquier día no cuentan.</summary>
+    /// apenas una tiene orden y el marcado "sin pedido" hoy no cuenta. Los proveedores a los que se les pide cualquier día no
+    /// cuentan.</summary>
     public async Task<PedidosPorHacerHoy> ContarPedidosPorHacerHoyAsync(int? idPuntoVenta = null, CancellationToken ct = default)
     {
         var alcance = await ResolverAlcanceDeCalendarioAsync(idPuntoVenta, ct);
@@ -115,8 +123,10 @@ public partial class ServicioDeOrdenesDeCompra
                 && o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value)),
             ct);
 
+        var marcas = await LeerMarcasDeSinPedidoAsync(idsProveedor, idPuntoVenta, alcance.Hoy, alcance.Hoy, ct);
+
         var cantidad = CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(
-            CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes));
+            CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes, marcas));
 
         return new PedidosPorHacerHoy(alcance.Hoy, cantidad);
     }
