@@ -39,14 +39,14 @@ function semanaFixture(sobrescribir: Partial<CalendarioDePedidosSemanal> = {}, d
 function semanaConDatos(): CalendarioDePedidosSemanal {
   const semana = semanaFixture({
     totalAPagar: 510500,
-    proveedoresDeCualquierDia: [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2 }],
+    proveedoresDeCualquierDia: [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false }],
   })
-  semana.dias[0].pedidos = [{ idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-01', orden: { id: 39, numero: 39 } }]
+  semana.dias[0].pedidos = [{ idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-01', orden: { id: 39, numero: 39 }, seCompraPersonalmente: false }]
   semana.dias[1].entregas = [{ id: 39, numero: 39, idProveedor: 1, proveedor: 'Bebidas Oeste', estado: 'Parcial', totalEstimado: 310000 }]
-  semana.dias[2].pedidos = [{ idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null }]
+  semana.dias[2].pedidos = [{ idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false }]
   semana.dias[2].entregas = [{ id: 40, numero: 40, idProveedor: 4, proveedor: null, estado: 'Pendiente', totalEstimado: 98500 }]
   semana.dias[2].aPagar = 98500
-  semana.dias[3].pedidos = [{ idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-05', orden: null }]
+  semana.dias[3].pedidos = [{ idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false }]
   semana.dias[4].entregas = [{ id: 42, numero: 42, idProveedor: 1, proveedor: 'Bebidas Oeste', estado: 'Pendiente', totalEstimado: 412000 }]
   semana.dias[4].aPagar = 412000
   return semana
@@ -303,18 +303,33 @@ describe('PedidosYEntregas — panel del día', () => {
   })
 })
 
+describe('PedidosYEntregas — compra personal', () => {
+  it('el chip se rotula como compra y el aria-label pide comprar', async () => {
+    const semana = semanaFixture()
+    semana.dias[3].pedidos = [{ idProveedor: 9, proveedor: 'Mayorista', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: true }]
+    semanaMock.mockImplementation(() => Promise.resolve(semana))
+    render(arbol(centro))
+    await cargada()
+
+    const enlace = columna('jueves 3').getByRole('link', { name: 'Comprar a Mayorista, compra' })
+
+    expect(enlace).toHaveTextContent('compra')
+    expect(enlace).not.toHaveTextContent('entrega')
+  })
+})
+
 describe('PedidosYEntregas — entregas que ya pasaron', () => {
   /** Hoy es jueves 3: el lunes hay un pedido que se entregaba el martes y otro que se entrega hoy. */
   function semanaConEntregaPasada() {
     const semana = semanaFixture({
       proveedoresDeCualquierDia: [
-        { idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2 },
-        { idProveedor: 4, proveedor: 'Sorrentinos', demoraDias: 3 },
+        { idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false },
+        { idProveedor: 4, proveedor: 'Sorrentinos', demoraDias: 3, seCompraPersonalmente: false },
       ],
     })
     semana.dias[0].pedidos = [
-      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: null },
-      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-03', orden: null },
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: false },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false },
     ]
     return semana
   }
@@ -348,13 +363,35 @@ describe('PedidosYEntregas — entregas que ya pasaron', () => {
   })
 })
 
+describe('PedidosYEntregas — un proveedor con dos entregas el mismo día', () => {
+  it('muestra una tarjeta por entrega, cada una con su fecha, sin repetir la clave', async () => {
+    const semana = semanaFixture()
+    semana.dias[3].pedidos = [
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-04', orden: { id: 50, numero: 50 }, seCompraPersonalmente: false },
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false },
+    ]
+    semanaMock.mockResolvedValue(semana)
+    const errores = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    render(arbol(centro))
+    await cargada()
+
+    expect(columna('jueves 3').getAllByText('Fiambres')).toHaveLength(2)
+    expect(columna('jueves 3').getByRole('link', { name: /^Pedido a Fiambres hecho: .*vie 4/ })).toBeInTheDocument()
+    expect(columna('jueves 3').getByRole('link', { name: /^Pedir a Fiambres, .*sáb 5/ })).toBeInTheDocument()
+    expect(panel().getAllByText('Fiambres')).toHaveLength(2)
+    expect(errores).not.toHaveBeenCalled()
+    errores.mockRestore()
+  })
+})
+
 describe('PedidosYEntregas — relectura', () => {
   const volverALaVentana = () => act(async () => void window.dispatchEvent(new Event('focus')))
   const cambiarVisibilidad = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
 
   function semanaConOtroPedido() {
     const semana = semanaFixture()
-    semana.dias[3].pedidos = [{ idProveedor: 8, proveedor: 'Quesos', fechaEntrega: '2026-12-04', orden: null }]
+    semana.dias[3].pedidos = [{ idProveedor: 8, proveedor: 'Quesos', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false }]
     return semana
   }
 

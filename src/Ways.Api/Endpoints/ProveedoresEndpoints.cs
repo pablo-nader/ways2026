@@ -55,7 +55,7 @@ public static class ProveedoresEndpoints
             "los proveedores a los que se les puede pedir ese día: los de cualquier día y los que lo tienen cargado. " +
             "hoy se resuelve en la zona horaria de la empresa: idPuntoVenta (que fija su empresa), si no idEmpresa, " +
             "si no la zona por defecto. Cada proveedor trae pedidos { cualquierDia, demoraDias, dias[{ diaPedido, " +
-            "diaEntrega }] } y enUso (true cuando algo lo referencia y su baja respondería proveedor_en_uso). " +
+            "diaEntrega }], seCompraPersonalmente } y enUso (true cuando algo lo referencia y su baja respondería proveedor_en_uso). " +
             "La respuesta trae totalDebo y totalAFavor sobre todas las filas filtradas. " +
             "orden (razonSocial, cuit, telefono, email, margen, estado, saldo, pedido) y direccion " +
             "(ascendente, descendente) ordenan todo el resultado antes de paginar; un valor desconocido responde " +
@@ -86,8 +86,10 @@ public static class ProveedoresEndpoints
             "cualquier día, entrega a 1 día) lleva cualquierDia, demoraDias (0, 1, 2, 3, 5 o 7; omitida = 1, un 0 " +
             "explícito es entrega el mismo día) y dias " +
             "[{ diaPedido, diaEntrega }] de 1 a 7: con cualquierDia dias va vacío, sin cualquierDia trae al menos un " +
-            "día y ningún diaPedido repetido (400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
-            "dias_pedido_requeridos, dia_invalido, dia_pedido_repetido).");
+            "día y ningún par diaPedido/diaEntrega repetido (un diaPedido admite varias entregas; 400 demora_entrega_invalida, dias_pedido_no_corresponden, " +
+            "dias_pedido_requeridos, dia_invalido, dia_pedido_repetido). seCompraPersonalmente (omitido = false) es un " +
+            "proveedor que no entrega: se va a comprar y llega el mismo día, así que cada diaEntrega es su diaPedido y, con " +
+            "cualquierDia, la demora es 0 (omitida = 0); otra cosa responde 400 entrega_en_compra_personal.");
 
         grupo.MapPut("/{id:int}", (
             ServicioDeProveedores servicio, int id, EdicionProveedor datos, CancellationToken ct) =>
@@ -95,7 +97,7 @@ public static class ProveedoresEndpoints
         .WithSummary(
             "Actualiza un proveedor. pedidos omitido deja los pedidos y entregas como están; con pedidos reemplaza " +
             "todo el conjunto (mismas reglas que el alta, con demoraDias omitida = 1) en la misma transacción que el " +
-            "resto de los campos.");
+            "resto de los campos; seCompraPersonalmente sigue las mismas reglas que el alta.");
 
         grupo.MapDelete("/{id:int}", async (
             ServicioDeProveedores servicio, int id, CancellationToken ct) =>

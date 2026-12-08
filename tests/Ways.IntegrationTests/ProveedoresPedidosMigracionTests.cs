@@ -70,7 +70,7 @@ public class ProveedoresPedidosMigracionTests(WaysApiFixture fixture) : IClassFi
             1L,
             await EscalarAsync<long>(
                 owner,
-                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_proveedores_dias_pedido_proveedor_dia' " +
+                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_proveedores_dias_pedido_proveedor_dia_entrega' " +
                 "AND indexdef LIKE '%deleted_at IS NULL%'"));
 
         await entorno.MigrarAsync(MigracionAnterior);
@@ -83,6 +83,41 @@ public class ProveedoresPedidosMigracionTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal(2L, await ContarColumnasAsync(owner));
         Assert.True(await ExisteLaTablaAsync(owner));
     }
+
+    [Fact]
+    public async Task SeCompraPersonalmenteSeAgregaConFalsoALosExistentesYElDownLaRetira()
+    {
+        await using var entorno = await EntornoAislado.CrearAsync(fixture);
+        await using var owner = new NpgsqlConnection(entorno.CadenaOwner);
+        await owner.OpenAsync();
+
+        await entorno.MigrarAsync("20261207221356_ProveedoresDiasPedidoVariasEntregas");
+        Assert.Equal(0L, await ContarSeCompraPersonalmenteAsync(owner));
+        await EjecutarAsync(owner, "SET session_replication_role = replica");
+        await EjecutarAsync(
+            owner,
+            "INSERT INTO proveedores (id_tenant, razon_social, id_condicion_fiscal, created_at, updated_at) " +
+            "VALUES (1, 'Existente', 1, now(), now())");
+
+        await entorno.MigrarAsync();
+
+        Assert.Equal(1L, await ContarSeCompraPersonalmenteAsync(owner));
+        Assert.Equal(
+            1L,
+            await EscalarAsync<long>(
+                owner, "SELECT count(*) FROM proveedores WHERE razon_social = 'Existente' AND NOT se_compra_personalmente"));
+
+        await entorno.MigrarAsync("20261207221356_ProveedoresDiasPedidoVariasEntregas");
+
+        Assert.Equal(0L, await ContarSeCompraPersonalmenteAsync(owner));
+        Assert.Equal(1L, await EscalarAsync<long>(owner, "SELECT count(*) FROM proveedores WHERE razon_social = 'Existente'"));
+    }
+
+    private static Task<long> ContarSeCompraPersonalmenteAsync(NpgsqlConnection owner) =>
+        EscalarAsync<long>(
+            owner,
+            "SELECT count(*) FROM information_schema.columns WHERE table_name = 'proveedores' " +
+            "AND column_name = 'se_compra_personalmente'");
 
     private static Task<long> ContarColumnasAsync(NpgsqlConnection owner) =>
         EscalarAsync<long>(

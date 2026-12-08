@@ -6055,6 +6055,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasDefaultValue(0m)
                         .HasColumnName("saldo");
 
+                    b.Property<bool>("SeCompraPersonalmente")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("se_compra_personalmente");
+
                     b.Property<bool>("SePideCualquierDia")
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
@@ -6146,9 +6152,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdTenant")
                         .HasDatabaseName("ix_proveedores_dias_pedido_tenant");
 
-                    b.HasIndex("IdProveedor", "IdTenant", "DiaPedido")
+                    b.HasIndex("IdProveedor", "IdTenant", "DiaPedido", "DiaEntrega")
                         .IsUnique()
-                        .HasDatabaseName("ux_proveedores_dias_pedido_proveedor_dia")
+                        .HasDatabaseName("ux_proveedores_dias_pedido_proveedor_dia_entrega")
                         .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("proveedores_dias_pedido", null, t =>

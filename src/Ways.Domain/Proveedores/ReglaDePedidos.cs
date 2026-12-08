@@ -15,11 +15,15 @@ public static class ReglaDePedidos
 
     public static bool EsDiaIso(int dia) => dia is >= 1 and <= 7;
 
-    /// <summary>Valida el conjunto y lo devuelve ordenado por día de pedido. <c>cualquierDia</c> exige que no haya
-    /// renglones; sin <c>cualquierDia</c> exige al menos uno, sin día de pedido repetido y con días entre 1 y 7. La
-    /// demora tiene que ser una de <see cref="DemorasAdmitidas"/> en los dos casos: es lo que la base acepta.</summary>
+    /// <summary>Valida el conjunto y lo devuelve ordenado por día de pedido y de entrega. <c>cualquierDia</c> exige que no haya
+    /// renglones; sin <c>cualquierDia</c> exige al menos uno, sin el mismo par (pedido, entrega) repetido y con días entre 1 y 7. Un
+    /// día de pedido puede tener varias entregas distintas. La
+    /// demora tiene que ser una de <see cref="DemorasAdmitidas"/> en los dos casos: es lo que la base acepta. Con
+    /// <c>seCompraPersonalmente</c> no hay entrega aparte: cada renglón lleva el mismo día de pedido y de entrega, y con
+    /// cualquier día la demora es 0; otra cosa se rechaza como <c>entrega_en_compra_personal</c>, nunca se reescribe.</summary>
     public static IReadOnlyList<DiaDePedidoValidado> Validar(
-        bool cualquierDia, int demoraDias, IReadOnlyList<(int DiaPedido, int DiaEntrega)>? dias)
+        bool cualquierDia, int demoraDias, IReadOnlyList<(int DiaPedido, int DiaEntrega)>? dias,
+        bool seCompraPersonalmente = false)
     {
         if (!DemorasAdmitidas.Contains(demoraDias))
         {
@@ -36,6 +40,11 @@ public static class ReglaDePedidos
                 throw new ErrorDominio(
                     "dias_pedido_no_corresponden",
                     "Un proveedor al que se le pide cualquier día no lleva días de pedido.", 400);
+            }
+
+            if (seCompraPersonalmente && demoraDias != 0)
+            {
+                throw ErrorEntregaEnCompraPersonal();
             }
 
             return [];
@@ -56,14 +65,24 @@ public static class ReglaDePedidos
             }
         }
 
-        if (renglones.Select(r => r.DiaPedido).Distinct().Count() != renglones.Count)
+        if (seCompraPersonalmente && renglones.Any(r => r.DiaEntrega != r.DiaPedido))
         {
-            throw new ErrorDominio(
-                "dia_pedido_repetido", "Un día de pedido no puede figurar dos veces.", 400);
+            throw ErrorEntregaEnCompraPersonal();
         }
 
-        return [.. renglones.OrderBy(r => r.DiaPedido).Select(r => new DiaDePedidoValidado(r.DiaPedido, r.DiaEntrega))];
+        if (renglones.Distinct().Count() != renglones.Count)
+        {
+            throw new ErrorDominio(
+                "dia_pedido_repetido", "Un pedido y entrega no puede figurar dos veces.", 400);
+        }
+
+        return [.. renglones.OrderBy(r => r.DiaPedido).ThenBy(r => r.DiaEntrega).Select(r => new DiaDePedidoValidado(r.DiaPedido, r.DiaEntrega))];
     }
+
+    private static ErrorDominio ErrorEntregaEnCompraPersonal() => new(
+        "entrega_en_compra_personal",
+        "Un proveedor al que se le compra personalmente no tiene entrega aparte: el día de entrega es el del pedido y la demora es 0.",
+        400);
 
     /// <summary>Día ISO de la semana (1 = lunes … 7 = domingo) del <paramref name="instante"/> visto en la zona.</summary>
     public static int DiaIsoDeLaSemana(DateTimeOffset instante, TimeZoneInfo zona)

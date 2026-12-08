@@ -9,6 +9,7 @@ import {
   nombreLargoDeDia,
   numeroDeDia,
   sugeridosDelDia,
+  textoDelPedido,
   sumarDias,
   textoDeEntrega,
   textoDeRango,
@@ -102,20 +103,58 @@ describe('sugeridosDelDia', () => {
   const dia = {
     fecha: '2026-12-01',
     pedidos: [
-      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: { id: 7, numero: 39 } },
-      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null },
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false },
     ],
   }
 
   it('lista primero los de días fijos y después los de cualquier día con su entrega calculada', () => {
-    expect(sugeridosDelDia(dia, [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2 }])).toEqual([
-      { clave: 'fijo-1', idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', detalle: 'Entrega miércoles 2', orden: { id: 7, numero: 39 } },
-      { clave: 'fijo-2', idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', detalle: 'Entrega viernes 4', orden: null },
-      { clave: 'libre-3', idProveedor: 3, proveedor: 'Distribuidora Norte', fechaEntrega: '2026-12-03', detalle: 'Cualquier día · entrega jueves 3', orden: null },
+    expect(sugeridosDelDia(dia, [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false }])).toEqual([
+      { clave: 'fijo-1-2026-12-02', idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', detalle: 'Entrega miércoles 2', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false },
+      { clave: 'fijo-2-2026-12-04', idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', detalle: 'Entrega viernes 4', orden: null, seCompraPersonalmente: false },
+      { clave: 'libre-3', idProveedor: 3, proveedor: 'Distribuidora Norte', fechaEntrega: '2026-12-03', detalle: 'Cualquier día · entrega jueves 3', orden: null, seCompraPersonalmente: false },
     ])
+  })
+
+  it('un proveedor con dos entregas el mismo día tiene una clave por entrega', () => {
+    const claves = sugeridosDelDia(
+      {
+        fecha: '2026-12-02',
+        pedidos: [
+          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false },
+          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false },
+        ],
+      },
+      [],
+    ).map((s) => s.clave)
+
+    expect(claves).toEqual(['fijo-1-2026-12-03', 'fijo-1-2026-12-04'])
+    expect(new Set(claves).size).toBe(2)
   })
 
   it('sin pedidos ni proveedores de cualquier día queda vacío', () => {
     expect(sugeridosDelDia({ fecha: '2026-12-01', pedidos: [] }, [])).toEqual([])
+  })
+})
+
+describe('compra personal en el calendario', () => {
+  it('el chip dice compra en vez de la entrega', () => {
+    expect(textoDelPedido({ fechaEntrega: '2026-12-02', seCompraPersonalmente: true })).toBe('compra')
+    expect(textoDelPedido({ fechaEntrega: '2026-12-02', seCompraPersonalmente: false })).toBe('entrega mié 2')
+  })
+
+  it('el panel lista la compra sin entrega, también la de cualquier día', () => {
+    const sugeridos = sugeridosDelDia(
+      {
+        fecha: '2026-12-02',
+        pedidos: [{ idProveedor: 1, proveedor: 'Mayorista', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: true }],
+      },
+      [{ idProveedor: 3, proveedor: 'Cash', demoraDias: 0, seCompraPersonalmente: true }],
+    )
+
+    expect(sugeridos.map((s) => [s.detalle, s.fechaEntrega, s.seCompraPersonalmente])).toEqual([
+      ['Compra', '2026-12-02', true],
+      ['Cualquier día · compra', '2026-12-02', true],
+    ])
   })
 })

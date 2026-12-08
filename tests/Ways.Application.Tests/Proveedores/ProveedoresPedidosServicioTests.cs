@@ -120,7 +120,7 @@ public class ProveedoresPedidosServicioTests
     [InlineData("dias_pedido_requeridos", false, 1, new int[0])]
     [InlineData("dia_invalido", false, 1, new[] { 0, 2 })]
     [InlineData("dia_invalido", false, 1, new[] { 1, 8 })]
-    [InlineData("dia_pedido_repetido", false, 1, new[] { 1, 2, 1, 3 })]
+    [InlineData("dia_pedido_repetido", false, 1, new[] { 1, 2, 3, 4, 1, 2 })]
     public async Task UnAltaConPedidosInvalidosSeRechazaYNoDejaNada(
         string codigoEsperado, bool cualquierDia, int demora, int[] paresPedidoEntrega)
     {
@@ -315,5 +315,57 @@ public class ProveedoresPedidosServicioTests
         Assert.Equal(0, items["Eco cualquier"].Pedidos.DemoraDias);
         Assert.Equal([new DiaDePedido(1, 2), new DiaDePedido(3, 5)], items["Beta lu-mi"].Pedidos.Dias);
         Assert.Equal([new DiaDePedido(2, 4)], items["Cima ma"].Pedidos.Dias);
+    }
+
+    [Fact]
+    public async Task UnaCompraPersonalConDiasFijosSeGuardaYSeDevuelve()
+    {
+        var servicio = CrearServicio(await BaseConCondicionFiscalAsync());
+
+        var creado = await servicio.CrearAsync(Alta(
+            "En persona", new PedidosSolicitados(false, null, [new DiaDePedido(3, 3), new DiaDePedido(5, 5)], true)));
+
+        Assert.True(creado.Pedidos.SeCompraPersonalmente);
+        Assert.Equal([new DiaDePedido(3, 3), new DiaDePedido(5, 5)], creado.Pedidos.Dias);
+    }
+
+    [Fact]
+    public async Task UnaCompraPersonalDeCualquierDiaConDemoraOmitidaQuedaEnCero()
+    {
+        var servicio = CrearServicio(await BaseConCondicionFiscalAsync());
+
+        var creado = await servicio.CrearAsync(Alta("Cualquiera", new PedidosSolicitados(true, null, null, true)));
+
+        Assert.True(creado.Pedidos.SeCompraPersonalmente);
+        Assert.Equal(0, creado.Pedidos.DemoraDias);
+    }
+
+    [Theory]
+    [InlineData(false, 1, 3, 4)]
+    [InlineData(true, 2, 0, 0)]
+    public async Task UnaCompraPersonalConEntregaAparteSeRechazaYNoDejaNada(bool cualquierDia, int demora, int pedido, int entrega)
+    {
+        var baseDeDatos = await BaseConCondicionFiscalAsync();
+        var servicio = CrearServicio(baseDeDatos);
+        IReadOnlyList<DiaDePedido?> dias = cualquierDia ? [] : [new DiaDePedido(pedido, entrega)];
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(
+            () => servicio.CrearAsync(Alta("Rechazado", new PedidosSolicitados(cualquierDia, demora, dias, true))));
+
+        Assert.Equal("entrega_en_compra_personal", error.Codigo);
+        await using var db = CrearContexto(baseDeDatos, TenantActualFijo.Plataforma);
+        Assert.Empty(db.Proveedores.IgnoreQueryFilters());
+    }
+
+    [Fact]
+    public async Task SinElTildeElProveedorNoSeCompraPersonalmente()
+    {
+        var servicio = CrearServicio(await BaseConCondicionFiscalAsync());
+
+        var creado = await servicio.CrearAsync(Alta("Reparte", ConDias((2, 4))));
+        var sinPedidos = await servicio.CrearAsync(Alta("Sin pedidos", null));
+
+        Assert.False(creado.Pedidos.SeCompraPersonalmente);
+        Assert.False(sinPedidos.Pedidos.SeCompraPersonalmente);
     }
 }

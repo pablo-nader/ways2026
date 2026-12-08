@@ -313,6 +313,7 @@ public class ServicioDeProveedores(
             PreciosIncluyenIva = datos.PreciosIncluyenIva,
             SePideCualquierDia = pedidos.CualquierDia,
             DemoraEntregaDias = pedidos.DemoraDias,
+            SeCompraPersonalmente = pedidos.SeCompraPersonalmente,
             CreatedAt = ahora,
             UpdatedAt = ahora
         };
@@ -377,6 +378,7 @@ public class ServicioDeProveedores(
 
             existente.SePideCualquierDia = pedidos.CualquierDia;
             existente.DemoraEntregaDias = pedidos.DemoraDias;
+            existente.SeCompraPersonalmente = pedidos.SeCompraPersonalmente;
             await ReemplazarDiasAsync(existente, pedidos.Dias, ct);
 
             await db.SaveChangesAsync(ct);
@@ -389,31 +391,23 @@ public class ServicioDeProveedores(
     }
 
     /// <summary>Deja los días vivos del proveedor iguales a <paramref name="nuevos"/> tocando lo mínimo: da de baja los
-    /// que ya no están, corrige el día de entrega de los que cambian y agrega los nuevos. Se lee bajo el lock del
-    /// proveedor, así que es el estado ya comiteado por la escritura anterior.</summary>
+    /// pares (pedido, entrega) que ya no están y agrega los nuevos. Se lee bajo el lock del proveedor, así que es el
+    /// estado ya comiteado por la escritura anterior.</summary>
     private async Task ReemplazarDiasAsync(Proveedor proveedor, IReadOnlyList<DiaDePedidoValidado> nuevos, CancellationToken ct)
     {
         var ahora = reloj.Ahora;
         var vivos = await db.ProveedoresDiasPedido.Where(d => d.IdProveedor == proveedor.Id).ToListAsync(ct);
-        var pedidoPorDia = nuevos.ToDictionary(d => d.DiaPedido);
+        var pedidos = nuevos.ToHashSet();
 
-        foreach (var vivo in vivos)
+        foreach (var vivo in vivos.Where(v => !pedidos.Contains(new DiaDePedidoValidado(v.DiaPedido, v.DiaEntrega))))
         {
-            if (!pedidoPorDia.TryGetValue(vivo.DiaPedido, out var nuevo))
-            {
-                vivo.DeletedAt = ahora;
-                vivo.UpdatedAt = ahora;
-            }
-            else if (vivo.DiaEntrega != nuevo.DiaEntrega)
-            {
-                vivo.DiaEntrega = nuevo.DiaEntrega;
-                vivo.UpdatedAt = ahora;
-            }
+            vivo.DeletedAt = ahora;
+            vivo.UpdatedAt = ahora;
         }
 
-        var existentes = vivos.Select(d => d.DiaPedido).ToHashSet();
+        var existentes = vivos.Select(d => new DiaDePedidoValidado(d.DiaPedido, d.DiaEntrega)).ToHashSet();
 
-        foreach (var nuevo in nuevos.Where(n => !existentes.Contains(n.DiaPedido)))
+        foreach (var nuevo in nuevos.Where(n => !existentes.Contains(n)))
         {
             db.ProveedoresDiasPedido.Add(new ProveedorDiaPedido
             {
@@ -427,21 +421,23 @@ public class ServicioDeProveedores(
         }
     }
 
-    private static (bool CualquierDia, int DemoraDias, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
+    private static (bool CualquierDia, int DemoraDias, bool SeCompraPersonalmente, IReadOnlyList<DiaDePedidoValidado> Dias) ValidarPedidos(
         PedidosSolicitados? pedidos)
     {
         if (pedidos is null)
         {
-            return (true, ReglaDePedidos.DemoraPorDefecto, []);
+            return (true, ReglaDePedidos.DemoraPorDefecto, false, []);
         }
 
-        var demora = pedidos.DemoraDias ?? ReglaDePedidos.DemoraPorDefecto;
+        // Sin entrega aparte, una demora omitida es 0: la mercadería llega el mismo día.
+        var demora = pedidos.DemoraDias ?? (pedidos.SeCompraPersonalmente ? 0 : ReglaDePedidos.DemoraPorDefecto);
 
         // Un renglón nulo se valida como día 0: dia_invalido en vez de una NullReferenceException.
         var dias = ReglaDePedidos.Validar(
-            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList());
+            pedidos.CualquierDia, demora, pedidos.Dias?.Select(d => d is null ? (0, 0) : (d.DiaPedido, d.DiaEntrega)).ToList(),
+            pedidos.SeCompraPersonalmente);
 
-        return (pedidos.CualquierDia, demora, dias);
+        return (pedidos.CualquierDia, demora, pedidos.SeCompraPersonalmente, dias);
     }
 
     private async Task ValidarEdicionAsync(EdicionProveedor datos, string? cuitGuardado, int id, CancellationToken ct)
@@ -684,6 +680,7 @@ public class ServicioDeProveedores(
             .AsNoTracking()
             .Where(d => ids.Contains(d.IdProveedor))
             .OrderBy(d => d.DiaPedido)
+            .ThenBy(d => d.DiaEntrega)
             .Select(d => new { d.IdProveedor, d.DiaPedido, d.DiaEntrega })
             .ToListAsync(ct);
 
@@ -706,5 +703,6 @@ public class ServicioDeProveedores(
         new PedidosDeProveedor(
             p.SePideCualquierDia,
             p.DemoraEntregaDias,
-            [.. p.SePideCualquierDia ? [] : dias.Select(d => new DiaDePedido(d.DiaPedido, d.DiaEntrega))]));
+            [.. p.SePideCualquierDia ? [] : dias.Select(d => new DiaDePedido(d.DiaPedido, d.DiaEntrega))],
+            p.SeCompraPersonalmente));
 }

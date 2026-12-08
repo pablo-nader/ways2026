@@ -3,7 +3,14 @@ import { api } from './cliente'
 
 export type OrdenDelPedido = { id: number; numero: number | null }
 
-export type PedidoDelCalendario = { idProveedor: number; proveedor: string; fechaEntrega: string; orden: OrdenDelPedido | null }
+/** `seCompraPersonalmente`: una compra en persona, sin entrega aparte (`fechaEntrega` es el mismo día). */
+export type PedidoDelCalendario = {
+  idProveedor: number
+  proveedor: string
+  fechaEntrega: string
+  orden: OrdenDelPedido | null
+  seCompraPersonalmente: boolean
+}
 
 export type EntregaDelCalendario = {
   id: number
@@ -22,7 +29,12 @@ export type DiaDelCalendario = {
   aPagar: number | null
 }
 
-export type ProveedorDeCualquierDia = { idProveedor: number; proveedor: string; demoraDias: number }
+export type ProveedorDeCualquierDia = {
+  idProveedor: number
+  proveedor: string
+  demoraDias: number
+  seCompraPersonalmente: boolean
+}
 
 export type CalendarioDePedidosSemanal = {
   hoy: string

@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Ways.Application.Abstracciones;
 using Ways.Application.Compras;
+using Ways.Application.Proveedores;
 using Ways.Application.Usuarios;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
@@ -251,6 +252,39 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
     }
 
     [Fact]
+    public async Task UnaCompraPersonalApareceEnSuDiaMarcadaComoCompraYLaDeCualquierDiaTambien()
+    {
+        var e = await AprovisionarAsync("CalCompraPers", fixture);
+        using var fabrica = FabricaConReloj(SabadoANoche);
+        using var admin = await LoguearAsync(fabrica, e.MailAdmin, e.PasswordAdmin);
+
+        async Task<int> CrearAsync(string razonSocial, PedidosSolicitados pedidos)
+        {
+            var respuesta = await admin.PostAsJsonAsync("/api/proveedores", new Ways.Application.Proveedores.AltaProveedor(
+                razonSocial, null, null, e.IdCondicionFiscalCf, null, null, null, null, null, null, null, null, null,
+                Pedidos: pedidos));
+            Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+            return (await respuesta.Content.ReadFromJsonAsync<Ways.Application.Proveedores.ProveedorListado>())!.Id;
+        }
+
+        var enPersona = await CrearAsync(
+            "En persona", new PedidosSolicitados(false, null, [new DiaDePedido(3, 3)], true));
+        var reparte = await CrearAsync("Reparte", new PedidosSolicitados(false, 1, [new DiaDePedido(3, 4)], false));
+        var cualquiera = await CrearAsync("Cualquiera", new PedidosSolicitados(true, null, null, true));
+
+        var semana = await SemanaAsync(admin, "fecha=2026-12-03");
+
+        Assert.Equal(
+            [
+                (enPersona, Dia(2), true),
+                (reparte, Dia(3), false)
+            ],
+            semana.Dias[2].Pedidos.Select(p => (p.IdProveedor, p.FechaEntrega, p.SeCompraPersonalmente)));
+        Assert.Equal(
+            [new ProveedorDeCualquierDia(cualquiera, "Cualquiera", 0, true)], semana.ProveedoresDeCualquierDia);
+    }
+
+    [Fact]
     public async Task ElPuntoDeVentaLimitaLasOrdenesYLaEmpresaDeLosProveedores()
     {
         var s = await SembrarAsync("CalAlcance");
@@ -477,6 +511,57 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
         Assert.Equal([(idProveedor, Dia(12), (int?)delDomingo)], Pedidos(semana, 6));
         Assert.Equal(new PedidosPorHacerHoy(Dia(5), 0), sabado);
         Assert.Equal(new PedidosPorHacerHoy(Dia(6), 0), domingo);
+    }
+
+    /// <summary>Un día de pedido con dos entregas muestra dos tarjetas (una por entrega, por fecha) pero cuenta un solo
+    /// pedido por hacer, y alcanza una orden en cualquiera de las entregas para darlo por hecho.</summary>
+    [Fact]
+    public async Task UnProveedorConDosEntregasEnElMismoDiaCuentaUnPedidoYLoDaPorHechoConUnaOrden()
+    {
+        var e = await AprovisionarAsync("CalVariasEntregas", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var momento = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        int idPv, idProveedor, idAlicuota;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            idPv = await db.PuntosVenta.Where(x => x.IdTenant == e.IdTenant).Select(x => x.Id).SingleAsync();
+            idAlicuota = await db.AlicuotasIva.Where(a => a.Porcentaje == 0m).Select(a => a.Id).FirstAsync();
+            var proveedor = new Proveedor
+            {
+                IdTenant = e.IdTenant, RazonSocial = "Dos entregas", IdCondicionFiscal = e.IdCondicionFiscalCf,
+                SePideCualquierDia = false, CreatedAt = momento, UpdatedAt = momento
+            };
+            // Sábado → lunes y sábado → domingo, cargadas en orden inverso a propósito.
+            foreach (var (pedido, entrega) in new[] { (6, 1), (6, 7) })
+            {
+                proveedor.DiasDePedido.Add(new ProveedorDiaPedido
+                {
+                    IdTenant = e.IdTenant, DiaPedido = pedido, DiaEntrega = entrega, CreatedAt = momento, UpdatedAt = momento
+                });
+            }
+
+            db.Proveedores.Add(proveedor);
+            await db.SaveChangesAsync();
+            idProveedor = proveedor.Id;
+        }
+
+        var sinOrdenes = await SemanaAsync(admin, $"fecha=2026-12-05&idPuntoVenta={idPv}");
+        var (conteoSinOrdenes, _) = await ContarRegistrandoAsync(e.IdTenant, idPv, SabadoANoche);
+
+        var respuesta = await admin.PostAsJsonAsync("/api/ordenes-compra", new SolicitudDeOrdenDeCompra(
+            idProveedor, idPv, Dia(6), null,
+            [new LineaDeOrdenSolicitada(null, "Mercaderia", 1, 10m, IdAlicuotaIva: idAlicuota)]));
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+        var delDomingo = JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, Json)!.Id;
+
+        var conUna = await SemanaAsync(admin, $"fecha=2026-12-05&idPuntoVenta={idPv}");
+        var (conteoConUna, _) = await ContarRegistrandoAsync(e.IdTenant, idPv, SabadoANoche);
+
+        Assert.Equal([(idProveedor, Dia(6), (int?)null), (idProveedor, Dia(7), null)], Pedidos(sinOrdenes, 5));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 1), conteoSinOrdenes);
+        Assert.Equal([(idProveedor, Dia(6), (int?)delDomingo), (idProveedor, Dia(7), null)], Pedidos(conUna, 5));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 0), conteoConUna);
     }
 
     /// <summary>Cláusulas bajo prueba, todas de costo y no de resultado: el conteo resuelve el punto de venta una vez, lee solo

@@ -63,6 +63,13 @@ public static class CalendarioDePedidos
             .ToList();
     }
 
+    /// <summary>Cuántos proveedores tienen el pedido del día por hacer. Un proveedor con varias entregas en la fecha cuenta
+    /// una vez y su pedido está hecho apenas una de ellas tiene orden.</summary>
+    public static int ContarProveedoresConPedidoPorHacer(IEnumerable<PedidoPlanificado> pedidos) =>
+        pedidos
+            .GroupBy(p => p.IdProveedor)
+            .Count(g => g.All(p => p.Orden is null));
+
     /// <summary>La mercadería todavía se espera: ni recibida ni anulada.</summary>
     public static bool EsEntregaPendiente(EstadoOrdenCompra estado) =>
         estado is EstadoOrdenCompra.Pendiente or EstadoOrdenCompra.Parcial;

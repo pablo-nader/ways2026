@@ -66,6 +66,10 @@ public class Proveedor : EntidadTenant
     /// proveedor al que se le pide cualquier día.</summary>
     public int DemoraEntregaDias { get; set; } = 1;
 
+    /// <summary><c>true</c> ⇒ el proveedor no entrega: se va a comprar y la mercadería llega el mismo día (día de entrega =
+    /// día de pedido y demora 0). Los días de compra se cargan igual, o cualquier día.</summary>
+    public bool SeCompraPersonalmente { get; set; }
+
     /// <summary>Días de pedido vivos. Navegación para que el alta inserte el proveedor y sus días en un solo guardado;
     /// las lecturas van por <c>db.ProveedoresDiasPedido</c>.</summary>
     public ICollection<ProveedorDiaPedido> DiasDePedido { get; } = [];

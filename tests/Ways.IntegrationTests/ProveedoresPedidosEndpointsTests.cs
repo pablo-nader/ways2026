@@ -112,7 +112,7 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
     [InlineData("dias_pedido_no_corresponden", true, 1, "1>2")]
     [InlineData("dias_pedido_requeridos", false, 1, "")]
     [InlineData("dia_invalido", false, 1, "9>2")]
-    [InlineData("dia_pedido_repetido", false, 1, "1>2 1>3")]
+    [InlineData("dia_pedido_repetido", false, 1, "1>2 3>4 1>2")]
     public async Task UnAltaConPedidosInvalidosSeRechazaConSuCodigoYNoCreaElProveedor(
         string codigo, bool cualquierDia, int demora, string dias)
     {
@@ -142,18 +142,18 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         var antes = await FilasAsync(creado.Id);
         var idDelTres = antes.Single(f => f.DiaPedido == 3).Id;
 
-        var respuesta = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Editado", ConDias((3, 5), (6, 6))));
+        var respuesta = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Editado", ConDias((3, 4), (6, 6))));
 
         Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         var editado = (await respuesta.Content.ReadFromJsonAsync<ProveedorListado>())!;
         Assert.Equal("Editado", editado.RazonSocial);
-        Assert.Equal("3>5 6>6", DiasComoTexto(editado.Pedidos));
-        Assert.Equal("3>5 6>6", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
+        Assert.Equal("3>4 6>6", DiasComoTexto(editado.Pedidos));
+        Assert.Equal("3>4 6>6", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
 
         var filas = await FilasAsync(creado.Id);
         Assert.NotNull(filas.Single(f => f.DiaPedido == 1).DeletedAt);
         var tres = filas.Single(f => f.DiaPedido == 3);
-        Assert.Equal((idDelTres, 5), (tres.Id, tres.DiaEntrega));
+        Assert.Equal((idDelTres, 4), (tres.Id, tres.DiaEntrega));
         Assert.Null(tres.DeletedAt);
         Assert.Null(filas.Single(f => f.DiaPedido == 6).DeletedAt);
 
@@ -161,6 +161,38 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.OK, vuelta.StatusCode);
         Assert.Equal("1>1", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
         Assert.Equal(1, (await FilasAsync(creado.Id)).Count(f => f.DeletedAt is null));
+    }
+
+    /// <summary>Un día de pedido admite varias entregas: el diff es por par (pedido, entrega), así que pasar de
+    /// miércoles→jueves a miércoles→jueves + miércoles→viernes conserva la fila existente, y pasar a solo
+    /// miércoles→viernes da de baja la vieja y agrega la nueva sin chocar con el único parcial.</summary>
+    [Fact]
+    public async Task UnDiaDePedidoAdmiteVariasEntregasYLaEdicionHaceElDiffPorPar()
+    {
+        var e = await AprovisionarAsync(nameof(UnDiaDePedidoAdmiteVariasEntregasYLaEdicionHaceElDiffPorPar), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var creado = await CrearAsync(admin, e, "Varias entregas", ConDias((3, 4)));
+        var idMiercolesJueves = (await FilasAsync(creado.Id)).Single().Id;
+
+        var agrega = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Varias entregas", ConDias((3, 5), (3, 4))));
+
+        Assert.Equal(HttpStatusCode.OK, agrega.StatusCode);
+        Assert.Equal("3>4 3>5", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
+        var filas = await FilasAsync(creado.Id);
+        Assert.Equal(2, filas.Count(f => f.DeletedAt is null));
+        Assert.Null(filas.Single(f => f.Id == idMiercolesJueves).DeletedAt);
+
+        var reemplaza = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Varias entregas", ConDias((3, 5))));
+
+        Assert.Equal(HttpStatusCode.OK, reemplaza.StatusCode);
+        Assert.Equal("3>5", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
+        var final = await FilasAsync(creado.Id);
+        Assert.Single(final, f => f.DeletedAt is null);
+        Assert.NotNull(final.Single(f => f.Id == idMiercolesJueves).DeletedAt);
+
+        var vuelta = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Varias entregas", ConDias((3, 4), (3, 5))));
+        Assert.Equal(HttpStatusCode.OK, vuelta.StatusCode);
+        Assert.Equal("3>4 3>5", DiasComoTexto((await LeerAsync(admin, creado.Id)).Pedidos));
     }
 
     [Fact]
@@ -178,6 +210,64 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal(5, releido.Pedidos.DemoraDias);
         Assert.Empty(releido.Pedidos.Dias!);
         Assert.All(await FilasAsync(creado.Id), f => Assert.NotNull(f.DeletedAt));
+    }
+
+    [Fact]
+    public async Task UnProveedorQueSeCompraPersonalmenteSeCreaSeEditaYSeDevuelveConElTilde()
+    {
+        var e = await AprovisionarAsync(nameof(UnProveedorQueSeCompraPersonalmenteSeCreaSeEditaYSeDevuelveConElTilde), fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+
+        var creado = await CrearAsync(
+            admin, e, "En persona", new PedidosSolicitados(false, null, [new DiaDePedido(3, 3), new DiaDePedido(5, 5)], true));
+
+        Assert.True(creado.Pedidos.SeCompraPersonalmente);
+        Assert.Equal("3>3 5>5", DiasComoTexto(creado.Pedidos));
+        Assert.True((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+
+        var aCualquierDia = await admin.PutAsJsonAsync(
+            $"{Ruta}/{creado.Id}", Edicion(e, "En persona", new PedidosSolicitados(true, null, null, true)));
+        Assert.Equal(HttpStatusCode.OK, aCualquierDia.StatusCode);
+        var cualquiera = await LeerAsync(admin, creado.Id);
+        Assert.True(cualquiera.Pedidos.SeCompraPersonalmente);
+        Assert.True(cualquiera.Pedidos.CualquierDia);
+        Assert.Equal(0, cualquiera.Pedidos.DemoraDias);
+
+        var reparte = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "En persona", ConDias((3, 4))));
+        Assert.Equal(HttpStatusCode.OK, reparte.StatusCode);
+        Assert.False((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+
+        var sinPedidos = await admin.PutAsJsonAsync(
+            $"{Ruta}/{creado.Id}", Edicion(e, "En persona", new PedidosSolicitados(false, 1, [new DiaDePedido(2, 2)], true)));
+        Assert.Equal(HttpStatusCode.OK, sinPedidos.StatusCode);
+        var renombrado = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Renombrado", null));
+        Assert.Equal(HttpStatusCode.OK, renombrado.StatusCode);
+        Assert.True((await LeerAsync(admin, creado.Id)).Pedidos.SeCompraPersonalmente);
+    }
+
+    [Theory]
+    [InlineData(false, 1, "3>4")]
+    [InlineData(true, 2, "")]
+    public async Task UnaCompraPersonalConEntregaAparteSeRechazaConSuCodigoEnElAltaYEnLaEdicionSinCambiarNada(
+        bool cualquierDia, int demora, string dias)
+    {
+        var e = await AprovisionarAsync($"PedCompraPers{dias.Length}", fixture);
+        using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
+        var renglones = dias.Length == 0
+            ? []
+            : dias.Split(' ').Select(p => p.Split('>')).Select(p => new DiaDePedido(int.Parse(p[0]), int.Parse(p[1]))).ToList();
+        var pedidos = new PedidosSolicitados(cualquierDia, demora, renglones, true);
+
+        var alta = await admin.PostAsJsonAsync(Ruta, Alta(e, "Rechazado", pedidos));
+        Assert.Equal("entrega_en_compra_personal", await CodigoDeRechazoAsync(alta));
+        Assert.Equal(0, (await PedirAsync(admin, Ruta, string.Empty)).GetProperty("total").GetInt32());
+
+        var existente = await CrearAsync(admin, e, "Existente", ConDias((1, 2)));
+        var edicion = await admin.PutAsJsonAsync($"{Ruta}/{existente.Id}", Edicion(e, "Existente", pedidos));
+        Assert.Equal("entrega_en_compra_personal", await CodigoDeRechazoAsync(edicion));
+        var releido = await LeerAsync(admin, existente.Id);
+        Assert.False(releido.Pedidos.SeCompraPersonalmente);
+        Assert.Equal("1>2", DiasComoTexto(releido.Pedidos));
     }
 
     [Fact]
@@ -208,7 +298,7 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         using var admin = await ClienteAsync(e.MailAdmin, e.PasswordAdmin, fixture);
         var creado = await CrearAsync(admin, e, "Intacto", ConDias((2, 3)));
 
-        var pedidosMalos = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Cambiado", ConDias((1, 2), (1, 3))));
+        var pedidosMalos = await admin.PutAsJsonAsync($"{Ruta}/{creado.Id}", Edicion(e, "Cambiado", ConDias((1, 2), (1, 2))));
         var cuitMalo = await admin.PutAsJsonAsync(
             $"{Ruta}/{creado.Id}", Edicion(e, "Cambiado", ConDias((4, 4))) with { Cuit = "30712345678" });
 
@@ -645,23 +735,27 @@ public class ProveedoresPedidosEndpointsTests(WaysApiFixture fixture) : IClassFi
         "VALUES ($1, $2, $3, $4, now(), now())";
 
     [Fact]
-    public async Task UnSegundoDiaDePedidoVivoDelMismoProveedorViolaLaUnicidadConSqlstate23505()
+    public async Task UnMismoParPedidoEntregaVivoDelMismoProveedorViolaLaUnicidadConSqlstate23505()
     {
-        var e = await AprovisionarAsync(nameof(UnSegundoDiaDePedidoVivoDelMismoProveedorViolaLaUnicidadConSqlstate23505), fixture);
+        var e = await AprovisionarAsync(nameof(UnMismoParPedidoEntregaVivoDelMismoProveedorViolaLaUnicidadConSqlstate23505), fixture);
         var idProveedor = await SembrarProveedorCrudoAsync(e);
         await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", e.IdTenant);
         await EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 3);
+        // El mismo día de pedido con otra entrega es válido.
+        await EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 5);
 
         var excepcion = await Assert.ThrowsAsync<PostgresException>(
-            () => EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 5));
+            () => EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 3));
 
         Assert.Equal("23505", excepcion.SqlState);
-        Assert.Equal("ux_proveedores_dias_pedido_proveedor_dia", excepcion.ConstraintName);
+        Assert.Equal("ux_proveedores_dias_pedido_proveedor_dia_entrega", excepcion.ConstraintName);
 
-        // Dado de baja el primero, el mismo día vuelve a poder cargarse: el único es parcial sobre las filas vivas.
+        // Dado de baja el primero, el mismo par vuelve a poder cargarse: el único es parcial sobre las filas vivas.
         await EjecutarAsync(
-            cruda, "UPDATE proveedores_dias_pedido SET deleted_at = now() WHERE id_proveedor = $1 AND dia_pedido = 2", idProveedor);
-        await EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 5);
+            cruda,
+            "UPDATE proveedores_dias_pedido SET deleted_at = now() WHERE id_proveedor = $1 AND dia_pedido = 2 AND dia_entrega = 3",
+            idProveedor);
+        await EjecutarAsync(cruda, InsertarDia, e.IdTenant, idProveedor, 2, 3);
     }
 
     [Fact]

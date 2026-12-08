@@ -17,6 +17,15 @@ describe('resumenDePedidos', () => {
     expect(resumenDePedidos({ cualquierDia: true, demoraDias, dias: [] })).toBe(esperado)
   })
 
+  it('una compra personal dice "Compra" con los días, sin par pedido→entrega', () => {
+    const dias = [3, 5].map((dia) => ({ diaPedido: dia, diaEntrega: dia }))
+
+    expect(resumenDePedidos({ cualquierDia: false, demoraDias: 0, dias, seCompraPersonalmente: true })).toBe('Compra Mi · Vi')
+    expect(resumenDePedidos({ cualquierDia: true, demoraDias: 0, dias: [], seCompraPersonalmente: true })).toBe(
+      'Compra cualquier día',
+    )
+  })
+
   it('con días fijos lista cada par pedido→entrega, de lunes (1) a domingo (7)', () => {
     const dias = [1, 2, 3, 4, 5, 6, 7].map((diaPedido) => ({ diaPedido, diaEntrega: (diaPedido % 7) + 1 }))
 

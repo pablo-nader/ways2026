@@ -82,7 +82,7 @@ describe('pedidos y CUIT guardado', () => {
 
   it('un alta arranca con cualquier día y entrega a 1 día, sin CUIT guardado', () => {
     expect(formularioVacio()).toMatchObject({ cuitGuardado: null, pedidos: { cualquierDia: true, demoraDias: 1, dias: [] } })
-    expect(aAlta(formularioVacio()).pedidos).toEqual({ cualquierDia: true, demoraDias: 1, dias: [] })
+    expect(aAlta(formularioVacio()).pedidos).toEqual({ cualquierDia: true, demoraDias: 1, dias: [], seCompraPersonalmente: false })
   })
 
   it('una edición sin cambios en los pedidos no los manda: el servidor conserva los guardados', () => {
@@ -118,6 +118,18 @@ describe('pedidos y CUIT guardado', () => {
     expect(aAlta({ ...formulario, pedidos: idaYVuelta })).not.toHaveProperty('pedidos')
   })
 
+  it('una compra personal viaja con el tilde, la entrega en el día del pedido y la demora 0', () => {
+    const formulario = aFormulario(proveedor({ pedidos }))
+    const compra = { ...pedidos, seCompraPersonalmente: true }
+
+    expect(aAlta({ ...formulario, pedidos: compra }).pedidos).toEqual({
+      cualquierDia: false,
+      demoraDias: 0,
+      dias: [{ diaPedido: 4, diaEntrega: 4 }],
+      seCompraPersonalmente: true,
+    })
+  })
+
   it('con cualquier día los renglones del formulario no viajan', () => {
     const formulario = aFormulario(proveedor({ pedidos }))
 
@@ -147,6 +159,7 @@ describe('errorAlGuardarProveedor', () => {
     'dia_pedido_repetido',
     'dia_invalido',
     'demora_entrega_invalida',
+    'entrega_en_compra_personal',
   ])('%s va en pedidos y entregas', (codigo) => {
     expect(errorAlGuardarProveedor(new ErrorApi(400, codigo, 'Mensaje'))).toEqual({ campo: 'pedidos', mensaje: 'Mensaje' })
   })

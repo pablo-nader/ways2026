@@ -11,10 +11,17 @@ import type { AltaProveedor, EdicionProveedor, OpcionDeProveedor, PaginaDe, Prov
 export type DiaDePedido = { diaPedido: number; diaEntrega: number }
 
 /** Pedidos y entregas. Con `cualquierDia` se le pide cualquier día, entrega a `demoraDias` (0, 1, 2, 3, 5 o 7) y `dias`
- * va vacío; sin `cualquierDia`, `dias` trae al menos un renglón (sin `diaPedido` repetido). */
-export type PedidosDeProveedor = { cualquierDia: boolean; demoraDias: number; dias: DiaDePedido[] }
+ * va vacío; sin `cualquierDia`, `dias` trae al menos un renglón (un `diaPedido` admite varias entregas, sin repetir el par).
+ * Con `seCompraPersonalmente` no hay entrega aparte: cada `diaEntrega` es su `diaPedido` y, con `cualquierDia`, la demora es 0
+ * (otra cosa responde 400 `entrega_en_compra_personal`). El servidor siempre lo devuelve; ausente vale `false`. */
+export type PedidosDeProveedor = {
+  cualquierDia: boolean
+  demoraDias: number
+  dias: DiaDePedido[]
+  seCompraPersonalmente?: boolean
+}
 
-/** `pedidos` del cuerpo: `demoraDias` omitida = 1 (un 0 explícito es entrega el mismo día). */
+/** `pedidos` del cuerpo: `demoraDias` omitida = 1, o 0 con `seCompraPersonalmente` (un 0 explícito es entrega el mismo día). */
 export type PedidosSolicitados = Omit<PedidosDeProveedor, 'demoraDias'> & { demoraDias?: number }
 
 /** Cuerpo del alta y de la edición: `pedidos` omitido = defaults en el alta y sin cambios en la edición. */

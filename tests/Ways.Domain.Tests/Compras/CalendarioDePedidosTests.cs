@@ -87,6 +87,28 @@ public class CalendarioDePedidosTests
     }
 
     [Fact]
+    public void UnProveedorConDosEntregasSinOrdenCuentaUnPedidoPorHacer()
+    {
+        var pedidos = CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2), new(10, 1, 3), new(20, 1, 1)], []);
+
+        Assert.Equal(3, pedidos.Count);
+        Assert.Equal(2, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(pedidos));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void UnaOrdenEnCualquieraDeLasEntregasDaElPedidoDelProveedorPorHecho(int desplazamiento)
+    {
+        var orden = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(desplazamiento), EstadoOrdenCompra.Pendiente);
+
+        var pedidos = CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2), new(10, 1, 3)], [orden]);
+
+        Assert.Equal(2, pedidos.Count);
+        Assert.Equal(0, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(pedidos));
+    }
+
+    [Fact]
     public void ConVariasOrdenesQueCoincidenGanaLaMasVieja()
     {
         var entrega = Lunes.AddDays(1);

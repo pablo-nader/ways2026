@@ -17,7 +17,7 @@ public partial class ServicioDeOrdenesDeCompra
 {
     private sealed record AlcanceDeCalendario(int? IdEmpresa, DateOnly Hoy);
 
-    private sealed record ProveedorActivo(int Id, string Nombre, bool CualquierDia, int DemoraDias);
+    private sealed record ProveedorActivo(int Id, string Nombre, bool CualquierDia, int DemoraDias, bool SeCompraPersonalmente);
 
     /// <summary>La semana de <paramref name="fecha"/> (omitida: la de hoy).</summary>
     public async Task<CalendarioDePedidosSemanal> ObtenerCalendarioAsync(
@@ -52,9 +52,11 @@ public partial class ServicioDeOrdenesDeCompra
                 var pedidos = CalendarioDePedidos.PedidosDelDia(dia, reglas, ordenes)
                     .Select(p => new PedidoDelCalendario(
                         p.IdProveedor, proveedores[p.IdProveedor].Nombre, p.FechaEntrega,
-                        p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null))
+                        p.Orden is { } orden ? new OrdenDelPedido(orden.Id, orden.Numero) : null,
+                        proveedores[p.IdProveedor].SeCompraPersonalmente))
                     .OrderBy(p => p.Proveedor, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(p => p.IdProveedor)
+                    .ThenBy(p => p.FechaEntrega)
                     .ToList();
 
                 var delDia = entregas
@@ -78,15 +80,15 @@ public partial class ServicioDeOrdenesDeCompra
             .Where(p => p.CualquierDia)
             .OrderBy(p => p.Nombre, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Id)
-            .Select(p => new ProveedorDeCualquierDia(p.Id, p.Nombre, p.DemoraDias))
+            .Select(p => new ProveedorDeCualquierDia(p.Id, p.Nombre, p.DemoraDias, p.SeCompraPersonalmente))
             .ToList();
 
         return new CalendarioDePedidosSemanal(
             alcance.Hoy, lunes, domingo, puedeVerCostos ? dias.Sum(d => d.APagar ?? 0m) : null, dias, deCualquierDia);
     }
 
-    /// <summary>Los pedidos de días fijos que tocan hoy y todavía no tienen orden. Los proveedores a los que se les pide
-    /// cualquier día no cuentan.</summary>
+    /// <summary>Los proveedores de días fijos con pedido hoy y todavía sin orden: con varias entregas el pedido está hecho
+    /// apenas una tiene orden. Los proveedores a los que se les pide cualquier día no cuentan.</summary>
     public async Task<PedidosPorHacerHoy> ContarPedidosPorHacerHoyAsync(int? idPuntoVenta = null, CancellationToken ct = default)
     {
         var alcance = await ResolverAlcanceDeCalendarioAsync(idPuntoVenta, ct);
@@ -113,7 +115,8 @@ public partial class ServicioDeOrdenesDeCompra
                 && o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value)),
             ct);
 
-        var cantidad = CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes).Count(p => p.Orden is null);
+        var cantidad = CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(
+            CalendarioDePedidos.PedidosDelDia(alcance.Hoy, reglas, ordenes));
 
         return new PedidosPorHacerHoy(alcance.Hoy, cantidad);
     }
@@ -151,13 +154,14 @@ public partial class ServicioDeOrdenesDeCompra
         int? idEmpresa, CancellationToken ct)
     {
         var filas = await ProveedoresEnAlcance(idEmpresa)
-            .Select(p => new { p.Id, p.RazonSocial, p.NombreFantasia, p.SePideCualquierDia, p.DemoraEntregaDias })
+            .Select(p => new { p.Id, p.RazonSocial, p.NombreFantasia, p.SePideCualquierDia, p.DemoraEntregaDias, p.SeCompraPersonalmente })
             .ToListAsync(ct);
 
         return filas.ToDictionary(
             p => p.Id,
             p => new ProveedorActivo(
-                p.Id, NombreVisible(p.RazonSocial, p.NombreFantasia), p.SePideCualquierDia, p.DemoraEntregaDias));
+                p.Id, NombreVisible(p.RazonSocial, p.NombreFantasia), p.SePideCualquierDia, p.DemoraEntregaDias,
+                p.SeCompraPersonalmente));
     }
 
     private static async Task<List<ReglaDeCalendario>> LeerReglasAsync(
