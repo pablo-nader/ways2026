@@ -66,9 +66,9 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 ## Tasks
 
 - [x] T1 Backend: table, migration, endpoints, docs/10, unit and integration tests.
-- [ ] T2 POS web: button, modal, Faltantes list and nav, offline queue and drain.
-- [ ] T3 Back office page `/reportes/stock/faltantes`, every column sortable.
-- [ ] T4 Screenshots compared with the prototype (before the PRs of T2 and T3).
+- [x] T2 POS web: button, modal, Faltantes list and nav, offline queue and drain.
+- [x] T3 Back office page `/reportes/stock/faltantes`, every column sortable.
+- [x] T4 Screenshots compared with the prototype (before the PRs of T2 and T3).
 - [ ] T5 Bump Ways.Desktop and tag `pos-v*` after merge and server deploy.
 
 ## Evidence
@@ -79,6 +79,20 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
   predicate, the RLS call, the 23505 replay and the pending filter. Judgment-day: APPROVED
   (one fix round).
 
+- T1 delivered in PR #725.
+- T2 (delegated writer): PR #728. Build and 2045 POS tests passed after the rebase on main.
+  Judgment-day: APPROVED (one fix round).
+- T3 (delegated writer): PR #729. Judgment-day: APPROVED (one fix round).
+- T4: run locally against the API, offline recording and later send included; compared with
+  both prototype boards. Captures in branch `pr-capturas/faltantes`.
+- T5: Ways.Desktop bumped to 0.27.0 (`cargo metadata --locked` passed).
+
+Known limits:
+
+- The POS search holds only articles with a price (the offline snapshot); others are
+  recorded as free text.
+- The web POS (`/admin/pos`) has no "Faltante" button: recording needs a device session.
+
 ## Next step
 
-PRs for T2 and T3 after the screenshots.
+Tag `pos-v0.27.0` once the server with #725 and #729 is deployed; it needs the owner's OK.
