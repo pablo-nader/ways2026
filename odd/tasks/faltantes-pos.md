@@ -88,8 +88,8 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 - T5: Ways.Desktop bumped to 0.27.0 in PR #730 (`cargo metadata --locked` passed). Tag
   `pos-v0.27.0` on `89b16053` (#731, outside this feature's slices); release run 47973983512
   succeeded and published the installer at 2026-12-08 02:57 UTC. The server deploy of
-  `89b16053` (run 47982480608) finished at 03:57 UTC, after the release; the POS queue
-  discards a faltante only on 400 or 409.
+  `89b16053` (run 47982480608) succeeded without being skipped at 03:57 UTC, after the
+  release; the POS queue drops a rejected faltante only on 400 or 409.
 
 Known limits:
 
