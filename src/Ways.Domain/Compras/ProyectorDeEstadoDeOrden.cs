@@ -12,11 +12,16 @@ namespace Ways.Domain.Compras;
 ///    de nuevo; una compra solo por concepto no cuenta.
 /// 3. Con recepción y todo lo pedido cubierto ⇒ <see cref="EstadoOrdenCompra.Recibida"/>.
 /// 4. Con recepción y algo sin cubrir ⇒ <see cref="EstadoOrdenCompra.Parcial"/>.
+///
+/// La marca manual de recibida (<c>recibidaManual</c>) pesa antes que el libro y después de la anulación: mientras esté puesta
+/// la orden es <see cref="EstadoOrdenCompra.Recibida"/> aunque las compras no cubran lo pedido; al sacarla vuelve a valer el libro.
 /// </summary>
 public static class ProyectorDeEstadoDeOrden
 {
-    public static EstadoOrdenCompra Proyectar(EstadoOrdenCompra estadoActual, bool hayRecepcion, bool completa) =>
+    public static EstadoOrdenCompra Proyectar(
+        EstadoOrdenCompra estadoActual, bool hayRecepcion, bool completa, bool recibidaManual = false) =>
         estadoActual is EstadoOrdenCompra.Anulada ? EstadoOrdenCompra.Anulada
+        : recibidaManual ? EstadoOrdenCompra.Recibida
         : !hayRecepcion ? EstadoOrdenCompra.Pendiente
         : completa ? EstadoOrdenCompra.Recibida
         : EstadoOrdenCompra.Parcial;
@@ -38,4 +43,23 @@ public static class ProyectorDeEstadoDeOrden
 
     /// <summary>Una única recepción termina la orden: cualquier estado distinto de pendiente rechaza ligar otra.</summary>
     public static bool AdmiteNuevaRecepcion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
+
+    /// <summary>Qué hacer con un pedido de marcar la orden como recibida a mano, dado su estado y si ya está marcada.</summary>
+    public static DecisionDeMarcaManual DecidirMarca(EstadoOrdenCompra estado, bool recibidaManual) =>
+        estado is EstadoOrdenCompra.Anulada ? DecisionDeMarcaManual.Anulada
+        : recibidaManual ? DecisionDeMarcaManual.YaMarcada
+        : estado is EstadoOrdenCompra.Recibida ? DecisionDeMarcaManual.YaRecibidaPorCompras
+        : DecisionDeMarcaManual.Marcar;
+
+    /// <summary>Solo se desmarca lo que se marcó a mano: una orden recibida por sus compras no tiene marca que sacar.</summary>
+    public static bool AdmiteDesmarcar(bool recibidaManual) => recibidaManual;
+}
+
+/// <summary>Resultado de <see cref="ProyectorDeEstadoDeOrden.DecidirMarca"/>.</summary>
+public enum DecisionDeMarcaManual
+{
+    Marcar,
+    YaMarcada,
+    Anulada,
+    YaRecibidaPorCompras
 }

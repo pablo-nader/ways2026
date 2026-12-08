@@ -32,12 +32,22 @@ public static class EscriturasDeOrdenDeCompra
     /// <c>fk_comprobantes_compra_orden_compra</c> ya garantiza que la fila existe para este tenant): nunca un
     /// <see cref="ErrorDominio"/> — el 404 de "no existe la OC" vive aguas arriba, en <c>ExigirOrdenLigableAsync</c>.</summary>
     private static async Task<EstadoOrdenCompra> BloquearYLeerAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra, CancellationToken ct) =>
+        (await BloquearYLeerConMarcaAsync(conexion, transaccion, idTenant, idOrdenCompra, ct)
+            ?? throw new InvalidOperationException(
+                $"La orden de compra {idOrdenCompra} no existe para el tenant {idTenant} — invariante de FK roto.")).Estado;
+
+    /// <summary>El estado almacenado de la orden y si lleva la marca manual de recibida, tal como los lee el statement 1.</summary>
+    private readonly record struct OrdenLeida(EstadoOrdenCompra Estado, bool RecibidaManual);
+
+    /// <summary>El <c>SELECT ... FOR UPDATE</c> de verdad; <c>null</c> si la fila no existe para el tenant.</summary>
+    private static async Task<OrdenLeida?> BloquearYLeerConMarcaAsync(
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra, CancellationToken ct)
     {
         await using var comando = conexion.CreateCommand();
         comando.Transaction = transaccion;
         comando.CommandText =
-            "SELECT estado::text FROM ordenes_compra " +
+            "SELECT estado::text, fecha_recibida_manual IS NOT NULL FROM ordenes_compra " +
             "WHERE id_orden_compra = $1 AND id_tenant = $2 FOR UPDATE";
 
         ParametrosDeComando.Agregar(comando, idOrdenCompra);
@@ -46,11 +56,10 @@ public static class EscriturasDeOrdenDeCompra
         await using var lector = await comando.ExecuteReaderAsync(ct);
         if (!await lector.ReadAsync(ct))
         {
-            throw new InvalidOperationException(
-                $"La orden de compra {idOrdenCompra} no existe para el tenant {idTenant} — invariante de FK roto.");
+            return null;
         }
 
-        return ParsearEstado(lector.GetString(0));
+        return new OrdenLeida(ParsearEstado(lector.GetString(0)), lector.GetBoolean(1));
     }
 
     /// <summary>Statement 2 — la derivación, en su PROPIO statement (snapshot nuevo: ve el commit del ganador de una carrera).
@@ -133,7 +142,10 @@ public static class EscriturasDeOrdenDeCompra
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra,
         DateTimeOffset momento, CancellationToken ct)
     {
-        var estadoActual = await BloquearYLeerAsync(conexion, transaccion, idTenant, idOrdenCompra, ct);
+        var leida = await BloquearYLeerConMarcaAsync(conexion, transaccion, idTenant, idOrdenCompra, ct)
+            ?? throw new InvalidOperationException(
+                $"La orden de compra {idOrdenCompra} no existe para el tenant {idTenant} — invariante de FK roto.");
+        var estadoActual = leida.Estado;
 
         // El lock de statement 1 ya está tomado: el cortocircuito corta ACÁ, sin statements 2 ni 3.
         if (estadoActual == EstadoOrdenCompra.Anulada)
@@ -142,7 +154,7 @@ public static class EscriturasDeOrdenDeCompra
         }
 
         var (completa, hayRecepcion) = await DerivarAsync(conexion, transaccion, idTenant, idOrdenCompra, ct);
-        var nuevoEstado = ProyectorDeEstadoDeOrden.Proyectar(estadoActual, hayRecepcion, completa);
+        var nuevoEstado = ProyectorDeEstadoDeOrden.Proyectar(estadoActual, hayRecepcion, completa, leida.RecibidaManual);
 
         if (nuevoEstado == estadoActual)
         {
@@ -151,6 +163,85 @@ public static class EscriturasDeOrdenDeCompra
         }
 
         return await ActualizarAsync(conexion, transaccion, idTenant, idOrdenCompra, momento, estadoActual, nuevoEstado, ct);
+    }
+
+    /// <summary>Marca la orden recibida a mano, sin cotejar cantidades. Lock → lectura única bajo el lock → decisión pura
+    /// (<see cref="ProyectorDeEstadoDeOrden.DecidirMarca"/>) → UPDATE condicionado al estado leído. <c>false</c> si ya estaba marcada
+    /// (idempotente, nada cambia). La marca y <c>estado = recibida</c> se escriben en el mismo statement
+    /// (<c>ck_ordenes_compra_recibida_manual_estado</c>).</summary>
+    public static async Task<bool> MarcarRecibidaManualAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra, int idUsuario,
+        DateTimeOffset momento, CancellationToken ct)
+    {
+        var leida = await BloquearYLeerConMarcaAsync(conexion, transaccion, idTenant, idOrdenCompra, ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {idOrdenCompra}.");
+
+        switch (ProyectorDeEstadoDeOrden.DecidirMarca(leida.Estado, leida.RecibidaManual))
+        {
+            case DecisionDeMarcaManual.YaMarcada:
+                return false;
+            case DecisionDeMarcaManual.Anulada:
+                throw new ErrorDominio("orden_anulada", "La orden de compra está anulada.", 409);
+            case DecisionDeMarcaManual.YaRecibidaPorCompras:
+                throw new ErrorDominio("orden_ya_recibida", "La orden de compra ya está recibida por sus compras.", 409);
+        }
+
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "UPDATE ordenes_compra " +
+            "SET estado = 'recibida'::estado_orden_compra, fecha_recibida_manual = $3, id_usuario_recibio_manual = $4, updated_at = $3 " +
+            "WHERE id_orden_compra = $1 AND id_tenant = $2 AND estado = $5::estado_orden_compra AND fecha_recibida_manual IS NULL";
+
+        ParametrosDeComando.Agregar(comando, idOrdenCompra);
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, momento);
+        ParametrosDeComando.Agregar(comando, idUsuario);
+        ParametrosDeComando.Agregar(comando, leida.Estado);
+
+        if (await comando.ExecuteNonQueryAsync(ct) != 1)
+        {
+            throw new InvalidOperationException(
+                $"La marca de la orden de compra {idOrdenCompra} no afectó ninguna fila bajo el lock ya tomado.");
+        }
+
+        return true;
+    }
+
+    /// <summary>Saca la marca manual y deja el estado que dicen las compras ligadas: lock → lectura única → derivación en su propio
+    /// statement → un solo UPDATE que limpia la marca y escribe el estado derivado.</summary>
+    public static async Task DesmarcarRecibidaManualAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra, DateTimeOffset momento,
+        CancellationToken ct)
+    {
+        var leida = await BloquearYLeerConMarcaAsync(conexion, transaccion, idTenant, idOrdenCompra, ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {idOrdenCompra}.");
+
+        if (!ProyectorDeEstadoDeOrden.AdmiteDesmarcar(leida.RecibidaManual))
+        {
+            throw new ErrorDominio("orden_no_marcada", "La orden de compra no está marcada como recibida a mano.", 409);
+        }
+
+        var (completa, hayRecepcion) = await DerivarAsync(conexion, transaccion, idTenant, idOrdenCompra, ct);
+        var derivado = ProyectorDeEstadoDeOrden.Proyectar(leida.Estado, hayRecepcion, completa);
+
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "UPDATE ordenes_compra " +
+            "SET estado = $3::estado_orden_compra, fecha_recibida_manual = NULL, id_usuario_recibio_manual = NULL, updated_at = $4 " +
+            "WHERE id_orden_compra = $1 AND id_tenant = $2 AND fecha_recibida_manual IS NOT NULL";
+
+        ParametrosDeComando.Agregar(comando, idOrdenCompra);
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, derivado);
+        ParametrosDeComando.Agregar(comando, momento);
+
+        if (await comando.ExecuteNonQueryAsync(ct) != 1)
+        {
+            throw new InvalidOperationException(
+                $"Sacar la marca de la orden de compra {idOrdenCompra} no afectó ninguna fila bajo el lock ya tomado.");
+        }
     }
 
     /// <summary>Guard del camino de confirmación: una orden anulada no recibe, y una sola recepción termina la orden — con

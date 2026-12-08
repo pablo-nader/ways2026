@@ -50,6 +50,49 @@ public class ProyectorDeEstadoDeOrdenTests
         Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteNuevaRecepcion(estado));
     }
 
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente, false, false)]
+    [InlineData(EstadoOrdenCompra.Pendiente, true, true)]
+    [InlineData(EstadoOrdenCompra.Parcial, true, false)]
+    [InlineData(EstadoOrdenCompra.Recibida, true, true)]
+    public void LaMarcaManualProyectaRecibidaSeaCualSeaElLibro(
+        EstadoOrdenCompra estadoActual, bool hayRecepcion, bool completa)
+    {
+        Assert.Equal(
+            EstadoOrdenCompra.Recibida,
+            ProyectorDeEstadoDeOrden.Proyectar(estadoActual, hayRecepcion, completa, recibidaManual: true));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AnuladaGanaSobreLaMarcaManual(bool hayRecepcion, bool completa)
+    {
+        Assert.Equal(
+            EstadoOrdenCompra.Anulada,
+            ProyectorDeEstadoDeOrden.Proyectar(EstadoOrdenCompra.Anulada, hayRecepcion, completa, recibidaManual: true));
+    }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente, false, DecisionDeMarcaManual.Marcar)]
+    [InlineData(EstadoOrdenCompra.Parcial, false, DecisionDeMarcaManual.Marcar)]
+    [InlineData(EstadoOrdenCompra.Recibida, false, DecisionDeMarcaManual.YaRecibidaPorCompras)]
+    [InlineData(EstadoOrdenCompra.Recibida, true, DecisionDeMarcaManual.YaMarcada)]
+    [InlineData(EstadoOrdenCompra.Anulada, false, DecisionDeMarcaManual.Anulada)]
+    [InlineData(EstadoOrdenCompra.Anulada, true, DecisionDeMarcaManual.Anulada)]
+    public void DecidirMarcaCubreLosEstadosYLaMarcaPrevia(
+        EstadoOrdenCompra estado, bool recibidaManual, DecisionDeMarcaManual esperada)
+    {
+        Assert.Equal(esperada, ProyectorDeEstadoDeOrden.DecidirMarca(estado, recibidaManual));
+    }
+
+    [Fact]
+    public void SoloSeDesmarcaLoMarcadoALaMano()
+    {
+        Assert.True(ProyectorDeEstadoDeOrden.AdmiteDesmarcar(true));
+        Assert.False(ProyectorDeEstadoDeOrden.AdmiteDesmarcar(false));
+    }
+
     [Fact]
     public void ElEnumConservaElOrdenDelTipoNativo()
     {

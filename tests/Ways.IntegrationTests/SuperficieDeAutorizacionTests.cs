@@ -86,6 +86,10 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // FaltantesEndpointsTests.ElCajeroAnotaUnArticulo...). Marcar repuesto es de Supervisor y Admin
         // (GestionDeFaltantes; positivo en MarcarRepuestoAlcanzaTodosLosPendientes...).
         ("POST", "/api/pos/faltantes"),
+        // Pedidos del día: el cajero marca y desmarca recibida una orden desde su dispositivo (OperacionDePos +
+        // RequiereDispositivo; positivos por rol real en PedidosDelDiaPosEndpointsTests.MarcarRecibida... y DesmarcarVuelve...).
+        ("POST", "/api/pos/pedidos-del-dia/ordenes/{id:int}/recibida"),
+        ("DELETE", "/api/pos/pedidos-del-dia/ordenes/{id:int}/recibida"),
         ("POST", "/api/faltantes/repuesto"),
         // Cobros con QR de Mercado Pago del dispositivo: mismo grupo /api/pos y mismo criterio que la rendición de cola (los hace el cajero
         // Vendedor del dispositivo, no un admin), con RequiereDispositivo en su lugar. Los positivos por rol real los cubre
