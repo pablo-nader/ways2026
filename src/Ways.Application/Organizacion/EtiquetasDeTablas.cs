@@ -51,6 +51,7 @@ public static class EtiquetasDeTablas
             ["dispositivos"] = "dispositivos vinculados",
             ["dominios"] = "dominios",
             ["empresas"] = "empresas",
+            ["faltantes"] = "faltantes",
             ["familias"] = "familias de artículos",
             ["grupos"] = "grupos",
             ["imagenes_articulo"] = "imágenes de artículos",

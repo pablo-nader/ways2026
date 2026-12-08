@@ -371,6 +371,17 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para registrar un pago de personal.",
                     "clave_de_idempotencia_reutilizada"),
 
+            // Faltantes: un solo faltante por idLocal y tenant. ServicioDeFaltantes ya resuelve la carrera (el perdedor
+            // relee la fila del ganador), así que esta rama es el respaldo de una escritura que llegara cruda.
+            { SqlState: "23505", ConstraintName: "ux_faltantes_id_local" } =>
+                (StatusCodes.Status409Conflict, "Ese idLocal ya se usó para otro faltante.",
+                    "clave_de_idempotencia_reutilizada"),
+
+            // Faltantes: el único escritor llena fecha y usuario de reposición en el mismo UPDATE; backstop de esquema puro.
+            { SqlState: "23514", ConstraintName: "ck_faltantes_repuesto_completo" } =>
+                (StatusCodes.Status400BadRequest,
+                    "La reposición se registra con fecha y usuario, o no se registra.", "repuesto_incompleto"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que

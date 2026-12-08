@@ -49,7 +49,26 @@ stock_lotes (                  -- [operativa] (Etapa 12)
 -- PK-only, sin auditoría — mismo criterio que `stock`. Sin CHECK sobre cantidad: un saldo
 -- de lote negativo está permitido en el mostrador (legacy parity), refusado solo en
 -- caminos de back-office (transferencia, decomiso).
+
+faltantes (                    -- [operativa] (id_tenant + id_empresa): lo pedido que no se pudo vender
+    id_faltante, id_tenant,
+    id_empresa, id_punto_venta,              -- salen del dispositivo, nunca del pedido
+    id_dispositivo, id_usuario,              -- quién lo anotó (la cola puede declarar otro del tenant)
+    id_articulo NULL,                        -- NULL: texto libre
+    descripcion varchar(150) NOT NULL,       -- nombre del artículo al anotarlo, o el texto
+    observacion varchar(255) NULL,
+    fecha timestamptz NOT NULL,              -- cuándo lo anotó la caja; nunca futura
+    fecha_repuesto NULL, id_usuario_repuso NULL,  -- las dos o ninguna (ck_faltantes_repuesto_completo)
+    id_local uuid NOT NULL,                  -- UNIQUE (id_tenant, id_local): ux_faltantes_id_local
+    created_at, updated_at, deleted_at
+);
 ```
+
+> **Faltantes.** No mueven stock. Pendiente o repuesto se deriva de `fecha_repuesto`, sin enum. El POS los anota
+> (`POST /api/pos/faltantes`, idempotente por `id_local`, para que reenviar no duplique) y ve los de todas las
+> cajas de su empresa; el back office (Supervisor y Admin) los agrupa por artículo, o por texto sin mayúsculas, acentos
+> (la ñ se conserva) ni espacios repetidos, y los marca como repuestos por grupo. Un artículo dado de baja se acepta al anotar y desde
+> entonces el faltante se lee como texto libre, con la `descripcion` guardada.
 
 > **Estado (Etapa 5, Slice 3):** `stock` y `movimientos_stock` implementadas — `motivo` solo
 > tiene camino de escritura para `venta`/`anulacion`/`ajuste` en esta etapa; `compra`/

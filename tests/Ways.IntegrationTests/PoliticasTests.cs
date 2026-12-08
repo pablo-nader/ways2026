@@ -22,6 +22,20 @@ public class PoliticasTests
         return servicios.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
     }
 
+    [Theory]
+    [InlineData(RolConocido.Vendedor, false)]
+    [InlineData(RolConocido.Root, false)]
+    [InlineData(RolConocido.Supervisor, true)]
+    [InlineData(RolConocido.Admin, true)]
+    public async Task GestionDeFaltantesAdmiteSupervisorYAdminUnicamente(RolConocido rol, bool admitido)
+    {
+        var servicio = ConstruirServicioDeAutorizacion();
+
+        var resultado = await servicio.AuthorizeAsync(Usuario(rol), Politicas.GestionDeFaltantes);
+
+        Assert.Equal(admitido, resultado.Succeeded);
+    }
+
     private static ClaimsPrincipal Usuario(RolConocido rol)
     {
         var identidad = new ClaimsIdentity(

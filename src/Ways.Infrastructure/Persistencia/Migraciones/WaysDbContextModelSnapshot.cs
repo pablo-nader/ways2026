@@ -3374,6 +3374,112 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.ToTable("dispositivos", (string)null);
                 });
 
+            modelBuilder.Entity("Ways.Domain.Faltantes.Faltante", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_faltante");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<DateTimeOffset?>("FechaRepuesto")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_repuesto");
+
+                    b.Property<int?>("IdArticulo")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_articulo");
+
+                    b.Property<int>("IdDispositivo")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_dispositivo");
+
+                    b.Property<int>("IdEmpresa")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<Guid>("IdLocal")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id_local");
+
+                    b.Property<int>("IdPuntoVenta")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_punto_venta");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<int>("IdUsuario")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_usuario");
+
+                    b.Property<int?>("IdUsuarioRepuso")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_usuario_repuso");
+
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("observacion");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_faltantes");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_faltantes_tenant");
+
+                    b.HasIndex("IdUsuario")
+                        .HasDatabaseName("ix_faltantes_usuario");
+
+                    b.HasIndex("IdUsuarioRepuso")
+                        .HasDatabaseName("ix_faltantes_usuario_repuso");
+
+                    b.HasIndex("IdArticulo", "IdTenant")
+                        .HasDatabaseName("ix_faltantes_articulo");
+
+                    b.HasIndex("IdDispositivo", "IdTenant")
+                        .HasDatabaseName("ix_faltantes_dispositivo");
+
+                    b.HasIndex("IdPuntoVenta", "IdTenant")
+                        .HasDatabaseName("ix_faltantes_punto_venta");
+
+                    b.HasIndex("IdTenant", "IdLocal")
+                        .IsUnique()
+                        .HasDatabaseName("ux_faltantes_id_local");
+
+                    b.HasIndex("IdEmpresa", "IdTenant", "Fecha")
+                        .HasDatabaseName("ix_faltantes_empresa_fecha");
+
+                    b.ToTable("faltantes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_faltantes_repuesto_completo", "(fecha_repuesto IS NULL) = (id_usuario_repuso IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Ways.Domain.Fiscal.AcumuladoDeFacturacion", b =>
                 {
                     b.Property<int>("IdEmpresa")
@@ -8786,6 +8892,60 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_dispositivos_punto_venta");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Faltantes.Faltante", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_faltantes_tenant");
+
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdUsuario")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_faltantes_usuario");
+
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdUsuarioRepuso")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_faltantes_usuario_repuso");
+
+                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
+                        .WithMany()
+                        .HasForeignKey("IdArticulo", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_faltantes_articulo");
+
+                    b.HasOne("Ways.Domain.Dispositivos.Dispositivo", null)
+                        .WithMany()
+                        .HasForeignKey("IdDispositivo", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_faltantes_dispositivo");
+
+                    b.HasOne("Ways.Domain.Organizacion.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_faltantes_empresa");
+
+                    b.HasOne("Ways.Domain.Organizacion.PuntoVenta", null)
+                        .WithMany()
+                        .HasForeignKey("IdPuntoVenta", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_faltantes_punto_venta");
                 });
 
             modelBuilder.Entity("Ways.Domain.Fiscal.AcumuladoDeFacturacion", b =>
