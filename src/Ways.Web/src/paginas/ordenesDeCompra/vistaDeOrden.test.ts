@@ -58,13 +58,29 @@ describe('filasDeOrden', () => {
       textoDeBultos: '3×12 = 36',
       recibida: 30,
       faltante: 6,
-      costoEstimado: 100,
-      costoReal: 112,
+      costoEstimado: 121,
+      costoReal: 135.52,
       desvio: 12,
       descuentoPorcentaje: 10,
       porcentajeIva: 21,
-      total: 3240,
+      total: 3920.4,
     })
+  })
+
+  it('el costo estimado y el real salen finales con la alícuota de la línea, y el desvío no cambia', () => {
+    const [fila] = filasDeOrden({
+      lineas: [linea({ costoEstimado: 82.6446, costoReal: 90, desvio: 8.9 })],
+      items: [item({ porcentajeIva: 10.5, totalConIva: 100 })],
+    })
+    expect(fila).toMatchObject({ costoEstimado: 91.3223, costoReal: 99.45, desvio: 8.9, total: 100 })
+  })
+
+  it('una línea sin cotizar ni recibir deja los costos vacíos, nunca 0', () => {
+    const [fila] = filasDeOrden({
+      lineas: [linea({ costoEstimado: null, costoReal: null, desvio: null })],
+      items: [item({ costoUnitarioEstimado: null, total: null, totalConIva: null })],
+    })
+    expect(fila).toMatchObject({ costoEstimado: null, costoReal: null, total: null })
   })
 
   it('el item se busca por el orden, no por la posición', () => {

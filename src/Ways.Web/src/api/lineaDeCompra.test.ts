@@ -21,6 +21,7 @@ import {
   lineaCompletaParaEnvio,
   lineaDeCompraVacia,
   lineaDesdeCoberturaDeOrden,
+  lineasDeOrdenEnModo,
   lineaTieneDatos,
   MENSAJE_DE_BULTOS_CON_DECIMALES_DE_MAS,
   mensajeDeCantidadDeBultos,
@@ -521,6 +522,189 @@ describe('lineaDesdeCoberturaDeOrden', () => {
       [{ idArticulo: 10, descripcion: 'Fideos' } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
     )
     expect(l).toMatchObject({ clave: 5, idArticulo: 10, descripcion: 'Fideos', cantidad: '7', importe: 12.5, idAlicuotaIva: '' })
+  })
+
+  it('trae del item de la orden la alícuota y el código del proveedor, y lo marca como ya consultado', () => {
+    const l = lineaDesdeCoberturaDeOrden(
+      5,
+      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+      [
+        { idArticulo: 11, descripcion: 'Otro', idAlicuotaIva: 4, codigoProveedor: 'X-9' } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number],
+        { idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: 'FID-500' } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number],
+      ],
+    )
+    expect(l).toMatchObject({ idAlicuotaIva: 3, codigoProveedor: 'FID-500', codigoConsultado: 'FID-500' })
+  })
+
+  it('sin código en el item deja el código vacío', () => {
+    const l = lineaDesdeCoberturaDeOrden(
+      5,
+      { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+      [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+    )
+    expect(l).toMatchObject({ idAlicuotaIva: 3, codigoProveedor: '', codigoConsultado: '' })
+  })
+
+  describe('lineasDeOrdenEnModo', () => {
+    const netaDeOrden = () =>
+      lineaDesdeCoberturaDeOrden(
+        5,
+        { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+        [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+      )
+    const sinTipo = { discriminaIva: false, preciosIncluyenIva: false }
+    const netos = { discriminaIva: true, preciosIncluyenIva: false }
+
+    it('sin tipo elegido (el modo real de un comprobante nuevo) la línea queda con el precio final', () => {
+      const [l] = lineasDeOrdenEnModo([netaDeOrden()], sinTipo, { 3: 21 })
+      expect(l.importe).toBe(121)
+    })
+
+    it('desde ese arranque, un tipo que discrimina vuelve al neto y el regreso no pierde centavos', () => {
+      const [inicial] = lineasDeOrdenEnModo([netaDeOrden()], sinTipo, { 3: 21 })
+      const [enFactura] = reconvertirImportesPorModo([inicial], sinTipo, netos, { 3: 21 })
+      expect(enFactura.importe).toBe(100)
+      const [deNuevoFinal] = reconvertirImportesPorModo([enFactura], netos, sinTipo, { 3: 21 })
+      expect(deNuevoFinal.importe).toBe(121)
+    })
+
+    it('si el modo vigente ya es neto no toca la línea', () => {
+      const [l] = lineasDeOrdenEnModo([netaDeOrden()], netos, { 3: 21 })
+      expect(l.importe).toBe(100)
+    })
+
+    it('la línea sin costo cotizado queda sin importe', () => {
+      const vacia = { ...netaDeOrden(), importe: null }
+      expect(lineasDeOrdenEnModo([vacia], sinTipo, { 3: 21 })[0].importe).toBeNull()
+    })
+
+    it('el impuesto interno de la línea es 0 al precargar: la conversión no lo mueve', () => {
+      const l = netaDeOrden()
+      expect(l.impuestoInternoPorUnidad).toBe(0)
+      expect(l.impuestoInterno).toBeNull()
+    })
+  })
+
+  describe('impuesto interno en las líneas de una orden', () => {
+    const sinTipo = { discriminaIva: false, preciosIncluyenIva: false }
+    const netos = { discriminaIva: true, preciosIncluyenIva: false }
+    const deOrden = (modo: typeof sinTipo = sinTipo) =>
+      lineasDeOrdenEnModo(
+        [
+          lineaDesdeCoberturaDeOrden(
+            5,
+            { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+            [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+          ),
+        ],
+        modo,
+        { 3: 21 },
+      )[0]
+    const articulo = (impuestoInterno: number) =>
+      ({ unidadesPorBulto: null, controlaLote: false, idAlicuotaIva: 3, impuestoInterno, costoListaPor: 'Unidad' }) as Parameters<typeof completarConArticulo>[1]
+    const completada = (modo: typeof sinTipo, impuestoInterno = 10) => {
+      const l = deOrden(modo)
+      return { ...l, ...completarConArticulo(l, articulo(impuestoInterno), modo) }
+    }
+
+    it('sin tipo, el artículo con impuesto interno suma ese importe al precio final: 121 + 10', () => {
+      const l = completada(sinTipo)
+      expect(l.importe).toBe(131)
+      expect(l.impuestoInternoPorUnidad).toBe(10)
+    })
+
+    it('un comprobante que discrimina conserva el neto: el impuesto va en su columna', () => {
+      const l = completada(netos)
+      expect(l.importe).toBe(100)
+      expect(l.impuestoInternoPorUnidad).toBe(10)
+    })
+
+    it('el impuesto se suma una sola vez: completar de nuevo no lo vuelve a sumar', () => {
+      const l = completada(sinTipo)
+      expect({ ...l, ...completarConArticulo(l, articulo(10), sinTipo) }.importe).toBe(131)
+    })
+
+    it('sin tipo → Factura A → Remito el importe vuelve a donde empezó (131 → 100 → 131)', () => {
+      const l = completada(sinTipo)
+      const enFactura = reconvertirImportesPorModo([l], sinTipo, netos, { 3: 21 })[0]
+      expect(enFactura.importe).toBe(100)
+      expect(reconvertirImportesPorModo([enFactura], netos, sinTipo, { 3: 21 })[0].importe).toBe(131)
+    })
+
+    it('si los datos llegan con el comprobante ya en Factura A y se vuelve a Remito, el importe es 131', () => {
+      const enFactura = reconvertirImportesPorModo([deOrden()], sinTipo, netos, { 3: 21 })[0]
+      const l = { ...enFactura, ...completarConArticulo(enFactura, articulo(10), netos) }
+      expect(l.importe).toBe(100)
+      expect(reconvertirImportesPorModo([l], netos, sinTipo, { 3: 21 })[0].importe).toBe(131)
+    })
+
+    it('un artículo sin impuesto interno deja el importe en 121', () => {
+      expect(completada(sinTipo, 0).importe).toBe(121)
+    })
+
+    it('una línea que no viene de una orden (borrador reabierto) no cambia de importe', () => {
+      const l = { ...deOrden(), internoDeOrdenPendiente: undefined }
+      expect(completarConArticulo(l, articulo(10), sinTipo)).not.toHaveProperty('importe')
+    })
+
+    it('una línea de la orden sin importe cotizado sigue sin importe', () => {
+      const l = { ...deOrden(), importe: null }
+      expect({ ...l, ...completarConArticulo(l, articulo(10), sinTipo) }.importe).toBeNull()
+    })
+  })
+
+  describe('descuento heredado de la orden', () => {
+    type Cobertura = Parameters<typeof lineaDesdeCoberturaDeOrden>[1]
+    type Item = Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]
+    const item = (idArticulo: number, cantidadPedida: number, costo: number | null, descuentoPorcentaje: number | null) =>
+      ({ idArticulo, descripcion: 'Fideos', idAlicuotaIva: 3, cantidadPedida, costoUnitarioEstimado: costo, descuentoPorcentaje }) as Item
+
+    it('un solo descuento en la orden se copia a la línea de la compra', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, 12.5)])
+      expect(l).toMatchObject({ importe: 100, descuentoPorcentaje: 12.5 })
+    })
+
+    it('varias líneas del artículo con el mismo descuento lo copian tal cual', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 15, costoEstimado: 110 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 5, 130, 10),
+        item(11, 3, 50, 40),
+      ])
+      expect(l.descuentoPorcentaje).toBe(10)
+    })
+
+    it('descuentos distintos dan el porcentaje efectivo y la línea de compra reproduce el neto de la orden', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 20, costoEstimado: 100 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 10, 100, 20),
+      ])
+      expect(l.descuentoPorcentaje).toBe(15)
+      const bruto = brutoDeLinea(20, null, null, l.importe as number)
+      expect(bruto - descuentoDesdePorcentaje(bruto, l.descuentoPorcentaje)).toBe(1700)
+    })
+
+    it('el porcentaje efectivo se redondea a 2 decimales', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 3, costoEstimado: 100 } as Cobertura, [
+        item(10, 1, 100, 10),
+        item(10, 2, 100, 0),
+      ])
+      expect(l.descuentoPorcentaje).toBe(3.33)
+    })
+
+    it('sin descuento (null o 0) la línea queda sin descuento', () => {
+      const sinDescuento = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, null)])
+      const enCero = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [item(10, 10, 100, 0)])
+      expect(sinDescuento.descuentoPorcentaje).toBeNull()
+      expect(enCero.descuentoPorcentaje).toBeNull()
+    })
+
+    it('las líneas sin cotizar no cuentan para el porcentaje', () => {
+      const l = lineaDesdeCoberturaDeOrden(5, { idArticulo: 10, pendiente: 10, costoEstimado: 100 } as Cobertura, [
+        item(10, 10, 100, 10),
+        item(10, 4, null, 0),
+      ])
+      expect(l.descuentoPorcentaje).toBe(10)
+    })
   })
 
   it('un artículo nunca cotizado deja el importe vacío, no 0', () => {

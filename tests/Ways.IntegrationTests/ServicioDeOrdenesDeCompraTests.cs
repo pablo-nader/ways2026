@@ -494,6 +494,59 @@ public class ServicioDeOrdenesDeCompraTests(WaysApiFixture fixture) : IClassFixt
         Assert.False(fila.TryGetProperty("estado", out _));
     }
 
+    /// <summary>El detalle de la orden trae por línea el código que el proveedor de la orden imprime para el artículo: el vivo del
+    /// proveedor de la orden, <c>null</c> si no hay ninguno, si el único está dado de baja o si es de otro proveedor.</summary>
+    [Fact]
+    public async Task ElDetalleTraeElCodigoDelProveedorDeLaOrdenPorLinea()
+    {
+        var ctx = await PrepararAsync(nameof(ElDetalleTraeElCodigoDelProveedorDeLaOrdenPorLinea));
+        var ahora = DateTimeOffset.UtcNow;
+        int idOtroProveedor;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var idCondicionFiscal = await db.Proveedores.Where(p => p.Id == ctx.IdProveedor).Select(p => p.IdCondicionFiscal).FirstAsync();
+            var otro = new Proveedor
+            {
+                IdTenant = ctx.IdTenant, RazonSocial = "Otro proveedor", IdCondicionFiscal = idCondicionFiscal,
+                CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.Proveedores.Add(otro);
+            await db.SaveChangesAsync();
+            idOtroProveedor = otro.Id;
+
+            db.CodigosProveedor.AddRange(
+                new CodigoProveedor
+                {
+                    IdTenant = ctx.IdTenant, IdArticulo = ctx.IdArticulo, IdProveedor = ctx.IdProveedor, Codigo = "PROV-001",
+                    CreatedAt = ahora, UpdatedAt = ahora
+                },
+                new CodigoProveedor
+                {
+                    IdTenant = ctx.IdTenant, IdArticulo = ctx.IdArticulo, IdProveedor = idOtroProveedor, Codigo = "OTRO-001",
+                    CreatedAt = ahora, UpdatedAt = ahora
+                },
+                new CodigoProveedor
+                {
+                    IdTenant = ctx.IdTenant, IdArticulo = ctx.IdArticulo2, IdProveedor = ctx.IdProveedor, Codigo = "BAJA-002",
+                    CreatedAt = ahora, UpdatedAt = ahora, DeletedAt = ahora
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var solicitud = new SolicitudDeOrdenDeCompra(
+            ctx.IdProveedor, ctx.IdPuntoVenta, null, null,
+            [
+                new LineaDeOrdenSolicitada(ctx.IdArticulo, "Con código", 1m, 100m),
+                new LineaDeOrdenSolicitada(ctx.IdArticulo2, "Con código dado de baja", 1m, 100m)
+            ]);
+        var creada = await CrearAsync(ctx.Admin, solicitud);
+
+        var detalle = await LeerJsonAsync(await ctx.Admin.GetAsync($"/api/ordenes-compra/{creada.Id}"), HttpStatusCode.OK);
+        var items = detalle.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal("PROV-001", items[0].GetProperty("codigoProveedor").GetString());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("codigoProveedor").ValueKind);
+    }
+
     /// <summary>El filtro del listado acepta solo los cuatro estados vigentes (sin distinguir mayúsculas); los nombres retirados,
     /// un número o un texto desconocido son 400 <c>estado_invalido</c>.</summary>
     [Fact]

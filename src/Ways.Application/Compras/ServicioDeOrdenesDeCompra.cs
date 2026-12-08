@@ -294,7 +294,13 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         var metricas = CalcularMetricas(orden.Estado, itemsLeidos, recibido);
 
         var puedeVerCostos = PuedeVerCostos;
-        var items = itemsLeidos.Select(i => ProyectarItem(i, metricas.Calculada, puedeVerCostos)).ToList();
+        var codigos = await LeerCodigosDeProveedorAsync(orden.IdProveedor, itemsLeidos, ct);
+        var items = itemsLeidos
+            .Select(i => ProyectarItem(i, metricas.Calculada, puedeVerCostos) with
+            {
+                CodigoProveedor = i.IdArticulo is { } idArticulo ? codigos.GetValueOrDefault(idArticulo) : null
+            })
+            .ToList();
 
         var cobertura = await ObtenerCoberturaAsync(id, ct);
 
@@ -352,6 +358,26 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
 
     private sealed record MetricasDeOrden(
         OrdenCalculada Calculada, IReadOnlyList<LineaCubierta> Cubiertas, TotalesDeRecepcion Totales);
+
+    /// <summary>Un código por artículo: el vivo más antiguo del proveedor de la orden. Una sola consulta para todas las líneas; el filtro de
+    /// baja lógica oculta los códigos dados de baja, así que un artículo sin código vivo queda fuera del diccionario.</summary>
+    private async Task<Dictionary<int, string>> LeerCodigosDeProveedorAsync(
+        int idProveedor, IReadOnlyList<ItemOrdenCompra> items, CancellationToken ct)
+    {
+        var idsDeArticulo = items.Where(i => i.IdArticulo != null).Select(i => i.IdArticulo!.Value).Distinct().ToList();
+        if (idsDeArticulo.Count == 0)
+        {
+            return [];
+        }
+
+        var codigos = await db.CodigosProveedor.AsNoTracking()
+            .Where(c => c.IdProveedor == idProveedor && idsDeArticulo.Contains(c.IdArticulo))
+            .OrderBy(c => c.Id)
+            .Select(c => new { c.IdArticulo, c.Codigo })
+            .ToListAsync(ct);
+
+        return codigos.GroupBy(c => c.IdArticulo).ToDictionary(g => g.Key, g => g.First().Codigo);
+    }
 
     private async Task<List<ItemOrdenCompra>> LeerItemsAsync(int idOrdenCompra, CancellationToken ct) =>
         await db.ItemsOrdenCompra.AsNoTracking()

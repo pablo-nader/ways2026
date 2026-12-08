@@ -461,7 +461,7 @@ describe('OrdenDeCompra — precarga de "Volver a pedir faltantes"', () => {
     ],
   }
 
-  it('precarga proveedor, punto de venta y todas las líneas, con el concepto, el descuento, el IVA y el costo sin IVA', async () => {
+  it('precarga proveedor, punto de venta y todas las líneas, con el concepto, el descuento, el IVA y el costo final', async () => {
     puntosVenta = [puntoVentaFixture(9, 'Depósito Norte'), puntoVentaFixture(10, 'Sucursal Sur')]
     mockearReferencia()
 
@@ -474,12 +474,12 @@ describe('OrdenDeCompra — precarga de "Volver a pedir faltantes"', () => {
 
     expect(celda(0, 'Detalle')).toHaveValue('Yerba 1kg')
     expect(celda(0, 'Cantidad')).toHaveValue('6')
-    expect(celda(0, 'Costo estimado')).toHaveValue('100,00')
+    expect(celda(0, 'Costo estimado')).toHaveValue('121,00')
     expect(celda(0, 'IVA')).toHaveValue('3')
     expect(celda(0, 'Descuento (%)')).toHaveValue('')
     expect(celda(1, 'Detalle')).toHaveValue('Flete')
     expect(within(filasDeItems()[1]).getByText('Concepto')).toBeInTheDocument()
-    expect(celda(1, 'Costo estimado')).toHaveValue('500,00')
+    expect(celda(1, 'Costo estimado')).toHaveValue('552,50')
     expect(celda(1, 'Descuento (%)')).toHaveValue('5,00')
     expect(celda(1, 'IVA')).toHaveValue('4')
     expect(screen.getByText('Faltantes de la orden 31')).toBeInTheDocument()
@@ -538,7 +538,7 @@ describe('OrdenDeCompra — precarga de Reposición', () => {
 })
 
 describe('OrdenDeCompra — alta de una orden', () => {
-  it('envía una línea por bulto con descuento y una por concepto con su IVA, con el costo sin IVA', async () => {
+  it('envía una línea por bulto con descuento y una por concepto con su IVA, con el costo neto', async () => {
     resultadosDeBusqueda['yerba'] = [
       articuloFixture({ unidadesPorBulto: 12, costoLista: 121, costoListaPor: 'Unidad', costoListaIncluyeIva: true }),
     ]
@@ -553,13 +553,13 @@ describe('OrdenDeCompra — alta de una orden', () => {
     await usuario.click(await screen.findByRole('option', { name: /Yerba 1kg/ }))
 
     await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
-    expect(celda(0, 'Costo estimado')).toHaveValue('1.200,00')
+    expect(celda(0, 'Costo estimado')).toHaveValue('1.452,00')
     await usuario.type(celda(0, 'Cantidad'), '3')
     await usuario.type(celda(0, 'Descuento (%)'), '10')
     expect(within(filasDeItems()[0]).getByText('3×12 = 36')).toBeInTheDocument()
     await cargarFilaDeConcepto(usuario, 1, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '4' })
 
-    await waitFor(() => expect(screen.getByText('$ 4.472,90')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('$ 4.420,40')).toBeInTheDocument())
     await usuario.type(screen.getByLabelText('Observaciones'), '  Entrega por la mañana ')
     await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
 
@@ -572,7 +572,7 @@ describe('OrdenDeCompra — alta de una orden', () => {
       observaciones: 'Entrega por la mañana',
       items: [
         { idArticulo: 10, descripcion: 'Yerba 1kg', cantidadPedida: 0, costoUnitarioEstimado: 100, bultos: 3, unidadesPorBulto: 12, descuentoPorcentaje: 10, idAlicuotaIva: 3 },
-        { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 4 },
+        { idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 452.4887, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 4 },
       ],
     })
     expect(await screen.findByText('Listado de órdenes')).toBeInTheDocument()
@@ -733,7 +733,7 @@ describe('OrdenDeCompra — edición de una orden pendiente', () => {
     expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana')
     await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
     expect(celda(0, 'Cantidad')).toHaveValue('3')
-    expect(celda(0, 'Costo estimado')).toHaveValue('1.200,00')
+    expect(celda(0, 'Costo estimado')).toHaveValue('1.452,00')
     expect(celda(0, 'Descuento (%)')).toHaveValue('10,00')
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Crear orden' })).not.toBeInTheDocument()
@@ -778,6 +778,20 @@ describe('OrdenDeCompra — edición de una orden pendiente', () => {
     expect(apiPutMock.mock.calls[0][1]).toMatchObject({
       items: [{ idArticulo: null, descripcion: 'Flete', cantidadPedida: 1, costoUnitarioEstimado: 500, bultos: null, unidadesPorBulto: null, descuentoPorcentaje: null, idAlicuotaIva: 3 }],
     })
+  })
+
+  it('abre con el costo final y, sin tocarlo, guarda el neto idéntico aunque no sea redondo', async () => {
+    mockearDetalle(detalleFixture({ items: [itemFixture({ costoUnitarioEstimado: 82.6445, descuentoPorcentaje: null, bultos: null, unidadesPorBulto: null, unidades: 36 })] }))
+    apiPutMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/30')
+    await waitFor(() => expect(celda(0, 'Detalle')).toHaveValue('Yerba 1kg'))
+    expect(celda(0, 'Costo estimado')).toHaveValue('99,9998')
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
+    expect(apiPutMock.mock.calls[0][1]).toMatchObject({ items: [{ costoUnitarioEstimado: 82.6445 }] })
   })
 
   it('si la orden ya no está pendiente lo dice, vuelve a leerla y pasa a solo lectura', async () => {
@@ -1288,8 +1302,8 @@ describe('OrdenDeCompra — orden de un lote recurrente', () => {
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
     const items = (apiPutMock.mock.calls[0][1] as { items: Record<string, unknown>[] }).items
-    expect(items[0]).toMatchObject({ idArticulo: 10, costoUnitarioEstimado: 125, costoEstimadoCargado: 100 })
-    expect(items[1]).toMatchObject({ idArticulo: null, descripcion: 'Flete', costoUnitarioEstimado: 500 })
+    expect(items[0]).toMatchObject({ idArticulo: 10, costoUnitarioEstimado: 103.3058, costoEstimadoCargado: 100 })
+    expect(items[1]).toMatchObject({ idArticulo: null, descripcion: 'Flete', costoUnitarioEstimado: 413.2231 })
     expect(items[1]).not.toHaveProperty('costoEstimadoCargado')
   })
 

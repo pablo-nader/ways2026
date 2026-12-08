@@ -294,8 +294,8 @@ describe('ModalDeOrdenRecurrente — días y cuenta de órdenes', () => {
 
     await cargarConcepto(usuario, 0)
 
-    // 2 × 500 + 21% de IVA.
-    expect(screen.getByText(/Total estimado por orden:/)).toHaveTextContent('1.210')
+    // 2 × 500 con el IVA adentro: el costo se carga final.
+    expect(screen.getByText(/Total estimado por orden:/)).toHaveTextContent('1.000')
   })
 
   it('el cliente bloquea solo lo que es pasado en cualquier zona horaria: anteayer no, ayer sí pasa', async () => {
@@ -381,7 +381,7 @@ describe('ModalDeOrdenRecurrente — creación', () => {
           idArticulo: null,
           descripcion: 'Flete',
           cantidadPedida: 2,
-          costoUnitarioEstimado: 500,
+          costoUnitarioEstimado: 413.2231,
           bultos: null,
           unidadesPorBulto: null,
           descuentoPorcentaje: null,
@@ -485,7 +485,7 @@ describe('ModalDeOrdenRecurrente — creación', () => {
           idArticulo: 10,
           descripcion: 'Yerba 1kg',
           cantidadPedida: 0,
-          costoUnitarioEstimado: 100,
+          costoUnitarioEstimado: 82.6446,
           bultos: 3,
           unidadesPorBulto: 12,
           descuentoPorcentaje: null,

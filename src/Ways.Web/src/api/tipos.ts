@@ -3886,6 +3886,8 @@ export type ItemDeOrden = {
   totalConIva: number | null
   /** El costo de la línea se tocó a mano y ya no sigue al costo del artículo. */
   costoEstimadoManual?: boolean
+  /** El código con el que el proveedor de la orden identifica el artículo; solo lo trae el detalle (`GET /{id}`) y es `null` sin código vivo. */
+  codigoProveedor?: string | null
 }
 
 /** Una orden del lote que una edición con alcance `TodasLasPendientesDelLote` no tocó porque ya no está pendiente. */

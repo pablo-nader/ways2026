@@ -18,7 +18,7 @@ import { useConsultaDeCodigos } from './useConsultaDeCodigos'
 import '../../estilos/compra-editor.css'
 
 type Props = {
-  /** `orden`: el importe es el costo estimado sin IVA y no hay lote ni impuestos internos. Por defecto, una compra. */
+  /** `orden`: el importe es el costo estimado (con IVA en el editor de órdenes) y no hay lote ni impuestos internos. Por defecto, una compra. */
   variante?: VarianteDeGrilla
   lineas: LineaDeCompraFormulario[]
   alicuotas: AlicuotaIvaListado[]

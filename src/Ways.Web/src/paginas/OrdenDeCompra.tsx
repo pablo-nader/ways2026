@@ -11,7 +11,10 @@ import {
   encabezadoDeOrdenVacio,
   estadoDePrecargaDeFaltantes,
   itemDeOrdenAFormulario,
+  porcentajesConAlicuotasDeItems,
   lineaDeOrdenDesdePrecarga,
+  lineaDePrecargaAFinal,
+  MODO_DE_PRECIOS_DE_ORDEN,
   totalesDeOrdenEnPantalla,
   type EncabezadoDeOrdenFormulario,
 } from '../api/ordenesDeCompra'
@@ -115,11 +118,6 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   const referenciaOk = alicuotas !== null && puntosVenta !== null && errorReferencia === '' && errorProveedores === ''
 
-  const porcentajePorAlicuota = useMemo(() => {
-    const indice: Record<number, number> = {}
-    for (const a of alicuotas ?? []) indice[a.id] = a.porcentaje
-    return indice
-  }, [alicuotas])
   const nombrePorAlicuota = useMemo(
     () => Object.fromEntries((alicuotas ?? []).map((a) => [a.id, a.nombre])) as Record<number, string>,
     [alicuotas],
@@ -127,6 +125,11 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   // ---- detalle (edición y solo lectura): GET /{id}, la única fuente de recepción, desvío y estado ----------------------------------
   const [detalle, setDetalle] = useState<OrdenDeCompraDetalle | null>(null)
+  const porcentajePorAlicuota = useMemo(() => {
+    const catalogo: Record<number, number> = {}
+    for (const a of alicuotas ?? []) catalogo[a.id] = a.porcentaje
+    return porcentajesConAlicuotasDeItems(catalogo, detalle?.items ?? [])
+  }, [alicuotas, detalle])
   const [cargandoDetalle, setCargandoDetalle] = useState(!esNuevo)
   const [errorDetalle, setErrorDetalle] = useState('')
   const generacionRef = useRef(0)
@@ -170,6 +173,16 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     const filas = (precarga?.items ?? []).map((item) => lineaDeOrdenDesdePrecarga(proximaClaveRef.current++, item))
     return normalizarFilas(filas, proximaClaveRef.current++)
   })
+
+  // La precarga trae el costo neto y la alícuota llega después: se lleva a final una sola vez, cuando el catálogo está.
+  const clavesDePrecargaRef = useRef<Set<number> | null>(new Set(lineas.filter((l) => l.importe !== null).map((l) => l.clave)))
+  useEffect(() => {
+    const claves = clavesDePrecargaRef.current
+    if (claves === null || alicuotas === null) return
+    clavesDePrecargaRef.current = null
+    if (claves.size === 0) return
+    setLineas((prev) => prev.map((l) => (claves.has(l.clave) ? lineaDePrecargaAFinal(l, porcentajePorAlicuota) : l)))
+  }, [alicuotas, porcentajePorAlicuota])
 
   const fechaOriginal = detalle?.fechaEsperada ?? ''
   const editable = puedeEscribir && (esNuevo || detalle?.estadoOc === 'Pendiente')
@@ -330,7 +343,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     // La pantalla se va con la escritura confirmada, salvo que un guardado con alcance "todas" haya omitido órdenes: ahí se queda a decirlo.
     let confirmada = false
     try {
-      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, alcance)
+      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, porcentajePorAlicuota, alcance)
       if (idOrden === null) {
         const creada = await clienteDeOrdenesDeCompra.crear(solicitud)
         confirmada = true
@@ -573,8 +586,8 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
               lineas={lineas}
               alicuotas={alicuotas ?? []}
               disabled={ocupado || !referenciaOk}
-              discriminaIva
-              preciosFinales={false}
+              discriminaIva={MODO_DE_PRECIOS_DE_ORDEN.discriminaIva}
+              preciosFinales={MODO_DE_PRECIOS_DE_ORDEN.preciosIncluyenIva}
               porcentajePorAlicuota={porcentajePorAlicuota}
               idProveedor={encabezado.idProveedor === '' ? null : encabezado.idProveedor}
               puedeCrearArticulos={puedeEscribir}
@@ -596,6 +609,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                 descuento={totales.descuentoTotal}
                 iva={totales.ivaTotal}
                 total={totales.total}
+                conIva={MODO_DE_PRECIOS_DE_ORDEN.preciosIncluyenIva}
                 etiquetaDeTotal="Total estimado"
               />
             </ImpuestosYTotales>
@@ -651,7 +665,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 /**
  * Orden de compra: alta (`/ordenes-compra/nueva`), edición de una pendiente y vista de solo lectura del resto. El alta toma lo que
  * trae `location.state` — el proveedor y la fecha del calendario de Proveedores, la precarga de Reposición o la de "Volver a pedir
- * faltantes" — y el editor es la misma grilla de líneas de las compras, con el costo estimado sin IVA. Escribir es del Admin
+ * faltantes" — y el editor es la misma grilla de líneas de las compras, con el costo estimado final (con IVA). Escribir es del Admin
  * (`GestionDeCatalogo` en el servidor): el resto de los roles ve la orden.
  */
 export function OrdenDeCompra() {

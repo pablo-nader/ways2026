@@ -7,6 +7,7 @@ import {
   formatearMonedaNullable,
   lineaDeOrdenCompleta,
   lineasDeOrdenIncompletas,
+  MODO_DE_PRECIOS_DE_ORDEN,
   totalesDeOrdenEnPantalla,
 } from '../../api/ordenesDeCompra'
 import { clienteDeOrganizacion } from '../../api/organizacion'
@@ -211,8 +212,8 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
     setError('')
     let cerrado = false
     try {
-      intentoRef.current = intentoDeLote(intentoRef.current, JSON.stringify(aSolicitudDeLoteRecurrente(entrada, lineas, '')))
-      const lote = await clienteDeOrdenesDeCompra.crearLote(aSolicitudDeLoteRecurrente(entrada, lineas, intentoRef.current.clave))
+      intentoRef.current = intentoDeLote(intentoRef.current, JSON.stringify(aSolicitudDeLoteRecurrente(entrada, lineas, '', porcentajePorAlicuota)))
+      const lote = await clienteDeOrdenesDeCompra.crearLote(aSolicitudDeLoteRecurrente(entrada, lineas, intentoRef.current.clave, porcentajePorAlicuota))
       intentoRef.current = null
       if (!montado.current) return
       cerrado = true
@@ -380,8 +381,8 @@ export function ModalDeOrdenRecurrente({ onCerrar, onCreado, diasDelProveedor }:
         lineas={lineas}
         alicuotas={alicuotas ?? []}
         disabled={guardando || !referenciaOk}
-        discriminaIva
-        preciosFinales={false}
+        discriminaIva={MODO_DE_PRECIOS_DE_ORDEN.discriminaIva}
+        preciosFinales={MODO_DE_PRECIOS_DE_ORDEN.preciosIncluyenIva}
         porcentajePorAlicuota={porcentajePorAlicuota}
         idProveedor={idProveedor === '' ? null : idProveedor}
         puedeCrearArticulos
