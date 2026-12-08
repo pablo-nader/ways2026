@@ -71,6 +71,8 @@ Out of scope: editing OC lines, offline queue (screen is online-only, like Pagos
   integration `PedidosDelDia|SuperficieDeAutorizacion` 51/51. Mutation proof: no-op `alConflicto`
   fails 6 tests, removing the generation check fails the late-response test.
 
+- 2026-12-08: T6 judgment-day round 1 fix (JD-1..3): a successful write bumps `generacionRef` so an in-flight refetch cannot overwrite it; a failed refetch closes the modal and shows the day read-error state with Reintentar; when the refetch no longer has the order (annulled) the modal closes and the server message stays in a dismissible screen alert (cleared on opening another order, changing day or retrying); `orden_anulada` tests now mock the refetch without the order. Mutation proof: removing the bump fails the in-flight-refetch test; no-op'ing the refetch failure fails the read-error test. Vitest `src/pos src/api`, `tsc -b`, oxlint: see commit.
+
 - 2026-12-08: T4 done: #733 (S1), #734 (S2) and #735 (S3) merged to main with green CI,
   each child restacked on main before its merge. T5: Ways.Desktop bumped to 0.28.0 (package,
   lock, Cargo, tauri.conf); tag `pos-v0.28.0` goes on the merged bump after the server deploy
