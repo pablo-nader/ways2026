@@ -52,6 +52,16 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 ## Progress
 
+- 2026-12-08: S3 restacked on S2 as branch `pnader/pos-pedidos-pagar`. Judgment-day: no
+  CRITICAL; both judges confirmed two WARNINGs (no DB backstop for "one live payment per OC",
+  same-key retry losing the race got a spurious ErrorDominio). Fixed in `fa67bc28` (partial
+  unique index `ux_pagos_orden_compra_viva` → 409 `orden_ya_pagada`; replay catch mirrors the
+  admin path), mutation-proven, scoped re-judgment: both resolved, no new findings → APPROVED.
+  Visual check: payment view aligned to the prototype (header row, ghost "Agregar medio",
+  "− $" spacing, 18px input, 26px total, no ✕ with one line); the payment shows in Caja ›
+  Pagos as Proveedores. Info: S2's migration Designer predates #727's model (only matters
+  for `migrations remove`).
+
 - 2026-12-08: mapped the surface (calendar is weekly, `OperacionDePos`; OC detail nulls money
   for Vendedor; no manual-received endpoint; `POST /api/pagos` has no OC link).
 - 2026-12-08: S1 judgment-day APPROVED after one fix round (JD-1 "Hoy" already on today
