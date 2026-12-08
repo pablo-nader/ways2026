@@ -1,5 +1,6 @@
 using Ways.Api.Seguridad;
 using Ways.Application.Compras;
+using Ways.Application.Pagos;
 
 namespace Ways.Api.Endpoints;
 
@@ -33,6 +34,22 @@ public static class PedidosDelDiaDePosEndpoints
         .WithSummary(
             "Saca la marca manual de recibida y devuelve la orden con el estado que dicen sus compras. 404 como al marcar; " +
             "409 orden_no_marcada si no estaba marcada a mano.");
+
+        pos.MapPost("/pedidos-del-dia/ordenes/{id:int}/pago", async (
+            int id, SolicitudDePagoDeOrdenDelDiaDePos solicitud, ServicioDePagos pagos, ServicioDeOrdenesDeCompra ordenes,
+            CancellationToken ct) =>
+        {
+            await pagos.RegistrarDeOrdenDelDiaDePosAsync(id, solicitud, ct);
+            return await ordenes.ObtenerOrdenDelDiaDePosAsync(id, ct);
+        })
+        .RequireAuthorization(Politicas.RequiereDispositivo)
+        .WithSummary(
+            "Paga la orden desde el cajón del turno abierto del punto de venta del dispositivo: un pago de categoría proveedor del " +
+            "proveedor de la orden, con líneas por medio, cuyo importe es la suma de las líneas y puede diferir del total de la orden. " +
+            "claveDeIdempotencia (un GUID, obligatorio) repetida con el mismo cuerpo devuelve la orden sin crear otro pago; con otro " +
+            "cuerpo, o de un pago eliminado, es 409 clave_de_idempotencia_reutilizada. 404 si la orden no existe, es de otro tenant o " +
+            "de otro punto de venta que el del dispositivo; 409 turno_no_abierto, orden_anulada u orden_ya_pagada. Devuelve la orden " +
+            "con pagado.");
 
         return app;
     }

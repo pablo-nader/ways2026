@@ -81,6 +81,21 @@ public partial class ServicioDeOrdenesDeCompra
         return (await LeerOrdenesDelDiaDePosAsync([id], ct))[id];
     }
 
+    /// <summary>La orden como la lista del día, después de una escritura sobre ella (el pago desde el POS). Mismo 404 que las escrituras:
+    /// no existe, es de otro tenant o de otro punto de venta que el del dispositivo.</summary>
+    public async Task<OrdenDelDiaDePos> ObtenerOrdenDelDiaDePosAsync(int id, CancellationToken ct = default)
+    {
+        var idPuntoVenta = await ResolverPuntoVentaDelDispositivoAsync(ct);
+        var esDelPuntoVenta = await db.OrdenesCompra.AsNoTracking()
+            .AnyAsync(o => o.Id == id && o.IdPuntoVenta == idPuntoVenta, ct);
+        if (!esDelPuntoVenta)
+        {
+            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
+        }
+
+        return (await LeerOrdenesDelDiaDePosAsync([id], ct))[id];
+    }
+
     private async Task<int> ResolverPuntoVentaDelDispositivoAsync(CancellationToken ct)
     {
         var idDispositivo = contexto.IdDispositivo
@@ -119,6 +134,13 @@ public partial class ServicioDeOrdenesDeCompra
                 .Where(a => idsDeArticulo.Contains(a.Id))
                 .ToDictionaryAsync(a => a.Id, a => a.CodigoInterno, ct);
 
+        // Los pagos dados de baja no están: el filtro de baja lógica del contexto los excluye.
+        var pagado = await db.Pagos.AsNoTracking()
+            .Where(p => p.IdOrdenCompra != null && idsDeOrden.Contains(p.IdOrdenCompra.Value))
+            .GroupBy(p => p.IdOrdenCompra!.Value)
+            .Select(g => new { IdOrdenCompra = g.Key, Total = g.Sum(p => p.Importe) })
+            .ToDictionaryAsync(g => g.IdOrdenCompra, g => g.Total, ct);
+
         var resultado = new Dictionary<int, OrdenDelDiaDePos>(ordenes.Count);
 
         foreach (var orden in ordenes)
@@ -143,7 +165,8 @@ public partial class ServicioDeOrdenesDeCompra
                 .ToList();
 
             resultado[orden.Id] = new OrdenDelDiaDePos(
-                orden.Id, orden.Numero, orden.Estado, orden.RecibidaManual, orden.FechaEsperada, calculada.Total, lineas);
+                orden.Id, orden.Numero, orden.Estado, orden.RecibidaManual, orden.FechaEsperada, calculada.Total, lineas,
+                pagado.TryGetValue(orden.Id, out var importePagado) ? importePagado : null);
         }
 
         return resultado;

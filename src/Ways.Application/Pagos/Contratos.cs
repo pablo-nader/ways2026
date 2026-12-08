@@ -213,7 +213,8 @@ public sealed record ComandoDePago(
     IReadOnlyList<LineaDePago> Lineas,
     string? NumeroFactura,
     int? IdComprobanteCompra = null,
-    OrigenFondosPago OrigenFondos = OrigenFondosPago.CajaTurno);
+    OrigenFondosPago OrigenFondos = OrigenFondosPago.CajaTurno,
+    int? IdOrdenCompra = null);
 
 /// <summary>Alta administrativa con líneas por medio. <see cref="Fecha"/> es la fecha de NEGOCIO elegida por el admin: puede
 /// ser retroactiva, nunca futura respecto del "hoy" local de <see cref="IdEmpresa"/>/<see cref="IdPuntoVenta"/>.</summary>
@@ -275,6 +276,12 @@ public sealed record SolicitudDePagoConLineas(
         IdPuntoVenta, Categoria, IdProveedor, IdArea, Concepto, Detalle, Lineas, NumeroFactura,
         IdComprobanteCompra, OrigenFondos);
 }
+
+/// <summary>Cuerpo de <c>POST /api/pos/pedidos-del-dia/ordenes/{id}/pago</c>: el pago de la orden desde el POS. La orden viene en la ruta y todo
+/// lo demás —proveedor, punto de venta, concepto, origen— lo decide el servidor. <see cref="ClaveDeIdempotencia"/> es obligatoria: un
+/// GUID por pago (no por envío) que el cliente repite mientras no conozca el resultado (<c>400 clave_de_idempotencia_invalida</c> si falta,
+/// o no es un GUID). El importe es la suma de las <see cref="Lineas"/>: puede diferir del total de la orden.</summary>
+public sealed record SolicitudDePagoDeOrdenDelDiaDePos(string? ClaveDeIdempotencia, IReadOnlyList<LineaDePago>? Lineas);
 
 /// <summary>Cuerpo de <c>POST /api/pagos/administracion</c>. <see cref="Fecha"/> es la fecha de NEGOCIO elegida por el admin
 /// (puede ser retroactiva, nunca futura); <see cref="IdPuntoVenta"/> es opcional y solo da trazabilidad, nunca resuelve un turno.

@@ -5656,6 +5656,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("integer")
                         .HasColumnName("id_movimiento_personal");
 
+                    b.Property<int?>("IdOrdenCompra")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_orden_compra");
+
                     b.Property<int?>("IdProveedor")
                         .HasColumnType("integer")
                         .HasColumnName("id_proveedor");
@@ -5711,6 +5715,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.HasIndex("IdMovimientoPersonal", "IdTenant")
                         .HasDatabaseName("ix_pagos_movimiento_personal");
+
+                    b.HasIndex("IdOrdenCompra", "IdTenant")
+                        .HasDatabaseName("ix_pagos_orden_compra");
 
                     b.HasIndex("IdProveedor", "IdTenant")
                         .HasDatabaseName("ix_pagos_proveedor");
@@ -9698,6 +9705,13 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasPrincipalKey("Id", "IdTenant")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_pagos_movimiento_personal");
+
+                    b.HasOne("Ways.Domain.Compras.OrdenCompra", null)
+                        .WithMany()
+                        .HasForeignKey("IdOrdenCompra", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagos_orden_compra");
 
                     b.HasOne("Ways.Domain.Proveedores.Proveedor", null)
                         .WithMany()

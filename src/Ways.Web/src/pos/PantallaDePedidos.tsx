@@ -7,6 +7,7 @@ import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { Modal } from '../componentes/Modal'
+import { PagoDePedido } from './PagoDePedido'
 import { formatearImporte } from '../formato/importes'
 import { fechaLarga, sumarDias, textoDeArticulos, textoDeOrdenDelPedido } from '../paginas/calendario/vistaDelCalendario'
 
@@ -49,6 +50,7 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
             {textoDeOrdenDelPedido(pedido, orden)} · {textoDeArticulos(orden.lineas.length)}
           </small>
         </span>
+        {orden.pagado !== null && <span className="ws-badge ws-badge--brand">Pagado</span>}
         <InsigniaDeEstado estado={orden.estado} />
         <span className="ws-pedido__total">{dinero(orden.total)}</span>
         <svg
@@ -102,6 +104,7 @@ function ModalDeOrden({
   const { filas, orden: ordenDeLineas, alternar } = useOrdenamiento(orden.lineas, COLUMNAS_DE_LINEAS)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pagando, setPagando] = useState(false)
   const enVueloRef = useRef(false)
 
   const desmarca = orden.recibidaManual
@@ -125,6 +128,23 @@ function ModalDeOrden({
     }
   }
 
+  if (pagando) {
+    return (
+      <PagoDePedido
+        pedido={pedido}
+        orden={orden}
+        alVolver={() => setPagando(false)}
+        alCerrar={alCerrar}
+        alPagar={(pagada) => {
+          alActualizar(pagada)
+          setPagando(false)
+        }}
+      />
+    )
+  }
+
+  const ofrecerPago = orden.pagado === null && orden.estado !== 'Anulada'
+
   return (
     <Modal
       titulo={pedido.proveedor}
@@ -132,6 +152,7 @@ function ModalDeOrden({
         <span className="d-inline-flex align-items-center gap-2">
           {textoDeOrdenDelPedido(pedido, orden)}
           <InsigniaDeEstado estado={orden.estado} />
+          {orden.pagado !== null && <span className="ws-badge ws-badge--brand">Pagado {dinero(orden.pagado)}</span>}
         </span>
       }
       tamano="lg"
@@ -148,6 +169,11 @@ function ModalDeOrden({
           {ofrecerMarca && (
             <button type="button" className="btn btn-outline-secondary btn-lg" disabled={ocupado} onClick={escribirMarca}>
               {textoDelBotonDeMarca(ocupado, desmarca)}
+            </button>
+          )}
+          {ofrecerPago && (
+            <button type="button" className="btn btn-primary btn-lg" disabled={ocupado} onClick={() => setPagando(true)}>
+              Pagar
             </button>
           )}
         </>

@@ -34,6 +34,7 @@ const LUNES: PedidosDelDia = {
         recibidaManual: false,
         fechaEsperada: '2026-12-08',
         total: 3968.8,
+        pagado: null,
         lineas: [
           { descripcion: 'Gaseosa cola 2 L', codigo: 'PRV-77', bultos: 4, unidadesPorBulto: 8, unidades: 32, costoFinal: 121, subtotal: 3872 },
           { descripcion: 'Flete', codigo: null, bultos: null, unidadesPorBulto: null, unidades: 1, costoFinal: 60.5, subtotal: 60.5 },
@@ -45,6 +46,11 @@ const LUNES: PedidosDelDia = {
   ],
 }
 
+const MEDIOS = [
+  { id: 1, nombre: 'Efectivo', comportamiento: 'Efectivo', activo: true, orden: 1 },
+  { id: 2, nombre: 'Transferencia', comportamiento: 'Electronico', activo: true, orden: 2 },
+]
+
 const MARTES: PedidosDelDia = { hoy: '2026-12-07', fecha: '2026-12-08', proveedores: [] }
 
 function mockearApi() {
@@ -52,6 +58,7 @@ function mockearApi() {
     if (ruta === '/pos/pedidos-del-dia') return Promise.resolve(LUNES)
     if (ruta === '/pos/pedidos-del-dia?fecha=2026-12-08') return Promise.resolve(MARTES)
     if (ruta === '/pos/pedidos-del-dia?fecha=2026-12-06') return Promise.resolve({ ...MARTES, fecha: '2026-12-06' })
+    if (ruta === '/catalogos/medios-pago') return Promise.resolve(MEDIOS)
     return Promise.reject(new Error(`ruta inesperada ${ruta}`))
   })
 }
@@ -63,6 +70,12 @@ async function cargada() {
 
 function ordenConEstado(cambios: Partial<OrdenDelDia>): OrdenDelDia {
   return { ...LUNES.proveedores[0].orden!, ...cambios }
+}
+
+function mockearMedios() {
+  apiGetMock.mockImplementation((ruta: string) =>
+    ruta === '/catalogos/medios-pago' ? Promise.resolve(MEDIOS) : Promise.resolve(LUNES),
+  )
 }
 
 function mockearLunesConOrden(cambios: Partial<OrdenDelDia>) {
@@ -87,12 +100,73 @@ describe('PantallaDePedidos', () => {
     mockearApi()
   })
 
-  it('en una orden pendiente el pie ofrece Cerrar y Marcar recibido, sin Desmarcar', async () => {
+  it('en una orden pendiente el pie ofrece Cerrar, Marcar recibido y Pagar, sin Desmarcar', async () => {
     const modal = await abrirOrden()
 
     const botones = within(modal).getAllByRole('button').map((b) => b.textContent)
-    expect(botones.slice(-2)).toEqual(['Cerrar', 'Marcar recibido'])
+    expect(botones.slice(-3)).toEqual(['Cerrar', 'Marcar recibido', 'Pagar'])
     expect(within(modal).queryByRole('button', { name: 'Desmarcar recibido' })).not.toBeInTheDocument()
+  })
+
+  it('Pagar abre el pago en el mismo modal y Volver regresa al detalle de la orden', async () => {
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Pagar' }))
+
+    const pago = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+    expect(within(pago).getByRole('button', { name: 'Confirmar pago' })).toBeInTheDocument()
+    expect(within(pago).queryByRole('table')).not.toBeInTheDocument()
+
+    await userEvent.click(within(pago).getByRole('button', { name: 'Volver' }))
+
+    const detalle = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+    expect(within(detalle).getByRole('table')).toBeInTheDocument()
+    expect(within(detalle).getByRole('button', { name: 'Pagar' })).toBeInTheDocument()
+  })
+
+  it('al confirmar el pago vuelve al detalle con la insignia Pagado, sin Pagar, y la fila de la lista dice Pagado', async () => {
+    mockearMedios()
+    apiPostMock.mockResolvedValue(ordenConEstado({ pagado: 3500.5 }))
+    const modal = await abrirOrden()
+    await userEvent.click(within(modal).getByRole('button', { name: 'Pagar' }))
+    const pago = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+    await waitFor(() => expect(within(pago).getByLabelText('Medio de la línea 1')).toHaveValue('1'))
+
+    await userEvent.click(within(pago).getByRole('button', { name: 'Confirmar pago' }))
+
+    const detalle = await screen.findByRole('table')
+    expect(detalle).toBeInTheDocument()
+    const dialogo = screen.getByRole('dialog', { name: 'Bebidas Oeste' })
+    expect(dialogo).toHaveTextContent('Pagado $ 3.500,50')
+    expect(within(dialogo).queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const fila = screen.getByRole('button', { name: /Bebidas Oeste/ })
+    expect(within(fila).getByText('Pagado')).toBeInTheDocument()
+  })
+
+  it('una orden ya pagada muestra la insignia y no ofrece Pagar; una anulada tampoco', async () => {
+    mockearLunesConOrden({ pagado: 1000 })
+    const pagada = await abrirOrden()
+    expect(pagada).toHaveTextContent('Pagado $ 1.000,00')
+    expect(within(pagada).queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+  })
+
+  it('una orden anulada sin pago no ofrece Pagar', async () => {
+    mockearLunesConOrden({ estado: 'Anulada' })
+
+    const modal = await abrirOrden()
+
+    expect(within(modal).queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+  })
+
+  it('una orden recibida sin pago sí ofrece Pagar', async () => {
+    mockearLunesConOrden({ estado: 'Recibida', recibidaManual: false })
+
+    const modal = await abrirOrden()
+
+    expect(within(modal).getByRole('button', { name: 'Pagar' })).toBeInTheDocument()
   })
 
   it('Marcar recibido llama al servidor, deja el modal en Recibida con Desmarcar y actualiza la fila de la lista', async () => {

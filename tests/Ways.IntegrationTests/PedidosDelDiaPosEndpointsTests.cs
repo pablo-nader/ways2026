@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Ways.Application.Abstracciones;
+using Ways.Application.Caja;
 using Ways.Application.Compras;
 using Ways.Application.Dispositivos;
 using Ways.Application.Organizacion;
@@ -11,6 +13,7 @@ using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
+using Ways.Domain.Pagos;
 using Ways.Domain.Organizacion;
 using Ways.Domain.Proveedores;
 using Ways.Domain.Usuarios;
@@ -563,5 +566,320 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
         Assert.Equal("23514", excepcion.SqlState);
         Assert.Equal(restriccion, excepcion.ConstraintName);
+    }
+
+    // ---- pagar la orden (S3) ----------------------------------------------------------------------
+
+    private static string RutaPago(int idOrden) => $"{Ruta}/ordenes/{idOrden}/pago";
+
+    private static async Task<int> AbrirTurnoAsync(Semilla s)
+    {
+        var respuesta = await s.Admin.PostAsJsonAsync(
+            "/api/caja/turnos", new SolicitudDeApertura(s.IdPuntoVenta, 0m, "Apertura de prueba"));
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+        return JsonDocument.Parse(cuerpo).RootElement.GetProperty("id").GetInt32();
+    }
+
+    private async Task<(int Efectivo, int Electronico)> MediosAsync(Semilla s)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        var efectivo = await db.MediosPago.Where(m => m.Comportamiento == ComportamientoMedioPago.Efectivo).Select(m => m.Id).FirstAsync();
+        var electronico = await db.MediosPago.Where(m => m.Comportamiento == ComportamientoMedioPago.Electronico).Select(m => m.Id).FirstAsync();
+        return (efectivo, electronico);
+    }
+
+    private static object CuerpoDePago(Guid? clave, params (int Medio, decimal Importe)[] lineas) => new
+    {
+        claveDeIdempotencia = clave?.ToString(),
+        lineas = lineas.Select(l => new { idMedioPago = l.Medio, importe = l.Importe, referencia = (string?)null }).ToArray()
+    };
+
+    private async Task<List<Pago>> PagosDeLaOrdenAsync(Semilla s)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        return await db.Pagos.AsNoTracking().Where(p => p.IdOrdenCompra == s.IdOrden).OrderBy(p => p.Id).ToListAsync();
+    }
+
+    private async Task<int> CantidadDePagosAsync(Semilla s)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        return await db.Pagos.CountAsync();
+    }
+
+    [Fact]
+    public async Task PagarConDosMediosCreaUnPagoDeProveedorLigadoALaOrdenDelCajonDelTurno()
+    {
+        var s = await SembrarAsync("PedidosPagar");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "pagar");
+        var idTurno = await AbrirTurnoAsync(s);
+        var (efectivo, electronico) = await MediosAsync(s);
+
+        var orden = await LeerOrdenAsync(await cajero.PostAsJsonAsync(
+            RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 2000m), (electronico, 1500.50m))));
+
+        Assert.Equal(s.IdOrden, orden.Id);
+        Assert.Equal(3500.50m, orden.Pagado);
+        Assert.Equal(3968.80m, orden.Total);
+
+        var pago = Assert.Single(await PagosDeLaOrdenAsync(s));
+        Assert.Equal(CategoriaPago.Proveedor, pago.Categoria);
+        Assert.Equal(s.IdBebidas, pago.IdProveedor);
+        Assert.Equal(OrigenFondosPago.CajaTurno, pago.OrigenFondos);
+        Assert.Equal(idTurno, pago.IdTurnoCaja);
+        Assert.Equal(s.IdPuntoVenta, pago.IdPuntoVenta);
+        Assert.Equal(3500.50m, pago.Importe);
+        Assert.Equal($"OC-{s.NumeroDeOrden:0000}", pago.Concepto);
+        Assert.Null(pago.IdComprobanteCompra);
+
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        var lineas = await db.ItemsPago.AsNoTracking().Where(i => i.IdPago == pago.Id).OrderBy(i => i.Id).ToListAsync();
+        Assert.Equal([(efectivo, 2000m), (electronico, 1500.50m)], lineas.Select(l => (l.IdMedioPago, l.Importe)));
+        Assert.Equal(-3500.50m, await db.Proveedores.Where(p => p.Id == s.IdBebidas).Select(p => p.Saldo).SingleAsync());
+        Assert.Equal(1, await db.MovimientosCuentaCorrienteProveedor.CountAsync(m => m.IdProveedor == s.IdBebidas && m.IdPago == pago.Id));
+
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+        Assert.Equal(3500.50m, dia.Proveedores[0].Orden!.Pagado);
+    }
+
+    [Fact]
+    public async Task UnaOrdenSinPagosNoTienePagado()
+    {
+        var s = await SembrarAsync("PedidosSinPagado");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "sin-pagado");
+
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+
+        Assert.Null(dia.Proveedores[0].Orden!.Pagado);
+    }
+
+    [Fact]
+    public async Task UnaOrdenYaPagadaNoSePagaOtraVezAunqueLaClaveSeaOtra()
+    {
+        var s = await SembrarAsync("PedidosYaPagada");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "ya-pagada");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m))));
+
+        var segunda = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m)));
+
+        Assert.Equal("orden_ya_pagada", await LeerCodigoDeErrorAsync(segunda, HttpStatusCode.Conflict));
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task DosPagosConcurrentesDeLaMismaOrdenCreanExactamenteUno()
+    {
+        var s = await SembrarAsync("PedidosPagarCarrera");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "pagar-carrera");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+
+        var respuestas = await Task.WhenAll(
+            cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m))),
+            cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m))));
+
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.Conflict], respuestas.Select(r => r.StatusCode).Order().ToList());
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task ReenviarLaMismaClaveDevuelveLaOrdenSinCrearOtroPago()
+    {
+        var s = await SembrarAsync("PedidosPagarReintento");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "reintento");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        var clave = Guid.NewGuid();
+
+        var primera = await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 250m))));
+        var segunda = await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 250m))));
+
+        Assert.Equal(250m, primera.Pagado);
+        Assert.Equal(250m, segunda.Pagado);
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+        Assert.Equal(1, await CantidadDePagosAsync(s));
+    }
+
+    [Fact]
+    public async Task DosEnviosConcurrentesConLaMismaClaveTerminanEnOkConUnSoloPago()
+    {
+        var s = await SembrarAsync("PedidosPagarMismaClave");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "misma-clave");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        var clave = Guid.NewGuid();
+
+        var respuestas = await Task.WhenAll(
+            cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 80m))),
+            cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 80m))));
+
+        Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task LaMismaClaveConOtrasLineasEs409ClaveReutilizada()
+    {
+        var s = await SembrarAsync("PedidosPagarClaveOtra");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "clave-otra");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        var clave = Guid.NewGuid();
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 250m))));
+
+        var otra = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 251m)));
+
+        Assert.Equal("clave_de_idempotencia_reutilizada", await LeerCodigoDeErrorAsync(otra, HttpStatusCode.Conflict));
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task UnaOrdenAnuladaNoSePaga()
+    {
+        var s = await SembrarAsync("PedidosPagarAnulada");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "pagar-anulada");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        Assert.Equal(HttpStatusCode.OK, (await s.Admin.PostAsync($"/api/ordenes-compra/{s.IdOrden}/anular", null)).StatusCode);
+
+        var respuesta = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m)));
+
+        Assert.Equal("orden_anulada", await LeerCodigoDeErrorAsync(respuesta, HttpStatusCode.Conflict));
+        Assert.Empty(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task SinTurnoAbiertoElPagoDa409TurnoNoAbiertoYNoEscribeNada()
+    {
+        var s = await SembrarAsync("PedidosPagarSinTurno");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "sin-turno");
+        var (efectivo, _) = await MediosAsync(s);
+
+        var respuesta = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m)));
+
+        Assert.Equal("turno_no_abierto", await LeerCodigoDeErrorAsync(respuesta, HttpStatusCode.Conflict));
+        Assert.Equal(0, await CantidadDePagosAsync(s));
+    }
+
+    [Fact]
+    public async Task LaOrdenDeOtroTenantOInexistenteDa404AunqueElCuerpoSeaInvalido()
+    {
+        var a = await SembrarAsync("PedidosPagarTenantA");
+        var b = await SembrarAsync("PedidosPagarTenantB");
+        using var cajeroA = await LoguearComoCajeroDeDispositivoAsync(a.Admin, a.IdTenant, a.IdPuntoVenta, "pagar-a");
+        await AbrirTurnoAsync(b);
+        var (efectivo, _) = await MediosAsync(b);
+
+        foreach (var idOrden in new[] { b.IdOrden, 999_999_999 })
+        {
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await cajeroA.PostAsJsonAsync(RutaPago(idOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m)))).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.NotFound, (await cajeroA.PostAsJsonAsync(RutaPago(idOrden), CuerpoDePago(null))).StatusCode);
+        }
+
+        Assert.Empty(await PagosDeLaOrdenAsync(b));
+    }
+
+    [Fact]
+    public async Task UnaSesionSinDispositivoNoPagaLaOrden()
+    {
+        var s = await SembrarAsync("PedidosPagarSinDispositivo");
+        using var vendedor = await LoguearVendedorSinDispositivoAsync(s.IdTenant, "pagar-sin-disp");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+
+        var respuesta = await vendedor.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m)));
+
+        Assert.Equal(HttpStatusCode.Forbidden, respuesta.StatusCode);
+        Assert.Empty(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task LaClaveYLasLineasSeValidan()
+    {
+        var s = await SembrarAsync("PedidosPagarValida");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "valida");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+
+        Assert.Equal(
+            "clave_de_idempotencia_invalida",
+            await LeerCodigoDeErrorAsync(
+                await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(null, (efectivo, 100m))), HttpStatusCode.BadRequest));
+        Assert.Equal(
+            "clave_de_idempotencia_invalida",
+            await LeerCodigoDeErrorAsync(
+                await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), new { claveDeIdempotencia = "no-es-un-guid", lineas = Array.Empty<object>() }),
+                HttpStatusCode.BadRequest));
+        Assert.Equal(
+            "pago_sin_lineas",
+            await LeerCodigoDeErrorAsync(
+                await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid())), HttpStatusCode.BadRequest));
+        Assert.Empty(await PagosDeLaOrdenAsync(s));
+    }
+
+    [Fact]
+    public async Task DarDeBajaElPagoDevuelveLaOrdenAPagarYPermiteUnoNuevo()
+    {
+        var s = await SembrarAsync("PedidosPagarBaja");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "baja");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m))));
+        var idPago = Assert.Single(await PagosDeLaOrdenAsync(s)).Id;
+
+        var baja = await s.Admin.DeleteAsync($"/api/pagos/administracion/{idPago}");
+        Assert.Equal(HttpStatusCode.NoContent, baja.StatusCode);
+
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+        Assert.Null(dia.Proveedores[0].Orden!.Pagado);
+
+        var nuevo = await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 120m))));
+        Assert.Equal(120m, nuevo.Pagado);
+    }
+
+    [Fact]
+    public async Task ElAltaDePagosNoPermiteLigarUnaOrdenPorElCuerpo()
+    {
+        var s = await SembrarAsync("PedidosPagarPagosNoLiga");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "pagos-no-liga");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+
+        var alta = await cajero.PostAsJsonAsync("/api/pagos", new
+        {
+            idPuntoVenta = s.IdPuntoVenta,
+            categoria = "Proveedor",
+            idProveedor = s.IdBebidas,
+            concepto = "Pago suelto",
+            idOrdenCompra = s.IdOrden,
+            lineas = new[] { new { idMedioPago = efectivo, importe = 50m, referencia = (string?)null } }
+        });
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+
+        Assert.Empty(await PagosDeLaOrdenAsync(s));
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+        Assert.Null(dia.Proveedores[0].Orden!.Pagado);
+    }
+
+    [Fact]
+    public async Task LaBaseTieneLaFkYElIndiceDelPagoDeLaOrden()
+    {
+        var s = await SembrarAsync("PedidosPagarEsquema" + Guid.NewGuid().ToString("N")[..6]);
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", s.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText =
+            "SELECT (SELECT confdeltype::text FROM pg_constraint WHERE conname = 'fk_pagos_orden_compra'), " +
+            "(SELECT count(*) FROM pg_indexes WHERE tablename = 'pagos' AND indexname = 'ix_pagos_orden_compra')";
+        await using var lector = await comando.ExecuteReaderAsync();
+        Assert.True(await lector.ReadAsync());
+        Assert.Equal("r", lector.GetString(0));
+        Assert.Equal(1L, lector.GetInt64(1));
     }
 }

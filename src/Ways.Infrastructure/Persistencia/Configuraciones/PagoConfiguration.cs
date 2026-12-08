@@ -89,6 +89,8 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
 
         builder.Property(g => g.IdMovimientoPersonal).HasColumnName("id_movimiento_personal");
 
+        builder.Property(g => g.IdOrdenCompra).HasColumnName("id_orden_compra");
+
         builder.Property(g => g.ClaveDeIdempotencia).HasColumnName("clave_de_idempotencia").HasColumnType("uuid");
         builder.Property(g => g.HuellaDeSolicitud).HasColumnName("huella_de_solicitud").HasColumnType("character varying(64)").HasMaxLength(64);
 
@@ -105,6 +107,7 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
         builder.HasIndex(g => new { g.IdProveedor, g.IdTenant }).HasDatabaseName("ix_pagos_proveedor");
         builder.HasIndex(g => new { g.IdComprobanteCompra, g.IdTenant }).HasDatabaseName("ix_pagos_comprobante_compra");
         builder.HasIndex(g => new { g.IdMovimientoPersonal, g.IdTenant }).HasDatabaseName("ix_pagos_movimiento_personal");
+        builder.HasIndex(g => new { g.IdOrdenCompra, g.IdTenant }).HasDatabaseName("ix_pagos_orden_compra");
 
         // Árbitro de la idempotencia del alta administrativa. Los NULL (pagos sin clave) no chocan entre sí.
         builder.HasIndex(g => new { g.IdTenant, g.ClaveDeIdempotencia })
@@ -162,6 +165,13 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
             .HasForeignKey(g => new { g.IdComprobanteCompra, g.IdTenant })
             .HasPrincipalKey(c => new { c.Id, c.IdTenant })
             .HasConstraintName("fk_pagos_comprobante_compra")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<OrdenCompra>()
+            .WithMany()
+            .HasForeignKey(g => new { g.IdOrdenCompra, g.IdTenant })
+            .HasPrincipalKey(o => new { o.Id, o.IdTenant })
+            .HasConstraintName("fk_pagos_orden_compra")
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<MovimientoPersonal>()

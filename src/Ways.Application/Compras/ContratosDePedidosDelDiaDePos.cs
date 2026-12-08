@@ -13,7 +13,8 @@ public sealed record PedidoDelDiaDePos(
 /// <summary>La orden del pedido con sus importes a costo final (IVA incluido): en el POS los ve todo rol, a diferencia del
 /// detalle de la orden. <see cref="Total"/> es <c>null</c> si ninguna línea está cotizada. <see cref="RecibidaManual"/> es que el
 /// cajero la marcó recibida a mano (<see cref="Estado"/> es <c>Recibida</c> mientras esté la marca); sin marca, el estado sale
-/// de las compras ligadas.</summary>
+/// de las compras ligadas. <see cref="Pagado"/> es lo que sumaron los pagos vivos que el cajero hizo de la orden (puede diferir de
+/// <see cref="Total"/>), o <c>null</c> si no tiene ninguno; un pago dado de baja no cuenta.</summary>
 public sealed record OrdenDelDiaDePos(
     int Id,
     long? Numero,
@@ -21,7 +22,8 @@ public sealed record OrdenDelDiaDePos(
     bool RecibidaManual,
     DateOnly? FechaEsperada,
     decimal? Total,
-    IReadOnlyList<LineaDeOrdenDelDiaDePos> Lineas);
+    IReadOnlyList<LineaDeOrdenDelDiaDePos> Lineas,
+    decimal? Pagado = null);
 
 /// <summary><see cref="Bultos"/> y <see cref="UnidadesPorBulto"/> son <c>null</c> si la línea es por unidades sueltas.
 /// <see cref="Unidades"/> es la cantidad total pedida. <see cref="CostoFinal"/> y <see cref="Subtotal"/> son <c>null</c> en una

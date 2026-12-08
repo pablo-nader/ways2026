@@ -49,4 +49,22 @@ describe('clienteDePedidosDelDia', () => {
     expect(apiDeleteMock).toHaveBeenCalledWith('/pos/pedidos-del-dia/ordenes/9/recibida')
     expect(orden.recibidaManual).toBe(false)
   })
+
+  it('pagar hace POST al pago de la orden con la clave y las líneas, y devuelve la orden', async () => {
+    apiPostMock.mockResolvedValue({ id: 9, pagado: 3500.5 })
+
+    const orden = await clienteDePedidosDelDia.pagar(9, 'clave-1', [
+      { idMedioPago: 1, importe: 2000, referencia: null },
+      { idMedioPago: 2, importe: 1500.5, referencia: null },
+    ])
+
+    expect(apiPostMock).toHaveBeenCalledWith('/pos/pedidos-del-dia/ordenes/9/pago', {
+      claveDeIdempotencia: 'clave-1',
+      lineas: [
+        { idMedioPago: 1, importe: 2000, referencia: null },
+        { idMedioPago: 2, importe: 1500.5, referencia: null },
+      ],
+    })
+    expect(orden).toEqual({ id: 9, pagado: 3500.5 })
+  })
 })
