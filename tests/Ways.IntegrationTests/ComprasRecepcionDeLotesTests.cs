@@ -371,7 +371,8 @@ public class ComprasRecepcionDeLotesTests(WaysApiFixture fixture) : IClassFixtur
     public async Task ConfirmarYCheckoutDelMismoArticuloEnParaleloNuncaDan40P01()
     {
         var ctx = await PrepararAsync(nameof(ConfirmarYCheckoutDelMismoArticuloEnParaleloNuncaDan40P01));
-        var creada = await CrearBorradorAsync(ctx, SolicitudConLote(ctx, "L-CONCURRENCIA", VencimientoLejanoFuturo, unidades: 40m));
+        // Costo por debajo del precio: si la compra se confirma primero, el piso de costo + margen no supera el pago.
+        var creada = await CrearBorradorAsync(ctx, SolicitudConLote(ctx, "L-CONCURRENCIA", VencimientoLejanoFuturo, unidades: 40m, costoUnitario: 50m));
 
         var solicitudVenta = new SolicitudDeVenta(
             ctx.IdPuntoVenta, null, "TX", null,
