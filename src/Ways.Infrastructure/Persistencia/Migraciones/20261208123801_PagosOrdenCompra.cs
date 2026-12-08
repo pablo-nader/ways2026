@@ -21,6 +21,13 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                 table: "pagos",
                 columns: new[] { "id_orden_compra", "id_tenant" });
 
+            migrationBuilder.CreateIndex(
+                name: "ux_pagos_orden_compra_viva",
+                table: "pagos",
+                columns: new[] { "id_tenant", "id_orden_compra" },
+                unique: true,
+                filter: "id_orden_compra IS NOT NULL AND deleted_at IS NULL");
+
             migrationBuilder.AddForeignKey(
                 name: "fk_pagos_orden_compra",
                 table: "pagos",
@@ -35,6 +42,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
         {
             migrationBuilder.DropForeignKey(
                 name: "fk_pagos_orden_compra",
+                table: "pagos");
+
+            migrationBuilder.DropIndex(
+                name: "ux_pagos_orden_compra_viva",
                 table: "pagos");
 
             migrationBuilder.DropIndex(

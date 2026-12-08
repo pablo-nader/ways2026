@@ -1,8 +1,10 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Ways.Application.Abstracciones;
 using Ways.Application.Caja;
@@ -876,10 +878,84 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
         await using var comando = cruda.CreateCommand();
         comando.CommandText =
             "SELECT (SELECT confdeltype::text FROM pg_constraint WHERE conname = 'fk_pagos_orden_compra'), " +
-            "(SELECT count(*) FROM pg_indexes WHERE tablename = 'pagos' AND indexname = 'ix_pagos_orden_compra')";
+            "(SELECT count(*) FROM pg_indexes WHERE tablename = 'pagos' AND indexname = 'ix_pagos_orden_compra'), " +
+            "(SELECT indexdef FROM pg_indexes WHERE tablename = 'pagos' AND indexname = 'ux_pagos_orden_compra_viva')";
         await using var lector = await comando.ExecuteReaderAsync();
         Assert.True(await lector.ReadAsync());
         Assert.Equal("r", lector.GetString(0));
         Assert.Equal(1L, lector.GetInt64(1));
+        var definicion = lector.GetString(2);
+        Assert.Contains("UNIQUE", definicion);
+        Assert.Contains("id_orden_compra IS NOT NULL", definicion);
+        Assert.Contains("deleted_at IS NULL", definicion);
+    }
+
+    [Fact]
+    public async Task ElIndiceUnicoRechazaUnSegundoPagoVivoDeLaOrdenConSqlState23505()
+    {
+        var s = await SembrarAsync("PedidosIndiceUnico" + Guid.NewGuid().ToString("N")[..6]);
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "indice-unico");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 100m))));
+        var original = Assert.Single(await PagosDeLaOrdenAsync(s));
+
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        original.Id = 0;
+        original.ClaveDeIdempotencia = null;
+        db.Pagos.Add(original);
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        var postgres = Assert.IsType<PostgresException>(error.InnerException);
+        Assert.Equal(("23505", "ux_pagos_orden_compra_viva"), (postgres.SqlState, postgres.ConstraintName));
+    }
+
+    /// <summary>El perdedor pasó la búsqueda de la clave y el ganador comiteó (y cerró el turno) antes de su transacción: su chequeo de
+    /// turno lo rechaza, así que el 200 con el pago del ganador solo puede venir de volver a buscar la clave tras ese rechazo.</summary>
+    [Fact]
+    public async Task ElReintentoQuePierdeLaCarreraYEsRechazadoPorElEstadoRecibeElPagoDelGanador()
+    {
+        var s = await SembrarAsync("PedidosReplayCarrera" + Guid.NewGuid().ToString("N")[..6]);
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "replay-carrera");
+        var idTurno = await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        var clave = Guid.NewGuid();
+        var interceptor = new InterceptorQueCompiteAntesDeLaTransaccion(async () =>
+        {
+            await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 100m))));
+            var cierre = await s.Admin.PostAsJsonAsync(
+                $"/api/caja/turnos/{idTurno}/cierre-por-retiro", new SolicitudDeCierrePorRetiro(0m, null));
+            Assert.True(cierre.IsSuccessStatusCode, await cierre.Content.ReadAsStringAsync());
+        });
+
+        HttpResponseMessage respuesta;
+        using (fixture.ConInterceptorEnElHost(interceptor))
+        {
+            respuesta = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(clave, (efectivo, 100m)));
+        }
+
+        Assert.True(interceptor.Transacciones >= 2);
+        var orden = await LeerOrdenAsync(respuesta);
+        Assert.Equal(100m, orden.Pagado);
+        Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    private sealed class InterceptorQueCompiteAntesDeLaTransaccion(Func<Task> competidor) : DbTransactionInterceptor
+    {
+        private int transacciones;
+
+        public int Transacciones => Volatile.Read(ref transacciones);
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref transacciones) == 1)
+            {
+                await competidor();
+            }
+
+            return await base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+        }
     }
 }

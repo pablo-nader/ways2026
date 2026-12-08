@@ -5729,6 +5729,11 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .IsUnique()
                         .HasDatabaseName("ux_pagos_clave");
 
+                    b.HasIndex("IdTenant", "IdOrdenCompra")
+                        .IsUnique()
+                        .HasDatabaseName("ux_pagos_orden_compra_viva")
+                        .HasFilter("id_orden_compra IS NOT NULL AND deleted_at IS NULL");
+
                     b.HasIndex("IdTurnoCaja", "IdTenant")
                         .HasDatabaseName("ix_pagos_turno");
 

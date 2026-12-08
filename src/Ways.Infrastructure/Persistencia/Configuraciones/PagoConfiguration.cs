@@ -109,6 +109,12 @@ public class PagoConfiguration : IEntityTypeConfiguration<Pago>
         builder.HasIndex(g => new { g.IdMovimientoPersonal, g.IdTenant }).HasDatabaseName("ix_pagos_movimiento_personal");
         builder.HasIndex(g => new { g.IdOrdenCompra, g.IdTenant }).HasDatabaseName("ix_pagos_orden_compra");
 
+        // Un solo pago vivo por orden de compra: respaldo del chequeo bajo el lock de la orden. Un pago dado de baja libera la orden.
+        builder.HasIndex(g => new { g.IdTenant, g.IdOrdenCompra })
+            .IsUnique()
+            .HasFilter("id_orden_compra IS NOT NULL AND deleted_at IS NULL")
+            .HasDatabaseName("ux_pagos_orden_compra_viva");
+
         // Árbitro de la idempotencia del alta administrativa. Los NULL (pagos sin clave) no chocan entre sí.
         builder.HasIndex(g => new { g.IdTenant, g.ClaveDeIdempotencia })
             .IsUnique()

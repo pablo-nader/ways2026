@@ -73,10 +73,11 @@ public partial class ServicioDePagos
                 ? await RepetirPagoAsync(insertado.Pago, idempotencia.Huella, ct)
                 : Proyectar(insertado.Pago, plan.IdMedioPagoDeCompatibilidad);
         }
-        catch (DbUpdateException choque) when (EsChoqueDelInsertDelPago(choque))
+        catch (Exception ex) when (ex is ErrorDominio || ex is DbUpdateException choque && EsChoqueDelInsertDelPago(choque))
         {
-            // Otra orden (o un pago ajeno) tomó la clave entre la búsqueda y el INSERT: ya con la transacción deshecha, si el pago está se
-            // responde con él (la huella decide si es un reintento o una reutilización), y si no se propaga el error original.
+            // Un reintento que perdió la carrera puede ser rechazado por un chequeo de estado (turno, conciliación, orden ya pagada) o por
+            // el índice único antes de releer la clave: ya con la transacción deshecha, si el pago de la clave está se responde con él (la
+            // huella decide si es un reintento o una reutilización), y si no se propaga el error original.
             db.ChangeTracker.Clear();
             var ganador = await LeerPagoDeLaClaveAsync(idTenant, clave, ct);
             if (ganador is null)

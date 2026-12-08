@@ -136,6 +136,20 @@ public class ManejadorDeErroresOrdenesDeCompraTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task UxPagosOrdenCompraVivaSeTraduceA409OrdenYaPagada(bool caminoRawAdo)
+    {
+        var postgres = CrearExcepcion("23505", "ux_pagos_orden_compra_viva");
+        Exception excepcion = caminoRawAdo ? postgres : new DbUpdateException("dup", postgres);
+
+        var (estado, codigo) = await ManejarAsync(excepcion);
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("orden_ya_pagada", codigo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task UxMovimientosPersonalClaveSeTraduceA409ClaveDeIdempotenciaReutilizada(bool caminoRawAdo)
     {
         var postgres = CrearExcepcion("23505", "ux_movimientos_personal_clave");
