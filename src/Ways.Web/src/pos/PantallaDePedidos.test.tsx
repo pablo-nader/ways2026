@@ -325,6 +325,77 @@ describe('PantallaDePedidos', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  const ORDEN_DE_LACTEOS: OrdenDelDia = { ...LUNES.proveedores[0].orden!, id: 10, numero: 143 }
+  const LUNES_CON_DOS_ORDENES: PedidosDelDia = {
+    ...LUNES,
+    proveedores: [LUNES.proveedores[0], { ...LUNES.proveedores[1], orden: ORDEN_DE_LACTEOS }],
+  }
+  const LUNES_SIN_LA_PRIMERA: PedidosDelDia = {
+    ...LUNES_CON_DOS_ORDENES,
+    proveedores: [{ ...LUNES.proveedores[0], orden: null }, LUNES_CON_DOS_ORDENES.proveedores[1]],
+  }
+
+  /** Deja el aviso de la orden anulada en pantalla (modal cerrado) con el día de la primera lectura, y devuelve la lista de lecturas. */
+  async function conAvisoDeOrdenAnulada(posterior: PedidosDelDia = LUNES_SIN_LA_PRIMERA) {
+    let lecturasDelDia = 0
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/pos/pedidos-del-dia?fecha=2026-12-08') return Promise.resolve(MARTES)
+      lecturasDelDia += 1
+      return Promise.resolve(lecturasDelDia === 1 ? LUNES_CON_DOS_ORDENES : posterior)
+    })
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'orden_anulada', 'La orden de compra está anulada.'))
+    const modal = await abrirOrden()
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent('La orden de compra está anulada.')
+  }
+
+  it('el aviso de la orden anulada se limpia al abrir otra orden', async () => {
+    await conAvisoDeOrdenAnulada()
+
+    await userEvent.click(screen.getByRole('button', { name: /Lacteos del Sur/ }))
+
+    expect(await screen.findByRole('dialog', { name: 'Lacteos del Sur' })).toBeInTheDocument()
+    expect(screen.queryByText('La orden de compra está anulada.')).not.toBeInTheDocument()
+  })
+
+  it('el aviso de la orden anulada se limpia al cambiar de día, con la lectura del nuevo día pendiente', async () => {
+    await conAvisoDeOrdenAnulada()
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta === '/pos/pedidos-del-dia?fecha=2026-12-08' ? new Promise(() => undefined) : Promise.resolve(LUNES_SIN_LA_PRIMERA),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Día siguiente' }))
+
+    expect(screen.queryByText('La orden de compra está anulada.')).not.toBeInTheDocument()
+  })
+
+  it('si el usuario ya abrió otra orden cuando la relectura confirma la anulación, no aparece el aviso', async () => {
+    let lecturasDelDia = 0
+    let resolverRelectura: (datos: PedidosDelDia) => void = () => undefined
+    apiGetMock.mockImplementation(() => {
+      lecturasDelDia += 1
+      return lecturasDelDia === 1
+        ? Promise.resolve(LUNES_CON_DOS_ORDENES)
+        : new Promise<PedidosDelDia>((resolve) => {
+            resolverRelectura = resolve
+          })
+    })
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'orden_anulada', 'La orden de compra está anulada.'))
+    const modal = await abrirOrden()
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+    await waitFor(() => expect(lecturasDelDia).toBe(2))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Bebidas Oeste' })).getByRole('button', { name: 'Cerrar' }))
+    await userEvent.click(screen.getByRole('button', { name: /Lacteos del Sur/ }))
+    await screen.findByRole('dialog', { name: 'Lacteos del Sur' })
+
+    resolverRelectura(LUNES_SIN_LA_PRIMERA)
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Bebidas Oeste/, hidden: true })).not.toBeInTheDocument())
+    expect(screen.getByRole('dialog', { name: 'Lacteos del Sur' })).toBeInTheDocument()
+    expect(screen.queryByText('La orden de compra está anulada.')).not.toBeInTheDocument()
+  })
+
   it('un 409 al marcar con la relectura fallida cierra el modal y deja el error de lectura con Reintentar', async () => {
     let lecturas = 0
     apiGetMock.mockImplementation(() => {

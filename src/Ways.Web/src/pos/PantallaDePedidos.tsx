@@ -260,6 +260,11 @@ export function PantallaDePedidos() {
   const generacionRef = useRef(0)
   // Mensaje del servidor cuando la orden abierta desapareció del día (anulada) y el modal ya no puede mostrarlo.
   const [aviso, setAviso] = useState<string | null>(null)
+  // Espejo de `abierto` para que una relectura tardía sepa qué orden muestra el modal en el momento en que aterriza.
+  const abiertoRef = useRef<PedidoDelDia | null>(null)
+  useEffect(() => {
+    abiertoRef.current = abierto
+  }, [abierto])
 
   useEffect(() => {
     const token = ++generacionRef.current
@@ -289,7 +294,7 @@ export function PantallaDePedidos() {
         setHoy(datos.hoy)
         setCarga({ tipo: 'lista', datos })
         const vigente = datos.proveedores.find((p) => p.orden !== null && p.orden.id === idOrden)
-        if (vigente === undefined) setAviso(mensaje)
+        if (vigente === undefined && abiertoRef.current?.orden?.id === idOrden) setAviso(mensaje)
         setAbierto((actual) => (actual?.orden?.id === idOrden ? (vigente ?? null) : actual))
       },
       () => {
@@ -310,7 +315,6 @@ export function PantallaDePedidos() {
   }
 
   const reintentar = () => {
-    setAviso(null)
     setCarga({ tipo: 'cargando' })
     setVersion((v) => v + 1)
   }
@@ -392,7 +396,10 @@ export function PantallaDePedidos() {
         ) : (
           <ul className="list-unstyled d-grid gap-2 mb-0" aria-label="Proveedores">
             {carga.datos.proveedores.map((pedido) => (
-              <FilaDeProveedor key={`${pedido.idProveedor}-${pedido.fechaEntrega}`} pedido={pedido} alAbrir={(p) => {
+              <FilaDeProveedor
+                key={`${pedido.idProveedor}-${pedido.fechaEntrega}`}
+                pedido={pedido}
+                alAbrir={(p) => {
                   setAviso(null)
                   setAbierto(p)
                 }}
@@ -402,7 +409,10 @@ export function PantallaDePedidos() {
         ))}
 
       {abierto?.orden && (
-        <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)}
+        <ModalDeOrden
+          pedido={abierto}
+          orden={abierto.orden}
+          alCerrar={() => setAbierto(null)}
           alActualizar={actualizarOrden}
           alConflicto={refrescarDia}
         />

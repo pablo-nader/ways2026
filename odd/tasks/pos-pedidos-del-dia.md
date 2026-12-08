@@ -59,9 +59,10 @@ Out of scope: editing OC lines, offline queue (screen is online-only, like Pagos
 - 2026-12-08: T6 implemented on branch `pnader/pos-pedidos-seguimientos`. (a) `PantallaDePedidos`
   keeps a read generation (`generacionRef`, bumped by every read, day change and unmount); on
   409 `orden_anulada` / `orden_ya_recibida` / `orden_no_marcada` (mark, unmark) and
-  `orden_ya_pagada` / `orden_anulada` (pay) the message stays in the modal alert and `refrescarDia`
+  `orden_ya_pagada` / `orden_anulada` (pay) the message shows in the modal alert and `refrescarDia`
   refetches silently, replacing the open order by id (a vanished order, i.e. annulled, closes the
-  modal; a late response for another day is ignored). The payment view hands the 409 to the
+  modal and the server message moves to the dismissible screen-level `aviso`, only if the modal
+  still shows that order when the refetch lands; a late response for another day is ignored). The payment view hands the 409 to the
   detail view, which returns to the order view. (b) `PedidoDelDiaDePos.SinPedido` = the calendar
   already computed for that day/PV (`CalendarioDePedidos.PedidosDelDia`, soft-deleted marks
   excluded by the query filter, marks scoped by PV): with an order the calendar nulls the mark, so
@@ -71,7 +72,19 @@ Out of scope: editing OC lines, offline queue (screen is online-only, like Pagos
   integration `PedidosDelDia|SuperficieDeAutorizacion` 51/51. Mutation proof: no-op `alConflicto`
   fails 6 tests, removing the generation check fails the late-response test.
 
-- 2026-12-08: T6 judgment-day round 1 fix (JD-1..3): a successful write bumps `generacionRef` so an in-flight refetch cannot overwrite it; a failed refetch closes the modal and shows the day read-error state with Reintentar; when the refetch no longer has the order (annulled) the modal closes and the server message stays in a dismissible screen alert (cleared on opening another order, changing day or retrying); `orden_anulada` tests now mock the refetch without the order. Mutation proof: removing the bump fails the in-flight-refetch test; no-op'ing the refetch failure fails the read-error test. Vitest `src/pos src/api`, `tsc -b`, oxlint: see commit.
+- 2026-12-08: T6 judgment-day round 1 fix (JD-1..3): a successful write bumps `generacionRef` so an in-flight refetch cannot overwrite it; a failed refetch closes the modal and shows the day read-error state with Reintentar; when the refetch no longer has the order (annulled) the modal closes and the server message stays in a dismissible screen alert (cleared on opening another order or changing day); `orden_anulada` tests now mock the refetch without the order. Mutation proof: removing the bump fails the in-flight-refetch test; no-op'ing the refetch failure fails the read-error test. Mutation results observed for that round (removing the generation bump in `actualizarOrden` fails only the JD-1 test; replacing the refetch-failure handler fails only the JD-2 test).
+
+- 2026-12-08: T6 judgment-day round 2 fix (N1..N3): one test per live clearing path of the screen
+  `aviso` (open another order, change day with the new read pending); the `setAviso(null)` in
+  `reintentar` was removed as dead code: the aviso is only set while the list is loaded and every
+  way to reach the read-error state (day change, 409 refetch failure) already clears it or never
+  sets it, and no test could kill it (mutation re-adding it: 37/37 pass). `refrescarDia` now sets
+  the aviso only when the modal still shows the vanished order (`abiertoRef`), with a test where
+  the user closed it and opened another order before the refetch landed. Mutation proof: removing
+  the clear in `irA` fails only the change-day test; removing it in `alAbrir` fails only the
+  open-another-order test; dropping the `abiertoRef` condition fails only the closed-and-reopened
+  test. Observed: Vitest `src/pos src/api` 3856/3856 (121 files), `tsc -b` clean, oxlint 0 errors
+  (warnings pre-existing).
 
 - 2026-12-08: T4 done: #733 (S1), #734 (S2) and #735 (S3) merged to main with green CI,
   each child restacked on main before its merge. T5: Ways.Desktop bumped to 0.28.0 (package,
