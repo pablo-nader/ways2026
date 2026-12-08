@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { clienteDePedidosDelDia } from '../api/pedidosDelDia'
-import type { EstadoDeOrdenDePedido, OrdenDelDia, PedidoDelDia, PedidosDelDia } from '../api/pedidosDelDia'
+import type { EstadoDeOrdenDePedido, LineaDeOrdenDelDia, OrdenDelDia, PedidoDelDia, PedidosDelDia } from '../api/pedidosDelDia'
 import { formatearCantidadNullable } from '../api/ordenesDeCompra'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
+import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
 import { Modal } from '../componentes/Modal'
 import { formatearImporte } from '../formato/importes'
 import { fechaLarga, sumarDias, textoDeArticulos, textoDeOrdenDelPedido } from '../paginas/calendario/vistaDelCalendario'
@@ -69,7 +70,17 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
   )
 }
 
+const COLUMNAS_DE_LINEAS: ColumnasOrdenables<LineaDeOrdenDelDia> = {
+  articulo: { valor: (l) => l.descripcion },
+  bultos: { valor: (l) => (l.unidadesPorBulto === null ? null : l.bultos) },
+  unidades: { valor: (l) => l.unidades },
+  costoFinal: { valor: (l) => l.costoFinal },
+  subtotal: { valor: (l) => l.subtotal },
+}
+
 function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden: OrdenDelDia; alCerrar: () => void }) {
+  const { filas, orden: ordenDeLineas, alternar } = useOrdenamiento(orden.lineas, COLUMNAS_DE_LINEAS)
+
   return (
     <Modal
       titulo={pedido.proveedor}
@@ -94,23 +105,25 @@ function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden
         <table className="table align-middle mb-0">
           <thead>
             <tr>
-              <th scope="col">Artículo</th>
-              <th scope="col" className="text-end">
+              <EncabezadoOrdenable columna="articulo" orden={ordenDeLineas} onAlternar={alternar}>
+                Artículo
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable columna="bultos" orden={ordenDeLineas} onAlternar={alternar} className="text-end">
                 Bultos
-              </th>
-              <th scope="col" className="text-end">
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable columna="unidades" orden={ordenDeLineas} onAlternar={alternar} className="text-end">
                 Unidades
-              </th>
-              <th scope="col" className="text-end">
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable columna="costoFinal" orden={ordenDeLineas} onAlternar={alternar} className="text-end">
                 Costo final
-              </th>
-              <th scope="col" className="text-end">
+              </EncabezadoOrdenable>
+              <EncabezadoOrdenable columna="subtotal" orden={ordenDeLineas} onAlternar={alternar} className="text-end">
                 Subtotal
-              </th>
+              </EncabezadoOrdenable>
             </tr>
           </thead>
           <tbody>
-            {orden.lineas.map((linea, indice) => (
+            {filas.map((linea, indice) => (
               <tr key={indice}>
                 <td>
                   <span className="d-block">{linea.descripcion}</span>

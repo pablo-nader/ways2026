@@ -99,6 +99,48 @@ describe('PantallaDePedidos', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('las líneas del modal se ordenan por cada columna de datos, con las vacías al final', async () => {
+    await cargada()
+    await userEvent.click(screen.getByRole('button', { name: /Bebidas Oeste/ }))
+    const modal = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+
+    const encabezados = within(modal).getAllByRole('columnheader')
+    expect(encabezados.map((th) => th.textContent)).toEqual(['Artículo', 'Bultos', 'Unidades', 'Costo final', 'Subtotal'])
+    for (const th of encabezados) expect(within(th).getByRole('button')).toBeInTheDocument()
+
+    const articulos = () =>
+      within(modal)
+        .getAllByRole('row')
+        .slice(1, 4)
+        .map((fila) => within(fila).getAllByRole('cell')[0].textContent)
+
+    expect(articulos()).toEqual(['Gaseosa cola 2 LPRV-77', 'Flete', 'Sin cotizar'])
+
+    const subtotal = encabezados[4]
+    await userEvent.click(within(subtotal).getByRole('button'))
+    expect(subtotal).toHaveAttribute('aria-sort', 'ascending')
+    expect(articulos()).toEqual(['Flete', 'Gaseosa cola 2 LPRV-77', 'Sin cotizar'])
+
+    await userEvent.click(within(subtotal).getByRole('button'))
+    expect(subtotal).toHaveAttribute('aria-sort', 'descending')
+    expect(articulos()).toEqual(['Gaseosa cola 2 LPRV-77', 'Flete', 'Sin cotizar'])
+
+    await userEvent.click(within(encabezados[0]).getByRole('button'))
+    expect(encabezados[0]).toHaveAttribute('aria-sort', 'ascending')
+    expect(subtotal).toHaveAttribute('aria-sort', 'none')
+    expect(articulos()).toEqual(['Flete', 'Gaseosa cola 2 LPRV-77', 'Sin cotizar'])
+
+    await userEvent.click(within(encabezados[1]).getByRole('button'))
+    expect(articulos()).toEqual(['Gaseosa cola 2 LPRV-77', 'Flete', 'Sin cotizar'])
+
+    await userEvent.click(within(encabezados[3]).getByRole('button'))
+    expect(articulos()).toEqual(['Flete', 'Gaseosa cola 2 LPRV-77', 'Sin cotizar'])
+
+    await userEvent.click(within(encabezados[2]).getByRole('button'))
+    expect(articulos()).toEqual(['Flete', 'Sin cotizar', 'Gaseosa cola 2 LPRV-77'])
+    expect(within(modal).getByRole('rowheader')).toHaveTextContent('Total')
+  })
+
   it('los botones de día piden la fecha vecina y "Hoy" vuelve a pedir sin fecha', async () => {
     await cargada()
 
