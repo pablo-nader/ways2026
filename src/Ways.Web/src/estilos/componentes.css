@@ -1331,5 +1331,5 @@ button.ws-pedido:hover {
 
 .ws-pedidos-modal .modal-footer .btn {
   min-height: 48px;
-  padding-inline: var(--ws-space-5, 1.25rem);
+  padding-inline: var(--ws-space-4);
 }
