@@ -69,7 +69,7 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 - [x] T2 POS web: button, modal, Faltantes list and nav, offline queue and drain.
 - [x] T3 Back office page `/reportes/stock/faltantes`, every column sortable.
 - [x] T4 Screenshots compared with the prototype (before the PRs of T2 and T3).
-- [ ] T5 Bump Ways.Desktop and tag `pos-v*` after merge and server deploy.
+- [x] T5 Bump Ways.Desktop and tag `pos-v*` after merge and server deploy.
 
 ## Evidence
 
@@ -85,7 +85,11 @@ Stacked to main, auto-chain: one PR per slice, judgment-day before each.
 - T3 (delegated writer): PR #729. Judgment-day: APPROVED (one fix round).
 - T4: run locally against the API, offline recording and later send included; compared with
   both prototype boards. Captures in branch `pr-capturas/faltantes`.
-- T5: Ways.Desktop bumped to 0.27.0 (`cargo metadata --locked` passed).
+- T5: Ways.Desktop bumped to 0.27.0 in PR #730 (`cargo metadata --locked` passed). Tag
+  `pos-v0.27.0` on `89b16053` (#731, outside this feature's slices); release run 47973983512
+  succeeded and published the installer at 2026-12-08 02:57 UTC. The server deploy of
+  `89b16053` (run 47982480608) finished at 03:57 UTC, after the release; the POS queue
+  discards a faltante only on 400 or 409.
 
 Known limits:
 
@@ -95,4 +99,4 @@ Known limits:
 
 ## Next step
 
-Tag `pos-v0.27.0` once the server with #725 and #729 is deployed; it needs the owner's OK.
+None: delivered.
