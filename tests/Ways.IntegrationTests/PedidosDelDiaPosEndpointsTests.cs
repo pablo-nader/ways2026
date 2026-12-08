@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Ways.Application.Compras;
 using Ways.Application.Dispositivos;
 using Ways.Application.Organizacion;
@@ -148,7 +149,7 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
                 var proveedor = new Proveedor
                 {
                     IdTenant = idTenant, RazonSocial = razonSocial, IdCondicionFiscal = idCondicionFiscal,
-                    CreatedAt = momento, UpdatedAt = momento
+                    Cuit = CuitsDePrueba.Siguiente(), CreatedAt = momento, UpdatedAt = momento
                 };
                 proveedor.DiasDePedido.Add(new ProveedorDiaPedido
                 {
@@ -312,5 +313,255 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
         Assert.NotEqual(a.IdOrden, b.IdOrden);
         Assert.Equal([a.IdBebidas, a.IdLacteos], dia.Proveedores.Select(p => p.IdProveedor));
         Assert.Equal([a.IdOrden], dia.Proveedores.Where(p => p.Orden is not null).Select(p => p.Orden!.Id));
+    }
+
+    // ---- marcar / desmarcar recibida (S2) ---------------------------------------------------------
+
+    private static string RutaRecibida(int idOrden) => $"{Ruta}/ordenes/{idOrden}/recibida";
+
+    private static async Task<OrdenDelDiaDePos> LeerOrdenAsync(HttpResponseMessage respuesta)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, cuerpo);
+        return JsonSerializer.Deserialize<OrdenDelDiaDePos>(cuerpo, Json)!;
+    }
+
+    private static async Task<string> LeerCodigoDeErrorAsync(HttpResponseMessage respuesta, HttpStatusCode esperado)
+    {
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == esperado, cuerpo);
+        return JsonDocument.Parse(cuerpo).RootElement.GetProperty("codigo").GetString()!;
+    }
+
+    private async Task<(DateTimeOffset? Fecha, int? IdUsuario, string Estado)> LeerMarcaAsync(Semilla s)
+    {
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", s.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText =
+            "SELECT fecha_recibida_manual, id_usuario_recibio_manual, estado::text FROM ordenes_compra WHERE id_orden_compra = $1";
+        comando.Parameters.Add(new NpgsqlParameter { Value = s.IdOrden });
+        await using var lector = await comando.ExecuteReaderAsync();
+        Assert.True(await lector.ReadAsync());
+        return (
+            lector.IsDBNull(0) ? null : lector.GetFieldValue<DateTimeOffset>(0),
+            lector.IsDBNull(1) ? null : lector.GetInt32(1),
+            lector.GetString(2));
+    }
+
+    /// <summary>Crea y confirma una compra ligada a la orden; con <paramref name="completa"/> cubre las dos líneas de artículo
+    /// pedidas (la orden queda recibida), sin ella solo el agua (la orden queda parcial).</summary>
+    private async Task<int> ConfirmarCompraLigadaAsync(Semilla s, bool completa)
+    {
+        int idTipo;
+        int idAlicuota;
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            idTipo = await db.TiposComprobante.Where(t => t.Codigo == "C-FA").Select(t => t.Id).SingleAsync();
+            idAlicuota = await db.AlicuotasIva.Where(a => a.Porcentaje == 21m).Select(a => a.Id).FirstAsync();
+        }
+
+        var lineas = new List<LineaDeCompraSolicitada>
+        {
+            new(s.IdArticuloSinCodigoDeProveedor, "Agua", 3m, null, null, 10m, 0m, idAlicuota, false)
+        };
+        if (completa)
+        {
+            lineas.Add(new(s.IdArticuloConCodigoDeProveedor, "Gaseosa", 32m, null, null, 100m, 0m, idAlicuota, false));
+        }
+
+        var alta = await s.Admin.PostAsJsonAsync("/api/compras", new SolicitudDeCompra(
+            s.IdBebidas, idTipo, s.IdPuntoVenta, DatosDePrueba.NumeroExternoUnico(), DateOnly.FromDateTime(DateTime.UtcNow), null,
+            lineas, s.IdOrden));
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+        var id = (await alta.Content.ReadFromJsonAsync<CompraDetalle>(Json))!.Id;
+
+        var confirmada = await s.Admin.PostAsync($"/api/compras/{id}/confirmar", null);
+        Assert.True(confirmada.StatusCode == HttpStatusCode.OK, await confirmada.Content.ReadAsStringAsync());
+        return id;
+    }
+
+    [Fact]
+    public async Task MarcarRecibidaDejaLaOrdenRecibidaConLaMarcaYLaListaLaMuestra()
+    {
+        var s = await SembrarAsync("PedidosMarcar");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "marcar");
+
+        var orden = await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+
+        Assert.Equal(s.IdOrden, orden.Id);
+        Assert.Equal(EstadoOrdenCompra.Recibida, orden.Estado);
+        Assert.True(orden.RecibidaManual);
+        Assert.Equal(4, orden.Lineas.Count);
+
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+        var leida = dia.Proveedores[0].Orden!;
+        Assert.Equal(EstadoOrdenCompra.Recibida, leida.Estado);
+        Assert.True(leida.RecibidaManual);
+
+        var (fecha, idUsuario, estado) = await LeerMarcaAsync(s);
+        Assert.NotNull(fecha);
+        Assert.NotNull(idUsuario);
+        Assert.Equal("recibida", estado);
+    }
+
+    [Fact]
+    public async Task MarcarDosVecesEsIdempotenteYNoMueveLaMarca()
+    {
+        var s = await SembrarAsync("PedidosMarcarDos");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "marcar-dos");
+
+        await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+        var primera = await LeerMarcaAsync(s);
+        var segunda = await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+
+        Assert.True(segunda.RecibidaManual);
+        Assert.Equal(primera, await LeerMarcaAsync(s));
+    }
+
+    [Fact]
+    public async Task DosMarcasConcurrentesTerminanLasDosEnOkConUnaSolaMarca()
+    {
+        var s = await SembrarAsync("PedidosMarcarCarrera");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "marcar-carrera");
+
+        var respuestas = await Task.WhenAll(
+            cajero.PostAsync(RutaRecibida(s.IdOrden), null), cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+
+        Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.NotNull((await LeerMarcaAsync(s)).Fecha);
+    }
+
+    [Fact]
+    public async Task DesmarcarVuelveAlEstadoDerivadoDeLasCompras()
+    {
+        var s = await SembrarAsync("PedidosDesmarcar");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "desmarcar");
+
+        await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+        var orden = await LeerOrdenAsync(await cajero.DeleteAsync(RutaRecibida(s.IdOrden)));
+
+        Assert.Equal(EstadoOrdenCompra.Pendiente, orden.Estado);
+        Assert.False(orden.RecibidaManual);
+        Assert.Equal((null, null, "pendiente"), await LeerMarcaAsync(s));
+    }
+
+    [Fact]
+    public async Task DesmarcarUnaOrdenParcialLaDejaParcial()
+    {
+        var s = await SembrarAsync("PedidosDesmarcarParcial");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "desmarcar-parcial");
+        await ConfirmarCompraLigadaAsync(s, completa: false);
+
+        var marcada = await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+        Assert.Equal(EstadoOrdenCompra.Recibida, marcada.Estado);
+        Assert.True(marcada.RecibidaManual);
+
+        var desmarcada = await LeerOrdenAsync(await cajero.DeleteAsync(RutaRecibida(s.IdOrden)));
+        Assert.Equal(EstadoOrdenCompra.Parcial, desmarcada.Estado);
+        Assert.False(desmarcada.RecibidaManual);
+    }
+
+    [Fact]
+    public async Task UnaCompraQueSeAnulaDespuesDeLaMarcaNoLaBorra()
+    {
+        var s = await SembrarAsync("PedidosMarcaYCompra");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "marca-compra");
+        var idCompra = await ConfirmarCompraLigadaAsync(s, completa: false);
+        await LeerOrdenAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null));
+
+        var anulada = await s.Admin.PostAsync($"/api/compras/{idCompra}/anular", null);
+        Assert.Equal(HttpStatusCode.OK, anulada.StatusCode);
+
+        var (fecha, _, estado) = await LeerMarcaAsync(s);
+        Assert.NotNull(fecha);
+        Assert.Equal("recibida", estado);
+
+        var desmarcada = await LeerOrdenAsync(await cajero.DeleteAsync(RutaRecibida(s.IdOrden)));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, desmarcada.Estado);
+    }
+
+    [Fact]
+    public async Task UnaOrdenRecibidaPorComprasNoSeMarcaNiSeDesmarca()
+    {
+        var s = await SembrarAsync("PedidosRecibidaPorCompras");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "por-compras");
+        await ConfirmarCompraLigadaAsync(s, completa: true);
+
+        Assert.Equal(
+            "orden_ya_recibida",
+            await LeerCodigoDeErrorAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null), HttpStatusCode.Conflict));
+        Assert.Equal(
+            "orden_no_marcada",
+            await LeerCodigoDeErrorAsync(await cajero.DeleteAsync(RutaRecibida(s.IdOrden)), HttpStatusCode.Conflict));
+        Assert.Null((await LeerMarcaAsync(s)).Fecha);
+    }
+
+    [Fact]
+    public async Task UnaOrdenAnuladaNoSeMarca()
+    {
+        var s = await SembrarAsync("PedidosMarcarAnulada");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "anulada");
+        var anulada = await s.Admin.PostAsync($"/api/ordenes-compra/{s.IdOrden}/anular", null);
+        Assert.Equal(HttpStatusCode.OK, anulada.StatusCode);
+
+        Assert.Equal(
+            "orden_anulada",
+            await LeerCodigoDeErrorAsync(await cajero.PostAsync(RutaRecibida(s.IdOrden), null), HttpStatusCode.Conflict));
+    }
+
+    [Fact]
+    public async Task DesmarcarUnaOrdenNoMarcadaDa409()
+    {
+        var s = await SembrarAsync("PedidosDesmarcarSinMarca");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "sin-marca");
+
+        Assert.Equal(
+            "orden_no_marcada",
+            await LeerCodigoDeErrorAsync(await cajero.DeleteAsync(RutaRecibida(s.IdOrden)), HttpStatusCode.Conflict));
+    }
+
+    [Fact]
+    public async Task LaOrdenDeOtroTenantOInexistenteDa404EnAmbosVerbos()
+    {
+        var a = await SembrarAsync("PedidosMarcarTenantA");
+        var b = await SembrarAsync("PedidosMarcarTenantB");
+        using var cajeroA = await LoguearComoCajeroDeDispositivoAsync(a.Admin, a.IdTenant, a.IdPuntoVenta, "marcar-a");
+
+        foreach (var idOrden in new[] { b.IdOrden, 999_999_999 })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await cajeroA.PostAsync(RutaRecibida(idOrden), null)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await cajeroA.DeleteAsync(RutaRecibida(idOrden))).StatusCode);
+        }
+
+        Assert.Null((await LeerMarcaAsync(b)).Fecha);
+    }
+
+    [Fact]
+    public async Task UnaSesionSinDispositivoNoMarcaNiDesmarca()
+    {
+        var s = await SembrarAsync("PedidosMarcarSinDispositivo");
+        using var vendedor = await LoguearVendedorSinDispositivoAsync(s.IdTenant, "marcar-sin-disp");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await vendedor.PostAsync(RutaRecibida(s.IdOrden), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await vendedor.DeleteAsync(RutaRecibida(s.IdOrden))).StatusCode);
+        Assert.Null((await LeerMarcaAsync(s)).Fecha);
+    }
+
+    [Theory]
+    [InlineData("UPDATE ordenes_compra SET fecha_recibida_manual = now(), estado = 'recibida' WHERE id_orden_compra = $1", "ck_ordenes_compra_recibida_manual_par")]
+    [InlineData("UPDATE ordenes_compra SET id_usuario_recibio_manual = id_empleado, estado = 'recibida' WHERE id_orden_compra = $1", "ck_ordenes_compra_recibida_manual_par")]
+    [InlineData("UPDATE ordenes_compra SET fecha_recibida_manual = now(), id_usuario_recibio_manual = id_empleado WHERE id_orden_compra = $1", "ck_ordenes_compra_recibida_manual_estado")]
+    public async Task LaBaseRechazaUnaMarcaIncompletaOSobreUnEstadoQueNoEsRecibida(string sentencia, string restriccion)
+    {
+        var s = await SembrarAsync("PedidosCheck" + Guid.NewGuid().ToString("N")[..8]);
+
+        await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", s.IdTenant);
+        await using var comando = cruda.CreateCommand();
+        comando.CommandText = sentencia;
+        comando.Parameters.Add(new NpgsqlParameter { Value = s.IdOrden });
+
+        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+        Assert.Equal("23514", excepcion.SqlState);
+        Assert.Equal(restriccion, excepcion.ConstraintName);
     }
 }

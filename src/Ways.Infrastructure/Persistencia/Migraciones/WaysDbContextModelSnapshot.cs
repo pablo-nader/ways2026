@@ -2889,6 +2889,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("date")
                         .HasColumnName("fecha_esperada");
 
+                    b.Property<DateTimeOffset?>("FechaRecibidaManual")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_recibida_manual");
+
                     b.Property<int>("IdEmpleado")
                         .HasColumnType("integer")
                         .HasColumnName("id_empleado");
@@ -2908,6 +2912,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("IdTenant")
                         .HasColumnType("integer")
                         .HasColumnName("id_tenant");
+
+                    b.Property<int?>("IdUsuarioRecibioManual")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_usuario_recibio_manual");
 
                     b.Property<long?>("Numero")
                         .HasColumnType("bigint")
@@ -2933,6 +2941,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_tenant");
 
+                    b.HasIndex("IdUsuarioRecibioManual")
+                        .HasDatabaseName("ix_ordenes_compra_usuario_recibio_manual");
+
                     b.HasIndex("IdOrdenCompraRecurrente", "IdTenant")
                         .HasDatabaseName("ix_ordenes_compra_orden_compra_recurrente");
 
@@ -2950,6 +2961,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.ToTable("ordenes_compra", null, t =>
                         {
                             t.HasCheckConstraint("ck_ordenes_compra_numero_asignado", "estado = 'anulada' OR numero IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_ordenes_compra_recibida_manual_estado", "fecha_recibida_manual IS NULL OR estado = 'recibida'");
+
+                            t.HasCheckConstraint("ck_ordenes_compra_recibida_manual_par", "(fecha_recibida_manual IS NULL) = (id_usuario_recibio_manual IS NULL)");
                         });
                 });
 
@@ -8763,6 +8778,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_ordenes_compra_tenant");
+
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdUsuarioRecibioManual")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ordenes_compra_usuario_recibio_manual");
 
                     b.HasOne("Ways.Domain.Compras.OrdenCompraRecurrente", null)
                         .WithMany()

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { clienteDePedidosDelDia } from '../api/pedidosDelDia'
 import type { EstadoDeOrdenDePedido, LineaDeOrdenDelDia, OrdenDelDia, PedidoDelDia, PedidosDelDia } from '../api/pedidosDelDia'
 import { formatearCantidadNullable } from '../api/ordenesDeCompra'
+import { ErrorApi } from '../api/cliente'
 import { Box } from '../componentes/Box'
 import { Cargando } from '../componentes/Cargando'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../componentes/grilla'
@@ -78,8 +79,51 @@ const COLUMNAS_DE_LINEAS: ColumnasOrdenables<LineaDeOrdenDelDia> = {
   subtotal: { valor: (l) => l.subtotal },
 }
 
-function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden: OrdenDelDia; alCerrar: () => void }) {
+function mensajeDeErrorDeMarca(error: unknown): string {
+  return error instanceof ErrorApi ? error.message : 'Sin conexión con el servidor.'
+}
+
+function textoDelBotonDeMarca(ocupado: boolean, desmarca: boolean): string {
+  if (ocupado) return desmarca ? 'Desmarcando…' : 'Marcando…'
+  return desmarca ? 'Desmarcar recibido' : 'Marcar recibido'
+}
+
+function ModalDeOrden({
+  pedido,
+  orden,
+  alCerrar,
+  alActualizar,
+}: {
+  pedido: PedidoDelDia
+  orden: OrdenDelDia
+  alCerrar: () => void
+  alActualizar: (orden: OrdenDelDia) => void
+}) {
   const { filas, orden: ordenDeLineas, alternar } = useOrdenamiento(orden.lineas, COLUMNAS_DE_LINEAS)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const enVueloRef = useRef(false)
+
+  const desmarca = orden.recibidaManual
+  const ofrecerMarca = desmarca || (orden.estado !== 'Recibida' && orden.estado !== 'Anulada')
+
+  const escribirMarca = async () => {
+    if (enVueloRef.current) return
+    enVueloRef.current = true
+    setOcupado(true)
+    setError(null)
+    try {
+      const actualizada = desmarca
+        ? await clienteDePedidosDelDia.desmarcarRecibida(orden.id)
+        : await clienteDePedidosDelDia.marcarRecibida(orden.id)
+      alActualizar(actualizada)
+    } catch (e) {
+      setError(mensajeDeErrorDeMarca(e))
+    } finally {
+      enVueloRef.current = false
+      setOcupado(false)
+    }
+  }
 
   return (
     <Modal
@@ -93,14 +137,27 @@ function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden
       tamano="lg"
       clase="ws-pedidos-modal"
       desplazable
+      ocupado={ocupado}
       etiquetaCerrar="Cerrar ventana"
       onCerrar={alCerrar}
       pie={
-        <button type="button" className="btn btn-outline-secondary btn-lg" onClick={alCerrar}>
-          Cerrar
-        </button>
+        <>
+          <button type="button" className="btn btn-outline-secondary btn-lg" disabled={ocupado} onClick={alCerrar}>
+            Cerrar
+          </button>
+          {ofrecerMarca && (
+            <button type="button" className="btn btn-outline-secondary btn-lg" disabled={ocupado} onClick={escribirMarca}>
+              {textoDelBotonDeMarca(ocupado, desmarca)}
+            </button>
+          )}
+        </>
       }
     >
+      {error !== null && (
+        <div className="alert alert-danger" role="alert">
+          {error}
+        </div>
+      )}
       <div className="table-responsive">
         <table className="table align-middle mb-0">
           <thead>
@@ -194,6 +251,22 @@ export function PantallaDePedidos() {
     setVersion((v) => v + 1)
   }
 
+  // Reemplaza la orden por id en la lista y en el modal abierto; si el día cambió mientras tanto no coincide con nada y no escribe.
+  const actualizarOrden = (actualizada: OrdenDelDia) => {
+    setCarga((actual) =>
+      actual.tipo === 'lista'
+        ? {
+            tipo: 'lista',
+            datos: {
+              ...actual.datos,
+              proveedores: actual.datos.proveedores.map((p) => (p.orden?.id === actualizada.id ? { ...p, orden: actualizada } : p)),
+            },
+          }
+        : actual,
+    )
+    setAbierto((actual) => (actual?.orden?.id === actualizada.id ? { ...actual, orden: actualizada } : actual))
+  }
+
   const mostrada = fecha ?? (carga.tipo === 'lista' ? carga.datos.fecha : hoy)
   const base = fecha ?? hoy
 
@@ -251,7 +324,9 @@ export function PantallaDePedidos() {
           </ul>
         ))}
 
-      {abierto?.orden && <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)} />}
+      {abierto?.orden && (
+        <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)} alActualizar={actualizarOrden} />
+      )}
     </div>
   )
 }

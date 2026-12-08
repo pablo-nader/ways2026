@@ -252,6 +252,7 @@ Usuario | movimientos_personal | id_empleado | sinmarca
 Usuario | movimientos_stock | id_empleado | sinmarca
 Usuario | movimientos_tesoreria | id_empleado | sinmarca
 Usuario | ordenes_compra | id_empleado | marcado
+Usuario | ordenes_compra | id_usuario_recibio_manual | marcado
 Usuario | ordenes_compra_recurrentes | id_empleado | marcado
 Usuario | pagos | id_empleado | marcado
 Usuario | personal | id_usuario | marcado

@@ -36,7 +36,8 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 - [x] T1 (S1) `GET /api/pos/pedidos-del-dia` + screen + nav + tests. Route: delegated
       (writer trigger: backend + web files).
-- [ ] T2 (S2) manual received flag, migration, endpoints, modal buttons, tests.
+- [x] T2 (S2) manual received flag, migration, endpoints, modal buttons, tests. Route: delegated
+      (writer trigger: backend + web files).
 - [ ] T3 (S3) payment linked to the OC, modal payment view, tests.
 - [ ] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
 - [ ] T5 coordinate a `pos-v*` release (Ways.Desktop bump) with the faltantes session.
@@ -62,3 +63,9 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
   orange "Vender" (outside the slice). Captures: branch `pr-capturas/pos-pedidos`. Scoped
   dual check of the style delta: no findings.
 - 2026-12-08: T1 done on branch pnader/pos-pedidos-s1 (integration 27/27 incl. SuperficieDeAutorizacion, Application.Tests 1988/1988, web pos+api+calendario 1486/1486, tsc and oxlint clean). No DB change.
+- 2026-12-08: S2 restacked on the current S1 tip as branch `pnader/pos-pedidos-recibida`.
+  Judgment-day APPROVED in round 1 (no CRITICAL/WARNING; info: new CHECKs not mapped in
+  ManejadorDeErrores — unreachable from the API; a 409 after a concurrent change keeps the
+  stale modal until reload; a marked OC can only be undone from the POS). Visual check: footer
+  buttons, Recibida badge and list row match the prototype; Desmarcar returns to Pendiente.
+- 2026-12-08: T2 done on branch pnader/pos-pedidos-s2 (stacked on S1). Model: ordenes_compra + fecha_recibida_manual timestamptz NULL + id_usuario_recibio_manual int NULL (FK usuarios RESTRICT, index), CHECKs ck_ordenes_compra_recibida_manual_par / _estado; nullable, no backfill. Projection honours the mark (ProyectorDeEstadoDeOrden.Proyectar recibidaManual). POST|DELETE /api/pos/pedidos-del-dia/ordenes/{id}/recibida return OrdenDelDiaDePos (+recibidaManual). Domain 3075, Application 1988, integration slice 97/97, web pos+api 1459, tsc/oxlint clean. No audit row: OC writes have none and AccionAuditada is outside the S2 surface (follow-up).

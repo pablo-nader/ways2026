@@ -857,8 +857,19 @@ ordenes_compra (               -- [operativa]
     fecha_esperada         date        NULL,       -- ETA declarada
     observaciones,
     estado estado_orden_compra NOT NULL,           -- enum: pendiente | parcial | recibida | anulada
-    id_orden_compra_recurrente NULL                -- lote de una orden recurrente; NULL = orden común (S16)
+    id_orden_compra_recurrente NULL,               -- lote de una orden recurrente; NULL = orden común (S16)
+    fecha_recibida_manual  timestamptz NULL,       -- marca "recibida" puesta a mano desde el POS, sin cotejar cantidades; NULL = sin marca
+    id_usuario_recibio_manual integer  NULL        -- FK simple a usuarios (quién la marcó), igual que id_empleado
+    -- CHECK ck_ordenes_compra_recibida_manual_par: (fecha_recibida_manual IS NULL) = (id_usuario_recibio_manual IS NULL)
+    -- CHECK ck_ordenes_compra_recibida_manual_estado: fecha_recibida_manual IS NULL OR estado = 'recibida'
+    -- FK fk_ordenes_compra_usuario_recibio_manual (RESTRICT) + índice ix_ordenes_compra_usuario_recibio_manual
 );
+
+-- La marca manual (POST|DELETE /api/pos/pedidos-del-dia/ordenes/{id}/recibida) deja estado = recibida mientras esté puesta; la
+-- proyección desde el libro de recepción (EscriturasDeOrdenDeCompra.ProyectarEstadoAsync) la respeta, así que anular o editar una
+-- compra ligada no la borra. Desmarcar limpia ambas columnas y reescribe el estado derivado del libro (pendiente o parcial). Una
+-- orden anulada no se marca, y una orden recibida por sus compras no tiene marca que sacar. Columnas nullables: las órdenes
+-- existentes quedan sin marca, sin backfill.
 
 items_orden_compra (
     id_item, id_orden_compra, orden,

@@ -11,11 +11,14 @@ public sealed record PedidoDelDiaDePos(
     int IdProveedor, string Proveedor, DateOnly FechaEntrega, bool SeCompraPersonalmente, OrdenDelDiaDePos? Orden);
 
 /// <summary>La orden del pedido con sus importes a costo final (IVA incluido): en el POS los ve todo rol, a diferencia del
-/// detalle de la orden. <see cref="Total"/> es <c>null</c> si ninguna línea está cotizada.</summary>
+/// detalle de la orden. <see cref="Total"/> es <c>null</c> si ninguna línea está cotizada. <see cref="RecibidaManual"/> es que el
+/// cajero la marcó recibida a mano (<see cref="Estado"/> es <c>Recibida</c> mientras esté la marca); sin marca, el estado sale
+/// de las compras ligadas.</summary>
 public sealed record OrdenDelDiaDePos(
     int Id,
     long? Numero,
     EstadoOrdenCompra Estado,
+    bool RecibidaManual,
     DateOnly? FechaEsperada,
     decimal? Total,
     IReadOnlyList<LineaDeOrdenDelDiaDePos> Lineas);

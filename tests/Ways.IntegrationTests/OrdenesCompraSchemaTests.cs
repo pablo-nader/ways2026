@@ -480,7 +480,7 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
     /// Cualquier índice extra que ForeignKeyIndexConvention agregue sin que este contrato lo
     /// nombre reabre el gate.</summary>
     [Fact]
-    public async Task ElConteoTotalDeIndicesDeOrdenesDeCompraEsExactamenteTrece()
+    public async Task ElConteoTotalDeIndicesDeOrdenesDeCompraEsExactamenteCatorce()
     {
         using var _ = fixture.CreateClient();
 
@@ -489,7 +489,7 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
 
         var indicesOrdenesCompra = await ListarIndicesAsync(cruda, "ordenes_compra");
         var indicesDeSoporteOrdenes = indicesOrdenesCompra.Where(n => n != "pk_ordenes_compra").ToList();
-        Assert.Equal(7, indicesDeSoporteOrdenes.Count);
+        Assert.Equal(8, indicesDeSoporteOrdenes.Count);
         Assert.Equal(
             new[]
             {
@@ -499,6 +499,7 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
                 "ix_ordenes_compra_proveedor",
                 "ix_ordenes_compra_punto_venta_fecha",
                 "ix_ordenes_compra_tenant",
+                "ix_ordenes_compra_usuario_recibio_manual",
                 "ux_ordenes_compra_numero"
             },
             indicesDeSoporteOrdenes.OrderBy(n => n));
@@ -534,8 +535,8 @@ public class OrdenesCompraSchemaTests(WaysApiFixture fixture) : IClassFixture<Wa
         var autogenerados = (long)(await comandoSinAutogenerado.ExecuteScalarAsync())!;
         Assert.Equal(0, autogenerados);
 
-        // El total del gate: 7 (ordenes_compra, con el del lote recurrente) + 5 (items_orden_compra, con el de la alícuota de IVA) + 1 (comprobantes_compra) = 13.
-        Assert.Equal(13, indicesDeSoporteOrdenes.Count + indicesDeSoporteItems.Count + 1);
+        // El total del gate: 8 (ordenes_compra, con el del lote recurrente y el del usuario que marcó recibida) + 5 (items_orden_compra, con el de la alícuota de IVA) + 1 (comprobantes_compra) = 14.
+        Assert.Equal(14,indicesDeSoporteOrdenes.Count + indicesDeSoporteItems.Count + 1);
     }
 
     /// <summary>Hallazgo MAJOR de judgment-day (juez B): el conteo de arriba compara solo

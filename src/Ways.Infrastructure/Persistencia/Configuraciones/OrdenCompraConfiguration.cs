@@ -22,6 +22,14 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
         {
             // La orden nace numerada: solo una anulada que en el modelo anterior era borrador puede no tener número.
             t.HasCheckConstraint("ck_ordenes_compra_numero_asignado", "estado = 'anulada' OR numero IS NOT NULL");
+
+            // La marca manual de recibida lleva fecha y usuario juntos, y solo existe sobre una orden recibida.
+            t.HasCheckConstraint(
+                "ck_ordenes_compra_recibida_manual_par",
+                "(fecha_recibida_manual IS NULL) = (id_usuario_recibio_manual IS NULL)");
+            t.HasCheckConstraint(
+                "ck_ordenes_compra_recibida_manual_estado",
+                "fecha_recibida_manual IS NULL OR estado = 'recibida'");
         });
 
         builder.HasKey(o => o.Id).HasName("pk_ordenes_compra");
@@ -55,6 +63,9 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .IsRequired();
 
         builder.Property(o => o.IdOrdenCompraRecurrente).HasColumnName("id_orden_compra_recurrente");
+
+        builder.Property(o => o.FechaRecibidaManual).HasColumnName("fecha_recibida_manual");
+        builder.Property(o => o.IdUsuarioRecibioManual).HasColumnName("id_usuario_recibio_manual");
 
         builder.Property(o => o.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(o => o.UpdatedAt).HasColumnName("updated_at").IsRequired();
@@ -127,5 +138,13 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             .HasForeignKey(o => o.IdEmpleado)
             .HasConstraintName("fk_ordenes_compra_empleado")
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Usuario>()
+            .WithMany()
+            .HasForeignKey(o => o.IdUsuarioRecibioManual)
+            .HasConstraintName("fk_ordenes_compra_usuario_recibio_manual")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(o => o.IdUsuarioRecibioManual).HasDatabaseName("ix_ordenes_compra_usuario_recibio_manual");
     }
 }

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Ways.Application.Abstracciones;
 using Ways.Domain.Common;
 
 namespace Ways.Application.Compras;
@@ -30,6 +32,55 @@ public partial class ServicioDeOrdenesDeCompra
         return new PedidosDelDiaDePos(semana.Hoy, dia, proveedores);
     }
 
+    /// <summary>Marca la orden recibida sin cotejar cantidades. 404 si no existe, es de otro tenant o de otro punto de venta que el
+    /// del dispositivo (antes que cualquier 409); 409 <c>orden_anulada</c> / <c>orden_ya_recibida</c> bajo el lock; ya marcada
+    /// es idempotente. Devuelve la orden como la lista del día.</summary>
+    public Task<OrdenDelDiaDePos> MarcarRecibidaDeOrdenDelDiaDePosAsync(int id, CancellationToken ct = default) =>
+        EscribirMarcaDeRecibidaAsync(id, marcar: true, ct);
+
+    /// <summary>Saca la marca manual y deja el estado derivado de las compras. 404 como al marcar; 409 <c>orden_no_marcada</c> si
+    /// no había marca (una orden recibida por sus compras no tiene nada que desmarcar).</summary>
+    public Task<OrdenDelDiaDePos> DesmarcarRecibidaDeOrdenDelDiaDePosAsync(int id, CancellationToken ct = default) =>
+        EscribirMarcaDeRecibidaAsync(id, marcar: false, ct);
+
+    private async Task<OrdenDelDiaDePos> EscribirMarcaDeRecibidaAsync(int id, bool marcar, CancellationToken ct)
+    {
+        var idTenant = ExigirTenantDeLaSesion();
+        var idUsuario = contexto.UsuarioId;
+        var momento = reloj.Ahora;
+
+        var idPuntoVenta = await ResolverPuntoVentaDelDispositivoAsync(ct);
+        var esDelPuntoVenta = await db.OrdenesCompra.AsNoTracking()
+            .AnyAsync(o => o.Id == id && o.IdPuntoVenta == idPuntoVenta, ct);
+        if (!esDelPuntoVenta)
+        {
+            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
+        }
+
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+        await estrategia.ExecuteAsync(async () =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+            var conexion = await ObtenerConexionAbiertaAsync(ct);
+            var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+            if (marcar)
+            {
+                await EscriturasDeOrdenDeCompra.MarcarRecibidaManualAsync(
+                    conexion, transaccionCruda, idTenant, id, idUsuario, momento, ct);
+            }
+            else
+            {
+                await EscriturasDeOrdenDeCompra.DesmarcarRecibidaManualAsync(
+                    conexion, transaccionCruda, idTenant, id, momento, ct);
+            }
+
+            await transaccion.CommitAsync(ct);
+        });
+
+        return (await LeerOrdenesDelDiaDePosAsync([id], ct))[id];
+    }
+
     private async Task<int> ResolverPuntoVentaDelDispositivoAsync(CancellationToken ct)
     {
         var idDispositivo = contexto.IdDispositivo
@@ -52,7 +103,7 @@ public partial class ServicioDeOrdenesDeCompra
 
         var ordenes = await db.OrdenesCompra.AsNoTracking()
             .Where(o => idsDeOrden.Contains(o.Id))
-            .Select(o => new { o.Id, o.Numero, o.IdProveedor, o.Estado, o.FechaEsperada })
+            .Select(o => new { o.Id, o.Numero, o.IdProveedor, o.Estado, RecibidaManual = o.FechaRecibidaManual != null, o.FechaEsperada })
             .ToListAsync(ct);
         var items = (await db.ItemsOrdenCompra.AsNoTracking()
                 .Where(i => idsDeOrden.Contains(i.IdOrdenCompra))
@@ -92,7 +143,7 @@ public partial class ServicioDeOrdenesDeCompra
                 .ToList();
 
             resultado[orden.Id] = new OrdenDelDiaDePos(
-                orden.Id, orden.Numero, orden.Estado, orden.FechaEsperada, calculada.Total, lineas);
+                orden.Id, orden.Numero, orden.Estado, orden.RecibidaManual, orden.FechaEsperada, calculada.Total, lineas);
         }
 
         return resultado;

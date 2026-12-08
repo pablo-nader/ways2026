@@ -1,15 +1,21 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ErrorDeRed } from '../api/cliente'
-import type { PedidosDelDia } from '../api/pedidosDelDia'
+import { ErrorApi, ErrorDeRed } from '../api/cliente'
+import type { OrdenDelDia, PedidosDelDia } from '../api/pedidosDelDia'
 import { PantallaDePedidos } from './PantallaDePedidos'
 
 const apiGetMock = vi.fn()
+const apiPostMock = vi.fn()
+const apiDeleteMock = vi.fn()
 
 vi.mock('../api/cliente', async (importarOriginal) => ({
   ...(await importarOriginal<typeof import('../api/cliente')>()),
-  api: { get: (...args: unknown[]) => apiGetMock(...args) },
+  api: {
+    get: (...args: unknown[]) => apiGetMock(...args),
+    post: (...args: unknown[]) => apiPostMock(...args),
+    delete: (...args: unknown[]) => apiDeleteMock(...args),
+  },
 }))
 
 const LUNES: PedidosDelDia = {
@@ -25,6 +31,7 @@ const LUNES: PedidosDelDia = {
         id: 9,
         numero: 142,
         estado: 'Pendiente',
+        recibidaManual: false,
         fechaEsperada: '2026-12-08',
         total: 3968.8,
         lineas: [
@@ -54,10 +61,131 @@ async function cargada() {
   expect(await screen.findByText('Lunes 7 de diciembre')).toBeInTheDocument()
 }
 
+function ordenConEstado(cambios: Partial<OrdenDelDia>): OrdenDelDia {
+  return { ...LUNES.proveedores[0].orden!, ...cambios }
+}
+
+function mockearLunesConOrden(cambios: Partial<OrdenDelDia>) {
+  apiGetMock.mockImplementation((ruta: string) =>
+    ruta === '/pos/pedidos-del-dia'
+      ? Promise.resolve({ ...LUNES, proveedores: [{ ...LUNES.proveedores[0], orden: ordenConEstado(cambios) }, LUNES.proveedores[1]] })
+      : Promise.reject(new Error(`ruta inesperada ${ruta}`)),
+  )
+}
+
+async function abrirOrden() {
+  await cargada()
+  await userEvent.click(screen.getByRole('button', { name: /Bebidas Oeste/ }))
+  return screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+}
+
 describe('PantallaDePedidos', () => {
   beforeEach(() => {
     apiGetMock.mockReset()
+    apiPostMock.mockReset()
+    apiDeleteMock.mockReset()
     mockearApi()
+  })
+
+  it('en una orden pendiente el pie ofrece Cerrar y Marcar recibido, sin Desmarcar', async () => {
+    const modal = await abrirOrden()
+
+    const botones = within(modal).getAllByRole('button').map((b) => b.textContent)
+    expect(botones.slice(-2)).toEqual(['Cerrar', 'Marcar recibido'])
+    expect(within(modal).queryByRole('button', { name: 'Desmarcar recibido' })).not.toBeInTheDocument()
+  })
+
+  it('Marcar recibido llama al servidor, deja el modal en Recibida con Desmarcar y actualiza la fila de la lista', async () => {
+    apiPostMock.mockResolvedValue(ordenConEstado({ estado: 'Recibida', recibidaManual: true }))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    expect(apiPostMock).toHaveBeenCalledWith('/pos/pedidos-del-dia/ordenes/9/recibida')
+    expect(await within(modal).findByRole('button', { name: 'Desmarcar recibido' })).toBeInTheDocument()
+    expect(within(modal).queryByRole('button', { name: 'Marcar recibido' })).not.toBeInTheDocument()
+    expect(within(modal).queryByRole('alert')).not.toBeInTheDocument()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cerrar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Bebidas Oeste/ })).toHaveTextContent('Recibida')
+  })
+
+  it('Desmarcar recibido llama al servidor y vuelve a ofrecer Marcar con el estado derivado', async () => {
+    mockearLunesConOrden({ estado: 'Recibida', recibidaManual: true })
+    apiDeleteMock.mockResolvedValue(ordenConEstado({ estado: 'Parcial', recibidaManual: false }))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Desmarcar recibido' }))
+
+    expect(apiDeleteMock).toHaveBeenCalledWith('/pos/pedidos-del-dia/ordenes/9/recibida')
+    expect(await within(modal).findByRole('button', { name: 'Marcar recibido' })).toBeInTheDocument()
+    expect(modal).toHaveTextContent('Parcial')
+  })
+
+  it.each(['Recibida', 'Anulada'] as const)(
+    'una orden %s sin marca manual no ofrece marcar ni desmarcar',
+    async (estado) => {
+      mockearLunesConOrden({ estado, recibidaManual: false })
+
+      const modal = await abrirOrden()
+
+      expect(within(modal).queryByRole('button', { name: /recibido/ })).not.toBeInTheDocument()
+      expect(within(modal).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument()
+    },
+  )
+
+  it('mientras escribe, el modal queda inerte, el botón dice Marcando… y un segundo clic no repite el pedido', async () => {
+    let resolver: (orden: OrdenDelDia) => void = () => undefined
+    apiPostMock.mockImplementation(() => new Promise<OrdenDelDia>((r) => (resolver = r)))
+    const modal = await abrirOrden()
+
+    const boton = within(modal).getByRole('button', { name: 'Marcar recibido' })
+    await userEvent.click(boton)
+    await userEvent.click(boton)
+
+    const marcando = await within(modal).findByRole('button', { name: 'Marcando…' })
+    expect(marcando).toBeDisabled()
+    expect(within(modal).getByRole('button', { name: 'Cerrar' })).toBeDisabled()
+    expect(within(modal).getByRole('button', { name: 'Cerrar ventana' })).toBeDisabled()
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+
+    resolver(ordenConEstado({ estado: 'Recibida', recibidaManual: true }))
+
+    expect(await within(modal).findByRole('button', { name: 'Desmarcar recibido' })).toBeEnabled()
+    expect(within(modal).getByRole('button', { name: 'Cerrar' })).toBeEnabled()
+  })
+
+  it('mientras desmarca el botón dice Desmarcando…', async () => {
+    mockearLunesConOrden({ estado: 'Recibida', recibidaManual: true })
+    apiDeleteMock.mockImplementation(() => new Promise(() => undefined))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Desmarcar recibido' }))
+
+    expect(await within(modal).findByRole('button', { name: 'Desmarcando…' })).toBeDisabled()
+  })
+
+  it('si el servidor rechaza, muestra su mensaje en una alerta del modal y deja reintentar', async () => {
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_anulada', 'La orden de compra está anulada.'))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('La orden de compra está anulada.')
+    expect(within(modal).getByRole('button', { name: 'Marcar recibido' })).toBeEnabled()
+    expect(within(modal).getByRole('button', { name: 'Cerrar' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Bebidas Oeste/, hidden: true })).toHaveTextContent('Pendiente')
+  })
+
+  it('sin conexión avisa que no hay conexión con el servidor', async () => {
+    apiPostMock.mockRejectedValueOnce(new ErrorDeRed(new TypeError('Failed to fetch')))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('Sin conexión con el servidor.')
   })
 
   it('lista los proveedores del día: con orden es un botón con su detalle, estado y total; sin orden no es un botón', async () => {

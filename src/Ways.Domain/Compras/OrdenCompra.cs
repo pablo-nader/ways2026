@@ -42,4 +42,13 @@ public class OrdenCompra : EntidadTenant
     /// <summary>El lote de una orden recurrente del que salió. <c>NULL</c> = una orden común, el estado de todas las que ya
     /// existían y de las que se crean una por una.</summary>
     public int? IdOrdenCompraRecurrente { get; set; }
+
+    /// <summary>Cuándo se la marcó recibida a mano (sin cotejar cantidades). <c>NULL</c> = sin marca: el estado sale de las compras
+    /// ligadas. Va junto con <see cref="IdUsuarioRecibioManual"/> (<c>ck_ordenes_compra_recibida_manual_par</c>) y solo sobre una
+    /// orden <c>recibida</c> (<c>ck_ordenes_compra_recibida_manual_estado</c>).</summary>
+    public DateTimeOffset? FechaRecibidaManual { get; set; }
+
+    /// <summary>Quién la marcó — <c>IContextoDeUsuario.UsuarioId</c>, FK simple a <c>usuarios</c>, mismo criterio que
+    /// <see cref="IdEmpleado"/>.</summary>
+    public int? IdUsuarioRecibioManual { get; set; }
 }
