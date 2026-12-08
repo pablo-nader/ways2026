@@ -63,11 +63,11 @@ function hayUnDialogoAbierto(): boolean {
   return document.querySelector('[role="dialog"]') !== null
 }
 
-/** Cuántos faltantes de este punto de venta esperan envío. */
 function claseDeNavegacion({ isActive }: { isActive: boolean }): string {
   return isActive ? 'btn btn-outline-secondary ws-pos-nav-activo' : 'btn btn-outline-secondary'
 }
 
+/** Cuántos faltantes de este punto de venta esperan envío. */
 function useFaltantesSinEnviar(idPuntoVenta: number): number {
   const [cantidad, setCantidad] = useState(0)
   useEffect(() => {

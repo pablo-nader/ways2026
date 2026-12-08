@@ -52,4 +52,13 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 - 2026-12-08: mapped the surface (calendar is weekly, `OperacionDePos`; OC detail nulls money
   for Vendedor; no manual-received endpoint; `POST /api/pagos` has no OC link).
+- 2026-12-08: S1 judgment-day APPROVED after one fix round (JD-1 "Hoy" already on today
+  froze the spinner, fixed in `0ea33a86` with a regression test). Info, not fixed: the items
+  read lacks `DeletedAt == null` (latent: no code soft-deletes OC items), supplier codes are
+  read once per order (N+1, bounded by suppliers of the day).
+- 2026-12-08: S1 visual check against the prototype (dark/light, list and OC modal): first
+  pass found 7 gaps (greyed row, 920px column, chevron, nav active, 48px modal buttons,
+  title); fixed in `69f9e758`, re-checked: matches except the shell's existing header and
+  orange "Vender" (outside the slice). Captures: branch `pr-capturas/pos-pedidos`. Scoped
+  dual check of the style delta: no findings.
 - 2026-12-08: T1 done on branch pnader/pos-pedidos-s1 (integration 27/27 incl. SuperficieDeAutorizacion, Application.Tests 1988/1988, web pos+api+calendario 1486/1486, tsc and oxlint clean). No DB change.
