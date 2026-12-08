@@ -80,6 +80,18 @@ public class ManejadorDeErroresProveedoresDiasPedidoTests
         Assert.Equal("dia_pedido_repetido", codigo);
     }
 
+    /// <summary>Cláusula: el brazo de nombre exacto de <c>ux_proveedores_dias_sin_pedido_proveedor_punto_venta_fecha</c>. Sin él
+    /// ningún brazo genérico lo reconoce y la violación terminaría en un 500.</summary>
+    [Fact]
+    public async Task UxProveedoresDiasSinPedidoSeTraduceA409SinPedidoRepetido()
+    {
+        var (estado, codigo) = await ManejarAsync(
+            new DbUpdateException("dup", CrearExcepcion("23505", "ux_proveedores_dias_sin_pedido_proveedor_punto_venta_fecha")));
+
+        Assert.Equal(StatusCodes.Status409Conflict, estado);
+        Assert.Equal("sin_pedido_repetido", codigo);
+    }
+
     [Fact]
     public async Task LaForeignKeyDelProveedorSeTraduceAlGenericoReferenciaInvalida()
     {

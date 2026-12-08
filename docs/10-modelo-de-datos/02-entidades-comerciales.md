@@ -60,6 +60,19 @@ proveedores_dias_pedido (     -- [catálogo] hijo de proveedores: pedidos y entr
 -- CHECK (dia_pedido BETWEEN 1 AND 7)  -- ck_proveedores_dias_pedido_dia_pedido; ídem dia_entrega (..._dia_entrega)
 -- RLS por id_tenant con FORCE, como el resto de las tablas de tenant.
 
+proveedores_dias_sin_pedido ( -- [catálogo] hijo de proveedores: día de pedido marcado "sin pedido"
+    id_proveedor_dia_sin_pedido, id_tenant, id_proveedor, -- FK (id_proveedor, id_tenant) -> proveedores (Restrict)
+    id_punto_venta integer NOT NULL,         -- FK (id_punto_venta, id_tenant) -> puntos_venta (Restrict): la marca es del PV
+    fecha      date NOT NULL,                -- el día del pedido (no el de la entrega); una marca cubre todas las
+                                             -- entregas del proveedor ese día en ese punto de venta
+    id_usuario integer NOT NULL,             -- FK -> usuarios (Restrict): quien la marcó; cuándo es created_at
+    created_at, updated_at, deleted_at       -- EntidadBase; desmarcar es baja lógica, marcar de nuevo inserta otra fila
+);
+-- UNIQUE (id_proveedor, id_tenant, id_punto_venta, fecha) WHERE deleted_at IS NULL;
+--   ux_proveedores_dias_sin_pedido_proveedor_punto_venta_fecha (23505 -> 409 sin_pedido_repetido)
+-- Marcar en un punto de venta no oculta el pedido pendiente en otro. Una orden de compra del proveedor ese día gana: la marca solo cuenta mientras ninguna de sus entregas tiene orden.
+-- La baja lógica del proveedor da de baja sus marcas. RLS por id_tenant con FORCE.
+
 personal (                    -- [catálogo]
     id_personal,
     nombre citext, documento citext NULL, telefono citext NULL, observaciones,

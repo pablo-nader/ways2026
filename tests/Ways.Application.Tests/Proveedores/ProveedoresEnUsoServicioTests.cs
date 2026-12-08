@@ -63,6 +63,6 @@ public class ProveedoresEnUsoServicioTests
         Assert.Equal(
             [("Alfa", false), ("Beta", true), ("Cima", false)],
             pagina.Items.Select(p => (p.RazonSocial, p.EnUso)));
-        Assert.Equal([(3, "proveedores_dias_pedido")], uso.Pedidos);
+        Assert.Equal([(3, "proveedores_dias_pedido,proveedores_dias_sin_pedido")], uso.Pedidos);
     }
 }

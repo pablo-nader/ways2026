@@ -78,6 +78,7 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
     public DbSet<Cliente> Clientes => Set<Cliente>();
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
     public DbSet<ProveedorDiaPedido> ProveedoresDiasPedido => Set<ProveedorDiaPedido>();
+    public DbSet<ProveedorDiaSinPedido> ProveedoresDiasSinPedido => Set<ProveedorDiaSinPedido>();
     public DbSet<Personal> Personal => Set<Personal>();
     public DbSet<MovimientoPersonal> MovimientosPersonal => Set<MovimientoPersonal>();
     public DbSet<JornadaPersonal> JornadasPersonal => Set<JornadaPersonal>();

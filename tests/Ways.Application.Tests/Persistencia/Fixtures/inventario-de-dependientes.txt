@@ -54,6 +54,7 @@ Empresa | personal | id_empresa,id_tenant | marcado
 Empresa | presupuestos via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | propuestas_tesoreria_mercadopago | id_empresa,id_tenant | marcado
 Empresa | proveedores | id_empresa,id_tenant | marcado
+Empresa | proveedores_dias_sin_pedido via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | puntos_venta | id_empresa,id_tenant | marcado
 Empresa | remitos via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | reservas_numeracion via puntos_venta | id_punto_venta,id_tenant | sinmarca
@@ -94,6 +95,7 @@ Proveedor | ordenes_compra | id_proveedor,id_tenant | marcado
 Proveedor | ordenes_compra_recurrentes | id_proveedor,id_tenant | marcado
 Proveedor | pagos | id_proveedor,id_tenant | marcado
 Proveedor | proveedores_dias_pedido | id_proveedor,id_tenant | marcado
+Proveedor | proveedores_dias_sin_pedido | id_proveedor,id_tenant | marcado
 PuntoVenta | auditoria | id_punto_venta,id_tenant | excluido
 PuntoVenta | cajas_mercadopago | id_punto_venta,id_tenant | marcado
 PuntoVenta | cobros_mercadopago | id_punto_venta,id_tenant | marcado
@@ -113,6 +115,7 @@ PuntoVenta | ordenes_compra_recurrentes | id_punto_venta,id_tenant | marcado
 PuntoVenta | pagos | id_punto_venta,id_tenant | marcado
 PuntoVenta | parametros | id_punto_venta,id_tenant | marcado
 PuntoVenta | presupuestos | id_punto_venta,id_tenant | marcado
+PuntoVenta | proveedores_dias_sin_pedido | id_punto_venta,id_tenant | marcado
 PuntoVenta | remitos | id_punto_venta,id_tenant | marcado
 PuntoVenta | reservas_numeracion | id_punto_venta,id_tenant | sinmarca
 PuntoVenta | turnos_caja | id_punto_venta,id_tenant | marcado
@@ -138,6 +141,7 @@ Sucursal | pagos via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | parametros via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | parametros | id_sucursal,id_empresa,id_tenant | marcado
 Sucursal | presupuestos via puntos_venta | id_punto_venta,id_tenant | marcado
+Sucursal | proveedores_dias_sin_pedido via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | puntos_venta | id_sucursal,id_empresa,id_tenant | marcado
 Sucursal | remitos via puntos_venta | id_punto_venta,id_tenant | marcado
 Sucursal | reservas_numeracion via puntos_venta | id_punto_venta,id_tenant | sinmarca
@@ -216,6 +220,7 @@ Tenant | presupuestos | id_tenant | marcado
 Tenant | propuestas_tesoreria_mercadopago | id_tenant | marcado
 Tenant | proveedores | id_tenant | marcado
 Tenant | proveedores_dias_pedido | id_tenant | marcado
+Tenant | proveedores_dias_sin_pedido | id_tenant | marcado
 Tenant | puntos_venta | id_tenant | marcado
 Tenant | remitos | id_tenant | marcado
 Tenant | reservas_numeracion | id_tenant | sinmarca
@@ -252,6 +257,7 @@ Usuario | pagos | id_empleado | marcado
 Usuario | personal | id_usuario | marcado
 Usuario | presupuestos | id_empleado | marcado
 Usuario | propuestas_tesoreria_mercadopago | id_usuario_resolucion | marcado
+Usuario | proveedores_dias_sin_pedido | id_usuario | marcado
 Usuario | remitos | id_empleado | marcado
 Usuario | turnos_caja | id_empleado_apertura | marcado
 Usuario | turnos_caja | id_empleado_cierre | marcado

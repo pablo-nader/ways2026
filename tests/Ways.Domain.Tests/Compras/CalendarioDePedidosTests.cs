@@ -131,4 +131,63 @@ public class CalendarioDePedidosTests
     [InlineData(EstadoOrdenCompra.Anulada, false)]
     public void SoloLasPendientesYParcialesSonEntregasPorVenir(EstadoOrdenCompra estado, bool esperado) =>
         Assert.Equal(esperado, CalendarioDePedidos.EsEntregaPendiente(estado));
+
+    private static MarcaSinPedido Marca(int idProveedor, DateOnly fecha) =>
+        new(idProveedor, fecha, IdUsuario: 3, new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero));
+
+    [Fact]
+    public void UnaMarcaSinPedidoSeCopiaATodasLasEntregasDelProveedorEseDia()
+    {
+        var marca = Marca(10, Lunes);
+
+        var pedidos = CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2), new(10, 1, 3), new(20, 1, 1)], [], [marca]);
+
+        Assert.Equal([marca, marca, null], pedidos.Select(p => p.SinPedido));
+    }
+
+    [Fact]
+    public void UnProveedorMarcadoNoCuentaComoPedidoPorHacerPeroLosDemasSi()
+    {
+        var pedidos = CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2), new(10, 1, 3), new(20, 1, 1)], [], [Marca(10, Lunes)]);
+
+        Assert.Equal(1, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(pedidos));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void UnaMarcaDeOtroDiaNoAfectaElPedido(int desplazamiento)
+    {
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2)], [], [Marca(10, Lunes.AddDays(desplazamiento))]));
+
+        Assert.Null(pedido.SinPedido);
+        Assert.Equal(1, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer([pedido]));
+    }
+
+    [Fact]
+    public void UnaOrdenEnCualquieraDeLasEntregasGanaSobreLaMarcaEnTodasEllas()
+    {
+        var orden = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(2), EstadoOrdenCompra.Pendiente);
+
+        var pedidos = CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2), new(10, 1, 3)], [orden], [Marca(10, Lunes)]);
+
+        Assert.All(pedidos, p => Assert.Null(p.SinPedido));
+        Assert.Equal(0, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(pedidos));
+    }
+
+    [Fact]
+    public void UnaOrdenAnuladaNoGanaSobreLaMarca()
+    {
+        var anulada = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(1), EstadoOrdenCompra.Anulada);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2)], [anulada], [Marca(10, Lunes)]));
+
+        Assert.NotNull(pedido.SinPedido);
+        Assert.Null(pedido.Orden);
+    }
 }
