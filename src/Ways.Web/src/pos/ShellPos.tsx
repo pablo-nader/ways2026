@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router'
 import type { DispositivoActual } from '../api/dispositivos'
 import { api, ErrorApi } from '../api/cliente'
 import { clienteParaElTicketDeVenta } from '../api/cuentaCorriente'
@@ -64,6 +64,10 @@ function hayUnDialogoAbierto(): boolean {
 }
 
 /** Cuántos faltantes de este punto de venta esperan envío. */
+function claseDeNavegacion({ isActive }: { isActive: boolean }): string {
+  return isActive ? 'btn btn-outline-secondary ws-pos-nav-activo' : 'btn btn-outline-secondary'
+}
+
 function useFaltantesSinEnviar(idPuntoVenta: number): number {
   const [cantidad, setCantidad] = useState(0)
   useEffect(() => {
@@ -162,13 +166,13 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Vender <sup aria-hidden="true">(F1)</sup>
         </Link>
         <MenuDeAcciones etiqueta="Caja" items={itemsDeCaja} />
-        <Link className="btn btn-outline-secondary" to="/faltantes">
+        <NavLink className={claseDeNavegacion} to="/faltantes">
           Faltantes
           {faltantesSinEnviar > 0 && <span className="badge text-bg-info ms-2">{faltantesSinEnviar}</span>}
-        </Link>
-        <Link className="btn btn-outline-secondary" to="/pedidos">
+        </NavLink>
+        <NavLink className={claseDeNavegacion} to="/pedidos">
           Pedidos
-        </Link>
+        </NavLink>
       </nav>
       {aviso && (
         <span role="status" className="small text-warning text-truncate flex-shrink-1" style={{ minWidth: 0, maxWidth: '22rem' }} title={aviso}>

@@ -9,10 +9,10 @@ import { formatearImporte } from '../formato/importes'
 import { fechaLarga, sumarDias, textoDeArticulos, textoDeOrdenDelPedido } from '../paginas/calendario/vistaDelCalendario'
 
 const CLASE_DE_ESTADO: Record<EstadoDeOrdenDePedido, string> = {
-  Pendiente: 'text-bg-info',
-  Parcial: 'text-bg-warning',
-  Recibida: 'text-bg-success',
-  Anulada: 'text-bg-danger',
+  Pendiente: 'ws-badge--info',
+  Parcial: 'ws-badge--warn',
+  Recibida: 'ws-badge--ok',
+  Anulada: 'ws-badge--danger',
 }
 
 type Carga = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'lista'; datos: PedidosDelDia }
@@ -22,7 +22,7 @@ function dinero(valor: number | null): string {
 }
 
 function InsigniaDeEstado({ estado }: { estado: EstadoDeOrdenDePedido }) {
-  return <span className={`badge ${CLASE_DE_ESTADO[estado]}`}>{estado}</span>
+  return <span className={`ws-badge ${CLASE_DE_ESTADO[estado]}`}>{estado}</span>
 }
 
 function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (pedido: PedidoDelDia) => void }) {
@@ -32,7 +32,8 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
     return (
       <li className="ws-pedido ws-pedido--sin-orden">
         <span className="fw-semibold flex-grow-1">{pedido.proveedor}</span>
-        <span className="badge text-bg-secondary">Sin pedido</span>
+        <span className="ws-badge">Sin pedido</span>
+        <span className="ws-pedido__relleno" aria-hidden="true" />
       </li>
     )
   }
@@ -47,7 +48,22 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
           </small>
         </span>
         <InsigniaDeEstado estado={orden.estado} />
-        <span className="fw-semibold text-end ws-pedido__total">{dinero(orden.total)}</span>
+        <span className="ws-pedido__total">{dinero(orden.total)}</span>
+        <svg
+          className="ws-pedido__chevron"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
       </button>
     </li>
   )
@@ -64,11 +80,12 @@ function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden
         </span>
       }
       tamano="lg"
+      clase="ws-pedidos-modal"
       desplazable
       etiquetaCerrar="Cerrar ventana"
       onCerrar={alCerrar}
       pie={
-        <button type="button" className="btn btn-outline-secondary" onClick={alCerrar}>
+        <button type="button" className="btn btn-outline-secondary btn-lg" onClick={alCerrar}>
           Cerrar
         </button>
       }
@@ -168,9 +185,9 @@ export function PantallaDePedidos() {
   const base = fecha ?? hoy
 
   return (
-    <div className="container-fluid py-4">
+    <div className="container-fluid py-4 ws-pedidos">
       <div className="d-flex align-items-center flex-wrap gap-3 mb-3">
-        <h1 className="h4 mb-0">Pedidos</h1>
+        <h1 className="ws-pedidos__titulo">Pedidos</h1>
         {mostrada !== null && <span className="text-body-secondary">{fechaLarga(mostrada)}</span>}
         <div className="d-flex gap-2 ms-auto" role="group" aria-label="Día">
           <button

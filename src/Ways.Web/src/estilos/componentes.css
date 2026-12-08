@@ -1208,6 +1208,17 @@ a.ws-chip:hover {
 }
 
 /* Pantalla "Pedidos" del POS: una fila por proveedor; la que tiene orden es un botón y la que no, un renglón apagado. */
+.ws-pedidos {
+  max-width: 920px;
+  margin-inline: auto;
+}
+
+.ws-pedidos__titulo {
+  margin: 0;
+  font: 700 22px/28px var(--ws-font-display);
+  color: var(--ws-ink);
+}
+
 .ws-pedidos__boton {
   min-width: var(--ws-control-lg);
   height: var(--ws-control-lg);
@@ -1218,10 +1229,10 @@ a.ws-chip:hover {
   align-items: center;
   gap: var(--ws-space-4);
   width: 100%;
-  min-height: var(--ws-control-lg);
+  min-height: 72px;
   padding: var(--ws-space-3) var(--ws-space-4);
   border: 1px solid var(--ws-line);
-  border-radius: var(--ws-radius-lg);
+  border-radius: var(--ws-radius-xl);
   background: var(--ws-surface);
   color: var(--ws-ink);
   text-align: left;
@@ -1242,5 +1253,77 @@ button.ws-pedido:hover {
 }
 
 .ws-pedido__total {
-  min-width: 8rem;
+  min-width: 140px;
+  font: 600 18px/24px var(--ws-font-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ws-pedido__relleno {
+  min-width: 158px;
+}
+
+.ws-pedido__chevron {
+  flex: none;
+  color: var(--ws-ink-muted);
+}
+
+.ws-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--ws-radius-pill);
+  font: 600 12px/16px var(--ws-font-body);
+  white-space: nowrap;
+  background: var(--ws-surface-sunken);
+  color: var(--ws-ink-muted);
+}
+
+.ws-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ws-badge--info {
+  background: var(--ws-info-soft);
+  color: var(--ws-info);
+}
+
+.ws-badge--warn {
+  background: var(--ws-warn-soft);
+  color: var(--ws-warn);
+}
+
+.ws-badge--ok {
+  background: var(--ws-ok-soft);
+  color: var(--ws-ok);
+}
+
+.ws-badge--danger {
+  background: var(--ws-danger-soft);
+  color: var(--ws-danger);
+}
+
+.ws-pos-nav-activo,
+.ws-pos-nav-activo:hover {
+  background: var(--ws-brand-soft);
+  color: var(--ws-brand-ink);
+}
+
+.ws-pedidos-modal .modal-header .boton-cerrar-modal {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  margin: 0 0 0 auto;
+  border-radius: var(--ws-radius-xl);
+}
+
+.ws-pedidos-modal .modal-footer .btn {
+  min-height: 48px;
+  padding-inline: var(--ws-space-5, 1.25rem);
 }

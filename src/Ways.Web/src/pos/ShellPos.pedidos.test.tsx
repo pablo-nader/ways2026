@@ -33,6 +33,8 @@ describe('ShellPos — Pedidos', () => {
     )
 
     expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('href', '/pedidos')
+    expect(screen.getByRole('link', { name: 'Pedidos' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: /Faltantes/ })).not.toHaveAttribute('aria-current')
     expect(await screen.findByRole('heading', { name: 'Pedidos' })).toBeInTheDocument()
     expect(await screen.findByText('Lacteos del Sur')).toBeInTheDocument()
     expect(screen.getByText('Sin pedido')).toBeInTheDocument()
