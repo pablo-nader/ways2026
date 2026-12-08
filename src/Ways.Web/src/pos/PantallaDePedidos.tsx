@@ -35,7 +35,7 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
     return (
       <li className="ws-pedido ws-pedido--sin-orden">
         <span className="fw-semibold flex-grow-1">{pedido.proveedor}</span>
-        <span className="ws-badge">Sin pedido</span>
+        <span className="ws-badge">{pedido.sinPedido ? 'Sin pedido' : 'Por hacer'}</span>
         <span className="ws-pedido__relleno" aria-hidden="true" />
       </li>
     )
@@ -85,6 +85,8 @@ function mensajeDeErrorDeMarca(error: unknown): string {
   return error instanceof ErrorApi ? error.message : 'Sin conexión con el servidor.'
 }
 
+const CODIGOS_DE_CONFLICTO_DE_MARCA = ['orden_anulada', 'orden_ya_recibida', 'orden_no_marcada']
+
 function textoDelBotonDeMarca(ocupado: boolean, desmarca: boolean): string {
   if (ocupado) return desmarca ? 'Desmarcando…' : 'Marcando…'
   return desmarca ? 'Desmarcar recibido' : 'Marcar recibido'
@@ -95,11 +97,14 @@ function ModalDeOrden({
   orden,
   alCerrar,
   alActualizar,
+  alConflicto,
 }: {
   pedido: PedidoDelDia
   orden: OrdenDelDia
   alCerrar: () => void
   alActualizar: (orden: OrdenDelDia) => void
+  /** Otro cajero o el admin cambió la orden: la pantalla relee el día y trae la orden vigente. */
+  alConflicto: (idOrden: number, mensaje: string) => void
 }) {
   const { filas, orden: ordenDeLineas, alternar } = useOrdenamiento(orden.lineas, COLUMNAS_DE_LINEAS)
   const [ocupado, setOcupado] = useState(false)
@@ -122,6 +127,7 @@ function ModalDeOrden({
       alActualizar(actualizada)
     } catch (e) {
       setError(mensajeDeErrorDeMarca(e))
+      if (e instanceof ErrorApi && e.estado === 409 && CODIGOS_DE_CONFLICTO_DE_MARCA.includes(e.codigo)) alConflicto(orden.id, e.message)
     } finally {
       enVueloRef.current = false
       setOcupado(false)
@@ -138,6 +144,11 @@ function ModalDeOrden({
         alPagar={(pagada) => {
           alActualizar(pagada)
           setPagando(false)
+        }}
+        alConflicto={(mensaje) => {
+          setError(mensaje)
+          setPagando(false)
+          alConflicto(orden.id, mensaje)
         }}
       />
     )
@@ -245,28 +256,59 @@ export function PantallaDePedidos() {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [version, setVersion] = useState(0)
   const [abierto, setAbierto] = useState<PedidoDelDia | null>(null)
-
-  // Solo la lectura vigente escribe en pantalla: cambiar de día, reintentar y desmontar invalidan la anterior.
+  // Generación de lecturas: cambiar de día, reintentar, desmontar y cada lectura nueva invalidan la anterior.
+  const generacionRef = useRef(0)
+  // Mensaje del servidor cuando la orden abierta desapareció del día (anulada) y el modal ya no puede mostrarlo.
+  const [aviso, setAviso] = useState<string | null>(null)
+  // Espejo de `abierto` para que una relectura tardía sepa qué orden muestra el modal en el momento en que aterriza.
+  const abiertoRef = useRef<PedidoDelDia | null>(null)
   useEffect(() => {
-    let vigente = true
+    abiertoRef.current = abierto
+  }, [abierto])
+
+  useEffect(() => {
+    const token = ++generacionRef.current
     clienteDePedidosDelDia.obtener(fecha).then(
       (datos) => {
-        if (!vigente) return
+        if (generacionRef.current !== token) return
         setHoy(datos.hoy)
         setCarga({ tipo: 'lista', datos })
       },
       () => {
-        if (!vigente) return
+        if (generacionRef.current !== token) return
         setCarga({ tipo: 'error' })
       },
     )
     return () => {
-      vigente = false
+      generacionRef.current++
     }
   }, [fecha, version])
 
+  // Relee el día tras un 409 por un cambio ajeno. Si la orden ya no está (anulada), cierra el modal y deja el mensaje en pantalla;
+  // si la relectura falla, cierra el modal y muestra el error de lectura para no ofrecer acciones sobre una orden vieja.
+  const refrescarDia = (idOrden: number, mensaje: string) => {
+    const token = ++generacionRef.current
+    clienteDePedidosDelDia.obtener(fecha).then(
+      (datos) => {
+        if (generacionRef.current !== token) return
+        setHoy(datos.hoy)
+        setCarga({ tipo: 'lista', datos })
+        const vigente = datos.proveedores.find((p) => p.orden !== null && p.orden.id === idOrden)
+        if (vigente === undefined && abiertoRef.current?.orden?.id === idOrden) setAviso(mensaje)
+        setAbierto((actual) => (actual?.orden?.id === idOrden ? (vigente ?? null) : actual))
+      },
+      () => {
+        if (generacionRef.current !== token) return
+        setAbierto(null)
+        setCarga({ tipo: 'error' })
+      },
+    )
+  }
+
   const irA = (nueva: string | null) => {
+    generacionRef.current++
     setAbierto(null)
+    setAviso(null)
     setCarga({ tipo: 'cargando' })
     if (nueva === fecha) setVersion((v) => v + 1)
     else setFecha(nueva)
@@ -279,6 +321,8 @@ export function PantallaDePedidos() {
 
   // Reemplaza la orden por id en la lista y en el modal abierto; si el día cambió mientras tanto no coincide con nada y no escribe.
   const actualizarOrden = (actualizada: OrdenDelDia) => {
+    // Una escritura exitosa es más nueva que cualquier relectura en vuelo: se descarta su instantánea.
+    generacionRef.current++
     setCarga((actual) =>
       actual.tipo === 'lista'
         ? {
@@ -326,6 +370,13 @@ export function PantallaDePedidos() {
         </div>
       </div>
 
+      {aviso !== null && (
+        <div className="alert alert-danger alert-dismissible" role="alert">
+          {aviso}
+          <button type="button" className="btn-close" aria-label="Cerrar aviso" onClick={() => setAviso(null)} />
+        </div>
+      )}
+
       {carga.tipo === 'cargando' && <Cargando />}
 
       {carga.tipo === 'error' && (
@@ -345,13 +396,26 @@ export function PantallaDePedidos() {
         ) : (
           <ul className="list-unstyled d-grid gap-2 mb-0" aria-label="Proveedores">
             {carga.datos.proveedores.map((pedido) => (
-              <FilaDeProveedor key={`${pedido.idProveedor}-${pedido.fechaEntrega}`} pedido={pedido} alAbrir={setAbierto} />
+              <FilaDeProveedor
+                key={`${pedido.idProveedor}-${pedido.fechaEntrega}`}
+                pedido={pedido}
+                alAbrir={(p) => {
+                  setAviso(null)
+                  setAbierto(p)
+                }}
+              />
             ))}
           </ul>
         ))}
 
       {abierto?.orden && (
-        <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)} alActualizar={actualizarOrden} />
+        <ModalDeOrden
+          pedido={abierto}
+          orden={abierto.orden}
+          alCerrar={() => setAbierto(null)}
+          alActualizar={actualizarOrden}
+          alConflicto={refrescarDia}
+        />
       )}
     </div>
   )

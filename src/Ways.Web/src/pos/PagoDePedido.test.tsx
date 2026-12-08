@@ -43,15 +43,17 @@ const PEDIDO: PedidoDelDia = {
   proveedor: 'Bebidas Oeste',
   fechaEntrega: '2026-12-08',
   seCompraPersonalmente: false,
+  sinPedido: false,
   orden: ORDEN,
 }
 
 const alVolver = vi.fn()
 const alCerrar = vi.fn()
 const alPagar = vi.fn()
+const alConflicto = vi.fn()
 
 async function abrir(orden: OrdenDelDia = ORDEN) {
-  render(<PagoDePedido pedido={{ ...PEDIDO, orden }} orden={orden} alVolver={alVolver} alCerrar={alCerrar} alPagar={alPagar} />)
+  render(<PagoDePedido pedido={{ ...PEDIDO, orden }} orden={orden} alVolver={alVolver} alCerrar={alCerrar} alPagar={alPagar} alConflicto={alConflicto} />)
   const modal = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
   // Esperar el dato, no el elemento: la línea nace con el importe de la orden y el medio llega con el catálogo.
   await waitFor(() => expect(within(modal).getByLabelText('Medio de la línea 1')).toHaveValue('1'))
@@ -70,6 +72,7 @@ describe('PagoDePedido', () => {
     alVolver.mockReset()
     alCerrar.mockReset()
     alPagar.mockReset()
+    alConflicto.mockReset()
     reiniciarClavesDePagoDePedido()
     apiGetMock.mockImplementation((ruta: string) =>
       ruta === '/catalogos/medios-pago' ? Promise.resolve(MEDIOS) : Promise.reject(new Error(`ruta inesperada ${ruta}`)),
@@ -209,6 +212,16 @@ describe('PagoDePedido', () => {
     expect(alPagar).not.toHaveBeenCalled()
   })
 
+  it.each(['orden_ya_pagada', 'orden_anulada'])('un 409 %s avisa al detalle con el mensaje y no deja la alerta en el pago', async (codigo) => {
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, codigo, 'La orden cambió.'))
+    const modal = await abrir()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Confirmar pago' }))
+
+    await waitFor(() => expect(alConflicto).toHaveBeenCalledWith('La orden cambió.'))
+    expect(alPagar).not.toHaveBeenCalled()
+  })
+
   it('tras un resultado incierto reintenta con la misma clave, y con otras líneas usa una clave nueva', async () => {
     apiPostMock.mockRejectedValueOnce(new ErrorDeRed(new TypeError('Failed to fetch')))
     apiPostMock.mockRejectedValueOnce(new ErrorDeRed(new TypeError('Failed to fetch')))
@@ -255,7 +268,7 @@ describe('PagoDePedido', () => {
 
   it('si no cargan los medios avisa y no deja confirmar', async () => {
     apiGetMock.mockImplementation(() => Promise.reject(new ErrorApi(500, 'error', 'Falla')))
-    render(<PagoDePedido pedido={PEDIDO} orden={ORDEN} alVolver={alVolver} alCerrar={alCerrar} alPagar={alPagar} />)
+    render(<PagoDePedido pedido={PEDIDO} orden={ORDEN} alVolver={alVolver} alCerrar={alCerrar} alPagar={alPagar} alConflicto={alConflicto} />)
 
     const modal = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
 

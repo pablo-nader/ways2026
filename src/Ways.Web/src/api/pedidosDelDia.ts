@@ -33,6 +33,8 @@ export type PedidoDelDia = {
   proveedor: string
   fechaEntrega: string
   seCompraPersonalmente: boolean
+  /** Marcado "sin pedido" ese día en el punto de venta; con orden es siempre `false` (la orden gana, como en el calendario). */
+  sinPedido: boolean
   orden: OrdenDelDia | null
 }
 

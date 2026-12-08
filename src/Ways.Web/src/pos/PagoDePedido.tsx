@@ -40,11 +40,15 @@ type Props = {
   alCerrar: () => void
   /** Recibe la orden que devolvió el servidor, ya con `pagado`. */
   alPagar: (orden: OrdenDelDia) => void
+  /** El servidor rechazó porque la orden cambió por otro lado (ya pagada o anulada): el mensaje y la orden vigente los muestra el detalle. */
+  alConflicto: (mensaje: string) => void
 }
+
+const CODIGOS_DE_CONFLICTO_DE_ORDEN = ['orden_ya_pagada', 'orden_anulada']
 
 /** El pago de la orden desde el cajón del turno: líneas por medio con la primera en Efectivo por el total de la orden. El importe
  * es libre: puede diferir del total. */
-export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Props) {
+export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar, alConflicto }: Props) {
   const [medios, setMedios] = useState<MedioPagoListado[] | null>(null)
   const [errorMedios, setErrorMedios] = useState(false)
   const [lineas, setLineas] = useState<LineaDePagoEditable[]>(() => [lineaDePagoVacia(1, orden.total)])
@@ -109,6 +113,9 @@ export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Pro
       if (e instanceof ErrorApi && e.estado === 409 && e.codigo === 'clave_de_idempotencia_reutilizada') {
         clavesPendientes.delete(orden.id)
         if (montadoRef.current) setAviso(AVISO_CLAVE_REUTILIZADA_DEL_POS)
+      } else if (e instanceof ErrorApi && e.estado === 409 && CODIGOS_DE_CONFLICTO_DE_ORDEN.includes(e.codigo)) {
+        clavesPendientes.delete(orden.id)
+        alConflicto(e.message)
       } else if (montadoRef.current) {
         setError(esRechazoCierto(e) ? e.message : AVISO_PAGO_DEL_POS_SIN_CONFIRMAR)
       }

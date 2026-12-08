@@ -6,9 +6,11 @@ namespace Ways.Application.Compras;
 /// en la zona horaria del punto de venta del dispositivo.</summary>
 public sealed record PedidosDelDiaDePos(DateOnly Hoy, DateOnly Fecha, IReadOnlyList<PedidoDelDiaDePos> Proveedores);
 
-/// <summary>Un pedido a un proveedor. <see cref="Orden"/> es <c>null</c> mientras está por hacer.</summary>
+/// <summary>Un pedido a un proveedor. <see cref="Orden"/> es <c>null</c> mientras está por hacer. <see cref="SinPedido"/> es que
+/// el proveedor está marcado "sin pedido" ese día en el punto de venta; igual que en el calendario, la orden gana: con orden es
+/// siempre <c>false</c>.</summary>
 public sealed record PedidoDelDiaDePos(
-    int IdProveedor, string Proveedor, DateOnly FechaEntrega, bool SeCompraPersonalmente, OrdenDelDiaDePos? Orden);
+    int IdProveedor, string Proveedor, DateOnly FechaEntrega, bool SeCompraPersonalmente, bool SinPedido, OrdenDelDiaDePos? Orden);
 
 /// <summary>La orden del pedido con sus importes a costo final (IVA incluido): en el POS los ve todo rol, a diferencia del
 /// detalle de la orden. <see cref="Total"/> es <c>null</c> si ninguna línea está cotizada. <see cref="RecibidaManual"/> es que el

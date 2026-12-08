@@ -29,8 +29,7 @@ Approved prototype (owner, 2026-12-07): https://claude.ai/artifact/5q2WQFSRcZeJk
 - S3 — pay: payment from the order (turn cash, lines by payment method, free amount) linked
   to the OC; "Pagado $ X" badge in the modal and the list; difference vs OC total with sign.
 
-Out of scope: "Sin pedido" marks of #727 (not in main yet; follow-up to grey them too),
-editing OC lines, offline queue (screen is online-only, like Pagos del turno).
+Out of scope: editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 ## Tasks
 
@@ -41,8 +40,12 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 - [x] T3 (S3) payment linked to the OC, modal payment view, tests. Route: delegated
       (writer trigger: backend + web files).
 - [x] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
-- [ ] T5 `pos-v0.28.0` release (Ways.Desktop bump). The faltantes session is archived, so
-      this session owns the release.
+- [x] T5 `pos-v0.28.0` release (Ways.Desktop bump). Tagged on #736's merge `486d5e6e` after
+      the #735 deploy published; the release workflow is green with installer + `latest.json`.
+- [ ] T6 follow-ups: (a) after a 409 caused by a concurrent change (mark, unmark, pay) the modal
+      and list refetch the day and show the fresh order; (b) the POS list greys suppliers
+      marked "sin pedido" (#727) with a "Sin pedido" badge. Route: delegated (writer trigger:
+      backend + web files). Release: Ways.Desktop 0.29.0 (`pos-v0.29.0` after the deploy).
 
 ## Checks
 
@@ -52,6 +55,36 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 - Visual: screenshots dark/light compared to the prototype artboards.
 
 ## Progress
+
+- 2026-12-08: T6 implemented on branch `pnader/pos-pedidos-seguimientos`. (a) `PantallaDePedidos`
+  keeps a read generation (`generacionRef`, bumped by every read, day change and unmount); on
+  409 `orden_anulada` / `orden_ya_recibida` / `orden_no_marcada` (mark, unmark) and
+  `orden_ya_pagada` / `orden_anulada` (pay) the message shows in the modal alert and `refrescarDia`
+  refetches silently, replacing the open order by id (a vanished order, i.e. annulled, closes the
+  modal and the server message moves to the dismissible screen-level `aviso`, only if the modal
+  still shows that order when the refetch lands; a late response for another day is ignored). The payment view hands the 409 to the
+  detail view, which returns to the order view. (b) `PedidoDelDiaDePos.SinPedido` = the calendar
+  already computed for that day/PV (`CalendarioDePedidos.PedidosDelDia`, soft-deleted marks
+  excluded by the query filter, marks scoped by PV): with an order the calendar nulls the mark, so
+  the order wins and stays openable; a supplier without order and without mark now reads
+  "Por hacer" instead of "Sin pedido" so the two states differ. No DB change. Checks: Vitest
+  `src/pos src/api` 3850/3850, `tsc -b` clean, oxlint 0 errors; Application.Tests 1988/1988;
+  integration `PedidosDelDia|SuperficieDeAutorizacion` 51/51. Mutation proof: no-op `alConflicto`
+  fails 6 tests, removing the generation check fails the late-response test.
+
+- 2026-12-08: T6 judgment-day round 1 fix (JD-1..3): a successful write bumps `generacionRef` so an in-flight refetch cannot overwrite it; a failed refetch closes the modal and shows the day read-error state with Reintentar; when the refetch no longer has the order (annulled) the modal closes and the server message stays in a dismissible screen alert (cleared on opening another order or changing day); `orden_anulada` tests now mock the refetch without the order. Mutation proof: removing the bump fails the in-flight-refetch test; no-op'ing the refetch failure fails the read-error test. Mutation results observed for that round (removing the generation bump in `actualizarOrden` fails only the JD-1 test; replacing the refetch-failure handler fails only the JD-2 test).
+
+- 2026-12-08: T6 judgment-day round 2 fix (N1..N3): one test per live clearing path of the screen
+  `aviso` (open another order, change day with the new read pending); the `setAviso(null)` in
+  `reintentar` was removed as dead code: the aviso is only set while the list is loaded and every
+  way to reach the read-error state (day change, 409 refetch failure) already clears it or never
+  sets it, and no test could kill it (mutation re-adding it: 37/37 pass). `refrescarDia` now sets
+  the aviso only when the modal still shows the vanished order (`abiertoRef`), with a test where
+  the user closed it and opened another order before the refetch landed. Mutation proof: removing
+  the clear in `irA` fails only the change-day test; removing it in `alAbrir` fails only the
+  open-another-order test; dropping the `abiertoRef` condition fails only the closed-and-reopened
+  test. Observed: Vitest `src/pos src/api` 3856/3856 (121 files), `tsc -b` clean, oxlint 0 errors
+  (warnings pre-existing).
 
 - 2026-12-08: T4 done: #733 (S1), #734 (S2) and #735 (S3) merged to main with green CI,
   each child restacked on main before its merge. T5: Ways.Desktop bumped to 0.28.0 (package,

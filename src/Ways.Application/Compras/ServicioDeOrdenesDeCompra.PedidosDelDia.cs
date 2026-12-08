@@ -25,7 +25,7 @@ public partial class ServicioDeOrdenesDeCompra
 
         var proveedores = pedidos
             .Select(p => new PedidoDelDiaDePos(
-                p.IdProveedor, p.Proveedor, p.FechaEntrega, p.SeCompraPersonalmente,
+                p.IdProveedor, p.Proveedor, p.FechaEntrega, p.SeCompraPersonalmente, p.SinPedido is not null,
                 p.Orden is { } orden ? ordenes[orden.Id] : null))
             .ToList();
 
