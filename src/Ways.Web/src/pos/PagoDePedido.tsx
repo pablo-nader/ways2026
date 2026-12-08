@@ -30,7 +30,7 @@ function dinero(valor: number | null): string {
 }
 
 function diferenciaConSigno(diferencia: number): string {
-  return `${diferencia < 0 ? '−' : '+'}${dinero(Math.abs(diferencia))}`
+  return `${diferencia < 0 ? '−' : '+'} ${dinero(Math.abs(diferencia))}`
 }
 
 type Props = {
@@ -160,6 +160,11 @@ export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Pro
         </div>
 
         <div className="ws-pago-pedido__lineas">
+          <div className="ws-pago-pedido__encabezado" aria-hidden="true">
+            <span>Medio</span>
+            <span>Importe</span>
+            <span />
+          </div>
           {lineas.map((linea, indice) => {
             const numero = indice + 1
             return (
@@ -189,7 +194,7 @@ export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Pro
                 />
                 <button
                   type="button"
-                  className="btn btn-outline-secondary ws-pago-pedido__quitar"
+                  className="btn btn-outline-danger ws-pago-pedido__quitar"
                   aria-label={`Quitar línea ${numero}`}
                   disabled={lineas.length <= 1}
                   onClick={() => setLineas((prev) => quitarLineaDePago(prev, linea.clave))}
@@ -201,7 +206,10 @@ export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Pro
           })}
         </div>
 
-        <button type="button" className="btn btn-link ws-pago-pedido__agregar" onClick={() => setLineas((prev) => agregarLineaDePago(prev))}>
+        <button type="button" className="btn ws-pago-pedido__agregar" onClick={() => setLineas((prev) => agregarLineaDePago(prev))}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
           Agregar medio
         </button>
 

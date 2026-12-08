@@ -1368,6 +1368,7 @@ button.ws-pedido:hover {
   gap: var(--ws-space-3);
 }
 
+.ws-pago-pedido__encabezado,
 .ws-pago-pedido__linea {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 180px) var(--ws-control-lg);
@@ -1382,8 +1383,18 @@ button.ws-pedido:hover {
   min-height: var(--ws-control-lg);
 }
 
+.ws-pago-pedido__encabezado {
+  font: 600 13px/18px var(--ws-font-body);
+  color: var(--ws-ink-muted);
+}
+
+.ws-pago-pedido__encabezado span:nth-child(2) {
+  text-align: right;
+}
+
 .ws-pago-pedido__linea .form-control {
   text-align: right;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1393,8 +1404,17 @@ button.ws-pedido:hover {
 
 .ws-pago-pedido__agregar {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ws-space-1);
   min-height: var(--ws-control-lg);
-  padding-inline: 0;
+  color: var(--ws-brand-ink);
+  font-weight: 600;
+}
+
+.ws-pago-pedido__agregar:hover {
+  background: var(--ws-brand-soft);
+  color: var(--ws-brand-ink);
 }
 
 .ws-pago-pedido__resumen {
@@ -1406,7 +1426,7 @@ button.ws-pedido:hover {
 }
 
 .ws-pago-pedido__a-pagar {
-  font: 700 28px/34px var(--ws-font-display);
+  font: 700 26px/32px var(--ws-font-display);
   font-variant-numeric: tabular-nums;
 }
 

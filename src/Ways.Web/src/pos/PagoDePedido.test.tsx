@@ -118,14 +118,14 @@ describe('PagoDePedido', () => {
 
     expect(within(modal).getByText('Diferencia')).toBeInTheDocument()
     const diferencia = within(modal).getByTestId('diferencia')
-    expect(diferencia).toHaveTextContent('−$ 968,80')
+    expect(diferencia).toHaveTextContent('− $ 968,80')
     expect(diferencia).toHaveClass('ws-pago-pedido__diferencia--menos')
     expect(within(modal).getByTestId('a-pagar')).toHaveTextContent('$ 3.000,00')
 
     await userEvent.clear(importe)
     await userEvent.type(importe, '4000,5')
 
-    expect(within(modal).getByTestId('diferencia')).toHaveTextContent('+$ 31,70')
+    expect(within(modal).getByTestId('diferencia')).toHaveTextContent('+ $ 31,70')
     expect(within(modal).getByTestId('diferencia')).not.toHaveClass('ws-pago-pedido__diferencia--menos')
   })
 
