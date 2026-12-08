@@ -8,7 +8,13 @@
  * cuenta: imprimen los montos que ya trae el comprobante. El servidor recalcula cada monto con la
  * misma fórmula, en decimal, y es quien manda; acá solo se anticipa lo que va a cobrar.
  */
-import { diferenciaDeProductoAPeso, productoAPeso, productoDeDiferenciasAPeso, redondearImporte } from '../formato/importes'
+import {
+  diferenciaDeProductoAPeso,
+  productoAlPesoHaciaArriba,
+  productoAPeso,
+  productoDeDiferenciasAPeso,
+  redondearImporte,
+} from '../formato/importes'
 
 /** Magnitud máxima admitida del porcentaje (el rango válido es de -100 a 100; el 0 no es un ajuste). */
 export const PORCENTAJE_MAXIMO_DE_AJUSTE = 100
@@ -24,7 +30,9 @@ export type TotalesDeLinea = {
   neto: number
   /** Monto con signo del ajuste manual; `0` sin ajuste. */
   ajuste: number
-  /** `neto + ajuste`. */
+  /** Lo que el piso de costo más margen subió la línea (`0` si no actuó); ya está dentro de `total`. */
+  piso: number
+  /** `neto + ajuste + piso`. */
   total: number
 }
 
@@ -59,6 +67,9 @@ export function calcularTotalesDeLinea(params: {
   /** Descuento de oferta de LÍNEA de las unidades fuera de combo; se resta tal cual de `unidades × precio`, así que una cantidad
    * negativa (devolución) exige pasarlo con su mismo signo. Ausente usa el unitario; `0` es un valor y no cae al unitario. */
   descuentoDeLinea?: number
+  /** Piso de venta por unidad que calculó el servidor (costo más margen, nunca el costo); ausente o `null` sin costo. Solo rige con
+   * cantidad positiva: la línea nunca vale menos que `ceil(cantidad × piso)`, igual que `CalculadorDeTotales`. */
+  precioMinimoUnitario?: number | null
 }): TotalesDeLinea {
   const consumidas = params.unidadesConsumidasPorCombo ?? 0
   const bruto = productoAPeso([params.cantidad, params.precioOriginal])
@@ -69,7 +80,15 @@ export function calcularTotalesDeLinea(params: {
   const neto = conOferta + diferenciaDeProductoAPeso(consumidas, params.precioOriginal, params.ahorroDeCombo ?? 0)
   const descuento = bruto - neto
   const ajuste = calcularAjusteManual(neto, params.porcentaje)
-  return { bruto, descuento, neto, ajuste, total: neto + ajuste }
+  const piso = ajustePorPiso(params.cantidad, params.precioMinimoUnitario, neto + ajuste)
+  return { bruto, descuento, neto, ajuste, piso, total: neto + ajuste + piso }
+}
+
+/** Lo que hay que sumarle a una línea de `totalAntesDelPiso` para llegar a `ceil(cantidad × precioMinimo)`; `0` sin piso, con
+ * cantidad no positiva o si ya lo alcanza. Espejo de `ReglaDePisoDeCosto` + `CalculadorDeTotales`. */
+export function ajustePorPiso(cantidad: number, precioMinimoUnitario: number | null | undefined, totalAntesDelPiso: number): number {
+  if (precioMinimoUnitario === null || precioMinimoUnitario === undefined || !(cantidad > 0)) return 0
+  return Math.max(productoAlPesoHaciaArriba([cantidad, precioMinimoUnitario]) - totalAntesDelPiso, 0)
 }
 
 /**
@@ -90,6 +109,23 @@ export function totalesDeAjusteManual(lineas: readonly { porcentaje: number | nu
     else if (porcentaje > 0) recargo += ajuste
   }
   return { descuentoManualTotal: redondearImporte(descuento), recargoManualTotal: redondearImporte(recargo) }
+}
+
+/**
+ * El descuento y el recargo del encabezado con el piso de costo absorbido, para que `subtotal − descuento − descuento manual +
+ * recargo = total` cierre en lo que se muestra sin un rótulo nuevo: el piso reduce el descuento de oferta (sin bajar de 0) y lo que
+ * sobra se suma al recargo. Sin piso devuelve los mismos valores.
+ */
+export function totalesSinPiso(totales: { descuentoTotal: number; recargoManualTotal?: number; ajustePorPisoTotal?: number }): {
+  descuentoTotal: number
+  recargoManualTotal: number
+} {
+  const piso = totales.ajustePorPisoTotal ?? 0
+  const recargo = totales.recargoManualTotal ?? 0
+  if (piso <= 0) return { descuentoTotal: totales.descuentoTotal, recargoManualTotal: recargo }
+  const descuento = Math.max(totales.descuentoTotal - piso, 0)
+  const sobrante = piso - (totales.descuentoTotal - descuento)
+  return { descuentoTotal: descuento, recargoManualTotal: redondearImporte(recargo + sobrante) }
 }
 
 export function tipoDeAjuste(porcentaje: number): TipoDeAjusteManual {

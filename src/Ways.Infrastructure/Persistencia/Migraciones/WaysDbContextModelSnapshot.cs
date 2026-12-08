@@ -6860,6 +6860,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AjustePorPisoTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("ajuste_por_piso_total");
+
                     b.Property<string>("Cae")
                         .HasMaxLength(14)
                         .HasColumnType("character varying(14)")
@@ -7061,6 +7067,8 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                     b.ToTable("comprobantes_venta", null, t =>
                         {
+                            t.HasCheckConstraint("ck_comprobantes_venta_ajuste_por_piso_total_no_negativo", "ajuste_por_piso_total >= 0");
+
                             t.HasCheckConstraint("ck_comprobantes_venta_cae_digitos", "cae IS NULL OR cae ~ '^[0-9]{14}$'");
 
                             t.HasCheckConstraint("ck_comprobantes_venta_datos_legales_espejo", "datos_legales_fiscales IS NULL OR id_venta_origen IS NOT NULL");
@@ -7093,6 +7101,12 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<decimal?>("AjusteManualPorcentaje")
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("ajuste_manual_porcentaje");
+
+                    b.Property<decimal>("AjustePorPiso")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("ajuste_por_piso");
 
                     b.Property<decimal>("Cantidad")
                         .HasColumnType("numeric(12,3)")
@@ -7242,6 +7256,8 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                             t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_manual_con_porcentaje", "ajuste_manual_porcentaje IS NOT NULL OR ajuste_manual = 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_manual_porcentaje_valido", "ajuste_manual_porcentaje IS NULL OR (ajuste_manual_porcentaje <> 0 AND ajuste_manual_porcentaje BETWEEN -100 AND 100)");
+
+                            t.HasCheckConstraint("ck_items_comprobante_venta_ajuste_por_piso_no_negativo", "ajuste_por_piso >= 0");
 
                             t.HasCheckConstraint("ck_items_comprobante_venta_costo_no_negativo", "costo_unitario IS NULL OR costo_unitario >= 0");
 

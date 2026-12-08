@@ -26,6 +26,7 @@ public class ComprobanteVentaConfiguration : IEntityTypeConfiguration<Comprobant
         builder.ToTable("comprobantes_venta", t =>
         {
             t.HasCheckConstraint("ck_comprobantes_venta_numero_positivo", "numero > 0");
+            t.HasCheckConstraint("ck_comprobantes_venta_ajuste_por_piso_total_no_negativo", "ajuste_por_piso_total >= 0");
 
             // stage-19a (proposal.md §D, 4 conjuntos): o las cuatro columnas fiscales están
             // NULL (100% del tráfico no fiscal), o resultado_fiscal está seteado con cae/
@@ -124,6 +125,12 @@ public class ComprobanteVentaConfiguration : IEntityTypeConfiguration<Comprobant
 
         builder.Property(c => c.RecargoManualTotal)
             .HasColumnName("recargo_manual_total")
+            .HasColumnType("numeric(14,2)")
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(c => c.AjustePorPisoTotal)
+            .HasColumnName("ajuste_por_piso_total")
             .HasColumnType("numeric(14,2)")
             .HasDefaultValue(0m)
             .IsRequired();

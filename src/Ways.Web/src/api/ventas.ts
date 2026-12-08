@@ -242,6 +242,7 @@ export function previaDeLinea(
     descuentoDeLinea: resultado.descuentoDeLinea,
     porcentaje: linea.ajusteManualPorcentaje,
     combo: resultado.combo,
+    precioMinimoUnitario: resultado.precioMinimoUnitario,
   })
   return {
     precioUnitario: resultado.precioFinal,

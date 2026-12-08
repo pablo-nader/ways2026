@@ -34,6 +34,8 @@ export function calcularTotalesDeLineaConCombo(params: {
   combo?: Pick<ComboDeLinea, 'unidadesConsumidas' | 'ahorro'> | null
   /** Descuento de oferta de LÍNEA de una oferta "solo múltiplos" (`ResultadoDeResolucion.descuentoDeLinea`). */
   descuentoDeLinea?: number
+  /** Piso de venta por unidad (`ResultadoDeResolucion.precioMinimoUnitario`). */
+  precioMinimoUnitario?: number | null
 }): TotalesDeLinea {
   const { combo: comboCrudo, ...resto } = params
   const combo = comboVigenteDeLinea(params.cantidad, comboCrudo)

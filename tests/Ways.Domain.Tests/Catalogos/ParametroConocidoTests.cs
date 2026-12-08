@@ -18,6 +18,7 @@ public class ParametroConocidoTests
     [InlineData("dias_cobertura_objetivo")]
     [InlineData("redondeo_sugerencia_precio")]
     [InlineData("tolerancia_redondeo_pago_proveedor")]
+    [InlineData("margen_minimo_costo_porcentaje")]
     public void LasDoceClavesConocidasEstanRegistradas(string clave)
     {
         var conocido = ParametroConocido.Buscar(clave);
@@ -30,6 +31,14 @@ public class ParametroConocidoTests
     {
         Assert.Equal(typeof(decimal), ParametroConocido.ToleranciaRedondeoPagoProveedor.TipoClr);
         Assert.Equal("500", ParametroConocido.ToleranciaRedondeoPagoProveedor.ValorPorDefecto);
+    }
+
+    [Fact]
+    public void MargenMinimoCostoDeclaraElDefaultEn10YAlcanceDeCaja()
+    {
+        Assert.Equal(typeof(decimal), ParametroConocido.MargenMinimoCostoPorcentaje.TipoClr);
+        Assert.Equal("10", ParametroConocido.MargenMinimoCostoPorcentaje.ValorPorDefecto);
+        Assert.Equal(AlcanceDeParametro.Caja, ParametroConocido.MargenMinimoCostoPorcentaje.Alcance);
     }
 
     [Fact]

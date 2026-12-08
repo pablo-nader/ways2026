@@ -16,7 +16,7 @@
  * `unidades × precio − descuentoDeLinea`, al peso. Todos los importes del comprobante son pesos enteros.
  * `subtotal`/`descuentoTotal` del comprobante son la suma de esas mismas columnas;
  * `descuentoManualTotal`/`recargoManualTotal` separan los ajustes por el signo del porcentaje y
- * `total = subtotal − descuentoTotal − descuentoManualTotal + recargoManualTotal` — nunca un
+ * `total = subtotal − descuentoTotal − descuentoManualTotal + recargoManualTotal + ajustePorPisoTotal` — nunca un
  * cálculo alternativo.
  *
  * El descuento por unidad, la oferta y el combo salen de `resolverDocumentoOffline` sobre el precio de la
@@ -72,6 +72,7 @@ export function construirComprobanteOfflineSintetico(params: ParametrosDeComprob
   let descuentoTotal = 0
   const items: ItemEmitido[] = []
   const ajustes: { porcentaje: number | null | undefined; ajuste: number }[] = []
+  let ajustePorPisoTotal = 0
 
   for (let indice = 0; indice < params.lineas.length; indice++) {
     const linea = params.lineas[indice]
@@ -79,16 +80,18 @@ export function construirComprobanteOfflineSintetico(params: ParametrosDeComprob
     const precios = vigentes[indice]
     if (!articulo || !precios) return null
 
-    const { bruto, descuento, ajuste, total } = calcularTotalesDeLineaConCombo({
+    const { bruto, descuento, ajuste, piso, total } = calcularTotalesDeLineaConCombo({
       cantidad: linea.cantidad,
       precioOriginal: precios.precioOriginal,
       descuentoUnitario: precios.descuentoUnitario,
       porcentaje: linea.ajusteManualPorcentaje,
       combo: precios.combo,
       descuentoDeLinea: precios.descuentoDeLinea,
+      precioMinimoUnitario: precios.precioMinimoUnitario,
     })
     subtotal += bruto
     descuentoTotal += descuento
+    ajustePorPisoTotal += piso
     ajustes.push({ porcentaje: linea.ajusteManualPorcentaje, ajuste })
 
     items.push({
@@ -163,7 +166,8 @@ export function construirComprobanteOfflineSintetico(params: ParametrosDeComprob
     descuentoTotal,
     descuentoManualTotal,
     recargoManualTotal,
-    total: redondearAPeso(subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal),
+    ajustePorPisoTotal,
+    total: redondearAPeso(subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal + ajustePorPisoTotal),
     direccionEntrega: params.envio?.direccionEntrega?.trim() || null,
     observaciones: null,
     items,

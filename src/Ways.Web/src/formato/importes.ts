@@ -201,6 +201,27 @@ export function diferenciaDeProductoAPeso(factor: number, precio: number, import
   return redondearMantisa(producto - i.mantisa * 10n ** BigInt(escala - i.escala), escala, 0)
 }
 
+/**
+ * Producto de `factores` con aritmética decimal exacta, redondeado HACIA ARRIBA al peso entero: el piso de costo de una
+ * línea (`cantidad × precio mínimo`), que el servidor redondea con `Math.Ceiling` para que el redondeo nunca deje el total
+ * por debajo. `NaN` si algún factor no es finito.
+ */
+export function productoAlPesoHaciaArriba(factores: readonly number[]): number {
+  if (!factores.every(Number.isFinite)) return Number.NaN
+  let mantisa = 1n
+  let escala = 0
+  for (const factor of factores) {
+    const decimal = aDecimalExacto(factor)
+    mantisa *= decimal.mantisa
+    escala += decimal.escala
+  }
+  if (escala <= 0) return Number(mantisa * 10n ** BigInt(-escala))
+
+  const divisor = 10n ** BigInt(escala)
+  const cociente = mantisa / divisor
+  return Number(mantisa > 0n && mantisa % divisor !== 0n ? cociente + 1n : cociente)
+}
+
 function diferenciaExacta(minuendo: number, sustraendo: number): { mantisa: bigint; escala: number } {
   const a = aDecimalExacto(minuendo)
   const b = aDecimalExacto(sustraendo)

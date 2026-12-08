@@ -8,6 +8,7 @@ import {
   mensajeDeRechazoDeAjusteManualAlDrenar,
   rotuloDeAjusteManual,
   tipoDeAjuste,
+  totalesSinPiso,
   totalesDeAjusteManual,
   validarPorcentajeDeAjuste,
 } from './ajusteManual'
@@ -88,6 +89,7 @@ describe('calcularTotalesDeLinea', () => {
       descuento: 30,
       neto: 270,
       ajuste: 0,
+      piso: 0,
       total: 270,
     })
   })
@@ -98,6 +100,7 @@ describe('calcularTotalesDeLinea', () => {
       descuento: 30,
       neto: 270,
       ajuste: -27,
+      piso: 0,
       total: 243,
     })
   })
@@ -108,6 +111,7 @@ describe('calcularTotalesDeLinea', () => {
       descuento: 1000,
       neto: 3500,
       ajuste: 0,
+      piso: 0,
       total: 3500,
     })
   })
@@ -116,7 +120,7 @@ describe('calcularTotalesDeLinea', () => {
     // 7 × 1166,66 = 8166,62 → 8167; el descuento verdadero 7 × 333,34 = 2333,38 no se redondea
     // por su cuenta: es 10500 − 8167.
     const totales = calcularTotalesDeLinea({ cantidad: 7, precioOriginal: 1500, descuentoUnitario: 333.34, porcentaje: null })
-    expect(totales).toEqual({ bruto: 10500, descuento: 2333, neto: 8167, ajuste: 0, total: 8167 })
+    expect(totales).toEqual({ bruto: 10500, descuento: 2333, neto: 8167, ajuste: 0, piso: 0, total: 8167 })
   })
 
   it('el medio del neto se aleja de cero aunque la resta flotante quede por debajo', () => {
@@ -147,6 +151,7 @@ describe('calcularTotalesDeLinea', () => {
       descuento: 0,
       neto: 750,
       ajuste: 56,
+      piso: 0,
       total: 806,
     })
   })
@@ -164,6 +169,7 @@ describe('calcularTotalesDeLinea', () => {
       descuento: -30,
       neto: -270,
       ajuste: 0,
+      piso: 0,
       total: -270,
     })
     expect(calcularTotalesDeLinea({ cantidad: -1, precioOriginal: 100.5, descuentoUnitario: 0, porcentaje: null }).total).toBe(-101)
@@ -172,12 +178,12 @@ describe('calcularTotalesDeLinea', () => {
   // Mismas entradas y mismos resultados que CalculadorDeTotalesTests (servidor): si una tabla
   // cambia sin la otra, la vista previa y el cobro dejan de coincidir.
   it.each([
-    [{ cantidad: 3, precioOriginal: 1500, descuentoUnitario: 333.34, porcentaje: -15 }, { bruto: 4500, descuento: 1000, neto: 3500, ajuste: -525, total: 2975 }],
-    [{ cantidad: 1, precioOriginal: 999.5, descuentoUnitario: 0, porcentaje: 0.15 }, { bruto: 1000, descuento: 0, neto: 1000, ajuste: 2, total: 1002 }],
-    [{ cantidad: -1, precioOriginal: 1000, descuentoUnitario: 0, porcentaje: 0.15 }, { bruto: -1000, descuento: 0, neto: -1000, ajuste: -2, total: -1002 }],
-    [{ cantidad: 1, precioOriginal: 5, descuentoUnitario: 0, porcentaje: -10 }, { bruto: 5, descuento: 0, neto: 5, ajuste: -1, total: 4 }],
-    [{ cantidad: 3, precioOriginal: 33.33, descuentoUnitario: 1, porcentaje: -100 }, { bruto: 100, descuento: 3, neto: 97, ajuste: -97, total: 0 }],
-    [{ cantidad: 1, precioOriginal: 11, descuentoUnitario: 1.5, porcentaje: null }, { bruto: 11, descuento: 1, neto: 10, ajuste: 0, total: 10 }],
+    [{ cantidad: 3, precioOriginal: 1500, descuentoUnitario: 333.34, porcentaje: -15 }, { bruto: 4500, descuento: 1000, neto: 3500, ajuste: -525, piso: 0, total: 2975 }],
+    [{ cantidad: 1, precioOriginal: 999.5, descuentoUnitario: 0, porcentaje: 0.15 }, { bruto: 1000, descuento: 0, neto: 1000, ajuste: 2, piso: 0, total: 1002 }],
+    [{ cantidad: -1, precioOriginal: 1000, descuentoUnitario: 0, porcentaje: 0.15 }, { bruto: -1000, descuento: 0, neto: -1000, ajuste: -2, piso: 0, total: -1002 }],
+    [{ cantidad: 1, precioOriginal: 5, descuentoUnitario: 0, porcentaje: -10 }, { bruto: 5, descuento: 0, neto: 5, ajuste: -1, piso: 0, total: 4 }],
+    [{ cantidad: 3, precioOriginal: 33.33, descuentoUnitario: 1, porcentaje: -100 }, { bruto: 100, descuento: 3, neto: 97, ajuste: -97, piso: 0, total: 0 }],
+    [{ cantidad: 1, precioOriginal: 11, descuentoUnitario: 1.5, porcentaje: null }, { bruto: 11, descuento: 1, neto: 10, ajuste: 0, piso: 0, total: 10 }],
   ])('paridad con el servidor: %j', (entrada, esperado) => {
     expect(calcularTotalesDeLinea(entrada)).toEqual(esperado)
   })
@@ -186,15 +192,15 @@ describe('calcularTotalesDeLinea', () => {
 describe('calcularTotalesDeLinea con unidades de combo', () => {
   it.each([
     // el combo consumió toda la línea: cobra lista menos su parte
-    [{ cantidad: 1, precioOriginal: 1000, descuentoUnitario: 0, unidadesConsumidasPorCombo: 1, ahorroDeCombo: 333 }, { bruto: 1000, descuento: 333, neto: 667, ajuste: 0, total: 667 }],
+    [{ cantidad: 1, precioOriginal: 1000, descuentoUnitario: 0, unidadesConsumidasPorCombo: 1, ahorroDeCombo: 333 }, { bruto: 1000, descuento: 333, neto: 667, ajuste: 0, piso: 0, total: 667 }],
     // la oferta unitaria solo alcanza a la unidad que el combo no consumió
-    [{ cantidad: 3, precioOriginal: 1000, descuentoUnitario: 100, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 800 }, { bruto: 3000, descuento: 900, neto: 2100, ajuste: 0, total: 2100 }],
+    [{ cantidad: 3, precioOriginal: 1000, descuentoUnitario: 100, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 800 }, { bruto: 3000, descuento: 900, neto: 2100, ajuste: 0, piso: 0, total: 2100 }],
     // cantidad fraccionaria con unidades enteras de combo
-    [{ cantidad: 2.5, precioOriginal: 100.5, descuentoUnitario: 0.5, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 100 }, { bruto: 251, descuento: 100, neto: 151, ajuste: 0, total: 151 }],
+    [{ cantidad: 2.5, precioOriginal: 100.5, descuentoUnitario: 0.5, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 100 }, { bruto: 251, descuento: 100, neto: 151, ajuste: 0, piso: 0, total: 151 }],
     // empate exacto en la parte del combo: 3 × 0,35 − 0,55 = 0,5 sube a 1
-    [{ cantidad: 3, precioOriginal: 0.35, descuentoUnitario: 0, unidadesConsumidasPorCombo: 3, ahorroDeCombo: 0.55 }, { bruto: 1, descuento: 0, neto: 1, ajuste: 0, total: 1 }],
+    [{ cantidad: 3, precioOriginal: 0.35, descuentoUnitario: 0, unidadesConsumidasPorCombo: 3, ahorroDeCombo: 0.55 }, { bruto: 1, descuento: 0, neto: 1, ajuste: 0, piso: 0, total: 1 }],
     // el ajuste manual se aplica sobre el neto con combo
-    [{ cantidad: 3, precioOriginal: 1000, descuentoUnitario: 100, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 800, porcentaje: -10 }, { bruto: 3000, descuento: 900, neto: 2100, ajuste: -210, total: 1890 }],
+    [{ cantidad: 3, precioOriginal: 1000, descuentoUnitario: 100, unidadesConsumidasPorCombo: 2, ahorroDeCombo: 800, porcentaje: -10 }, { bruto: 3000, descuento: 900, neto: 2100, ajuste: -210, piso: 0, total: 1890 }],
   ])('paridad con CalculadorDeTotales: %j', (entrada, esperado) => {
     expect(calcularTotalesDeLinea({ porcentaje: null, ...entrada })).toEqual(esperado)
   })
@@ -354,5 +360,38 @@ describe('mensajeDeRechazoDeAjusteManualAlDrenar', () => {
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('limite_credito_excedido')).toBeNull()
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('')).toBeNull()
     expect(mensajeDeRechazoDeAjusteManualAlDrenar('constructor')).toBeNull()
+  })
+})
+
+describe('totalesSinPiso', () => {
+  it('sin piso devuelve el descuento y el recargo tal cual', () => {
+    expect(totalesSinPiso({ descuentoTotal: 40, recargoManualTotal: 5 })).toEqual({ descuentoTotal: 40, recargoManualTotal: 5 })
+    expect(totalesSinPiso({ descuentoTotal: 40, ajustePorPisoTotal: 0 })).toEqual({ descuentoTotal: 40, recargoManualTotal: 0 })
+  })
+
+  it('el piso reduce el descuento sin bajar de cero', () => {
+    expect(totalesSinPiso({ descuentoTotal: 500, recargoManualTotal: 0, ajustePorPisoTotal: 200 })).toEqual({
+      descuentoTotal: 300,
+      recargoManualTotal: 0,
+    })
+  })
+
+  it('lo que sobra del piso se suma al recargo', () => {
+    expect(totalesSinPiso({ descuentoTotal: 100, recargoManualTotal: 10, ajustePorPisoTotal: 250 })).toEqual({
+      descuentoTotal: 0,
+      recargoManualTotal: 160,
+    })
+  })
+
+  it('el encabezado cierra: subtotal − descuento − desc. manual + recargo = total con piso', () => {
+    const casos = [
+      { subtotal: 3000, descuentoTotal: 2970, descuentoManualTotal: 0, recargoManualTotal: 0, ajustePorPisoTotal: 2720, total: 2750 },
+      { subtotal: 3000, descuentoTotal: 0, descuentoManualTotal: 2970, recargoManualTotal: 0, ajustePorPisoTotal: 2720, total: 2750 },
+      { subtotal: 6000, descuentoTotal: 100, descuentoManualTotal: 30, recargoManualTotal: 5, ajustePorPisoTotal: 400, total: 6275 },
+    ]
+    for (const c of casos) {
+      const m = totalesSinPiso(c)
+      expect(c.subtotal - m.descuentoTotal - c.descuentoManualTotal + m.recargoManualTotal).toBe(c.total)
+    }
   })
 })

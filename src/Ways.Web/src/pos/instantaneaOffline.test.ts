@@ -1625,3 +1625,44 @@ describe('ofertas solo múltiplos offline', () => {
     expect(totalesDe(lineas, instantanea)).toEqual([14700, 800])
   })
 })
+
+describe('piso de costo en la instantánea (precioMinimo)', () => {
+  const unaLinea = (idArticulo: number, cantidad: number): LineaCarrito[] => [
+    { idLinea: `l-${idArticulo}`, idArticulo, codigoInterno: 'X', nombre: 'Pancho', codigoBarra: '1', cantidad, acumulaEnVenta: true, idLote: null } as LineaCarrito,
+  ]
+
+  it('la línea lleva el precioMinimo del artículo y la cuenta de la línea lo aplica', () => {
+    const instantanea = instantaneaFixture({
+      articulos: [articuloFixture({ precioMinimo: 2750, preciosPorLista: [precioFixture({ precioOriginal: 3000, precioFinal: 30, descuentoUnitario: 2970 })] })],
+    })
+
+    const [precios] = resolverDocumentoOffline(unaLinea(1, 2), instantanea, LISTA).lineas
+
+    expect(precios?.precioMinimoUnitario).toBe(2750)
+    const totales = calcularTotalesDeLineaConCombo({
+      cantidad: 2,
+      precioOriginal: precios!.precioOriginal,
+      descuentoUnitario: precios!.descuentoUnitario,
+      porcentaje: null,
+      precioMinimoUnitario: precios!.precioMinimoUnitario,
+    })
+    expect(totales.total).toBe(5500)
+    expect(totales.piso).toBe(5500 - 60)
+  })
+
+  it('sin precioMinimo (artículo sin costo o copia anterior) la línea no lleva piso', () => {
+    const instantanea = instantaneaFixture({ articulos: [articuloFixture()] })
+
+    const [precios] = resolverDocumentoOffline(unaLinea(1, 1), instantanea, LISTA).lineas
+
+    expect(precios).not.toHaveProperty('precioMinimoUnitario')
+  })
+
+  it.each([0, -5, Number.NaN])('un precioMinimo no positivo (%s) se ignora', (invalido) => {
+    const instantanea = instantaneaFixture({ articulos: [articuloFixture({ precioMinimo: invalido })] })
+
+    const [precios] = resolverDocumentoOffline(unaLinea(1, 1), instantanea, LISTA).lineas
+
+    expect(precios).not.toHaveProperty('precioMinimoUnitario')
+  })
+})

@@ -605,8 +605,9 @@ public class ServicioDeOfertas(
         var idEmpresa = ExigirUnaSolaEmpresa(lineasPedidas);
         ExigirUnaSolaLista(lineasPedidas);
 
-        var (resultados, contexto) = await ResolverConContextoAsync(
+        var (resueltos, contexto) = await ResolverConContextoAsync(
             lineasPedidas, solicitud.Momento, agregarPorFamilia: true, ct);
+        var resultados = await ConPrecioMinimoAsync(resueltos, contexto, idEmpresa, solicitud.IdPuntoVenta, ct);
 
         if (contexto is null)
         {
@@ -646,6 +647,58 @@ public class ServicioDeOfertas(
             conCombos,
             [.. deteccion.Combos.Select(c =>
                 new ComboAplicadoDto(c.IdCombo, codigoPorCombo[c.IdCombo], c.Nombre, c.Veces, c.Ahorro))]);
+    }
+
+    /// <summary>Le agrega a cada línea el piso de venta por unidad (<see cref="ReglaDePisoDeCosto"/>) con el costo del artículo y el
+    /// margen que rige para el punto de venta de la vista previa (punto de venta &gt; empresa &gt; default; sin punto de venta, el
+    /// de la empresa), para que la vista previa del carrito cobre lo mismo que el checkout. El costo viaja en la consulta de
+    /// artículos del contexto (no suma una); el margen se consulta (una o tres consultas) solo si algún artículo tiene costo
+    /// positivo, porque sin costo no hay piso y el margen no puede cambiar nada. El costo nunca sale de acá, solo el piso.</summary>
+    private async Task<IReadOnlyList<ResultadoDeResolucion>> ConPrecioMinimoAsync(
+        IReadOnlyList<ResultadoDeResolucion> resultados, ContextoDeResolucion? contexto, int? idEmpresa,
+        int? idPuntoVenta, CancellationToken ct)
+    {
+        if (resultados.Count == 0 || contexto is null
+            || !contexto.AlcancePorArticulo.Values.Any(a => a.CostoNominal is > 0m))
+        {
+            return resultados;
+        }
+
+        var margen = await ResolverMargenMinimoAsync(idEmpresa, idPuntoVenta, ct);
+
+        return [.. resultados.Select(r => r with
+        {
+            PrecioMinimoUnitario = ReglaDePisoDeCosto.PrecioMinimoUnitario(
+                contexto.AlcancePorArticulo.GetValueOrDefault(r.IdArticulo)?.CostoNominal, margen)
+        })];
+    }
+
+
+    private async Task<decimal> ResolverMargenMinimoAsync(int? idEmpresa, int? idPuntoVenta, CancellationToken ct)
+    {
+        var clave = ParametroConocido.MargenMinimoCostoPorcentaje.Clave;
+        string valor;
+        if (idPuntoVenta is { } puntoVenta)
+        {
+            // Con punto de venta se resuelve como el checkout (punto de venta → su empresa → default), aunque las líneas no traigan empresa.
+            var punto = await db.PuntosVenta.AsNoTracking()
+                .Where(pv => pv.Id == puntoVenta)
+                .Select(pv => new { pv.IdEmpresa, pv.IdSucursal })
+                .FirstOrDefaultAsync(ct)
+                ?? throw ErrorDominio.NoEncontrado($"No existe el punto de venta {puntoVenta}.");
+            valor = await Parametros.ConsultaDeParametros.ResolverAsync(
+                db, clave, punto.IdEmpresa, puntoVenta, punto.IdSucursal, ct);
+        }
+        else if (idEmpresa is { } empresa)
+        {
+            valor = await Parametros.ConsultaDeParametros.ResolverAsync(db, clave, empresa, null, null, ct);
+        }
+        else
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<decimal>(ParametroConocido.MargenMinimoCostoPorcentaje.ValorPorDefecto);
+        }
+
+        return System.Text.Json.JsonSerializer.Deserialize<decimal>(valor);
     }
 
     /// <summary>El porcentaje de la lista derivada con la que se resolvió el documento (0 con una lista fija). Un documento
@@ -776,7 +829,7 @@ public class ServicioDeOfertas(
     /// ancestros de categoría (<see cref="CadenaDeCategorias"/>), lista para entrar en un
     /// <see cref="LineaAResolver"/> sin rearmarse por línea.</summary>
     private sealed record AlcanceDeArticulo(
-        int? IdGrupo, int? IdFamilia, IReadOnlyList<int> IdsCategorias, UnidadVenta UnidadVenta);
+        int? IdGrupo, int? IdFamilia, IReadOnlyList<int> IdsCategorias, UnidadVenta UnidadVenta, decimal? CostoNominal = null);
 
     /// <summary>Una candidata materializada + el <c>id_empresa</c> de su fila — el único eje que
     /// NO evalúa el resolver puro (<see cref="LineaAResolver"/> no lleva ese dato, design:
@@ -815,7 +868,7 @@ public class ServicioDeOfertas(
     {
         var articulos = await db.Articulos
             .Where(a => idsArticulo.Contains(a.Id))
-            .Select(a => new { a.Id, a.IdCategoria, a.IdGrupo, a.IdFamilia, a.UnidadVenta })
+            .Select(a => new { a.Id, a.IdCategoria, a.IdGrupo, a.IdFamilia, a.UnidadVenta, a.CostoNominal })
             .ToListAsync(ct);
 
         if (exigirTodos)
@@ -842,7 +895,7 @@ public class ServicioDeOfertas(
                 ? CadenaDeCategorias.ConstruirAncestros(idCategoria, padrePorCategoria)
                 : (IReadOnlySet<int>)new HashSet<int>();
 
-            alcancePorArticulo[articulo.Id] = new AlcanceDeArticulo(articulo.IdGrupo, articulo.IdFamilia, ancestros.ToList(), articulo.UnidadVenta);
+            alcancePorArticulo[articulo.Id] = new AlcanceDeArticulo(articulo.IdGrupo, articulo.IdFamilia, ancestros.ToList(), articulo.UnidadVenta, articulo.CostoNominal);
             todasLasCategoriasAlcanzables.UnionWith(ancestros);
 
             if (articulo.IdGrupo is { } idGrupo)

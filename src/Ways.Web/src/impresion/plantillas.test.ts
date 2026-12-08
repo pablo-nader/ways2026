@@ -570,6 +570,24 @@ describe('ticketDeVenta — ajuste manual de precio', () => {
     expect(lineas[iLinea + 2]).toMatch(/^ {2}Desc\. manual 10% +-\$ 96,00$/)
   })
 
+  it('con piso de costo el descuento y el recargo impresos cierran contra el total, sin una fila nueva', () => {
+    const base = comprobanteFixture()
+    const comprobante = comprobanteFixture({
+      subtotal: 3000,
+      descuentoTotal: 100,
+      recargoManualTotal: 0,
+      descuentoManualTotal: 0,
+      ajustePorPisoTotal: 250,
+      total: 3150,
+      items: [{ ...base.items[0], total: 3150 }],
+    })
+    const lineas = lineasDelTicket(comprobante)
+
+    expect(lineas.some((l) => l.startsWith('Descuento') && !l.startsWith('  '))).toBe(false)
+    expect(lineas.find((l) => l.startsWith('Recargo'))).toMatch(/\+\$ 150,00$/)
+    expect(lineas.some((l) => /piso/i.test(l))).toBe(false)
+  })
+
   it('una reimpresión con ajuste conserva los avisos y sigue empezando por REIMPRESION', () => {
     const lineas = lineasDelTicket(comprobanteAjustado(15), { reimpresion: true })
 

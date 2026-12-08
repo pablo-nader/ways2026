@@ -9,6 +9,7 @@ using Ways.Domain.Catalogos;
 using Ways.Domain.Clientes;
 using Ways.Domain.Common;
 using Ways.Domain.Organizacion;
+using Ways.Domain.Ventas;
 
 namespace Ways.Application.Pos;
 
@@ -145,16 +146,45 @@ public class ServicioDeInstantaneaDePos(
             idsLista = ArmadorDeInstantanea.SoloListaDelConsumidorFinal(idsLista, clientes);
         }
 
+        // Mismo criterio de resolución (ResolucionDeParametros.Resolver: punto de venta > empresa
+        // > default) que ServicioDeVentas.ResolverParametrosDeVentaAsync — una sola clave, sin el
+        // riesgo de mezcla multi-clave que ese método documenta (acá no hace falta el Where extra
+        // por clave: el candidate set ya es de una sola).
+        // El importe del envío y el margen mínimo sobre el costo se resuelven en la misma consulta que la tolerancia; el Where por clave de abajo evita la mezcla
+        // multi-clave que documenta ServicioDeVentas.ResolverParametrosDeVentaAsync.
+        ParametroConocido[] conocidos = [ParametroConocido.ToleranciaPago, ParametroConocido.ImporteEnvio, ParametroConocido.MargenMinimoCostoPorcentaje];
+        var clavesConocidas = conocidos.Select(c => c.Clave).ToList();
+        var candidatos = await db.Parametros.AsNoTracking()
+            .Where(p => clavesConocidas.Contains(p.Clave) && p.IdEmpresa == puntoVenta.IdEmpresa
+                && (p.IdPuntoVenta == null || p.IdPuntoVenta == puntoVenta.Id))
+            .ToListAsync(ct);
+        decimal ResolverDecimal(ParametroConocido conocido) => JsonSerializer.Deserialize<decimal>(
+            ResolucionDeParametros.Resolver(conocido.Clave, candidatos.Where(p => p.Clave == conocido.Clave).ToList(), puntoVenta.Id));
+        var toleranciaPago = ResolverDecimal(ParametroConocido.ToleranciaPago);
+        var importeEnvio = ResolverDecimal(ParametroConocido.ImporteEnvio);
+        var margenMinimoCosto = ResolverDecimal(ParametroConocido.MargenMinimoCostoPorcentaje);
+
         // Mismo scope que ServicioDeEscaneo (solo Activo y disponible a la venta, sin filtro de disponibilidad por
         // empresa): un artículo que el dispositivo puede escanear y vender ONLINE tiene que poder
         // vender OFFLINE también — la disponibilidad por empresa es un filtro de vidriera/grilla,
         // nunca una restricción de venta. Ordenado por id: la etiqueta de contenido depende del
         // orden.
-        var articulos = await db.Articulos.AsNoTracking()
+        var articulosCrudos = await db.Articulos.AsNoTracking()
             .Where(a => a.Activo && a.DisponibleVenta)
             .OrderBy(a => a.Id)
-            .Select(a => new ArmadorDeInstantanea.ArticuloAResolver(a.Id, a.CodigoInterno, a.Nombre, a.IdAlicuotaIva, a.AcumulaEnVenta, a.UnidadVenta, a.IdFamilia, a.TeclaAtajo))
+            .Select(a => new
+            {
+                a.Id, a.CodigoInterno, a.Nombre, a.IdAlicuotaIva, a.AcumulaEnVenta, a.UnidadVenta, a.IdFamilia, a.TeclaAtajo,
+                a.CostoNominal
+            })
             .ToListAsync(ct);
+
+        // El costo no sale de acá: solo el piso por unidad, calculado con el margen de este punto de venta.
+        var articulos = articulosCrudos
+            .Select(a => new ArmadorDeInstantanea.ArticuloAResolver(
+                a.Id, a.CodigoInterno, a.Nombre, a.IdAlicuotaIva, a.AcumulaEnVenta, a.UnidadVenta, a.IdFamilia, a.TeclaAtajo,
+                ReglaDePisoDeCosto.PrecioMinimoUnitario(a.CostoNominal, margenMinimoCosto)))
+            .ToList();
 
         var idsArticulo = articulos.Select(a => a.Id).ToList();
 
@@ -189,23 +219,6 @@ public class ServicioDeInstantaneaDePos(
             .OrderBy(m => m.Orden).ThenBy(m => m.Id)
             .Select(m => new MedioPagoDeInstantanea(m.Id, m.Nombre, m.Comportamiento, m.AdmiteVuelto, m.RequiereReferencia, m.PorcentajeFacturacion, m.Proveedor))
             .ToListAsync(ct);
-
-        // Mismo criterio de resolución (ResolucionDeParametros.Resolver: punto de venta > empresa
-        // > default) que ServicioDeVentas.ResolverParametrosDeVentaAsync — una sola clave, sin el
-        // riesgo de mezcla multi-clave que ese método documenta (acá no hace falta el Where extra
-        // por clave: el candidate set ya es de una sola).
-        // El importe del envío se resuelve en la misma consulta que la tolerancia; el Where por clave de abajo evita la mezcla
-        // multi-clave que documenta ServicioDeVentas.ResolverParametrosDeVentaAsync.
-        ParametroConocido[] conocidos = [ParametroConocido.ToleranciaPago, ParametroConocido.ImporteEnvio];
-        var clavesConocidas = conocidos.Select(c => c.Clave).ToList();
-        var candidatos = await db.Parametros.AsNoTracking()
-            .Where(p => clavesConocidas.Contains(p.Clave) && p.IdEmpresa == puntoVenta.IdEmpresa
-                && (p.IdPuntoVenta == null || p.IdPuntoVenta == puntoVenta.Id))
-            .ToListAsync(ct);
-        decimal ResolverDecimal(ParametroConocido conocido) => JsonSerializer.Deserialize<decimal>(
-            ResolucionDeParametros.Resolver(conocido.Clave, candidatos.Where(p => p.Clave == conocido.Clave).ToList(), puntoVenta.Id));
-        var toleranciaPago = ResolverDecimal(ParametroConocido.ToleranciaPago);
-        var importeEnvio = ResolverDecimal(ParametroConocido.ImporteEnvio);
 
         // Combos: UNA consulta (combos vivos y activos de la empresa del punto de venta o de todo el tenant, con todos sus
         // componentes), solo para el formato nuevo; el original no los lleva. Se filtran contra los artículos que

@@ -350,7 +350,7 @@ public class ServicioDeVentas(
         var tramosDeDevolucion = devolucion?.TramosPorLinea ?? SinTramosDeDevolucion;
 
         // 1 consulta batcheada (stage-12, design decisión 2): tolerancia_pago + lotes_habilitado + importe_envio,
-        // resueltas directo (sin el pre-chequeo de pertenencia de
+        // + margen_minimo_costo_porcentaje (piso de costo), resueltas directo (sin el pre-chequeo de pertenencia de
         // ServicioDeParametros.ResolverAsync — puntoVenta ya se resolvió arriba, así que
         // idEmpresa ya es de confianza). `lotesHabilitado` alimenta el plan FEFO de slice 7,
         // inmediatamente abajo; `importeEnvio` solo importa con ConEnvio, pero va en la misma consulta
@@ -359,7 +359,7 @@ public class ServicioDeVentas(
         // ventas en efectivo, y no tiene sentido seguir pagando la fila extra sin usarla — sigue
         // siendo autoritativo para ValidadorDePagoACuenta (pago a cuenta corriente), resuelto ahí
         // por separado (ServicioDeCuentaCorriente).
-        var (toleranciaPago, lotesHabilitado, importeEnvio) =
+        var (toleranciaPago, lotesHabilitado, importeEnvio, margenMinimoCosto) =
             await ResolverParametrosDeVentaAsync(puntoVenta.IdEmpresa, puntoVenta.Id, puntoVenta.IdSucursal, ct);
 
         // El envío es una línea más de la venta: con importe_envio en cero no hay línea (la validación del cliente y la
@@ -375,7 +375,7 @@ public class ServicioDeVentas(
             ? MaterializarItems(
                 tipo.Signo, lineas, resolucion!, articuloPorId, porcentajePorAlicuota, cliente.IdListaPrecio,
                 combosDetectados, combosOfflineExistentes, tramosDeDevolucion, solicitud.NumeroPreasignado is not null,
-                lineaDeEnvio)
+                lineaDeEnvio, margenMinimoCosto)
             : ConLineaDeOrigenIdentidad(MaterializarItemsDesdePresupuesto(itemsPresupuestoOrigen!, articuloPorId));
 
         // Aserción de fidelidad de totales (design decisión 4, mutation target 30, CONFLICT #4 —
@@ -655,7 +655,7 @@ public class ServicioDeVentas(
             pagosDelPlan, cliente.LimiteCredito, cliente.CreditoIlimitado,
             DireccionDeEntrega(solicitud, cliente), NormalizarOpcional(solicitud.Observaciones),
             presupuestoOrigen?.Id, hoyEnZonaDelPuntoVenta, solicitud.LimiteDeCreditoNoValidado, solicitud.ForzarFactura,
-            Devolucion: devolucion);
+            Devolucion: devolucion, AjustePorPisoTotal: totales.AjustePorPisoTotal);
 
         // Corrección de esta slice al decisión 2 original (ver el doc-comment de
         // VentasAtomicidadYConcurrenciaTests): la numeración se reserva y COMITEA en su PROPIA
@@ -2156,6 +2156,7 @@ public class ServicioDeVentas(
             DescuentoTotal = plan.DescuentoTotal,
             DescuentoManualTotal = plan.DescuentoManualTotal,
             RecargoManualTotal = plan.RecargoManualTotal,
+            AjustePorPisoTotal = plan.AjustePorPisoTotal,
             Total = plan.Total,
             DireccionEntrega = plan.DireccionEntrega,
             Observaciones = plan.Observaciones,
@@ -2196,6 +2197,7 @@ public class ServicioDeVentas(
                 Descuento = i.Descuento,
                 AjusteManualPorcentaje = i.AjusteManualPorcentaje,
                 AjusteManual = i.AjusteManual,
+                AjustePorPiso = i.AjustePorPiso,
                 Total = i.Total,
                 CostoUnitario = i.CostoUnitario,
                 // Etapa 12, slice 8, task 8.2 (design: "Item snapshot"): congelado desde el plan
@@ -2294,6 +2296,7 @@ public class ServicioDeVentas(
                         ["descuento_cobrado"] = i.Descuento,
                         ["ajuste_manual_porcentaje"] = i.AjusteManualPorcentaje,
                         ["ajuste_manual"] = i.AjusteManual,
+                        ["ajuste_por_piso"] = i.AjustePorPiso,
                         ["total_cobrado"] = i.Total,
                         ["precio_esperado"] = i.PrecioEsperado,
                         ["descuento_esperado"] = i.DescuentoEsperado,
@@ -2549,11 +2552,12 @@ public class ServicioDeVentas(
     /// con una fila solo de empresa de <c>lotes_habilitado</c> (la corrupción se manifiesta como
     /// un <c>JsonException</c> al deserializar el valor de <c>tolerancia_pago</c> como
     /// <c>bool</c>). Evidencia de mutación registrada en ese archivo, junto al test.</summary>
-    private async Task<(decimal ToleranciaPago, bool LotesHabilitado, decimal ImporteEnvio)> ResolverParametrosDeVentaAsync(
+    private async Task<(decimal ToleranciaPago, bool LotesHabilitado, decimal ImporteEnvio, decimal MargenMinimoCosto)> ResolverParametrosDeVentaAsync(
         int idEmpresa, int idPuntoVenta, int idSucursal, CancellationToken ct)
     {
         ParametroConocido[] conocidos =
-            [ParametroConocido.ToleranciaPago, ParametroConocido.LotesHabilitado, ParametroConocido.ImporteEnvio];
+            [ParametroConocido.ToleranciaPago, ParametroConocido.LotesHabilitado, ParametroConocido.ImporteEnvio,
+             ParametroConocido.MargenMinimoCostoPorcentaje];
         var claves = conocidos.Select(c => c.Clave).ToList();
 
         // Sin viaje extra: las filas de la sucursal del punto de venta viajan en la misma consulta que las de la caja.
@@ -2574,7 +2578,8 @@ public class ServicioDeVentas(
         return (
             JsonSerializer.Deserialize<decimal>(resueltoPorClave[ParametroConocido.ToleranciaPago.Clave]),
             JsonSerializer.Deserialize<bool>(resueltoPorClave[ParametroConocido.LotesHabilitado.Clave]),
-            JsonSerializer.Deserialize<decimal>(resueltoPorClave[ParametroConocido.ImporteEnvio.Clave]));
+            JsonSerializer.Deserialize<decimal>(resueltoPorClave[ParametroConocido.ImporteEnvio.Clave]),
+            JsonSerializer.Deserialize<decimal>(resueltoPorClave[ParametroConocido.MargenMinimoCostoPorcentaje.Clave]));
     }
 
     /// <summary>La alícuota del 21 % con la que se factura el envío, identificada por su código ARCA
@@ -2783,7 +2788,8 @@ public class ServicioDeVentas(
             IReadOnlySet<int> combosOfflineExistentes,
             IReadOnlyDictionary<int, IReadOnlyList<TramoDeDevolucion>> tramosDeDevolucion,
             bool ventaOffline,
-            LineaDeEnvio? envio)
+            LineaDeEnvio? envio,
+            decimal margenMinimoCosto)
     {
         var lineasParaCalcular = new List<LineaParaCalcular>(lineas.Count);
         var origenes = new List<(int Linea, TramoDeDevolucion? Tramo)>(lineas.Count);
@@ -2809,7 +2815,8 @@ public class ServicioDeVentas(
                 lineasParaCalcular.Add(new LineaParaCalcular(
                     cantidadConSigno, precioOffline, linea.DescuentoUnitario ?? 0m, linea.AjusteManualPorcentaje,
                     linea.UnidadesConsumidasPorCombo ?? 0m, linea.AhorroDeCombo ?? 0m,
-                    linea.DescuentoDeOfertaDeLinea is { } descuentoCobrado ? Math.Sign(cantidadConSigno) * descuentoCobrado : null));
+                    linea.DescuentoDeOfertaDeLinea is { } descuentoCobrado ? Math.Sign(cantidadConSigno) * descuentoCobrado : null,
+                    AjustePorPisoCobrado: AjustePorPisoDelDispositivo(linea, signoTipoComprobante)));
                 origenes.Add((i, null));
                 continue;
             }
@@ -2866,7 +2873,10 @@ public class ServicioDeVentas(
             lineasParaCalcular.Add(new LineaParaCalcular(
                 cantidadConSigno, resultado.PrecioOriginal.Value, resultado.DescuentoUnitario,
                 linea.AjusteManualPorcentaje, comboDeLaLinea.UnidadesConsumidas, comboDeLaLinea.Ahorro,
-                descuentosSoloMultiplos[i] is { } descuentoDeLinea ? Math.Sign(cantidadConSigno) * descuentoDeLinea : null));
+                descuentosSoloMultiplos[i] is { } descuentoDeLinea ? Math.Sign(cantidadConSigno) * descuentoDeLinea : null,
+                PrecioMinimoUnitario: signoTipoComprobante > 0
+                    ? ReglaDePisoDeCosto.PrecioMinimoUnitario(articuloPorId[linea.IdArticulo].CostoNominal, margenMinimoCosto)
+                    : null));
             origenes.Add((i, null));
         }
 
@@ -2982,7 +2992,7 @@ public class ServicioDeVentas(
                         descuentosSoloMultiplos[i] is { } descuentoEsperado
                             ? Math.Sign(calculado.Cantidad) * descuentoEsperado
                             : null)
-                    != calculado.Total - calculado.AjusteManual;
+                    != calculado.Total - calculado.AjusteManual - calculado.AjustePorPiso;
 
             items.Add(new LineaDelPlan(
                 articulo.Id, articulo.Nombre, linea.CodigoBarra, articulo.IdArea, idListaPrecio, idOferta,
@@ -2994,6 +3004,7 @@ public class ServicioDeVentas(
                 DescuentoEsperado: discrepante ? resultado.DescuentoUnitario : null,
                 AjusteManualPorcentaje: linea.AjusteManualPorcentaje,
                 AjusteManual: calculado.AjusteManual,
+                AjustePorPiso: calculado.AjustePorPiso,
                 IdCombo: idComboGrabado,
                 ComboDelDispositivo: esLineaOffline && TraeComboOffline(linea)
                     ? new ComboDeAuditoria(
@@ -3264,6 +3275,14 @@ public class ServicioDeVentas(
                 400);
         }
 
+        if (lineas.Any(l => l.PrecioUnitario is null && l.AjustePorPiso is not null))
+        {
+            throw new ErrorDominio(
+                "precio_offline_incompleto",
+                "ajustePorPiso sin precioUnitario no tiene destino: la línea con el piso que cobró el dispositivo trae también su precio.",
+                400);
+        }
+
         if (lineas.Any(l => l.PrecioUnitario is null && TraeComboOffline(l)))
         {
             throw new ErrorDominio(
@@ -3312,10 +3331,46 @@ public class ServicioDeVentas(
             ExigirComboOfflineValido(linea);
         }
 
+        foreach (var linea in lineas.Where(l => l.AjustePorPiso is not null))
+        {
+            ExigirAjustePorPisoOfflineValido(linea.AjustePorPiso!.Value);
+        }
+
         foreach (var linea in lineas.Where(l => l.DescuentoDeOfertaDeLinea is not null))
         {
             ExigirDescuentoDeLineaOfflineValido(linea);
         }
+    }
+
+    /// <summary>El piso que cobró el dispositivo en una línea offline es un importe de línea no negativo, en pesos enteros
+    /// (todo importe de venta calculado lo es) y dentro de <c>numeric(14,2)</c>.</summary>
+    private static void ExigirAjustePorPisoOfflineValido(decimal ajustePorPiso)
+    {
+        if (ajustePorPiso < 0m || decimal.Truncate(ajustePorPiso) != ajustePorPiso || ajustePorPiso >= 1_000_000_000_000m)
+        {
+            throw new ErrorDominio(
+                "precio_offline_invalido",
+                "El ajuste por piso de una línea offline tiene que ser un importe en pesos enteros mayor o igual a cero.",
+                400);
+        }
+    }
+
+    /// <summary>El piso que el dispositivo ya cobró en la línea (<c>0</c> si no lo informó, p. ej. un paquete anterior). Una
+    /// devolución no lleva piso: informarlo es un error y no se descarta en silencio.</summary>
+    private static decimal AjustePorPisoDelDispositivo(LineaDeVenta linea, int signoTipoComprobante)
+    {
+        if (linea.AjustePorPiso is not { } ajuste)
+        {
+            return 0m;
+        }
+
+        if (signoTipoComprobante <= 0 && ajuste != 0m)
+        {
+            throw new ErrorDominio(
+                "ajuste_por_piso_no_admitido_en_devolucion", "Una devolución no lleva ajuste por piso.", 400);
+        }
+
+        return ajuste;
     }
 
     /// <summary>Descuento de oferta de línea de una línea offline (oferta "solo múltiplos"): va en lugar del descuento
@@ -3455,7 +3510,7 @@ public class ServicioDeVentas(
             .Select(p => new PagoEmitido(
                 p.IdMedioPago, p.Importe, p.Referencia, p.Vuelto, p.IdCobroMercadoPago, p.VerificacionMercadoPago))
             .ToList(),
-        comprobante.IdPresupuestoOrigen, comprobante.FacturaForzada);
+        comprobante.IdPresupuestoOrigen, comprobante.FacturaForzada, AjustePorPisoTotal: comprobante.AjustePorPisoTotal);
 
     // ---- El plan inmutable (design: "PlanDeVenta(immutable)") --------------------------------
 
@@ -3473,7 +3528,7 @@ public class ServicioDeVentas(
         bool PrecioDiscrepante = false, decimal? PrecioEsperado = null, decimal? DescuentoEsperado = null,
         decimal? AjusteManualPorcentaje = null, decimal AjusteManual = 0m, int? IdCombo = null,
         ComboDeAuditoria? ComboDelDispositivo = null, ComboDeAuditoria? ComboEsperado = null,
-        bool PorImporte = false, int? IdItemDeOrigen = null);
+        bool PorImporte = false, int? IdItemDeOrigen = null, decimal AjustePorPiso = 0m);
 
     /// <summary>La línea de concepto libre "Envío" ya resuelta: el importe del parámetro <c>importe_envio</c> y la alícuota
     /// del 21 % a snapshotear. Existe solo cuando la venta es con envío y el importe es mayor a cero.</summary>
@@ -3532,7 +3587,8 @@ public class ServicioDeVentas(
         bool LimiteDeCreditoNoValidado = false,
         bool ForzarFactura = false,
         PagoACuentaDelPlan? PagoACuenta = null,
-        DevolucionDelTicket? Devolucion = null);
+        DevolucionDelTicket? Devolucion = null,
+        decimal AjustePorPisoTotal = 0m);
 
     /// <summary>El recibo (RC) que se lleva el excedente de la venta, con su número ya reservado.</summary>
     private sealed record PagoACuentaDelPlan(

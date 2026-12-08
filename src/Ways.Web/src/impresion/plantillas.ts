@@ -4,7 +4,7 @@
  */
 import { COLUMNAS_FUENTE_A, ConstructorDeTicket, dosColumnas } from './escpos'
 import type { LineaDeTicket } from './escpos'
-import { formatearPorcentajeDeAjuste, rotuloDeAjusteManual } from '../api/ajusteManual'
+import { formatearPorcentajeDeAjuste, rotuloDeAjusteManual, totalesSinPiso } from '../api/ajusteManual'
 import { tieneDesgloseDeCierre } from '../api/caja'
 import { calcularImporteAplicado } from '../api/cuentaCorriente'
 import type { ComprobanteEmitido, DatosDeFacturaFiscal, DetalleDeTurno, EmisorDeFacturaFiscal, MedioPagoListado, ReceptorDeFacturaFiscal, TotalesDeFacturaFiscal, ResumenDeCierrePorRetiro, TurnoConArqueos } from '../api/tipos'
@@ -243,6 +243,7 @@ function armarComprobanteDeVenta(
 
   const descuentoManual = comprobante.descuentoManualTotal ?? 0
   const recargoManual = comprobante.recargoManualTotal ?? 0
+  const mostrado = totalesSinPiso(comprobante)
   const clienteConSaldo = opciones.reimpresion || esNotaDeCredito ? undefined : opciones.cliente
 
   ticket
@@ -288,14 +289,14 @@ function armarComprobanteDeVenta(
 
   ticket.lineaDeGuiones()
   ticket.lineaDeColumnas('Subtotal', formatearMoneda(comprobante.subtotal))
-  if (comprobante.descuentoTotal > 0) {
-    ticket.lineaDeColumnas('Descuento', `-${formatearMoneda(comprobante.descuentoTotal)}`)
+  if (mostrado.descuentoTotal > 0) {
+    ticket.lineaDeColumnas('Descuento', `-${formatearMoneda(mostrado.descuentoTotal)}`)
   }
   if (descuentoManual !== 0) {
     ticket.lineaDeColumnas('Desc. manual', formatearImporteConSigno(-descuentoManual, { simbolo: true }))
   }
-  if (recargoManual !== 0) {
-    ticket.lineaDeColumnas('Recargo', formatearImporteConSigno(recargoManual, { simbolo: true }))
+  if (mostrado.recargoManualTotal !== 0) {
+    ticket.lineaDeColumnas('Recargo', formatearImporteConSigno(mostrado.recargoManualTotal, { simbolo: true }))
   }
   ticket.tamanioDoble(true).negrita(true)
   ticket.lineaDeColumnas('TOTAL', formatearMoneda(comprobante.total))

@@ -80,7 +80,12 @@ public class ItemComprobanteVenta : EntidadTenant
     /// porcentaje (<c>ck_items_comprobante_venta_ajuste_manual_con_porcentaje</c>).</summary>
     public decimal AjusteManual { get; set; }
 
-    /// <summary><c>cantidad × precio_unitario − descuento + ajuste_manual</c>
+    /// <summary>Lo que el piso de costo más margen (<c>ReglaDePisoDeCosto</c>) subió el total de la línea cuando lista, oferta,
+    /// combo y ajuste manual lo dejaban por debajo; <c>0</c> si el piso no actuó, en toda devolución y en toda fila anterior a
+    /// la columna. Nunca negativo (<c>ck_items_comprobante_venta_ajuste_por_piso_no_negativo</c>).</summary>
+    public decimal AjustePorPiso { get; set; }
+
+    /// <summary><c>cantidad × precio_unitario − descuento + ajuste_manual + ajuste_por_piso</c>
     /// (<c>CalculadorDeTotales</c>, redondeo <c>MidpointRounding.AwayFromZero</c>).</summary>
     public decimal Total { get; set; }
 

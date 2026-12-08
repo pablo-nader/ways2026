@@ -2352,7 +2352,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
 
     const idTimeout = setTimeout(() => {
       clienteDeOfertas
-        .resolverConCombos(aLineasDeResolucion(lineas, clienteSeleccionado.idListaPrecio, puntoVentaSeleccionada.idEmpresa))
+        .resolverConCombos(aLineasDeResolucion(lineas, clienteSeleccionado.idListaPrecio, puntoVentaSeleccionada.idEmpresa), puntoVentaSeleccionada.id)
         .then((resolucion) => {
           if (!vigente || generacionResolucionRef.current !== generacion) return
           setPrecios(indexarResolucionPorLinea(lineas, resolucion.lineas))

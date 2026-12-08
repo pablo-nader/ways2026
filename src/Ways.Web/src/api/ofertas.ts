@@ -50,9 +50,14 @@ export const clienteDeOfertas = {
    * Un `combos` ausente en la respuesta es una lista vacía. Un servidor que todavía no tiene la ruta (404 o
    * 405, la ventana de un despliegue) cae al `resolver` de siempre como documento y sin combos: el carrito
    * conserva su vista previa. Cualquier otro error (400, 500, red) se propaga tal cual. */
-  resolverConCombos: async (lineas: LineaDeResolucion[]): Promise<ResolucionConCombos> => {
+  resolverConCombos: async (lineas: LineaDeResolucion[], idPuntoVenta?: number): Promise<ResolucionConCombos> => {
     try {
-      const respuesta = await api.post<ResolucionConCombos>('/ofertas/resolver-con-combos', { lineas, agregacion: 'Documento' })
+      // `idPuntoVenta` resuelve con ese punto de venta el margen del piso de costo de cada línea (`precioMinimoUnitario`); sin él, con la empresa.
+      const respuesta = await api.post<ResolucionConCombos>('/ofertas/resolver-con-combos', {
+        lineas,
+        agregacion: 'Documento',
+        ...(idPuntoVenta === undefined ? {} : { idPuntoVenta }),
+      })
       return { ...respuesta, combos: respuesta.combos ?? [] }
     } catch (e) {
       if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 405)) {

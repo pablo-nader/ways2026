@@ -372,7 +372,10 @@ export function elegirCeldaDeFamilia(
  * (ni el escalón ni la celda lo traen: es constante entre cantidades). Son los de la resolución entera del servidor,
  * con las ofertas "solo múltiplos" incluidas (`descuentoUnitario` es el de una unidad cubierta): el descuento de la
  * línea con ellas lo calcula `resolverDocumentoOffline`. */
-export type PreciosVigentesOffline = Pick<PrecioDeListaDeInstantanea, 'precioOriginal' | 'precioFinal' | 'descuentoUnitario' | 'aplicadas'>
+export type PreciosVigentesOffline = Pick<PrecioDeListaDeInstantanea, 'precioOriginal' | 'precioFinal' | 'descuentoUnitario' | 'aplicadas'> & {
+  /** El `precioMinimo` del artículo de la instantánea (piso de costo más margen); ausente sin costo. Solo lo usa el cálculo de la línea. */
+  precioMinimoUnitario?: number
+}
 
 /**
  * Precio vigente de UNA línea de cantidad `cantidad` cuya familia suma `cantidadDeFamilia` en el
@@ -480,14 +483,23 @@ export function preciosVigentesDeLasLineas(
   return lineas.map((linea) => {
     if (linea.importe !== undefined) {
       const precio = precioDeLineaPorImporte(linea.importe, instantanea, idListaPrecio)
-      return precio === null ? null : { precioOriginal: precio, precioFinal: precio, descuentoUnitario: 0, aplicadas: [] }
+      return precio === null
+        ? null
+        : { precioOriginal: precio, precioFinal: precio, descuentoUnitario: 0, aplicadas: [], ...pisoDelArticulo(porId.get(linea.idArticulo)) }
     }
     const articulo = porId.get(linea.idArticulo)
     const precio = articulo ? precioEnLista(articulo, idListaPrecio) : null
     if (!articulo || !precio) return null
     const cantidadDeFamilia = articulo.idFamilia != null ? (cantidadPorFamilia.get(articulo.idFamilia) ?? linea.cantidad) : linea.cantidad
-    return preciosVigentesOffline(precio, linea.cantidad, cantidadDeFamilia)
+    return { ...preciosVigentesOffline(precio, linea.cantidad, cantidadDeFamilia), ...pisoDelArticulo(articulo) }
   })
+}
+
+/** El piso del artículo, solo si la instantánea lo trae como número positivo (una copia anterior al campo, o un artículo sin
+ * costo, no lo tiene y la línea se cotiza sin piso). */
+function pisoDelArticulo(articulo: ArticuloDeInstantanea | undefined): { precioMinimoUnitario?: number } {
+  const piso = articulo?.precioMinimo
+  return typeof piso === 'number' && Number.isFinite(piso) && piso > 0 ? { precioMinimoUnitario: piso } : {}
 }
 
 /** Precios de una línea con el combo que la consumió, si lo hay, y el descuento de oferta de la línea entera

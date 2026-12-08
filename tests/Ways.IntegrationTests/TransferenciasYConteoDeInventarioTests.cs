@@ -887,7 +887,7 @@ public class TransferenciasYConteoDeInventarioTests(WaysApiFixture fixture) : IC
     public async Task ElInvarianteDeSumaSeMantienePorPuntoDeVentaTrasUnaSecuenciaMixtaConTransferenciaEInventario()
     {
         var ctx = await PrepararAsync(nameof(ElInvarianteDeSumaSeMantienePorPuntoDeVentaTrasUnaSecuenciaMixtaConTransferenciaEInventario));
-        var idArticulo = await SembrarArticuloConPrecioAsync(ctx, "articulo-secuencia-extendida", 10m);
+        var idArticulo = await SembrarArticuloConPrecioAsync(ctx, "articulo-secuencia-extendida", 200m);
         var idCliente = await SembrarClienteAsync(ctx, "Cliente Secuencia Extendida");
         var (idProveedor, idTipoCFA) = await SembrarProveedorYTipoAsync(ctx, nameof(ElInvarianteDeSumaSeMantienePorPuntoDeVentaTrasUnaSecuenciaMixtaConTransferenciaEInventario));
 
@@ -907,7 +907,7 @@ public class TransferenciasYConteoDeInventarioTests(WaysApiFixture fixture) : IC
         var solicitudVenta = new SolicitudDeVenta(
             ctx.IdPuntoVentaOrigen, idCliente, "TX", null,
             [new LineaDeVenta(idArticulo, 5m, null)],
-            [new PagoDeVenta(ctx.IdMedioEfectivo, 50m, null, 0m)],
+            [new PagoDeVenta(ctx.IdMedioEfectivo, 1000m, null, 0m)],
             null, null);
         var respuestaVenta = await ctx.Admin.PostAsJsonAsync("/api/ventas", solicitudVenta);
         Assert.Equal(HttpStatusCode.Created, respuestaVenta.StatusCode);

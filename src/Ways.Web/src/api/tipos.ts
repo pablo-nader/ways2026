@@ -389,6 +389,14 @@ export const PARAMETROS_CONOCIDOS: {
     alcance: 'caja',
     porDefecto: '500',
   },
+  // Espejo de `ParametroConocido.MargenMinimoCostoPorcentaje`: ninguna línea de venta se cobra bajo costo más este margen.
+  {
+    clave: 'margen_minimo_costo_porcentaje',
+    etiqueta: 'Margen mínimo sobre el costo (%)',
+    tipo: 'decimal',
+    alcance: 'caja',
+    porDefecto: '10',
+  },
 ]
 
 /** Zonas IANA ofrecidas en el editor de `zona_horaria` (design decisión 12): un `<select>`
@@ -1371,6 +1379,9 @@ export type ResultadoDeResolucion = {
   /** Solo en una línea con una oferta "solo múltiplos" (clave ausente en el resto): el descuento de oferta de la línea
    * entera, sin signo y sobre sus unidades fuera de combos, que reemplaza a `cantidad × descuentoUnitario`. */
   descuentoDeLinea?: number
+  /** Piso de venta por unidad (costo más margen) que calculó el servidor, en `POST /api/ofertas/resolver-con-combos` y en la
+   * vista previa offline; ausente sin costo. Solo sirve para no previsualizar una línea por debajo del piso: nunca se muestra. */
+  precioMinimoUnitario?: number
 }
 
 /** Lo que un combo le hizo a una línea (espejo de `ComboEnLineaResuelta`): `unidadesConsumidas` va en la unidad de
@@ -1468,6 +1479,9 @@ export type ArticuloDeInstantanea = {
   /** Familia del artículo; ausente/`null` si no tiene, o en una instantánea guardada antes de que
    * existiera el campo (el carrito no suma nada para esa línea). */
   idFamilia?: number | null
+  /** Piso de venta por unidad que calculó el servidor con el costo y el margen del punto de venta (nunca el costo); ausente si
+   * el artículo no tiene costo, y en una instantánea guardada antes del campo. Nunca se muestra. */
+  precioMinimo?: number | null
 }
 
 /** Un cliente visible para el punto de venta — espejo de `ClienteDeInstantanea`. `idListaPrecio`
@@ -2345,6 +2359,9 @@ export type LineaDeVenta = {
   /** Solo en una venta offline, en la línea con una oferta "solo múltiplos", y en lugar de `descuentoUnitario`: el
    * descuento de oferta de la línea como importe, sobre las unidades que no consumió un combo (espejo de `LineaDeVenta`). */
   descuentoDeOfertaDeLinea?: number
+  /** Solo en una venta offline, junto a `precioUnitario`: lo que el dispositivo le sumó a la línea para no cobrarla por debajo
+   * de su `precioMinimo` (importe de línea, ya dentro del total que cobró; espejo de `LineaDeVenta`). Ausente si el piso no actuó. */
+  ajustePorPiso?: number
 }
 export type PagoDeVenta = {
   idMedioPago: number
@@ -2587,6 +2604,10 @@ export type ComprobanteEmitido = {
    * descuento. `total = subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal`. */
   descuentoManualTotal: number
   recargoManualTotal: number
+  /** Lo que el piso de costo subió las líneas (espejo de `ComprobanteEmitido.AjustePorPisoTotal`); ausente en un servidor anterior al campo.
+   * `total = subtotal - descuentoTotal - descuentoManualTotal + recargoManualTotal + ajustePorPisoTotal`; las pantallas lo muestran
+   * dentro del descuento y el recargo con `totalesSinPiso`, sin rótulo propio. */
+  ajustePorPisoTotal?: number
   total: number
   direccionEntrega: string | null
   observaciones: string | null

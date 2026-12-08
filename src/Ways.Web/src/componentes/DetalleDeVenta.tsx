@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { formatearPorcentajeDeAjuste, rotuloDeAjusteManual } from '../api/ajusteManual'
+import { formatearPorcentajeDeAjuste, rotuloDeAjusteManual, totalesSinPiso } from '../api/ajusteManual'
 import type { ComprobanteEmitido, MedioPagoListado, VentaDeTurnoListado } from '../api/tipos'
 import { formatearImporteConSigno } from '../formato/importes'
 import {
@@ -253,12 +253,12 @@ export function ModalDetalleDeVenta({
 
           <div className="d-flex justify-content-end gap-4 small">
             <span>Subtotal: {formatearMoneda(comprobante.subtotal)}</span>
-            <span>Descuento: {formatearMoneda(comprobante.descuentoTotal)}</span>
+            <span>Descuento: {formatearMoneda(totalesSinPiso(comprobante).descuentoTotal)}</span>
             {(comprobante.descuentoManualTotal ?? 0) !== 0 && (
               <span>Desc. manual: {formatearImporteConSigno(-comprobante.descuentoManualTotal, { simbolo: true })}</span>
             )}
-            {(comprobante.recargoManualTotal ?? 0) !== 0 && (
-              <span>Recargo: {formatearImporteConSigno(comprobante.recargoManualTotal, { simbolo: true })}</span>
+            {totalesSinPiso(comprobante).recargoManualTotal !== 0 && (
+              <span>Recargo: {formatearImporteConSigno(totalesSinPiso(comprobante).recargoManualTotal, { simbolo: true })}</span>
             )}
             <strong>Total: {formatearMoneda(comprobante.total)}</strong>
           </div>

@@ -305,6 +305,11 @@ public class ServicioDeParametros(IWaysDbContext db, IRelojDelSistema reloj, Ser
             }
         }
 
+        if (conocido.Clave == ParametroConocido.MargenMinimoCostoPorcentaje.Clave)
+        {
+            ReglaDePisoDeCosto.ValidarMargen((decimal)valor);
+        }
+
         if (conocido.Clave == ParametroConocido.ToleranciaRedondeoPagoProveedor.Clave
             && !ReglaDeRedondeoDePago.ToleranciaEsValida((decimal)valor))
         {

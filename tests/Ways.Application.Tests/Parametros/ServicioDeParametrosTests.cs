@@ -262,4 +262,40 @@ public class ServicioDeParametrosTests
 
         Assert.Equal(valorJson, parametro.Valor);
     }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("-0.5")]
+    [InlineData("1000.01")]
+    [InlineData("1000000000000")]
+    public async Task EstablecerAsyncRechazaUnMargenMinimoNegativo(string valorJson)
+    {
+        var nombreDeBase = nameof(EstablecerAsyncRechazaUnMargenMinimoNegativo) + valorJson;
+        var (idEmpresaA, _, _, _) = await SembrarDosEmpresasConSuPuntoDeVentaAsync(nombreDeBase);
+
+        var servicio = CrearServicio(nombreDeBase);
+
+        var error = await Assert.ThrowsAsync<ErrorDominio>(() => servicio.EstablecerAsync(
+            idEmpresaA, new ParametroAlta("margen_minimo_costo_porcentaje", valorJson, null)));
+
+        Assert.Equal("margen_minimo_invalido", error.Codigo);
+        Assert.Equal(400, error.EstadoHttp);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("10")]
+    [InlineData("12.5")]
+    public async Task EstablecerAsyncAceptaUnMargenMinimoNoNegativo(string valorJson)
+    {
+        var nombreDeBase = nameof(EstablecerAsyncAceptaUnMargenMinimoNoNegativo) + valorJson;
+        var (idEmpresaA, _, _, _) = await SembrarDosEmpresasConSuPuntoDeVentaAsync(nombreDeBase);
+
+        var servicio = CrearServicio(nombreDeBase);
+
+        var parametro = await servicio.EstablecerAsync(
+            idEmpresaA, new ParametroAlta("margen_minimo_costo_porcentaje", valorJson, null));
+
+        Assert.Equal(valorJson, parametro.Valor);
+    }
 }

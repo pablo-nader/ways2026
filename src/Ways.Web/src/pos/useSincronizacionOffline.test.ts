@@ -3229,3 +3229,49 @@ describe('useSincronizacionOffline — lote de facturación tras el drenado', ()
     })
   })
 })
+
+describe('useSincronizacionOffline — piso de costo en el payload encolado', () => {
+  // El servidor graba tal cual el `ajustePorPiso` que cobró el dispositivo: con lista a 30 y un piso de 2750 por unidad, la línea
+  // se cobra a 2750 y viaja el importe de línea que subió.
+  it('encola ajustePorPiso con lo que el piso le sumó a la línea', async () => {
+    const almacen = almacenFake()
+    await guardarLocal(
+      almacen,
+      instantaneaFixture({ articulos: [articuloFixture({ precioMinimo: 2750, precioOriginal: 30, precioFinal: 30, descuentoUnitario: 0 })] }),
+    )
+    await guardarBloque(almacen, bloqueFixture({ proximo: 150, hasta: 200 }))
+    const { result } = renderHook(() => useSincronizacionOffline({ idPuntoVenta: 7, activo: true, almacen, intervaloMs: 60_000 }))
+    await waitFor(() => expect(result.current.instantanea).not.toBeNull())
+
+    let resultado
+    await act(async () => {
+      resultado = await result.current.encolarVentaOffline({
+        solicitudBase: solicitudFixture({ lineas: [{ idArticulo: 1, cantidad: 1, codigoBarra: '7790001234567', idLote: null }] }),
+        esConsumidorFinal: true, idListaPrecio: LISTA_CF,
+        pagos: [{ comportamiento: 'Efectivo', importe: 2750 }],
+      })
+    })
+
+    expect(resultado).toMatchObject({ ok: true })
+    const linea = (await leerOutbox(almacen))[0].solicitud.lineas?.[0]
+    expect(linea).toMatchObject({ precioUnitario: 30, ajustePorPiso: 2720 })
+  })
+
+  it('sin piso o con la línea por encima del piso no viaja ajustePorPiso', async () => {
+    const almacen = almacenFake()
+    await guardarLocal(almacen, instantaneaFixture({ articulos: [articuloFixture({ precioMinimo: 40, precioOriginal: 100, precioFinal: 100 })] }))
+    await guardarBloque(almacen, bloqueFixture({ proximo: 150, hasta: 200 }))
+    const { result } = renderHook(() => useSincronizacionOffline({ idPuntoVenta: 7, activo: true, almacen, intervaloMs: 60_000 }))
+    await waitFor(() => expect(result.current.instantanea).not.toBeNull())
+
+    await act(async () => {
+      await result.current.encolarVentaOffline({
+        solicitudBase: solicitudFixture({ lineas: [{ idArticulo: 1, cantidad: 1, codigoBarra: '7790001234567', idLote: null }] }),
+        esConsumidorFinal: true, idListaPrecio: LISTA_CF,
+        pagos: [{ comportamiento: 'Efectivo', importe: 100 }],
+      })
+    })
+
+    expect((await leerOutbox(almacen))[0].solicitud.lineas?.[0]).not.toHaveProperty('ajustePorPiso')
+  })
+})

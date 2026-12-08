@@ -398,6 +398,22 @@ describe('construirComprobanteOfflineSintetico', () => {
   describe('ajuste manual por línea', () => {
     const AHORA = new Date('2026-09-20T10:05:00.000Z')
 
+    it('con piso de costo el total del encabezado lo incluye y ajustePorPisoTotal lo informa', () => {
+      const comprobante = construir({
+        numero: 21,
+        numeroVisible: '0007-00000021',
+        idPuntoVenta: 7,
+        idCliente: 1,
+        lineas: [lineaFixture({ cantidad: 1 })],
+        instantanea: instantaneaFixture([articuloFixture({ precioOriginal: 30, precioFinal: 30, precioMinimo: 2750 })]),
+        pagos: [],
+        ahora: AHORA,
+      })
+
+      expect(comprobante?.items[0].total).toBe(2750)
+      expect(comprobante).toMatchObject({ subtotal: 30, descuentoTotal: 0, ajustePorPisoTotal: 2720, total: 2750 })
+    })
+
     it('una línea sin ajuste lleva porcentaje null y monto 0, y el comprobante no tiene totales manuales', () => {
       const comprobante = construir({
         numero: 20,

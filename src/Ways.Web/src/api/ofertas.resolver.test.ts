@@ -91,3 +91,17 @@ describe('clienteDeOfertas.resolverConCombos — carrito del POS', () => {
     expect(apiPostMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('clienteDeOfertas.resolverConCombos — punto de venta del piso de costo', () => {
+  beforeEach(() => apiPostMock.mockReset())
+
+  it('manda idPuntoVenta cuando se conoce y lo omite cuando no', async () => {
+    apiPostMock.mockResolvedValue({ lineas: [], combos: [] })
+
+    await clienteDeOfertas.resolverConCombos(lineas, 7)
+    expect(apiPostMock).toHaveBeenLastCalledWith('/ofertas/resolver-con-combos', { lineas, agregacion: 'Documento', idPuntoVenta: 7 })
+
+    await clienteDeOfertas.resolverConCombos(lineas)
+    expect(apiPostMock).toHaveBeenLastCalledWith('/ofertas/resolver-con-combos', { lineas, agregacion: 'Documento' })
+  })
+})

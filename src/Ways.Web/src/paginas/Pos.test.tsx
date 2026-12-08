@@ -7044,8 +7044,10 @@ describe('Pos — combos en el carrito (vista previa online)', () => {
     await waitFor(() => expect(screen.getByText('$ 5.000,00', { selector: 'strong' })).toBeInTheDocument())
 
     const ultima = apiPostMock.mock.calls.filter((c) => c[0] === RUTA_RESOLVER_DEL_CARRITO).at(-1)
+    // El punto de venta viaja para que el servidor resuelva con él el margen del piso de costo de cada línea.
     expect(ultima?.[1]).toEqual({
       agregacion: 'Documento',
+      idPuntoVenta: puntoVentaCentro.id,
       lineas: [
         { idArticulo: 1, idEmpresa: puntoVentaCentro.idEmpresa, idListaPrecio: 1, cantidad: 1 },
         { idArticulo: 2, idEmpresa: puntoVentaCentro.idEmpresa, idListaPrecio: 1, cantidad: 1 },
