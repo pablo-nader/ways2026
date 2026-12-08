@@ -61,6 +61,40 @@ export function etiquetaDeOrdenDelCalendario(orden: OrdenDelPedido): string {
   return orden.numero === null ? `OC #${orden.id}` : `OC-${String(orden.numero).padStart(4, '0')}`
 }
 
+const MESES_LARGOS = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+]
+
+/** "Lunes 7 de diciembre". */
+export function fechaLarga(fecha: string): string {
+  const dia = nombreLargoDeDia(fecha)
+  return `${dia.charAt(0).toUpperCase()}${dia.slice(1)} ${numeroDeDia(fecha)} de ${MESES_LARGOS[comoUtc(fecha).getUTCMonth()]}`
+}
+
+export function textoDeArticulos(cantidad: number): string {
+  return cantidad === 1 ? '1 artículo' : `${cantidad} artículos`
+}
+
+/** "OC-0142 · Entrega mar 8": una compra personal no tiene entrega aparte. */
+export function textoDeOrdenDelPedido(
+  pedido: Pick<PedidoDelCalendario, 'fechaEntrega' | 'seCompraPersonalmente'>,
+  orden: OrdenDelPedido,
+): string {
+  const entrega = textoDelPedido(pedido)
+  return `${etiquetaDeOrdenDelCalendario(orden)} · ${entrega.charAt(0).toUpperCase()}${entrega.slice(1)}`
+}
+
 export function importeDelCalendario(valor: number): string {
   return valor === 0 ? '—' : formatearImporte(valor, { simbolo: true, decimales: 0 })
 }

@@ -35,6 +35,7 @@ import { telefonoDeContacto } from './envio'
 import { ProveedorDeBorradoresDeTicket } from './BorradorDeTicketContext'
 import { alCambiarFaltantes, leerColaDeFaltantes } from './faltantesOffline'
 import { PantallaDeFaltantes } from './PantallaDeFaltantes'
+import { PantallaDePedidos } from './PantallaDePedidos'
 import { RanuraHeaderPosContext } from './RanuraHeaderPosContext'
 import { Toaster } from '../toasts/Toaster'
 
@@ -85,7 +86,7 @@ function useFaltantesSinEnviar(idPuntoVenta: number): number {
 }
 
 /**
- * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja, Faltantes), la ranura
+ * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja, Faltantes, Pedidos), la ranura
  * donde `Pos.tsx` monta los chips de estado y, a la derecha, configuración y menú de usuario. Las acciones de
  * caja y sincronización viven en `Pos.tsx`; acá se piden por `useAccionesDePos`.
  */
@@ -164,6 +165,9 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
         <Link className="btn btn-outline-secondary" to="/faltantes">
           Faltantes
           {faltantesSinEnviar > 0 && <span className="badge text-bg-info ms-2">{faltantesSinEnviar}</span>}
+        </Link>
+        <Link className="btn btn-outline-secondary" to="/pedidos">
+          Pedidos
         </Link>
       </nav>
       {aviso && (
@@ -515,6 +519,7 @@ export function ShellPos({ dispositivo, usuario: usuarioDeSesion, puntoVenta, al
                     <Route path="/gastos-del-turno" element={<Navigate to="/pagos-del-turno" replace />} />
                     <Route path="/cierres-de-caja" element={<CierresDeCaja alReimprimir={alReimprimirCierre} />} />
                     <Route path="/faltantes" element={<PantallaDeFaltantes />} />
+                    <Route path="/pedidos" element={<PantallaDePedidos />} />
                     <Route path="/caja/turnos/:id/z" element={<CajaZ contextoDeImpresion={contextoDeImpresion} alReimprimirVenta={alReimprimirVenta} />} />
                     <Route path="*" element={<Navigate to="/vender" replace />} />
                   </Routes>

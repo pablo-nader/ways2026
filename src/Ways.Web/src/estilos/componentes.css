@@ -1206,3 +1206,41 @@ a.ws-chip:hover {
     animation: none;
   }
 }
+
+/* Pantalla "Pedidos" del POS: una fila por proveedor; la que tiene orden es un botón y la que no, un renglón apagado. */
+.ws-pedidos__boton {
+  min-width: var(--ws-control-lg);
+  height: var(--ws-control-lg);
+}
+
+.ws-pedido {
+  display: flex;
+  align-items: center;
+  gap: var(--ws-space-4);
+  width: 100%;
+  min-height: var(--ws-control-lg);
+  padding: var(--ws-space-3) var(--ws-space-4);
+  border: 1px solid var(--ws-line);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-surface);
+  color: var(--ws-ink);
+  text-align: left;
+}
+
+button.ws-pedido {
+  cursor: pointer;
+}
+
+button.ws-pedido:hover {
+  background: var(--ws-surface-sunken);
+}
+
+.ws-pedido--sin-orden {
+  border-style: dashed;
+  background: var(--ws-surface-sunken);
+  color: var(--ws-ink-muted);
+}
+
+.ws-pedido__total {
+  min-width: 8rem;
+}

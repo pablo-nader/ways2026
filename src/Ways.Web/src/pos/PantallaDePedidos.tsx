@@ -1,0 +1,226 @@
+import { useEffect, useState } from 'react'
+import { clienteDePedidosDelDia } from '../api/pedidosDelDia'
+import type { EstadoDeOrdenDePedido, OrdenDelDia, PedidoDelDia, PedidosDelDia } from '../api/pedidosDelDia'
+import { formatearCantidadNullable } from '../api/ordenesDeCompra'
+import { Box } from '../componentes/Box'
+import { Cargando } from '../componentes/Cargando'
+import { Modal } from '../componentes/Modal'
+import { formatearImporte } from '../formato/importes'
+import { fechaLarga, sumarDias, textoDeArticulos, textoDeOrdenDelPedido } from '../paginas/calendario/vistaDelCalendario'
+
+const CLASE_DE_ESTADO: Record<EstadoDeOrdenDePedido, string> = {
+  Pendiente: 'text-bg-info',
+  Parcial: 'text-bg-warning',
+  Recibida: 'text-bg-success',
+  Anulada: 'text-bg-danger',
+}
+
+type Carga = { tipo: 'cargando' } | { tipo: 'error' } | { tipo: 'lista'; datos: PedidosDelDia }
+
+function dinero(valor: number | null): string {
+  return formatearImporte(valor, { simbolo: true })
+}
+
+function InsigniaDeEstado({ estado }: { estado: EstadoDeOrdenDePedido }) {
+  return <span className={`badge ${CLASE_DE_ESTADO[estado]}`}>{estado}</span>
+}
+
+function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (pedido: PedidoDelDia) => void }) {
+  const { orden } = pedido
+
+  if (orden === null) {
+    return (
+      <li className="ws-pedido ws-pedido--sin-orden">
+        <span className="fw-semibold flex-grow-1">{pedido.proveedor}</span>
+        <span className="badge text-bg-secondary">Sin pedido</span>
+      </li>
+    )
+  }
+
+  return (
+    <li>
+      <button type="button" className="ws-pedido" onClick={() => alAbrir(pedido)}>
+        <span className="flex-grow-1">
+          <span className="d-block fw-semibold">{pedido.proveedor}</span>
+          <small className="d-block text-body-secondary">
+            {textoDeOrdenDelPedido(pedido, orden)} · {textoDeArticulos(orden.lineas.length)}
+          </small>
+        </span>
+        <InsigniaDeEstado estado={orden.estado} />
+        <span className="fw-semibold text-end ws-pedido__total">{dinero(orden.total)}</span>
+      </button>
+    </li>
+  )
+}
+
+function ModalDeOrden({ pedido, orden, alCerrar }: { pedido: PedidoDelDia; orden: OrdenDelDia; alCerrar: () => void }) {
+  return (
+    <Modal
+      titulo={pedido.proveedor}
+      subtitulo={
+        <span className="d-inline-flex align-items-center gap-2">
+          {textoDeOrdenDelPedido(pedido, orden)}
+          <InsigniaDeEstado estado={orden.estado} />
+        </span>
+      }
+      tamano="lg"
+      desplazable
+      etiquetaCerrar="Cerrar ventana"
+      onCerrar={alCerrar}
+      pie={
+        <button type="button" className="btn btn-outline-secondary" onClick={alCerrar}>
+          Cerrar
+        </button>
+      }
+    >
+      <div className="table-responsive">
+        <table className="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Artículo</th>
+              <th scope="col" className="text-end">
+                Bultos
+              </th>
+              <th scope="col" className="text-end">
+                Unidades
+              </th>
+              <th scope="col" className="text-end">
+                Costo final
+              </th>
+              <th scope="col" className="text-end">
+                Subtotal
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {orden.lineas.map((linea, indice) => (
+              <tr key={indice}>
+                <td>
+                  <span className="d-block">{linea.descripcion}</span>
+                  {linea.codigo !== null && <small className="d-block text-body-secondary">{linea.codigo}</small>}
+                </td>
+                <td className="text-end text-nowrap">
+                  {linea.bultos === null || linea.unidadesPorBulto === null
+                    ? '—'
+                    : `${formatearCantidadNullable(linea.bultos)} × ${formatearCantidadNullable(linea.unidadesPorBulto)}`}
+                </td>
+                <td className="text-end">{formatearCantidadNullable(linea.unidades)}</td>
+                <td className="text-end text-nowrap">{dinero(linea.costoFinal)}</td>
+                <td className="text-end text-nowrap">{dinero(linea.subtotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={4}>
+                Total
+              </th>
+              <td className="text-end fw-semibold text-nowrap">{dinero(orden.total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Modal>
+  )
+}
+
+/** Los proveedores cuyo día de pedido es el elegido, con su orden de compra a costo final. Solo lectura y con conexión. */
+export function PantallaDePedidos() {
+  // `null`: hoy según el servidor, que es quien conoce la zona del punto de venta.
+  const [fecha, setFecha] = useState<string | null>(null)
+  const [hoy, setHoy] = useState<string | null>(null)
+  const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
+  const [version, setVersion] = useState(0)
+  const [abierto, setAbierto] = useState<PedidoDelDia | null>(null)
+
+  // Solo la lectura vigente escribe en pantalla: cambiar de día, reintentar y desmontar invalidan la anterior.
+  useEffect(() => {
+    let vigente = true
+    clienteDePedidosDelDia.obtener(fecha).then(
+      (datos) => {
+        if (!vigente) return
+        setHoy(datos.hoy)
+        setCarga({ tipo: 'lista', datos })
+      },
+      () => {
+        if (!vigente) return
+        setCarga({ tipo: 'error' })
+      },
+    )
+    return () => {
+      vigente = false
+    }
+  }, [fecha, version])
+
+  const irA = (nueva: string | null) => {
+    setAbierto(null)
+    setCarga({ tipo: 'cargando' })
+    setFecha(nueva)
+  }
+
+  const reintentar = () => {
+    setCarga({ tipo: 'cargando' })
+    setVersion((v) => v + 1)
+  }
+
+  const mostrada = fecha ?? (carga.tipo === 'lista' ? carga.datos.fecha : hoy)
+  const base = fecha ?? hoy
+
+  return (
+    <div className="container-fluid py-4">
+      <div className="d-flex align-items-center flex-wrap gap-3 mb-3">
+        <h1 className="h4 mb-0">Pedidos</h1>
+        {mostrada !== null && <span className="text-body-secondary">{fechaLarga(mostrada)}</span>}
+        <div className="d-flex gap-2 ms-auto" role="group" aria-label="Día">
+          <button
+            type="button"
+            className="btn btn-outline-secondary ws-pedidos__boton"
+            aria-label="Día anterior"
+            disabled={base === null}
+            onClick={() => base !== null && irA(sumarDias(base, -1))}
+          >
+            ‹
+          </button>
+          <button type="button" className="btn btn-outline-secondary ws-pedidos__boton" onClick={() => irA(null)}>
+            Hoy
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary ws-pedidos__boton"
+            aria-label="Día siguiente"
+            disabled={base === null}
+            onClick={() => base !== null && irA(sumarDias(base, 1))}
+          >
+            ›
+          </button>
+        </div>
+      </div>
+
+      {carga.tipo === 'cargando' && <Cargando />}
+
+      {carga.tipo === 'error' && (
+        <div className="alert alert-danger d-flex align-items-center justify-content-between gap-3" role="alert">
+          No se pudieron cargar los pedidos.
+          <button type="button" className="btn btn-outline-danger" onClick={reintentar}>
+            Reintentar
+          </button>
+        </div>
+      )}
+
+      {carga.tipo === 'lista' &&
+        (carga.datos.proveedores.length === 0 ? (
+          <Box>
+            <p className="text-center text-body-secondary mb-0">Sin proveedores</p>
+          </Box>
+        ) : (
+          <ul className="list-unstyled d-grid gap-2 mb-0" aria-label="Proveedores">
+            {carga.datos.proveedores.map((pedido) => (
+              <FilaDeProveedor key={`${pedido.idProveedor}-${pedido.fechaEntrega}`} pedido={pedido} alAbrir={setAbierto} />
+            ))}
+          </ul>
+        ))}
+
+      {abierto?.orden && <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)} />}
+    </div>
+  )
+}

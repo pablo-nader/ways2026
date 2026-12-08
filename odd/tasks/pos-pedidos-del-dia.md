@@ -1,0 +1,55 @@
+# POS: suppliers of the day ("Pedidos")
+
+## Objective
+
+From the desktop POS, the cashier sees the suppliers whose order day is the selected date
+(from the supplier calendar of #704…#710 / #724), opens the purchase order (OC) of that day
+with its lines at final cost (IVA included), marks it received (or unmarks it), and pays it
+from the turn's cash. Suppliers without an OC show greyed out.
+
+Approved prototype (owner, 2026-12-07): https://claude.ai/artifact/5q2WQFSRcZeJkseXMFyHW3
+(`project/Main.dc.html`; artboards Pedido, Pago, Claro).
+
+## Owner decisions
+
+- 2026-12-07: from the order the cashier can "Marcar recibido" (no quantity check, no
+  line-by-line reception), "Desmarcar recibido" (only what was marked by hand), and "Pagar"
+  with a free amount split across payment methods (it may differ from the OC total).
+- 2026-12-08: the cashier (Vendedor included) sees the order's final costs, subtotals and
+  total on this POS screen only. `PuedeVerCostos` stays as is everywhere else; the exception
+  lives in a POS-only endpoint.
+- UI without explanatory text; short labels; Mostrador tokens; POS sizes (`control-lg`).
+
+## Scope / slices (stacked PRs, `stacked-to-main`)
+
+- S1 — read: POS endpoint + "Pedidos" screen (list of the day, ‹ Hoy ›, greyed suppliers,
+  read-only order modal at final cost). Footer: Cerrar.
+- S2 — received: manual received flag on `ordenes_compra` (who/when), estado projection
+  honours it, mark/unmark endpoints for the POS, buttons in the modal.
+- S3 — pay: payment from the order (turn cash, lines by payment method, free amount) linked
+  to the OC; "Pagado $ X" badge in the modal and the list; difference vs OC total with sign.
+
+Out of scope: "Sin pedido" marks of #727 (not in main yet; follow-up to grey them too),
+editing OC lines, offline queue (screen is online-only, like Pagos del turno).
+
+## Tasks
+
+- [x] T1 (S1) `GET /api/pos/pedidos-del-dia` + screen + nav + tests. Route: delegated
+      (writer trigger: backend + web files).
+- [ ] T2 (S2) manual received flag, migration, endpoints, modal buttons, tests.
+- [ ] T3 (S3) payment linked to the OC, modal payment view, tests.
+- [ ] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
+- [ ] T5 coordinate a `pos-v*` release (Ways.Desktop bump) with the faltantes session.
+
+## Checks
+
+- Backend: `dotnet test tests/Ways.UnitTests` / `tests/Ways.Domain.Tests` and the touched
+  integration test classes, plus structural guard tests (`structural-guard-tests` skill).
+- Web: `npx vitest run` (`--maxWorkers=4`), `npx tsc -b`, `npx oxlint`.
+- Visual: screenshots dark/light compared to the prototype artboards.
+
+## Progress
+
+- 2026-12-08: mapped the surface (calendar is weekly, `OperacionDePos`; OC detail nulls money
+  for Vendedor; no manual-received endpoint; `POST /api/pagos` has no OC link).
+- 2026-12-08: T1 done on branch pnader/pos-pedidos-s1 (integration 27/27 incl. SuperficieDeAutorizacion, Application.Tests 1988/1988, web pos+api+calendario 1486/1486, tsc and oxlint clean). No DB change.

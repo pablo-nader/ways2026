@@ -4,6 +4,7 @@ import {
   estadoDeEntrega,
   estadoDePedido,
   etiquetaDeOrdenDelCalendario,
+  fechaLarga,
   importeDelCalendario,
   nombreCortoDeDia,
   nombreLargoDeDia,
@@ -14,6 +15,8 @@ import {
   textoDeEntrega,
   textoDeRango,
   textoDeLaEntrega,
+  textoDeArticulos,
+  textoDeOrdenDelPedido,
 } from './vistaDelCalendario'
 
 const HOY = '2026-12-05'
@@ -156,5 +159,29 @@ describe('compra personal en el calendario', () => {
       ['Compra', '2026-12-02', true],
       ['Cualquier día · compra', '2026-12-02', true],
     ])
+  })
+})
+
+describe('textos de "Pedidos" del POS', () => {
+  it.each([
+    ['2026-12-07', 'Lunes 7 de diciembre'],
+    ['2026-11-30', 'Lunes 30 de noviembre'],
+    ['2026-12-06', 'Domingo 6 de diciembre'],
+  ])('la fecha %s se lee "%s"', (fecha, texto) => {
+    expect(fechaLarga(fecha)).toBe(texto)
+  })
+
+  it('cuenta los artículos en singular y plural', () => {
+    expect(textoDeArticulos(1)).toBe('1 artículo')
+    expect(textoDeArticulos(5)).toBe('5 artículos')
+  })
+
+  it('la orden lleva su número y la entrega, o "Compra" si es en persona', () => {
+    expect(textoDeOrdenDelPedido({ fechaEntrega: '2026-12-08', seCompraPersonalmente: false }, { id: 3, numero: 142 })).toBe(
+      'OC-0142 · Entrega mar 8',
+    )
+    expect(textoDeOrdenDelPedido({ fechaEntrega: '2026-12-07', seCompraPersonalmente: true }, { id: 3, numero: null })).toBe(
+      'OC #3 · Compra',
+    )
   })
 })

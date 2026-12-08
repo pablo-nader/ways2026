@@ -315,6 +315,7 @@ app.MapearVentas();
 // stage-pos-venta-offline-backend (Parte A): instantánea de venta offline, device-only.
 app.MapearPos();
 app.MapearFaltantes();
+app.MapearPedidosDelDiaDePos();
 app.MapearStock();
 app.MapearCaja();
 app.MapearPagos();
