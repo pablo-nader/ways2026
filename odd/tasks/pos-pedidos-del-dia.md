@@ -40,8 +40,9 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
       (writer trigger: backend + web files).
 - [x] T3 (S3) payment linked to the OC, modal payment view, tests. Route: delegated
       (writer trigger: backend + web files).
-- [ ] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
-- [ ] T5 coordinate a `pos-v*` release (Ways.Desktop bump) with the faltantes session.
+- [x] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
+- [ ] T5 `pos-v0.28.0` release (Ways.Desktop bump). The faltantes session is archived, so
+      this session owns the release.
 
 ## Checks
 
@@ -52,6 +53,10 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 ## Progress
 
+- 2026-12-08: T4 done: #733 (S1), #734 (S2) and #735 (S3) merged to main with green CI,
+  each child restacked on main before its merge. T5: Ways.Desktop bumped to 0.28.0 (package,
+  lock, Cargo, tauri.conf); tag `pos-v0.28.0` goes on the merged bump after the server deploy
+  has published.
 - 2026-12-08: S3 restacked on S2 as branch `pnader/pos-pedidos-pagar`. Judgment-day: no
   CRITICAL; both judges confirmed two WARNINGs (no DB backstop for "one live payment per OC",
   same-key retry losing the race got a spurious ErrorDominio). Fixed in `fa67bc28` (partial
