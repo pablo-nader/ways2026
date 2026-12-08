@@ -11,8 +11,10 @@ using Ways.Application.Caja;
 using Ways.Application.Compras;
 using Ways.Application.Dispositivos;
 using Ways.Application.Organizacion;
+using Ways.Application.Pagos;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
+using Ways.Domain.Caja;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Compras;
 using Ways.Domain.Pagos;
@@ -938,6 +940,181 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
         var orden = await LeerOrdenAsync(respuesta);
         Assert.Equal(100m, orden.Pagado);
         Assert.Single(await PagosDeLaOrdenAsync(s));
+    }
+
+    // ---- el pago de la orden se edita y anula como cualquier pago (S3) -----------------------------
+
+    private static async Task<int> AbrirTurnoConFondoAsync(Semilla s, decimal fondo)
+    {
+        var respuesta = await s.Admin.PostAsJsonAsync(
+            "/api/caja/turnos", new SolicitudDeApertura(s.IdPuntoVenta, fondo, "Apertura de prueba"));
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+        return JsonDocument.Parse(cuerpo).RootElement.GetProperty("id").GetInt32();
+    }
+
+    private static async Task CerrarTurnoAsync(Semilla s, int idTurno, int idMedio, decimal declarado)
+    {
+        var respuesta = await s.Admin.PostAsJsonAsync(
+            $"/api/caja/turnos/{idTurno}/cierre", new SolicitudDeCierre([new ConteoDeclarado(idMedio, declarado)], null));
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync());
+    }
+
+    private static SolicitudDeEdicionDePagoConLineas EdicionDelPagoDeLaOrden(
+        Semilla s, OrigenFondosPago? origen, params (int Medio, decimal Importe)[] lineas) =>
+        new(
+            CategoriaPago.Proveedor, s.IdBebidas, null, $"OC-{s.NumeroDeOrden:0000}", null, null,
+            lineas.Select(l => new LineaDePago(l.Medio, l.Importe, null)).ToList(), null, origen);
+
+    private async Task<Pago> PagoDeLaOrdenAsync(Semilla s) => Assert.Single(await PagosDeLaOrdenAsync(s));
+
+    private async Task<ArqueoTurno> ArqueoAsync(Semilla s, int idTurno, int idMedio)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, s.IdTenant));
+        return await db.ArqueosTurno.AsNoTracking().SingleAsync(a => a.IdTurnoCaja == idTurno && a.IdMedioPago == idMedio);
+    }
+
+    private static async Task<decimal?> PagadoEnElDiaAsync(HttpClient cajero) =>
+        (await LeerAsync(cajero, "fecha=2026-12-07")).Proveedores.Single(p => p.Orden is not null).Orden!.Pagado;
+
+    [Fact]
+    public async Task ElPosEditaElPagoDeLaOrdenConElTurnoAbiertoYQuedaLigadoAEllaSinChocarConElIndice()
+    {
+        var s = await SembrarAsync("PedidosEditarPos");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "editar-pos");
+        await AbrirTurnoAsync(s);
+        var (efectivo, electronico) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 2000m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+
+        var respuesta = await cajero.PutAsJsonAsync(
+            $"/api/pagos/{idPago}", EdicionDelPagoDeLaOrden(s, null, (efectivo, 1000m), (electronico, 750m)));
+
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync());
+        var pago = await PagoDeLaOrdenAsync(s);
+        Assert.Equal(idPago, pago.Id);
+        Assert.Equal(1750m, pago.Importe);
+        Assert.Equal(1750m, await PagadoEnElDiaAsync(cajero));
+
+        var segundoPago = await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 10m)));
+        Assert.Equal("orden_ya_pagada", await LeerCodigoDeErrorAsync(segundoPago, HttpStatusCode.Conflict));
+    }
+
+    [Fact]
+    public async Task LaAdministracionEditaElPagoDeLaOrdenConElTurnoAbierto()
+    {
+        var s = await SembrarAsync("PedidosEditarAdminAbierto");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "editar-admin-ab");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 2000m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+
+        var respuesta = await s.Admin.PutAsJsonAsync(
+            $"/api/pagos/administracion/{idPago}", EdicionDelPagoDeLaOrden(s, null, (efectivo, 2600m)));
+
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync());
+        var pago = await PagoDeLaOrdenAsync(s);
+        Assert.Equal(idPago, pago.Id);
+        Assert.Equal(2600m, pago.Importe);
+        Assert.Equal(2600m, await PagadoEnElDiaAsync(cajero));
+    }
+
+    [Fact]
+    public async Task LaAdministracionEditaElPagoDeLaOrdenConElTurnoCerradoYRecalculaElArqueo()
+    {
+        var s = await SembrarAsync("PedidosEditarAdminCerrado");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "editar-admin-ce");
+        var idTurno = await AbrirTurnoConFondoAsync(s, 5000m);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 1000m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+        await CerrarTurnoAsync(s, idTurno, efectivo, 4000m);
+        Assert.Equal(4000m, (await ArqueoAsync(s, idTurno, efectivo)).ImporteEsperado);
+
+        var respuesta = await s.Admin.PutAsJsonAsync(
+            $"/api/pagos/administracion/{idPago}", EdicionDelPagoDeLaOrden(s, null, (efectivo, 1500m)));
+
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync());
+        var pago = await PagoDeLaOrdenAsync(s);
+        Assert.Equal(1500m, pago.Importe);
+        Assert.Equal(1500m, await PagadoEnElDiaAsync(cajero));
+        var arqueo = await ArqueoAsync(s, idTurno, efectivo);
+        Assert.Equal(3500m, arqueo.ImporteEsperado);
+        Assert.Equal(4000m, arqueo.ImporteEsperadoOriginal);
+    }
+
+    [Fact]
+    public async Task ElCambioDeOrigenDelPagoDeLaOrdenConservaElVinculoYReingresaElEfectivoAlArqueo()
+    {
+        var s = await SembrarAsync("PedidosCambioDeOrigen");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "cambio-origen");
+        var idTurno = await AbrirTurnoConFondoAsync(s, 5000m);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 1000m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+        await CerrarTurnoAsync(s, idTurno, efectivo, 4000m);
+
+        var respuesta = await s.Admin.PutAsJsonAsync(
+            $"/api/pagos/administracion/{idPago}", EdicionDelPagoDeLaOrden(s, OrigenFondosPago.Tesoreria, (efectivo, 1000m)));
+
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync());
+        var pago = await PagoDeLaOrdenAsync(s);
+        Assert.Equal(idPago, pago.Id);
+        Assert.Equal(OrigenFondosPago.Tesoreria, pago.OrigenFondos);
+        Assert.Equal(1000m, await PagadoEnElDiaAsync(cajero));
+        Assert.Equal(5000m, (await ArqueoAsync(s, idTurno, efectivo)).ImporteEsperado);
+
+        var vuelta = await s.Admin.PutAsJsonAsync(
+            $"/api/pagos/administracion/{idPago}", EdicionDelPagoDeLaOrden(s, OrigenFondosPago.CajaTurno, (efectivo, 1000m)));
+
+        Assert.True(vuelta.StatusCode == HttpStatusCode.OK, await vuelta.Content.ReadAsStringAsync());
+        Assert.Equal(OrigenFondosPago.CajaTurno, (await PagoDeLaOrdenAsync(s)).OrigenFondos);
+        Assert.Equal(4000m, (await ArqueoAsync(s, idTurno, efectivo)).ImporteEsperado);
+    }
+
+    [Fact]
+    public async Task LaAdministracionAnulaElPagoDeLaOrdenYLaOrdenVuelveAPoderPagarseDesdeElPos()
+    {
+        var s = await SembrarAsync("PedidosAnularPago");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "anular-pago");
+        await AbrirTurnoAsync(s);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 500m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+
+        var baja = await s.Admin.DeleteAsync($"/api/pagos/administracion/{idPago}");
+
+        Assert.Equal(HttpStatusCode.NoContent, baja.StatusCode);
+        Assert.Empty(await PagosDeLaOrdenAsync(s));
+        Assert.Null(await PagadoEnElDiaAsync(cajero));
+
+        var nuevo = await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 700m))));
+        Assert.Equal(700m, nuevo.Pagado);
+        Assert.NotEqual(idPago, (await PagoDeLaOrdenAsync(s)).Id);
+    }
+
+    [Fact]
+    public async Task AnularElPagoDeLaOrdenDeUnTurnoCerradoRecalculaElArqueoYLiberaLaOrden()
+    {
+        var s = await SembrarAsync("PedidosAnularPagoCerrado");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "anular-cerrado");
+        var idTurno = await AbrirTurnoConFondoAsync(s, 5000m);
+        var (efectivo, _) = await MediosAsync(s);
+        await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 1000m))));
+        var idPago = (await PagoDeLaOrdenAsync(s)).Id;
+        await CerrarTurnoAsync(s, idTurno, efectivo, 4000m);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await s.Admin.DeleteAsync($"/api/pagos/administracion/{idPago}")).StatusCode);
+
+        var arqueo = await ArqueoAsync(s, idTurno, efectivo);
+        Assert.Equal(5000m, arqueo.ImporteEsperado);
+        Assert.Equal(4000m, arqueo.ImporteEsperadoOriginal);
+        Assert.Null(await PagadoEnElDiaAsync(cajero));
+
+        await AbrirTurnoAsync(s);
+        var nuevo = await LeerOrdenAsync(await cajero.PostAsJsonAsync(RutaPago(s.IdOrden), CuerpoDePago(Guid.NewGuid(), (efectivo, 300m))));
+        Assert.Equal(300m, nuevo.Pagado);
     }
 
     private sealed class InterceptorQueCompiteAntesDeLaTransaccion(Func<Task> competidor) : DbTransactionInterceptor
