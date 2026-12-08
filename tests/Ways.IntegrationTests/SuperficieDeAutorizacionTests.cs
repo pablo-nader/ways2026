@@ -90,6 +90,9 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // RequiereDispositivo; positivos por rol real en PedidosDelDiaPosEndpointsTests.MarcarRecibida... y DesmarcarVuelve...).
         ("POST", "/api/pos/pedidos-del-dia/ordenes/{id:int}/recibida"),
         ("DELETE", "/api/pos/pedidos-del-dia/ordenes/{id:int}/recibida"),
+        // El cajero paga la orden del día desde el cajón de su turno (OperacionDePos + RequiereDispositivo; positivo por rol real en
+        // PedidosDelDiaPosEndpointsTests.PagarConDosMedios...; la sesión sin dispositivo recibe 403 en UnaSesionSinDispositivoNoPagaLaOrden).
+        ("POST", "/api/pos/pedidos-del-dia/ordenes/{id:int}/pago"),
         ("POST", "/api/faltantes/repuesto"),
         // Cobros con QR de Mercado Pago del dispositivo: mismo grupo /api/pos y mismo criterio que la rendición de cola (los hace el cajero
         // Vendedor del dispositivo, no un admin), con RequiereDispositivo en su lugar. Los positivos por rol real los cubre

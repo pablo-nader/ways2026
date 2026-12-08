@@ -365,6 +365,11 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status409Conflict, "Esa clave de idempotencia ya se usó para registrar un pago.",
                     "clave_de_idempotencia_reutilizada"),
 
+            // Pago de la orden de compra del día: un solo pago vivo por orden. El servicio ya lo rechaza bajo el lock de la orden
+            // (orden_ya_pagada); esta rama es el respaldo de una carrera que lo esquivara.
+            { SqlState: "23505", ConstraintName: "ux_pagos_orden_compra_viva" } =>
+                (StatusCodes.Status409Conflict, "La orden de compra ya está pagada.", "orden_ya_pagada"),
+
             // Pago de personal: una sola creación por clave de idempotencia y tenant, en cualquiera de sus dos rutas. El servicio
             // ya resuelve la carrera (el perdedor relee el asiento del ganador), así que esta rama es el respaldo.
             { SqlState: "23505", ConstraintName: "ux_movimientos_personal_clave" } =>

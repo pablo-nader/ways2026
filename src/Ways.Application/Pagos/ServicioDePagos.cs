@@ -76,11 +76,11 @@ public partial class ServicioDePagos(
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
-        var pago = await estrategia.ExecuteAsync(async () =>
+        var insertado = await estrategia.ExecuteAsync(async () =>
             await InsertarPagoAsync(
                 idTenant, puntoVenta.IdEmpresa, turno.Id, solicitud, plan, idEmpleado, momento, ct));
 
-        return Proyectar(pago, plan.IdMedioPagoDeCompatibilidad);
+        return Proyectar(insertado.Pago, plan.IdMedioPagoDeCompatibilidad);
     }
 
     /// <summary>stage-gastos-admin-retroactivos (PR3), owner's use case 2: alta administrativa de
@@ -1561,9 +1561,9 @@ public partial class ServicioDePagos(
     /// de tesorería de la empresa al final) — ver el doc-comment de clase de
     /// <see cref="EscriturasDeTesoreria"/> para el análisis completo de por qué esto no puede
     /// formar un ciclo con el cierre.</summary>
-    private async Task<Pago> InsertarPagoAsync(
+    private async Task<PagoInsertado> InsertarPagoAsync(
         int idTenant, int idEmpresa, int idTurnoCaja, ComandoDePago solicitud, PlanDeLineasDePago plan, int idEmpleado,
-        DateTimeOffset momento, CancellationToken ct)
+        DateTimeOffset momento, CancellationToken ct, Idempotencia? idempotencia = null)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -1572,6 +1572,17 @@ public partial class ServicioDePagos(
         await GuardaDeConciliacion.ExigirNoConciliadoAsync(db, idTenant, idEmpresa, momento, ct);
 
         await servicioDeTurnos.ExigirTurnoAbiertoBajoLockAsync(idTurnoCaja, ct);
+
+        // El pago de una orden de compra del POS toma el lock de la orden después del turno y antes de tocar al proveedor: el mismo
+        // orden relativo que la confirmación y la anulación de una compra ligada (orden primero, saldo del proveedor último).
+        if (solicitud.IdOrdenCompra is { } idOrdenCompra)
+        {
+            var existente = await ExigirOrdenPagableBajoLockAsync(idTenant, idOrdenCompra, idempotencia, ct);
+            if (existente is not null)
+            {
+                return new PagoInsertado(existente, Repetido: true);
+            }
+        }
 
         var idProveedor = solicitud.IdProveedor;
         CompraBloqueada? compra = null;
@@ -1598,6 +1609,9 @@ public partial class ServicioDePagos(
             NumeroFactura = solicitud.NumeroFactura,
             Importe = plan.Total,
             IdComprobanteCompra = solicitud.IdComprobanteCompra,
+            IdOrdenCompra = solicitud.IdOrdenCompra,
+            ClaveDeIdempotencia = idempotencia?.Clave,
+            HuellaDeSolicitud = idempotencia?.Huella,
             CreatedAt = momento,
             UpdatedAt = momento
         };
@@ -1634,7 +1648,7 @@ public partial class ServicioDePagos(
 
         await transaccion.CommitAsync(ct);
 
-        return pago;
+        return new PagoInsertado(pago, Repetido: false);
     }
 
     /// <summary>stage-gastos-admin-retroactivos (PR3): mismo protocolo exacto que <see

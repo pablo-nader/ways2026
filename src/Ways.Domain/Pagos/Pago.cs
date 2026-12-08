@@ -79,4 +79,9 @@ public class Pago : EntidadTenant
 
     /// <summary>Huella de la solicitud que creó el pago con <see cref="ClaveDeIdempotencia"/>; las ediciones posteriores no la cambian.</summary>
     public string? HuellaDeSolicitud { get; set; }
+
+    /// <summary>La orden de compra que el cajero pagó desde "Pedidos" del POS; <c>null</c> en cualquier otro pago. Se escribe solo al
+    /// insertar, por el camino del POS de pedidos del día, y nunca cambia. Los pagos dados de baja dejan de contar como pago de la
+    /// orden, que vuelve a poder pagarse.</summary>
+    public int? IdOrdenCompra { get; set; }
 }

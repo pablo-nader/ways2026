@@ -38,7 +38,8 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
       (writer trigger: backend + web files).
 - [x] T2 (S2) manual received flag, migration, endpoints, modal buttons, tests. Route: delegated
       (writer trigger: backend + web files).
-- [ ] T3 (S3) payment linked to the OC, modal payment view, tests.
+- [x] T3 (S3) payment linked to the OC, modal payment view, tests. Route: delegated
+      (writer trigger: backend + web files).
 - [ ] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
 - [ ] T5 coordinate a `pos-v*` release (Ways.Desktop bump) with the faltantes session.
 
@@ -50,6 +51,16 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 - Visual: screenshots dark/light compared to the prototype artboards.
 
 ## Progress
+
+- 2026-12-08: S3 restacked on S2 as branch `pnader/pos-pedidos-pagar`. Judgment-day: no
+  CRITICAL; both judges confirmed two WARNINGs (no DB backstop for "one live payment per OC",
+  same-key retry losing the race got a spurious ErrorDominio). Fixed in `fa67bc28` (partial
+  unique index `ux_pagos_orden_compra_viva` → 409 `orden_ya_pagada`; replay catch mirrors the
+  admin path), mutation-proven, scoped re-judgment: both resolved, no new findings → APPROVED.
+  Visual check: payment view aligned to the prototype (header row, ghost "Agregar medio",
+  "− $" spacing, 18px input, 26px total, no ✕ with one line); the payment shows in Caja ›
+  Pagos as Proveedores. Info: S2's migration Designer predates #727's model (only matters
+  for `migrations remove`).
 
 - 2026-12-08: mapped the surface (calendar is weekly, `OperacionDePos`; OC detail nulls money
   for Vendedor; no manual-received endpoint; `POST /api/pagos` has no OC link).
@@ -69,3 +80,5 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
   stale modal until reload; a marked OC can only be undone from the POS). Visual check: footer
   buttons, Recibida badge and list row match the prototype; Desmarcar returns to Pendiente.
 - 2026-12-08: T2 done on branch pnader/pos-pedidos-s2 (stacked on S1). Model: ordenes_compra + fecha_recibida_manual timestamptz NULL + id_usuario_recibio_manual int NULL (FK usuarios RESTRICT, index), CHECKs ck_ordenes_compra_recibida_manual_par / _estado; nullable, no backfill. Projection honours the mark (ProyectorDeEstadoDeOrden.Proyectar recibidaManual). POST|DELETE /api/pos/pedidos-del-dia/ordenes/{id}/recibida return OrdenDelDiaDePos (+recibidaManual). Domain 3075, Application 1988, integration slice 97/97, web pos+api 1459, tsc/oxlint clean. No audit row: OC writes have none and AccionAuditada is outside the S2 surface (follow-up).
+- 2026-12-08: T3 done on branch pnader/pos-pedidos-pago (stacked on S2). Model: pagos + id_orden_compra int NULL (composite FK fk_pagos_orden_compra (id_orden_compra, id_tenant) -> ordenes_compra RESTRICT, index ix_pagos_orden_compra); nullable, no backfill; migration PagosOrdenCompra. POST /api/pos/pedidos-del-dia/ordenes/{id}/pago {claveDeIdempotencia (required GUID), lineas} registers a categoria Proveedor / CajaTurno payment through InsertarPagoAsync (OC lock after the turn lock, then key replay, orden_anulada, orden_ya_pagada); OrdenDelDiaDePos + pagado (sum of live payments, null if none). POST /api/pagos cannot set id_orden_compra (not on its DTO). Mutation proof: disabling the orden_ya_pagada check fails 2 tests (sequential second payment, concurrent double payment); removing the OC lock fails the concurrent test. Web: PagoDePedido view inside the modal, Pagar button / "Pagado $ X" badge / list badge. Domain 3081, Application 1988, web pos+api 1480, tsc and oxlint clean, integration slice (PedidosDelDia|Pagos|OrdenesCompra|SuperficieDeAutorizacion) 521/521.
+- 2026-12-08: T3 follow-up (owner decision: the OC payment is editable like any payment). Verified, no code fix needed: edits mutate the pago row in place (PUT /api/pagos/{id} POS with turn open, PUT /api/pagos/administracion/{id} any turn, origen change via the same PUT) so id_orden_compra is kept and ux_pagos_orden_compra_viva never fires; admin edit/origen change on a closed turn recalculates the arqueo (esperado + original mark); DELETE /api/pagos/administracion/{id} soft-deletes the row, frees the index (pagado null) and the OC can be paid again from the POS, also after a closed turn. The payment appears in Caja > Pagos (GET /api/pagos is unfiltered). Six integration tests added in PedidosDelDiaPosEndpointsTests. No guard added, so no mutation proof. Known edge: an admin edit may change categoria/proveedor of the payment while it stays linked to the OC.

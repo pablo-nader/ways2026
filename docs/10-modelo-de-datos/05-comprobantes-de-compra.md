@@ -314,6 +314,8 @@ pagos (                      -- [operativa]
     clave_de_idempotencia uuid NULL,         -- GUID que genera el cliente por alta administrativa (no por envío)
     huella_de_solicitud varchar(64) NULL,    -- SHA-256 de la solicitud que creó el pago con esa clave
     -- UNIQUE (id_tenant, clave_de_idempotencia): ux_pagos_clave
+    id_orden_compra integer NULL,            -- la orden de compra que el cajero pagó desde "Pedidos" del POS (§ordenes_compra)
+    -- FK fk_pagos_orden_compra (id_orden_compra, id_tenant) → ordenes_compra (RESTRICT) + índice ix_pagos_orden_compra
 
     CONSTRAINT ck_pagos_caja_turno_requiere_turno
         CHECK (origen_fondos <> 'caja_turno' OR id_turno_caja IS NOT NULL),
@@ -392,6 +394,14 @@ un reintento; sin pago con esa clave sale el error original (respaldo 23505 → 
 `/api/pagos/de-compra/{idCompra}` y `/api/compras/{id}/pagos`) no tienen clave; los pagos de personal tienen la suya, en su
 asiento (§8c). Migración `PagosIdempotencia`:
 aditiva y sin backfill.
+
+**Pago de una orden desde el POS.** `POST /api/pos/pedidos-del-dia/ordenes/{id}/pago` crea, por el mismo camino del alta del POS, un pago
+de categoría `proveedor` del proveedor de la orden, del punto de venta del dispositivo y de `caja_turno` (turno abierto), con
+`id_orden_compra` = la orden y concepto `OC-0142`; su importe es la suma de las líneas y puede diferir del total de la orden. Lleva
+clave de idempotencia obligatoria (mismo `ux_pagos_clave`, huella = orden + líneas). Bajo el lock `FOR UPDATE` de la orden decide:
+409 `orden_anulada`, y 409 `orden_ya_pagada` si ya hay un pago vivo con ese `id_orden_compra` (uno dado de baja no cuenta, así que la
+orden vuelve a poder pagarse). `id_orden_compra` solo lo escribe ese camino: `POST /api/pagos` no lo acepta. Columna nullable: los pagos
+existentes quedan sin orden, sin backfill. Migración `PagosOrdenCompra`.
 
 ### Líneas por medio de pago: `items_pago` (E2-S1)
 
