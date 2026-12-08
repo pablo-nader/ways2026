@@ -29,8 +29,7 @@ Approved prototype (owner, 2026-12-07): https://claude.ai/artifact/5q2WQFSRcZeJk
 - S3 — pay: payment from the order (turn cash, lines by payment method, free amount) linked
   to the OC; "Pagado $ X" badge in the modal and the list; difference vs OC total with sign.
 
-Out of scope: "Sin pedido" marks of #727 (not in main yet; follow-up to grey them too),
-editing OC lines, offline queue (screen is online-only, like Pagos del turno).
+Out of scope: editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 
 ## Tasks
 
@@ -41,8 +40,12 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 - [x] T3 (S3) payment linked to the OC, modal payment view, tests. Route: delegated
       (writer trigger: backend + web files).
 - [x] T4 judgment-day per slice, visual check against the prototype, PRs + auto-merge + Auto-fix.
-- [ ] T5 `pos-v0.28.0` release (Ways.Desktop bump). The faltantes session is archived, so
-      this session owns the release.
+- [x] T5 `pos-v0.28.0` release (Ways.Desktop bump). Tagged on #736's merge `486d5e6e` after
+      the #735 deploy published; the release workflow is green with installer + `latest.json`.
+- [ ] T6 follow-ups: (a) after a 409 caused by a concurrent change (mark, unmark, pay) the modal
+      and list refetch the day and show the fresh order; (b) the POS list greys suppliers
+      marked "sin pedido" (#727) with a "Sin pedido" badge. Route: delegated (writer trigger:
+      backend + web files). Release: Ways.Desktop 0.29.0 (`pos-v0.29.0` after the deploy).
 
 ## Checks
 
@@ -52,6 +55,21 @@ editing OC lines, offline queue (screen is online-only, like Pagos del turno).
 - Visual: screenshots dark/light compared to the prototype artboards.
 
 ## Progress
+
+- 2026-12-08: T6 implemented on branch `pnader/pos-pedidos-seguimientos`. (a) `PantallaDePedidos`
+  keeps a read generation (`generacionRef`, bumped by every read, day change and unmount); on
+  409 `orden_anulada` / `orden_ya_recibida` / `orden_no_marcada` (mark, unmark) and
+  `orden_ya_pagada` / `orden_anulada` (pay) the message stays in the modal alert and `refrescarDia`
+  refetches silently, replacing the open order by id (a vanished order, i.e. annulled, closes the
+  modal; a late response for another day is ignored). The payment view hands the 409 to the
+  detail view, which returns to the order view. (b) `PedidoDelDiaDePos.SinPedido` = the calendar
+  already computed for that day/PV (`CalendarioDePedidos.PedidosDelDia`, soft-deleted marks
+  excluded by the query filter, marks scoped by PV): with an order the calendar nulls the mark, so
+  the order wins and stays openable; a supplier without order and without mark now reads
+  "Por hacer" instead of "Sin pedido" so the two states differ. No DB change. Checks: Vitest
+  `src/pos src/api` 3850/3850, `tsc -b` clean, oxlint 0 errors; Application.Tests 1988/1988;
+  integration `PedidosDelDia|SuperficieDeAutorizacion` 51/51. Mutation proof: no-op `alConflicto`
+  fails 6 tests, removing the generation check fails the late-response test.
 
 - 2026-12-08: T4 done: #733 (S1), #734 (S2) and #735 (S3) merged to main with green CI,
   each child restacked on main before its merge. T5: Ways.Desktop bumped to 0.28.0 (package,

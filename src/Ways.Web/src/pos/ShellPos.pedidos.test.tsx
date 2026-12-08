@@ -13,7 +13,7 @@ vi.mock('../api/cliente', async (importarOriginal) => {
       ? Promise.resolve({
           hoy: '2026-12-07',
           fecha: '2026-12-07',
-          proveedores: [{ idProveedor: 2, proveedor: 'Lacteos del Sur', fechaEntrega: '2026-12-09', seCompraPersonalmente: false, orden: null }],
+          proveedores: [{ idProveedor: 2, proveedor: 'Lacteos del Sur', fechaEntrega: '2026-12-09', seCompraPersonalmente: false, sinPedido: true, orden: null }],
         })
       : sinRed()
   return { ...real, api: { get, post: sinRed } }

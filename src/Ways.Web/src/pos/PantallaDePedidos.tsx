@@ -35,7 +35,7 @@ function FilaDeProveedor({ pedido, alAbrir }: { pedido: PedidoDelDia; alAbrir: (
     return (
       <li className="ws-pedido ws-pedido--sin-orden">
         <span className="fw-semibold flex-grow-1">{pedido.proveedor}</span>
-        <span className="ws-badge">Sin pedido</span>
+        <span className="ws-badge">{pedido.sinPedido ? 'Sin pedido' : 'Por hacer'}</span>
         <span className="ws-pedido__relleno" aria-hidden="true" />
       </li>
     )
@@ -85,6 +85,8 @@ function mensajeDeErrorDeMarca(error: unknown): string {
   return error instanceof ErrorApi ? error.message : 'Sin conexión con el servidor.'
 }
 
+const CODIGOS_DE_CONFLICTO_DE_MARCA = ['orden_anulada', 'orden_ya_recibida', 'orden_no_marcada']
+
 function textoDelBotonDeMarca(ocupado: boolean, desmarca: boolean): string {
   if (ocupado) return desmarca ? 'Desmarcando…' : 'Marcando…'
   return desmarca ? 'Desmarcar recibido' : 'Marcar recibido'
@@ -95,11 +97,14 @@ function ModalDeOrden({
   orden,
   alCerrar,
   alActualizar,
+  alConflicto,
 }: {
   pedido: PedidoDelDia
   orden: OrdenDelDia
   alCerrar: () => void
   alActualizar: (orden: OrdenDelDia) => void
+  /** Otro cajero o el admin cambió la orden: la pantalla relee el día y trae la orden vigente. */
+  alConflicto: () => void
 }) {
   const { filas, orden: ordenDeLineas, alternar } = useOrdenamiento(orden.lineas, COLUMNAS_DE_LINEAS)
   const [ocupado, setOcupado] = useState(false)
@@ -122,6 +127,7 @@ function ModalDeOrden({
       alActualizar(actualizada)
     } catch (e) {
       setError(mensajeDeErrorDeMarca(e))
+      if (e instanceof ErrorApi && e.estado === 409 && CODIGOS_DE_CONFLICTO_DE_MARCA.includes(e.codigo)) alConflicto()
     } finally {
       enVueloRef.current = false
       setOcupado(false)
@@ -138,6 +144,11 @@ function ModalDeOrden({
         alPagar={(pagada) => {
           alActualizar(pagada)
           setPagando(false)
+        }}
+        alConflicto={(mensaje) => {
+          setError(mensaje)
+          setPagando(false)
+          alConflicto()
         }}
       />
     )
@@ -245,27 +256,46 @@ export function PantallaDePedidos() {
   const [carga, setCarga] = useState<Carga>({ tipo: 'cargando' })
   const [version, setVersion] = useState(0)
   const [abierto, setAbierto] = useState<PedidoDelDia | null>(null)
+  // Generación de lecturas: cambiar de día, reintentar, desmontar y cada lectura nueva invalidan la anterior.
+  const generacionRef = useRef(0)
 
-  // Solo la lectura vigente escribe en pantalla: cambiar de día, reintentar y desmontar invalidan la anterior.
   useEffect(() => {
-    let vigente = true
+    const token = ++generacionRef.current
     clienteDePedidosDelDia.obtener(fecha).then(
       (datos) => {
-        if (!vigente) return
+        if (generacionRef.current !== token) return
         setHoy(datos.hoy)
         setCarga({ tipo: 'lista', datos })
       },
       () => {
-        if (!vigente) return
+        if (generacionRef.current !== token) return
         setCarga({ tipo: 'error' })
       },
     )
     return () => {
-      vigente = false
+      generacionRef.current++
     }
   }, [fecha, version])
 
+  // Relee el día en silencio tras un 409 por un cambio ajeno. Si la orden abierta ya no está en la lista (anulada), cierra el modal.
+  const refrescarDia = () => {
+    const token = ++generacionRef.current
+    clienteDePedidosDelDia.obtener(fecha).then(
+      (datos) => {
+        if (generacionRef.current !== token) return
+        setHoy(datos.hoy)
+        setCarga({ tipo: 'lista', datos })
+        setAbierto((actual) => {
+          const idOrden = actual?.orden?.id
+          return datos.proveedores.find((p) => p.orden !== null && p.orden.id === idOrden) ?? null
+        })
+      },
+      () => undefined,
+    )
+  }
+
   const irA = (nueva: string | null) => {
+    generacionRef.current++
     setAbierto(null)
     setCarga({ tipo: 'cargando' })
     if (nueva === fecha) setVersion((v) => v + 1)
@@ -351,7 +381,10 @@ export function PantallaDePedidos() {
         ))}
 
       {abierto?.orden && (
-        <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)} alActualizar={actualizarOrden} />
+        <ModalDeOrden pedido={abierto} orden={abierto.orden} alCerrar={() => setAbierto(null)}
+          alActualizar={actualizarOrden}
+          alConflicto={refrescarDia}
+        />
       )}
     </div>
   )

@@ -286,6 +286,49 @@ public class PedidosDelDiaPosEndpointsTests(WaysApiFixture fixture) : IClassFixt
         Assert.Empty(dia.Proveedores);
     }
 
+    private static Task<HttpResponseMessage> MarcarSinPedidoAsync(Semilla s, int idProveedor) =>
+        s.Admin.PostAsJsonAsync(
+            "/api/ordenes-compra/calendario/sin-pedido", new { idProveedor, idPuntoVenta = s.IdPuntoVenta, fecha = Lunes });
+
+    [Fact]
+    public async Task UnProveedorMarcadoSinPedidoEseDiaLoExponeElPosYUnaMarcaDadaDeBajaNoCuenta()
+    {
+        var s = await SembrarAsync("PedidosDelDiaSinPedido");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "sinpedido");
+
+        var antes = await LeerAsync(cajero, "fecha=2026-12-07");
+        Assert.All(antes.Proveedores, p => Assert.False(p.SinPedido));
+
+        Assert.Equal(HttpStatusCode.Created, (await MarcarSinPedidoAsync(s, s.IdLacteos)).StatusCode);
+        var marcado = await LeerAsync(cajero, "fecha=2026-12-07");
+        var lacteos = marcado.Proveedores.Single(p => p.IdProveedor == s.IdLacteos);
+        Assert.True(lacteos.SinPedido);
+        Assert.Null(lacteos.Orden);
+
+        var otroDia = await LeerAsync(cajero, "fecha=2026-12-14");
+        Assert.All(otroDia.Proveedores, p => Assert.False(p.SinPedido));
+
+        var baja = await s.Admin.DeleteAsync(
+            $"/api/ordenes-compra/calendario/sin-pedido?idProveedor={s.IdLacteos}&idPuntoVenta={s.IdPuntoVenta}&fecha=2026-12-07");
+        Assert.Equal(HttpStatusCode.NoContent, baja.StatusCode);
+        var desmarcado = await LeerAsync(cajero, "fecha=2026-12-07");
+        Assert.All(desmarcado.Proveedores, p => Assert.False(p.SinPedido));
+    }
+
+    [Fact]
+    public async Task UnProveedorMarcadoSinPedidoQueTieneOrdenConservaLaOrdenYNoSeMarcaSinPedido()
+    {
+        var s = await SembrarAsync("PedidosDelDiaSinPedidoConOrden");
+        using var cajero = await LoguearComoCajeroDeDispositivoAsync(s.Admin, s.IdTenant, s.IdPuntoVenta, "sinpedidoorden");
+
+        Assert.Equal(HttpStatusCode.Created, (await MarcarSinPedidoAsync(s, s.IdBebidas)).StatusCode);
+
+        var dia = await LeerAsync(cajero, "fecha=2026-12-07");
+        var bebidas = dia.Proveedores.Single(p => p.IdProveedor == s.IdBebidas);
+        Assert.False(bebidas.SinPedido);
+        Assert.Equal(s.IdOrden, bebidas.Orden!.Id);
+    }
+
     [Fact]
     public async Task SinFechaDevuelveHoyEnLaZonaDelPuntoDeVenta()
     {

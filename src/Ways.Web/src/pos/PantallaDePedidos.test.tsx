@@ -27,6 +27,7 @@ const LUNES: PedidosDelDia = {
       proveedor: 'Bebidas Oeste',
       fechaEntrega: '2026-12-08',
       seCompraPersonalmente: false,
+      sinPedido: false,
       orden: {
         id: 9,
         numero: 142,
@@ -42,7 +43,7 @@ const LUNES: PedidosDelDia = {
         ],
       },
     },
-    { idProveedor: 2, proveedor: 'Lacteos del Sur', fechaEntrega: '2026-12-09', seCompraPersonalmente: false, orden: null },
+    { idProveedor: 2, proveedor: 'Lacteos del Sur', fechaEntrega: '2026-12-09', seCompraPersonalmente: false, sinPedido: false, orden: null },
   ],
 }
 
@@ -253,6 +254,142 @@ describe('PantallaDePedidos', () => {
     expect(screen.getByRole('button', { name: /Bebidas Oeste/, hidden: true })).toHaveTextContent('Pendiente')
   })
 
+  /** La primera lectura del día trae `LUNES`; las siguientes, la versión que cambió por otro lado. */
+  function mockearLecturaPosterior(posterior: PedidosDelDia) {
+    let lecturas = 0
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta !== '/pos/pedidos-del-dia') return Promise.reject(new Error(`ruta inesperada ${ruta}`))
+      lecturas += 1
+      return Promise.resolve(lecturas === 1 ? LUNES : posterior)
+    })
+  }
+
+  function lunesConOrden(cambios: Partial<OrdenDelDia>): PedidosDelDia {
+    return { ...LUNES, proveedores: [{ ...LUNES.proveedores[0], orden: ordenConEstado(cambios) }, LUNES.proveedores[1]] }
+  }
+
+  it('un 409 orden_ya_recibida al marcar muestra el mensaje y relee: el modal pasa a Recibida con Desmarcar', async () => {
+    mockearLecturaPosterior(lunesConOrden({ estado: 'Recibida', recibidaManual: true }))
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_ya_recibida', 'La orden ya está recibida.'))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+
+    expect(await within(modal).findByRole('button', { name: 'Desmarcar recibido' })).toBeInTheDocument()
+    expect(within(modal).getByRole('alert')).toHaveTextContent('La orden ya está recibida.')
+    expect(modal).toHaveTextContent('Recibida')
+    expect(apiGetMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('un 409 orden_no_marcada al desmarcar relee: el modal vuelve a ofrecer Marcar con el estado vigente', async () => {
+    let lecturas = 0
+    apiGetMock.mockImplementation(() => {
+      lecturas += 1
+      return Promise.resolve(lecturas === 1 ? lunesConOrden({ estado: 'Recibida', recibidaManual: true }) : lunesConOrden({ estado: 'Pendiente' }))
+    })
+    apiDeleteMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_no_marcada', 'La orden no tiene marca.'))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Desmarcar recibido' }))
+
+    expect(await within(modal).findByRole('button', { name: 'Marcar recibido' })).toBeInTheDocument()
+    expect(within(modal).getByRole('alert')).toHaveTextContent('La orden no tiene marca.')
+    expect(modal).toHaveTextContent('Pendiente')
+  })
+
+  it('un 409 orden_anulada al marcar relee: la orden ya no está en el día y el modal se cierra, con la fila sin orden', async () => {
+    mockearLecturaPosterior({ ...LUNES, proveedores: [{ ...LUNES.proveedores[0], orden: null }, LUNES.proveedores[1]] })
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_anulada', 'La orden de compra está anulada.'))
+    const modal = await abrirOrden()
+
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /Bebidas Oeste/ })).not.toBeInTheDocument()
+  })
+
+  it.each(['orden_ya_pagada', 'orden_anulada'])(
+    'un 409 %s al pagar vuelve al detalle con el mensaje y la orden vigente',
+    async (codigo) => {
+      mockearMedios()
+      let lecturas = 0
+      apiGetMock.mockImplementation((ruta: string) => {
+        if (ruta === '/catalogos/medios-pago') return Promise.resolve(MEDIOS)
+        lecturas += 1
+        return Promise.resolve(lecturas === 1 ? LUNES : lunesConOrden({ pagado: 3968.8 }))
+      })
+      apiPostMock.mockRejectedValueOnce(new ErrorApi(409, codigo, 'La orden cambió.'))
+      const modal = await abrirOrden()
+      await userEvent.click(within(modal).getByRole('button', { name: 'Pagar' }))
+      const pago = await screen.findByRole('dialog', { name: 'Bebidas Oeste' })
+      await waitFor(() => expect(within(pago).getByLabelText('Medio de la línea 1')).toHaveValue('1'))
+
+      await userEvent.click(within(pago).getByRole('button', { name: 'Confirmar pago' }))
+
+      const detalle = await screen.findByRole('table')
+      expect(detalle).toBeInTheDocument()
+      const dialogo = screen.getByRole('dialog', { name: 'Bebidas Oeste' })
+      await waitFor(() => expect(dialogo).toHaveTextContent('Pagado $ 3.968,80'))
+      expect(within(dialogo).getByRole('alert')).toHaveTextContent('La orden cambió.')
+      expect(within(dialogo).queryByRole('button', { name: 'Pagar' })).not.toBeInTheDocument()
+    },
+  )
+
+  it('una relectura tardía de un día que ya no es el abierto no pisa la pantalla', async () => {
+    let resolverRelectura: (d: PedidosDelDia) => void = () => undefined
+    let lecturas = 0
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/pos/pedidos-del-dia?fecha=2026-12-08') return Promise.resolve(MARTES)
+      lecturas += 1
+      return lecturas === 1 ? Promise.resolve(LUNES) : new Promise<PedidosDelDia>((r) => (resolverRelectura = r))
+    })
+    apiPostMock.mockRejectedValueOnce(new ErrorApi(409, 'orden_ya_recibida', 'La orden ya está recibida.'))
+    const modal = await abrirOrden()
+    await userEvent.click(within(modal).getByRole('button', { name: 'Marcar recibido' }))
+    await waitFor(() => expect(lecturas).toBe(2))
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cerrar' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Día siguiente' }))
+    expect(await screen.findByText('Sin proveedores')).toBeInTheDocument()
+
+    resolverRelectura(lunesConOrden({ estado: 'Recibida', recibidaManual: true }))
+
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByText('Sin proveedores')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('un proveedor marcado sin pedido sale gris con la insignia Sin pedido y sin botón; sin marca y sin orden dice Por hacer', async () => {
+    apiGetMock.mockImplementation(() =>
+      Promise.resolve({
+        ...LUNES,
+        proveedores: [
+          { ...LUNES.proveedores[1], sinPedido: true },
+          { ...LUNES.proveedores[1], idProveedor: 3, proveedor: 'Verduras Norte' },
+        ],
+      }),
+    )
+    await cargada()
+
+    const marcado = screen.getByText('Lacteos del Sur').closest('li') as HTMLElement
+    expect(marcado).toHaveClass('ws-pedido--sin-orden')
+    expect(within(marcado).getByText('Sin pedido')).toBeInTheDocument()
+    expect(within(marcado).queryByRole('button')).not.toBeInTheDocument()
+    const porHacer = screen.getByText('Verduras Norte').closest('li') as HTMLElement
+    expect(within(porHacer).getByText('Por hacer')).toBeInTheDocument()
+    expect(within(porHacer).queryByText('Sin pedido')).not.toBeInTheDocument()
+  })
+
+  it('un proveedor con orden sigue abrible aunque el servidor lo mande con la marca de sin pedido', async () => {
+    apiGetMock.mockImplementation(() =>
+      Promise.resolve({ ...LUNES, proveedores: [{ ...LUNES.proveedores[0], sinPedido: true }] }),
+    )
+
+    const modal = await abrirOrden()
+
+    expect(modal).toHaveTextContent('OC-0142')
+    expect(screen.queryByText('Sin pedido')).not.toBeInTheDocument()
+  })
+
   it('sin conexión avisa que no hay conexión con el servidor', async () => {
     apiPostMock.mockRejectedValueOnce(new ErrorDeRed(new TypeError('Failed to fetch')))
     const modal = await abrirOrden()
@@ -273,7 +410,7 @@ describe('PantallaDePedidos', () => {
 
     expect(screen.queryByRole('button', { name: /Lacteos del Sur/ })).not.toBeInTheDocument()
     const sinOrden = screen.getByText('Lacteos del Sur').closest('li') as HTMLElement
-    expect(within(sinOrden).getByText('Sin pedido')).toBeInTheDocument()
+    expect(within(sinOrden).getByText('Por hacer')).toBeInTheDocument()
   })
 
   it('la orden se abre en un modal con las líneas, sus importes y el total, y se cierra con Cerrar', async () => {
