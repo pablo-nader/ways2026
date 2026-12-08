@@ -285,17 +285,19 @@ public class CostoCongeladoTests(WaysApiFixture fixture) : IClassFixture<WaysApi
 
     // ---- task 1.10: una NCX congela su PROPIO costo, no el del TX original ---------------------
 
+    // El precio (150) queda por encima del piso (costo + margen) con el costo original (100 -> 110) y con el movido
+    // (110 -> 121): la devolución reintegra el importe cobrado, sin piso propio.
     [Fact]
     public async Task UnaNcxCongelaSuPropioCostoDeEmisionYElProductoConCantidadDaNegativo()
     {
         var ctx = await PrepararAsync(nameof(UnaNcxCongelaSuPropioCostoDeEmisionYElProductoConCantidadDaNegativo));
-        var idArticulo = await SembrarArticuloAsync(ctx, "articulo-ncx-costo", 100m, costoNominal: 100.00m);
+        var idArticulo = await SembrarArticuloAsync(ctx, "articulo-ncx-costo", 150m, costoNominal: 100.00m);
         var idCliente = await SembrarClienteAsync(ctx, "Cliente NCX Costo");
 
         var original = new SolicitudDeVenta(
             ctx.IdPuntoVenta, idCliente, "TX", null,
             [new LineaDeVenta(idArticulo, 1m, null)],
-            [new PagoDeVenta(ctx.IdMedioEfectivo, 100m, null, 0m)],
+            [new PagoDeVenta(ctx.IdMedioEfectivo, 150m, null, 0m)],
             null, null);
         var respuestaOriginal = await ctx.Admin.PostAsJsonAsync("/api/ventas", original);
         Assert.Equal(HttpStatusCode.Created, respuestaOriginal.StatusCode);
@@ -310,7 +312,7 @@ public class CostoCongeladoTests(WaysApiFixture fixture) : IClassFixture<WaysApi
         var devolucion = new SolicitudDeVenta(
             ctx.IdPuntoVenta, idCliente, "NCX", emitidoOriginal.Id,
             [new LineaDeVenta(idArticulo, 1m, null)],
-            [new PagoDeVenta(ctx.IdMedioEfectivo, 100m, null, 0m)],
+            [new PagoDeVenta(ctx.IdMedioEfectivo, 150m, null, 0m)],
             null, null);
         var respuestaDevolucion = await ctx.Admin.PostAsJsonAsync("/api/ventas", devolucion);
         Assert.Equal(HttpStatusCode.Created, respuestaDevolucion.StatusCode);
