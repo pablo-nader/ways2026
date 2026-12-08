@@ -106,6 +106,9 @@ export type LineaDeCompraFormulario = {
   /** Impuestos internos por UNIDAD del artículo elegido (su importe dividido entre las unidades por bulto cuando el costo de
    * lista es por bulto), con el que se sugiere el importe de la línea; 0 en un concepto. */
   impuestoInternoPorUnidad: number
+  /** Solo una línea que salió de una orden de compra: su importe es el neto de la orden, que no trae el impuesto interno del
+   * artículo. Cuando llegan los datos del artículo se suma una sola vez si el comprobante no discrimina IVA. */
+  internoDeOrdenPendiente?: boolean
   guardada: LineaGuardada | null
   /** Solo orden de compra de un lote: el costo unitario estimado que el servidor devolvió para esta línea, para reenviarlo al guardar.
    * Ausente en una línea que se creó en esta edición. */
@@ -523,6 +526,7 @@ export function lineaDesdeCoberturaDeOrden(
     // Igual que al reabrir una compra guardada: un código que ya vino con la línea no se vuelve a consultar.
     codigoProveedor: itemOriginal?.codigoProveedor ?? '',
     codigoConsultado: itemOriginal?.codigoProveedor ?? '',
+    internoDeOrdenPendiente: true,
   }
 }
 
@@ -817,14 +821,31 @@ export function cambiosAlEscribirCodigo(l: LineaDeCompraFormulario, codigo: stri
 export function completarConArticulo(
   l: LineaDeCompraFormulario,
   articulo: Pick<ArticuloListado, 'unidadesPorBulto' | 'controlaLote' | 'idAlicuotaIva'> & Partial<Pick<ArticuloListado, 'impuestoInterno' | 'costoListaPor'>>,
+  modo?: ModoDePreciosDeCompra,
 ): Partial<LineaDeCompraFormulario> {
   const delArticulo = articulo.unidadesPorBulto !== null && articulo.unidadesPorBulto > 0 ? articulo.unidadesPorBulto : null
+  const impuestoInternoPorUnidad = l.impuestoInternoPorUnidad > 0 ? l.impuestoInternoPorUnidad : impuestoInternoPorUnidadDelArticulo(articulo)
   return {
-    impuestoInternoPorUnidad: l.impuestoInternoPorUnidad > 0 ? l.impuestoInternoPorUnidad : impuestoInternoPorUnidadDelArticulo(articulo),
+    impuestoInternoPorUnidad,
     unidadesPorBulto: l.unidadesPorBulto ?? delArticulo,
     controlaLote: l.controlaLote || articulo.controlaLote,
     idAlicuotaIva: l.idAlicuotaIva === '' ? articulo.idAlicuotaIva : l.idAlicuotaIva,
+    ...cambiosDelInternoDeOrden(l, impuestoInternoPorUnidad, modo),
   }
+}
+
+/** El neto de una orden no trae el impuesto interno del artículo. Un comprobante que no discrimina IVA lleva ese impuesto adentro
+ * del importe (como el costo de un artículo elegido a mano), así que al llegar el dato se suma, una sola vez. Uno que discrimina lo
+ * lleva en su columna y el importe no cambia; de ahí en más `reconvertirImportesPorModo` lo suma o lo quita al cambiar de modo. */
+function cambiosDelInternoDeOrden(
+  l: LineaDeCompraFormulario,
+  impuestoInternoPorUnidad: number,
+  modo: ModoDePreciosDeCompra | undefined,
+): Partial<LineaDeCompraFormulario> {
+  if (!l.internoDeOrdenPendiente || modo === undefined) return {}
+  if (modo.discriminaIva || l.importe === null) return { internoDeOrdenPendiente: false }
+  const interno = impuestoInternoPorUnidadDeMedida({ ...l, impuestoInternoPorUnidad })
+  return { internoDeOrdenPendiente: false, ...(interno > 0 ? { importe: redondearImporte(l.importe + interno, 4), guardada: null } : {}) }
 }
 
 // ---- Modo de precios del comprobante ------------------------------------------------------------
@@ -901,7 +922,7 @@ export const MODO_NETO_DE_ORDEN: ModoDePreciosDeCompra = { discriminaIva: true, 
 /**
  * Las filas que salen de una orden traen el importe neto; el comprobante nuevo las lee en su modo vigente (sin tipo elegido, con
  * IVA incluido). Las lleva a ese modo por el mismo camino que un cambio de modo. Los impuestos internos de la fila son 0 al
- * precargar (los completa el artículo después), así que no mueven el importe.
+ * precargar: los completa el artículo después (`completarConArticulo`), que también los suma al importe si el modo no discrimina IVA.
  */
 export function lineasDeOrdenEnModo(
   lineas: LineaDeCompraFormulario[],

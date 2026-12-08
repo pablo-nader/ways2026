@@ -472,7 +472,9 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const proximaClaveRef = useRef(1)
   const [lineas, setLineas] = useState<LineaDeCompraFormulario[]>(() => [lineaDeCompraVacia(0)])
   const modoDePreciosRef = useRef<ModoDePreciosDeCompra>({ discriminaIva: false, preciosIncluyenIva: false })
-  useUnidadesDeVentaDeLineas(lineas, setLineas, esNuevo || compra?.estado === 'Borrador' || editando, completarConArticulo)
+  useUnidadesDeVentaDeLineas(lineas, setLineas, esNuevo || compra?.estado === 'Borrador' || editando, (l, articulo) =>
+    completarConArticulo(l, articulo, modoDePreciosRef.current),
+  )
 
   useEffect(() => {
     if (ordenParaPrecargar === null) return

@@ -585,6 +585,74 @@ describe('lineaDesdeCoberturaDeOrden', () => {
     })
   })
 
+  describe('impuesto interno en las líneas de una orden', () => {
+    const sinTipo = { discriminaIva: false, preciosIncluyenIva: false }
+    const netos = { discriminaIva: true, preciosIncluyenIva: false }
+    const deOrden = (modo: typeof sinTipo = sinTipo) =>
+      lineasDeOrdenEnModo(
+        [
+          lineaDesdeCoberturaDeOrden(
+            5,
+            { idArticulo: 10, pendiente: 7, costoEstimado: 100 } as Parameters<typeof lineaDesdeCoberturaDeOrden>[1],
+            [{ idArticulo: 10, descripcion: 'Fideos', idAlicuotaIva: 3, codigoProveedor: null } as Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]],
+          ),
+        ],
+        modo,
+        { 3: 21 },
+      )[0]
+    const articulo = (impuestoInterno: number) =>
+      ({ unidadesPorBulto: null, controlaLote: false, idAlicuotaIva: 3, impuestoInterno, costoListaPor: 'Unidad' }) as Parameters<typeof completarConArticulo>[1]
+    const completada = (modo: typeof sinTipo, impuestoInterno = 10) => {
+      const l = deOrden(modo)
+      return { ...l, ...completarConArticulo(l, articulo(impuestoInterno), modo) }
+    }
+
+    it('sin tipo, el artículo con impuesto interno suma ese importe al precio final: 121 + 10', () => {
+      const l = completada(sinTipo)
+      expect(l.importe).toBe(131)
+      expect(l.impuestoInternoPorUnidad).toBe(10)
+    })
+
+    it('un comprobante que discrimina conserva el neto: el impuesto va en su columna', () => {
+      const l = completada(netos)
+      expect(l.importe).toBe(100)
+      expect(l.impuestoInternoPorUnidad).toBe(10)
+    })
+
+    it('el impuesto se suma una sola vez: completar de nuevo no lo vuelve a sumar', () => {
+      const l = completada(sinTipo)
+      expect({ ...l, ...completarConArticulo(l, articulo(10), sinTipo) }.importe).toBe(131)
+    })
+
+    it('sin tipo → Factura A → Remito el importe vuelve a donde empezó (131 → 100 → 131)', () => {
+      const l = completada(sinTipo)
+      const enFactura = reconvertirImportesPorModo([l], sinTipo, netos, { 3: 21 })[0]
+      expect(enFactura.importe).toBe(100)
+      expect(reconvertirImportesPorModo([enFactura], netos, sinTipo, { 3: 21 })[0].importe).toBe(131)
+    })
+
+    it('si los datos llegan con el comprobante ya en Factura A y se vuelve a Remito, el importe es 131', () => {
+      const enFactura = reconvertirImportesPorModo([deOrden()], sinTipo, netos, { 3: 21 })[0]
+      const l = { ...enFactura, ...completarConArticulo(enFactura, articulo(10), netos) }
+      expect(l.importe).toBe(100)
+      expect(reconvertirImportesPorModo([l], netos, sinTipo, { 3: 21 })[0].importe).toBe(131)
+    })
+
+    it('un artículo sin impuesto interno deja el importe en 121', () => {
+      expect(completada(sinTipo, 0).importe).toBe(121)
+    })
+
+    it('una línea que no viene de una orden (borrador reabierto) no cambia de importe', () => {
+      const l = { ...deOrden(), internoDeOrdenPendiente: undefined }
+      expect(completarConArticulo(l, articulo(10), sinTipo)).not.toHaveProperty('importe')
+    })
+
+    it('una línea de la orden sin importe cotizado sigue sin importe', () => {
+      const l = { ...deOrden(), importe: null }
+      expect({ ...l, ...completarConArticulo(l, articulo(10), sinTipo) }.importe).toBeNull()
+    })
+  })
+
   describe('descuento heredado de la orden', () => {
     type Cobertura = Parameters<typeof lineaDesdeCoberturaDeOrden>[1]
     type Item = Parameters<typeof lineaDesdeCoberturaDeOrden>[2][number]
