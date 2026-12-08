@@ -1598,7 +1598,7 @@ describe('ShellPos — aviso de actualización del escritorio', () => {
 })
 
 describe('ShellPos — header en una línea con menú Caja y menú de usuario', () => {
-  it('ordena Vender y Caja en la navegación, sin menú Sistema ni botones sueltos', async () => {
+  it('ordena Vender, Caja y Faltantes en la navegación, sin menú Sistema ni botones sueltos', async () => {
     renderShell()
     const banner = (await screen.findByRole('img', { name: 'Ways' })).closest('header') as HTMLElement
 
@@ -1606,6 +1606,7 @@ describe('ShellPos — header en una línea con menú Caja y menú de usuario', 
     expect(Array.from(navegacion.children).map((n) => n.querySelector('.dropdown-toggle')?.textContent ?? n.textContent)).toEqual([
       'Vender (F1)',
       'Caja',
+      'Faltantes',
     ])
     expect(banner).toHaveClass('flex-nowrap')
     await within(banner).findByText('Caja abierta')

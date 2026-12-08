@@ -112,6 +112,7 @@ import { ModalDeBusquedaDeArticulos } from '../componentes/ModalDeBusquedaDeArti
 import { ModalDeBusquedaDeCombos } from '../componentes/ModalDeBusquedaDeCombos'
 import { ModalCuentaCorrientePos } from '../componentes/ModalCuentaCorrientePos'
 import { ModalAltaRapidaDeCliente } from '../pos/ModalAltaRapidaDeCliente'
+import { ModalRegistrarFaltante } from '../pos/ModalRegistrarFaltante'
 import { altaRapidaDeClienteDisponible } from '../pos/altaRapidaDeCliente'
 import { devolucionDisponible } from '../pos/devolucion'
 import { ModalAvisoDeCodigo } from '../pos/ModalAvisoDeCodigo'
@@ -936,6 +937,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   // acá adentro).
   const [modalCuentaCorrienteAbierto, setModalCuentaCorrienteAbierto] = useState(false)
   const [altaDeClienteAbierta, setAltaDeClienteAbierta] = useState(false)
+  const [faltanteAbierto, setFaltanteAbierto] = useState(false)
 
   // Mismo criterio que `mediosDelServidor`: `parametros`/`errorParametros` se derivan más abajo.
   const [parametrosDelServidor, setParametros] = useState<{ toleranciaPago: number } | null>(null)
@@ -2219,7 +2221,7 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
   // arriba tiene un modal abierto (o una escritura propia en vuelo — ninguno de los dos limpia
   // `pasoRetiro`/`pasoCierre` hasta que la operación termina), la pantalla de venta entera queda
   // tan inerte como durante el propio checkout — se suma a `pantallaCobroInerte` más abajo.
-  const cajaDeEscritorioOcupada = pasoRetiro !== null || pasoCierre !== null || devolucionAbierta || avisoDeCodigo !== null
+  const cajaDeEscritorioOcupada = pasoRetiro !== null || pasoCierre !== null || devolucionAbierta || faltanteAbierto || avisoDeCodigo !== null
 
   const ventaEnCurso =
     lineas.length > 0 || cobrando || confirmandoCobro || ventaFinalizada !== null || cajaDeEscritorioOcupada
@@ -4620,6 +4622,23 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
                     Devolución
                   </button>
                 )}
+                {/* Solo en el POS de dispositivo: la API de faltantes no acepta la sesión de la app web. No depende del
+                    turno ni de la conexión. */}
+                {!modoPresupuesto && cajaDeEscritorio && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary flex-shrink-0 text-nowrap d-inline-flex align-items-center gap-1"
+                    disabled={pantallaCobroInerte || !puntoVentaSeleccionada}
+                    onClick={() => setFaltanteAbierto(true)}
+                  >
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+                      <rect x="9" y="3" width="6" height="4" rx="1" />
+                      <path d="M12 11v6M9 14h6" />
+                    </svg>
+                    Faltante
+                  </button>
+                )}
                 {!modoPresupuesto && (
                   <BotonIcono
                     icono="detalle"
@@ -5344,6 +5363,20 @@ function PantallaPos({ idPresupuesto, alEmitir, alIrACerrarCaja, cajaDeEscritori
           impresion={cajaDeEscritorio ? { contexto: cajaDeEscritorio.contexto, encolar: cajaDeEscritorio.encolarImpresion } : undefined}
           alCerrar={() => {
             setDevolucionAbierta(false)
+            pedirFocoEnElCodigo()
+          }}
+        />
+      )}
+
+      {faltanteAbierto && puntoVentaSeleccionada && usuario && (
+        <ModalRegistrarFaltante
+          idPuntoVenta={puntoVentaSeleccionada.id}
+          cargo={usuario.usuario}
+          idUsuario={usuario.id}
+          buscar={fuenteDeArticulos.buscar}
+          restaurarFoco={false}
+          alCerrar={() => {
+            setFaltanteAbierto(false)
             pedirFocoEnElCodigo()
           }}
         />

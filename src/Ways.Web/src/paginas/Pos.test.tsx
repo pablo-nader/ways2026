@@ -13581,3 +13581,44 @@ describe('Pos — ventas en espera', () => {
     })
   })
 })
+
+describe('Pos — botón "Faltante"', () => {
+  const cajaDeEscritorio: CajaDeEscritorio = {
+    contexto: { empresa: 'Almacén Demo', puntoVenta: 'PV 7 — Local Centro', cajero: 'jperez' },
+    encolarImpresion: vi.fn(),
+  }
+
+  it('no aparece en la app web: la API de faltantes exige una sesión de dispositivo', async () => {
+    renderPos()
+    await esperarAlConsumidorFinal()
+
+    expect(screen.queryByRole('button', { name: 'Faltante' })).not.toBeInTheDocument()
+  })
+
+  it('en el dispositivo abre con la caja cerrada y al cancelar no queda el diálogo', async () => {
+    mockearApiGet((ruta) => (ruta.startsWith('/caja/turnos/abierto') ? Promise.resolve(null) : undefined))
+    renderPos('/pos', { cajaDeEscritorio })
+    await esperarAlConsumidorFinal()
+    await screen.findByText('Caja cerrada')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Faltante' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Registrar faltante' })
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Registrar faltante' })).not.toBeInTheDocument()
+  })
+
+  it('al cerrar el modal el foco vuelve al input de código', async () => {
+    renderPos('/pos', { cajaDeEscritorio })
+    await esperarAlConsumidorFinal()
+    await screen.findByText('Caja abierta')
+    const codigo = screen.getByLabelText('Código escaneado')
+    await waitFor(() => expect(codigo).toBeEnabled())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Faltante' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Registrar faltante' })
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => expect(codigo).toHaveFocus())
+  })
+})
