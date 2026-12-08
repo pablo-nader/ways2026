@@ -22,6 +22,7 @@ import { Vitrina } from './paginas/Vitrina'
 import { Empresas } from './paginas/Empresas'
 import { EquiposPos } from './paginas/EquiposPos'
 import { Existencias } from './paginas/Existencias'
+import { Faltantes } from './paginas/Faltantes'
 import { Familia } from './paginas/Familia'
 import { Familias } from './paginas/Familias'
 import { HistoricoDeCajas } from './paginas/HistoricoDeCajas'
@@ -299,6 +300,14 @@ export function App() {
               element={
                 <RutaProtegida rolesPermitidos={[ROL.Supervisor, ROL.Admin]}>
                   <Reposicion />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/reportes/stock/faltantes"
+              element={
+                <RutaProtegida rolesPermitidos={[ROL.Supervisor, ROL.Admin]}>
+                  <Faltantes />
                 </RutaProtegida>
               }
             />

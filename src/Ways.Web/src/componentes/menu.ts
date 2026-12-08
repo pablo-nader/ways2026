@@ -111,6 +111,7 @@ const MODELO: EntradaDelModelo[] = [
           enlace(puedeVerReportes, 'Existencias', '/reportes/existencias'),
           enlace(puedeVerReportes, 'Vencimientos', '/reportes/stock/vencimientos'),
           enlace(puedeVerReportes, 'Reposición', '/reportes/stock/reposicion'),
+          enlace(puedeVerReportes, 'Faltantes', '/reportes/stock/faltantes'),
           enlace(puedeGestionarCatalogos, 'Transferencias', '/stock/transferencias'),
           enlace(puedeGestionarCatalogos, 'Conteo de inventario', '/stock/conteo'),
         ],
