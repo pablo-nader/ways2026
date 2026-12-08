@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router'
 import type { DispositivoActual } from '../api/dispositivos'
 import { api, ErrorApi } from '../api/cliente'
 import { clienteParaElTicketDeVenta } from '../api/cuentaCorriente'
@@ -35,6 +35,7 @@ import { telefonoDeContacto } from './envio'
 import { ProveedorDeBorradoresDeTicket } from './BorradorDeTicketContext'
 import { alCambiarFaltantes, leerColaDeFaltantes } from './faltantesOffline'
 import { PantallaDeFaltantes } from './PantallaDeFaltantes'
+import { PantallaDePedidos } from './PantallaDePedidos'
 import { RanuraHeaderPosContext } from './RanuraHeaderPosContext'
 import { Toaster } from '../toasts/Toaster'
 
@@ -62,6 +63,10 @@ function hayUnDialogoAbierto(): boolean {
   return document.querySelector('[role="dialog"]') !== null
 }
 
+function claseDeNavegacion({ isActive }: { isActive: boolean }): string {
+  return isActive ? 'btn btn-outline-secondary ws-pos-nav-activo' : 'btn btn-outline-secondary'
+}
+
 /** Cuántos faltantes de este punto de venta esperan envío. */
 function useFaltantesSinEnviar(idPuntoVenta: number): number {
   const [cantidad, setCantidad] = useState(0)
@@ -85,7 +90,7 @@ function useFaltantesSinEnviar(idPuntoVenta: number): number {
 }
 
 /**
- * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja, Faltantes), la ranura
+ * Header del POS en una sola línea: marca y punto de venta, navegación (Vender, Caja, Faltantes, Pedidos), la ranura
  * donde `Pos.tsx` monta los chips de estado y, a la derecha, configuración y menú de usuario. Las acciones de
  * caja y sincronización viven en `Pos.tsx`; acá se piden por `useAccionesDePos`.
  */
@@ -161,10 +166,13 @@ function CabeceraPos({ dispositivo, usuario, cerrandoSesion, inerte, alCerrarSes
           Vender <sup aria-hidden="true">(F1)</sup>
         </Link>
         <MenuDeAcciones etiqueta="Caja" items={itemsDeCaja} />
-        <Link className="btn btn-outline-secondary" to="/faltantes">
+        <NavLink className={claseDeNavegacion} to="/faltantes">
           Faltantes
           {faltantesSinEnviar > 0 && <span className="badge text-bg-info ms-2">{faltantesSinEnviar}</span>}
-        </Link>
+        </NavLink>
+        <NavLink className={claseDeNavegacion} to="/pedidos">
+          Pedidos
+        </NavLink>
       </nav>
       {aviso && (
         <span role="status" className="small text-warning text-truncate flex-shrink-1" style={{ minWidth: 0, maxWidth: '22rem' }} title={aviso}>
@@ -515,6 +523,7 @@ export function ShellPos({ dispositivo, usuario: usuarioDeSesion, puntoVenta, al
                     <Route path="/gastos-del-turno" element={<Navigate to="/pagos-del-turno" replace />} />
                     <Route path="/cierres-de-caja" element={<CierresDeCaja alReimprimir={alReimprimirCierre} />} />
                     <Route path="/faltantes" element={<PantallaDeFaltantes />} />
+                    <Route path="/pedidos" element={<PantallaDePedidos />} />
                     <Route path="/caja/turnos/:id/z" element={<CajaZ contextoDeImpresion={contextoDeImpresion} alReimprimirVenta={alReimprimirVenta} />} />
                     <Route path="*" element={<Navigate to="/vender" replace />} />
                   </Routes>

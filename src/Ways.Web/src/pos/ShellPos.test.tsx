@@ -1607,6 +1607,7 @@ describe('ShellPos — header en una línea con menú Caja y menú de usuario', 
       'Vender (F1)',
       'Caja',
       'Faltantes',
+      'Pedidos',
     ])
     expect(banner).toHaveClass('flex-nowrap')
     await within(banner).findByText('Caja abierta')
