@@ -155,7 +155,8 @@ export function PantallaDePedidos() {
   const irA = (nueva: string | null) => {
     setAbierto(null)
     setCarga({ tipo: 'cargando' })
-    setFecha(nueva)
+    if (nueva === fecha) setVersion((v) => v + 1)
+    else setFecha(nueva)
   }
 
   const reintentar = () => {

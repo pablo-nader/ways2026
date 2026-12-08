@@ -115,6 +115,17 @@ describe('PantallaDePedidos', () => {
     expect(await screen.findByRole('button', { name: /Bebidas Oeste/ })).toBeInTheDocument()
   })
 
+  it('"Hoy" estando ya en hoy vuelve a leer el día y no deja la pantalla cargando', async () => {
+    await cargada()
+    expect(apiGetMock).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hoy' }))
+
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledTimes(2))
+    expect(await screen.findByRole('button', { name: /Bebidas Oeste/ })).toBeInTheDocument()
+    expect(apiGetMock).toHaveBeenLastCalledWith('/pos/pedidos-del-dia')
+  })
+
   it('el día anterior pide la fecha del día previo', async () => {
     await cargada()
 
