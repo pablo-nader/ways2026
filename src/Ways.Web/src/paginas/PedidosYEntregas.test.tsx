@@ -5,13 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PedidosYEntregas } from './PedidosYEntregas'
 import { PuntoVentaContext, type EstadoDePuntoVenta } from '../puntoVenta/PuntoVentaContext'
 import type { CalendarioDePedidosSemanal, DiaDelCalendario } from '../api/calendarioDePedidos'
+import { ErrorApi } from '../api/cliente'
 import { ROL } from '../api/tipos'
 import type { PuntoVentaListado } from '../api/tipos'
 import { sumarDias } from './calendario/vistaDelCalendario'
 
 const semanaMock = vi.hoisted(() => vi.fn())
+const marcarMock = vi.hoisted(() => vi.fn())
+const desmarcarMock = vi.hoisted(() => vi.fn())
 
-vi.mock('../api/calendarioDePedidos', () => ({ clienteDeCalendarioDePedidos: { semana: semanaMock, porHacerHoy: vi.fn() } }))
+vi.mock('../api/calendarioDePedidos', () => ({
+  clienteDeCalendarioDePedidos: { semana: semanaMock, porHacerHoy: vi.fn(), marcarSinPedido: marcarMock, desmarcarSinPedido: desmarcarMock },
+}))
 
 let rolActual: number = ROL.Admin
 vi.mock('../auth/useAuth', () => ({ useAuth: () => ({ usuario: { id: 9, rolId: rolActual } }) }))
@@ -41,12 +46,12 @@ function semanaConDatos(): CalendarioDePedidosSemanal {
     totalAPagar: 510500,
     proveedoresDeCualquierDia: [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false }],
   })
-  semana.dias[0].pedidos = [{ idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-01', orden: { id: 39, numero: 39 }, seCompraPersonalmente: false }]
+  semana.dias[0].pedidos = [{ idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-01', orden: { id: 39, numero: 39 }, seCompraPersonalmente: false, sinPedido: null }]
   semana.dias[1].entregas = [{ id: 39, numero: 39, idProveedor: 1, proveedor: 'Bebidas Oeste', estado: 'Parcial', totalEstimado: 310000 }]
-  semana.dias[2].pedidos = [{ idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false }]
+  semana.dias[2].pedidos = [{ idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false, sinPedido: null }]
   semana.dias[2].entregas = [{ id: 40, numero: 40, idProveedor: 4, proveedor: null, estado: 'Pendiente', totalEstimado: 98500 }]
   semana.dias[2].aPagar = 98500
-  semana.dias[3].pedidos = [{ idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false }]
+  semana.dias[3].pedidos = [{ idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false, sinPedido: null }]
   semana.dias[4].entregas = [{ id: 42, numero: 42, idProveedor: 1, proveedor: 'Bebidas Oeste', estado: 'Pendiente', totalEstimado: 412000 }]
   semana.dias[4].aPagar = 412000
   return semana
@@ -82,6 +87,10 @@ const cargada = () => screen.findByRole('group', { name: 'lunes 30' })
 
 beforeEach(() => {
   rolActual = ROL.Admin
+  marcarMock.mockReset()
+  marcarMock.mockResolvedValue({})
+  desmarcarMock.mockReset()
+  desmarcarMock.mockResolvedValue(undefined)
   semanaMock.mockReset()
   semanaMock.mockImplementation((fecha: string | null) => Promise.resolve(fecha === null ? semanaConDatos() : semanaFixture({}, fecha)))
 })
@@ -306,7 +315,7 @@ describe('PedidosYEntregas — panel del día', () => {
 describe('PedidosYEntregas — compra personal', () => {
   it('el chip se rotula como compra y el aria-label pide comprar', async () => {
     const semana = semanaFixture()
-    semana.dias[3].pedidos = [{ idProveedor: 9, proveedor: 'Mayorista', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: true }]
+    semana.dias[3].pedidos = [{ idProveedor: 9, proveedor: 'Mayorista', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: true, sinPedido: null }]
     semanaMock.mockImplementation(() => Promise.resolve(semana))
     render(arbol(centro))
     await cargada()
@@ -328,8 +337,8 @@ describe('PedidosYEntregas — entregas que ya pasaron', () => {
       ],
     })
     semana.dias[0].pedidos = [
-      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: false },
-      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false },
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: false, sinPedido: null },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false, sinPedido: null },
     ]
     return semana
   }
@@ -367,8 +376,8 @@ describe('PedidosYEntregas — un proveedor con dos entregas el mismo día', () 
   it('muestra una tarjeta por entrega, cada una con su fecha, sin repetir la clave', async () => {
     const semana = semanaFixture()
     semana.dias[3].pedidos = [
-      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-04', orden: { id: 50, numero: 50 }, seCompraPersonalmente: false },
-      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false },
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-04', orden: { id: 50, numero: 50 }, seCompraPersonalmente: false, sinPedido: null },
+      { idProveedor: 6, proveedor: 'Fiambres', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false, sinPedido: null },
     ]
     semanaMock.mockResolvedValue(semana)
     const errores = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -391,7 +400,7 @@ describe('PedidosYEntregas — relectura', () => {
 
   function semanaConOtroPedido() {
     const semana = semanaFixture()
-    semana.dias[3].pedidos = [{ idProveedor: 8, proveedor: 'Quesos', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false }]
+    semana.dias[3].pedidos = [{ idProveedor: 8, proveedor: 'Quesos', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false, sinPedido: null }]
     return semana
   }
 
@@ -446,5 +455,123 @@ describe('PedidosYEntregas — relectura', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByText('Cargando…')).toBeInTheDocument()
+  })
+})
+
+describe('PedidosYEntregas — sin pedido', () => {
+  const marca = { marcadoPor: 'Ana', marcadoEn: new Date(2026, 11, 3, 10, 32).toISOString() }
+  const tituloDeLaMarca = 'Marcado por Ana, 3/12 10:32'
+
+  /** Hoy es jueves 3: el proveedor 5 tiene dos entregas ese día y el 6 una; ninguno tiene orden. */
+  function semanaConPendientes(sinPedido: typeof marca | null = null): CalendarioDePedidosSemanal {
+    const semana = semanaFixture()
+    semana.dias[3].pedidos = [
+      { idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false, sinPedido },
+      { idProveedor: 5, proveedor: 'Panadero', fechaEntrega: '2026-12-05', orden: null, seCompraPersonalmente: false, sinPedido },
+      { idProveedor: 6, proveedor: 'Mayorista', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: true, sinPedido: null },
+    ]
+    return semana
+  }
+
+  const cargarSemana = (semana: CalendarioDePedidosSemanal) => semanaMock.mockImplementation(() => Promise.resolve(semana))
+
+  it('"Sin pedido" marca el proveedor en el día elegido y relee la semana', async () => {
+    const usuario = userEvent.setup()
+    cargarSemana(semanaConPendientes())
+    render(arbol(centro))
+    await cargada()
+    const lecturas = semanaMock.mock.calls.length
+
+    await usuario.click(panel().getByRole('button', { name: 'Marcar sin pedido a Panadero' }))
+
+    expect(marcarMock).toHaveBeenCalledExactlyOnceWith(5, 100, '2026-12-03')
+    await waitFor(() => expect(semanaMock.mock.calls.length).toBeGreaterThan(lecturas))
+    expect(panel().getAllByRole('button', { name: /^Marcar sin pedido a / })).toHaveLength(2)
+  })
+
+  it('un proveedor marcado se ve silenciado: badge con quién y cuándo, sin crear orden, y chips sin enlace', async () => {
+    cargarSemana(semanaConPendientes(marca))
+    render(arbol(centro))
+    await cargada()
+
+    expect(panel().getByText('Sin pedido', { selector: '.badge' })).toHaveAttribute('title', tituloDeLaMarca)
+    expect(panel().queryByRole('link', { name: 'Crear orden para Panadero' })).not.toBeInTheDocument()
+    expect(panel().queryByRole('button', { name: 'Marcar sin pedido a Panadero' })).not.toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Marcar sin pedido a Mayorista' })).toBeInTheDocument()
+    const chips = columna('jueves 3').getAllByText('sin pedido')
+    expect(chips).toHaveLength(2)
+    expect(chips[0].closest('.ws-chip')).toHaveAttribute('title', tituloDeLaMarca)
+    expect(columna('jueves 3').queryByRole('link', { name: /Panadero/ })).not.toBeInTheDocument()
+  })
+
+  it('"Desmarcar" quita la marca del proveedor y relee', async () => {
+    const usuario = userEvent.setup()
+    cargarSemana(semanaConPendientes(marca))
+    render(arbol(centro))
+    await cargada()
+    const lecturas = semanaMock.mock.calls.length
+
+    await usuario.click(panel().getByRole('button', { name: 'Desmarcar sin pedido de Panadero' }))
+
+    expect(desmarcarMock).toHaveBeenCalledExactlyOnceWith(5, 100, '2026-12-03')
+    await waitFor(() => expect(semanaMock.mock.calls.length).toBeGreaterThan(lecturas))
+  })
+
+  it('una orden en alguna entrega gana: sin marca ni botón, la orden figura hecha', async () => {
+    const semana = semanaConPendientes()
+    semana.dias[3].pedidos[0] = { ...semana.dias[3].pedidos[0], orden: { id: 39, numero: 39 } }
+    cargarSemana(semana)
+    render(arbol(centro))
+    await cargada()
+
+    expect(panel().getByRole('link', { name: 'OC-0039' })).toBeInTheDocument()
+    expect(panel().queryByRole('button', { name: /Panadero/ })).not.toBeInTheDocument()
+    expect(panel().queryByText('Sin pedido', { selector: '.badge' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Supervisor', ROL.Supervisor],
+    ['Vendedor', ROL.Vendedor],
+  ])('%s ve la marca pero no puede marcar ni desmarcar', async (_nombre, rol) => {
+    rolActual = rol
+    cargarSemana(semanaConPendientes(marca))
+    render(arbol(centro))
+    await cargada()
+
+    expect(panel().getByText('Sin pedido')).toBeInTheDocument()
+    expect(panel().queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('un doble clic escribe una sola vez y los botones quedan inertes hasta que termina', async () => {
+    const usuario = userEvent.setup()
+    cargarSemana(semanaConPendientes())
+    let terminar: () => void = () => {}
+    marcarMock.mockImplementationOnce(() => new Promise<void>((resolver) => (terminar = resolver)))
+    render(arbol(centro))
+    await cargada()
+
+    const boton = panel().getByRole('button', { name: 'Marcar sin pedido a Panadero' })
+    await usuario.dblClick(boton)
+
+    expect(marcarMock).toHaveBeenCalledTimes(1)
+    for (const otro of panel().getAllByRole('button')) expect(otro).toBeDisabled()
+
+    await act(async () => terminar())
+    await waitFor(() => expect(panel().getByRole('button', { name: 'Marcar sin pedido a Panadero' })).toBeEnabled())
+  })
+
+  it('si la escritura falla muestra el motivo, vuelve a habilitar y relee', async () => {
+    const usuario = userEvent.setup()
+    cargarSemana(semanaConPendientes())
+    marcarMock.mockRejectedValueOnce(new ErrorApi(409, 'proveedor_inactivo', 'El proveedor está inactivo.'))
+    render(arbol(centro))
+    await cargada()
+    const lecturas = semanaMock.mock.calls.length
+
+    await usuario.click(panel().getByRole('button', { name: 'Marcar sin pedido a Panadero' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('El proveedor está inactivo.')
+    await waitFor(() => expect(semanaMock.mock.calls.length).toBeGreaterThan(lecturas))
+    expect(panel().getByRole('button', { name: 'Marcar sin pedido a Panadero' })).toBeEnabled()
   })
 })

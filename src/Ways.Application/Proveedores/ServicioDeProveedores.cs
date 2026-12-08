@@ -44,7 +44,7 @@ public class ServicioDeProveedores(
     private const int DigitosDelCuit = 11;
 
     private static readonly IReadOnlySet<string> TablasQueSeDanDeBajaConElProveedor =
-        new HashSet<string>(StringComparer.Ordinal) { "proveedores_dias_pedido" };
+        new HashSet<string>(StringComparer.Ordinal) { "proveedores_dias_pedido", "proveedores_dias_sin_pedido" };
 
     public async Task<PaginaDeProveedores> ListarAsync(
         string? busqueda = null,
@@ -515,6 +515,12 @@ public class ServicioDeProveedores(
             {
                 dia.DeletedAt = ahora;
                 dia.UpdatedAt = ahora;
+            }
+
+            foreach (var marca in await db.ProveedoresDiasSinPedido.Where(m => m.IdProveedor == id).ToListAsync(ct))
+            {
+                marca.DeletedAt = ahora;
+                marca.UpdatedAt = ahora;
             }
 
             await db.SaveChangesAsync(ct);

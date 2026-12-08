@@ -1088,6 +1088,13 @@ public class ManejadorDeErrores(
             return ("dia_pedido_repetido", "Un pedido y entrega no puede figurar dos veces para el mismo proveedor.");
         }
 
+        // proveedores_dias_sin_pedido: una marca viva por proveedor, punto de venta y fecha. El servicio es idempotente (devuelve la marca ya
+        // puesta y absorbe la carrera de dos marcas simultáneas), así que este brazo solo responde a una escritura que no pase por él.
+        if (nombreDeIndice == "ux_proveedores_dias_sin_pedido_proveedor_punto_venta_fecha")
+        {
+            return ("sin_pedido_repetido", "Ese proveedor ya está marcado sin pedido ese día en este punto de venta.");
+        }
+
         // stage-2-clientes-proveedores (task 1.12, backstop map): ux_proveedores_cuit —
         // spec "cuit Uniqueness Is Scoped Per Tenant". La exención de la prueba de carrera
         // (documentada en Slice 1/batch 4) cierra en la Slice 3: ServicioDeProveedores.

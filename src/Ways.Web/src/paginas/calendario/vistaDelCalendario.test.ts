@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { PedidoDelCalendario } from '../../api/calendarioDePedidos'
 import {
+  agruparPorProveedor,
   diaDeLaSemana,
   estadoDeEntrega,
   estadoDePedido,
@@ -11,6 +13,7 @@ import {
   numeroDeDia,
   sugeridosDelDia,
   textoDelPedido,
+  textoDeLaMarca,
   sumarDias,
   textoDeEntrega,
   textoDeRango,
@@ -67,7 +70,7 @@ describe('estados de los chips', () => {
     ['2026-12-06', null, 'porHacer'],
     ['2026-12-04', orden, 'hecho'],
   ])('un pedido del %s con orden %j está %s (hoy 2026-12-05)', (fecha, ordenDelPedido, estado) => {
-    expect(estadoDePedido({ orden: ordenDelPedido }, fecha, HOY)).toBe(estado)
+    expect(estadoDePedido({ orden: ordenDelPedido, sinPedido: null }, fecha, HOY)).toBe(estado)
   })
 
   it.each([
@@ -106,16 +109,16 @@ describe('sugeridosDelDia', () => {
   const dia = {
     fecha: '2026-12-01',
     pedidos: [
-      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false },
-      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false },
+      { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false, sinPedido: null },
+      { idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false, sinPedido: null },
     ],
   }
 
   it('lista primero los de días fijos y después los de cualquier día con su entrega calculada', () => {
     expect(sugeridosDelDia(dia, [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false }])).toEqual([
-      { clave: 'fijo-1-2026-12-02', idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', detalle: 'Entrega miércoles 2', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false },
-      { clave: 'fijo-2-2026-12-04', idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', detalle: 'Entrega viernes 4', orden: null, seCompraPersonalmente: false },
-      { clave: 'libre-3', idProveedor: 3, proveedor: 'Distribuidora Norte', fechaEntrega: '2026-12-03', detalle: 'Cualquier día · entrega jueves 3', orden: null, seCompraPersonalmente: false },
+      { clave: 'fijo-1-2026-12-02', idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-02', detalle: 'Entrega miércoles 2', orden: { id: 7, numero: 39 }, seCompraPersonalmente: false, fijo: true, sinPedido: null },
+      { clave: 'fijo-2-2026-12-04', idProveedor: 2, proveedor: 'Lácteos del Sur', fechaEntrega: '2026-12-04', detalle: 'Entrega viernes 4', orden: null, seCompraPersonalmente: false, fijo: true, sinPedido: null },
+      { clave: 'libre-3', idProveedor: 3, proveedor: 'Distribuidora Norte', fechaEntrega: '2026-12-03', detalle: 'Cualquier día · entrega jueves 3', orden: null, seCompraPersonalmente: false, fijo: false, sinPedido: null },
     ])
   })
 
@@ -124,8 +127,8 @@ describe('sugeridosDelDia', () => {
       {
         fecha: '2026-12-02',
         pedidos: [
-          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false },
-          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false },
+          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false, sinPedido: null },
+          { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-04', orden: null, seCompraPersonalmente: false, sinPedido: null },
         ],
       },
       [],
@@ -150,7 +153,7 @@ describe('compra personal en el calendario', () => {
     const sugeridos = sugeridosDelDia(
       {
         fecha: '2026-12-02',
-        pedidos: [{ idProveedor: 1, proveedor: 'Mayorista', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: true }],
+        pedidos: [{ idProveedor: 1, proveedor: 'Mayorista', fechaEntrega: '2026-12-02', orden: null, seCompraPersonalmente: true, sinPedido: null }],
       },
       [{ idProveedor: 3, proveedor: 'Cash', demoraDias: 0, seCompraPersonalmente: true }],
     )
@@ -183,5 +186,65 @@ describe('textos de "Pedidos" del POS', () => {
     expect(textoDeOrdenDelPedido({ fechaEntrega: '2026-12-07', seCompraPersonalmente: true }, { id: 3, numero: null })).toBe(
       'OC #3 · Compra',
     )
+  })
+})
+
+describe('marca "sin pedido"', () => {
+  const marca = { marcadoPor: 'Ana', marcadoEn: new Date(2026, 11, 7, 9, 5).toISOString() }
+
+  function pedido(sobrescribir: Partial<PedidoDelCalendario>): PedidoDelCalendario {
+    return { idProveedor: 1, proveedor: 'Bebidas Oeste', fechaEntrega: '2026-12-03', orden: null, seCompraPersonalmente: false, sinPedido: null, ...sobrescribir }
+  }
+
+  it('el texto dice quién y cuándo, con día/mes y hora de dos cifras', () => {
+    expect(textoDeLaMarca(marca)).toBe('Marcado por Ana, 7/12 09:05')
+  })
+
+  it('sin usuario el texto omite el nombre', () => {
+    expect(textoDeLaMarca({ ...marca, marcadoPor: null })).toBe('Marcado, 7/12 09:05')
+  })
+
+  it('un pedido sin orden y marcado está sin pedido; con orden gana la orden', () => {
+    expect(estadoDePedido({ orden: null, sinPedido: marca }, '2026-12-04', HOY)).toBe('sinPedido')
+    expect(estadoDePedido({ orden: { id: 7, numero: 39 }, sinPedido: marca }, '2026-12-04', HOY)).toBe('hecho')
+  })
+
+  it('agrupa las entregas de un proveedor en un grupo con una sola marca', () => {
+    const sugeridos = sugeridosDelDia(
+      {
+        fecha: '2026-12-02',
+        pedidos: [
+          pedido({ fechaEntrega: '2026-12-03', sinPedido: marca }),
+          pedido({ fechaEntrega: '2026-12-04', sinPedido: marca }),
+          pedido({ idProveedor: 2, proveedor: 'Lácteos del Sur' }),
+        ],
+      },
+      [{ idProveedor: 3, proveedor: 'Distribuidora Norte', demoraDias: 2, seCompraPersonalmente: false }],
+    )
+
+    const grupos = agruparPorProveedor(sugeridos)
+
+    expect(grupos.map((g) => [g.idProveedor, g.sugeridos.length, g.estado, g.marcable])).toEqual([
+      [1, 2, 'sinPedido', true],
+      [2, 1, 'porHacer', true],
+      [3, 1, 'porHacer', false],
+    ])
+    expect(grupos[0].sinPedido).toEqual(marca)
+  })
+
+  it('con una orden en alguna entrega el grupo está hecho y no conserva la marca', () => {
+    const grupos = agruparPorProveedor(
+      sugeridosDelDia(
+        {
+          fecha: '2026-12-02',
+          pedidos: [pedido({ fechaEntrega: '2026-12-03', orden: { id: 7, numero: 39 } }), pedido({ fechaEntrega: '2026-12-04', sinPedido: marca })],
+        },
+        [],
+      ),
+    )
+
+    expect(grupos).toHaveLength(1)
+    expect(grupos[0].estado).toBe('hecho')
+    expect(grupos[0].sinPedido).toBeNull()
   })
 })

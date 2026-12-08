@@ -1,6 +1,7 @@
 import type {
   DiaDelCalendario,
   EntregaDelCalendario,
+  MarcaDeSinPedido,
   OrdenDelPedido,
   PedidoDelCalendario,
   ProveedorDeCualquierDia,
@@ -99,10 +100,12 @@ export function importeDelCalendario(valor: number): string {
   return valor === 0 ? '—' : formatearImporte(valor, { simbolo: true, decimales: 0 })
 }
 
-export type EstadoDePedido = 'hecho' | 'vencido' | 'porHacer'
+export type EstadoDePedido = 'hecho' | 'sinPedido' | 'vencido' | 'porHacer'
 
-export function estadoDePedido(pedido: Pick<PedidoDelCalendario, 'orden'>, fecha: string, hoy: string): EstadoDePedido {
+/** La orden gana sobre la marca: el backend ya manda `sinPedido` en `null` si alguna entrega del día tiene orden. */
+export function estadoDePedido(pedido: Pick<PedidoDelCalendario, 'orden' | 'sinPedido'>, fecha: string, hoy: string): EstadoDePedido {
   if (pedido.orden !== null) return 'hecho'
+  if (pedido.sinPedido !== null) return 'sinPedido'
   return fecha < hoy ? 'vencido' : 'porHacer'
 }
 
@@ -136,6 +139,52 @@ export type SugeridoDelDia = {
   detalle: string
   orden: OrdenDelPedido | null
   seCompraPersonalmente: boolean
+  /** Solo los proveedores de días fijos se marcan "sin pedido": los de cualquier día no figuran como pendientes. */
+  fijo: boolean
+  sinPedido: MarcaDeSinPedido | null
+}
+
+/** "Marcado por Ana, 7/12 10:32": quién y cuándo (hora local del navegador). Sin usuario: "Marcado, 7/12 10:32". */
+export function textoDeLaMarca(marca: MarcaDeSinPedido): string {
+  const momento = new Date(marca.marcadoEn)
+  const hora = `${String(momento.getHours()).padStart(2, '0')}:${String(momento.getMinutes()).padStart(2, '0')}`
+  const cuando = `${momento.getDate()}/${momento.getMonth() + 1} ${hora}`
+  return marca.marcadoPor ? `Marcado por ${marca.marcadoPor}, ${cuando}` : `Marcado, ${cuando}`
+}
+
+export type EstadoDeProveedorDelDia = 'hecho' | 'sinPedido' | 'porHacer'
+
+export type GrupoDeProveedor = {
+  idProveedor: number
+  proveedor: string
+  sugeridos: SugeridoDelDia[]
+  /** `hecho`: alguna de sus entregas del día tiene orden (la orden gana). */
+  estado: EstadoDeProveedorDelDia
+  sinPedido: MarcaDeSinPedido | null
+  /** Solo un proveedor de días fijos se marca o desmarca. */
+  marcable: boolean
+}
+
+/** Agrupa los pedidos del panel por proveedor, en el orden en que aparecen: la marca "sin pedido" es del proveedor y cubre
+ * todas sus entregas del día. Un proveedor de cualquier día es su propio grupo y no se marca. */
+export function agruparPorProveedor(sugeridos: SugeridoDelDia[]): GrupoDeProveedor[] {
+  const grupos = new Map<string, SugeridoDelDia[]>()
+  for (const sugerido of sugeridos) {
+    const clave = sugerido.fijo ? `fijo-${sugerido.idProveedor}` : sugerido.clave
+    grupos.set(clave, [...(grupos.get(clave) ?? []), sugerido])
+  }
+  return [...grupos.values()].map((delProveedor) => {
+    const sinPedido = delProveedor.find((s) => s.sinPedido !== null)?.sinPedido ?? null
+    const hecho = delProveedor.some((s) => s.orden !== null)
+    return {
+      idProveedor: delProveedor[0].idProveedor,
+      proveedor: delProveedor[0].proveedor,
+      sugeridos: delProveedor,
+      estado: hecho ? 'hecho' : sinPedido !== null ? 'sinPedido' : 'porHacer',
+      sinPedido: hecho ? null : sinPedido,
+      marcable: delProveedor[0].fijo,
+    }
+  })
 }
 
 /** Los pedidos del panel: los de días fijos del día y, después, los proveedores a los que se les pide cualquier día. */
@@ -152,6 +201,8 @@ export function sugeridosDelDia(
     detalle: pedido.seCompraPersonalmente ? 'Compra' : `Entrega ${fechaLarga(pedido.fechaEntrega)}`,
     orden: pedido.orden,
     seCompraPersonalmente: pedido.seCompraPersonalmente,
+    fijo: true,
+    sinPedido: pedido.sinPedido,
   }))
   const libres = deCualquierDia.map((proveedor) => {
     const fechaEntrega = sumarDias(dia.fecha, proveedor.demoraDias)
@@ -163,6 +214,8 @@ export function sugeridosDelDia(
       detalle: proveedor.seCompraPersonalmente ? 'Cualquier día · compra' : `Cualquier día · entrega ${fechaLarga(fechaEntrega)}`,
       orden: null,
       seCompraPersonalmente: proveedor.seCompraPersonalmente,
+      fijo: false,
+      sinPedido: null,
     }
   })
   return [...fijos, ...libres]

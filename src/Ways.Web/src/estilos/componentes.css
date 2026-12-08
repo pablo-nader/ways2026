@@ -707,6 +707,12 @@ a.ws-chip:hover {
   font-size: 12px;
 }
 
+.ws-cal-sin-pedido {
+  border: 1px dashed var(--ws-line-control);
+  background-color: transparent;
+  color: var(--ws-ink-muted);
+}
+
 .ws-cal-sugerido-orden {
   display: inline-flex;
   flex-shrink: 0;

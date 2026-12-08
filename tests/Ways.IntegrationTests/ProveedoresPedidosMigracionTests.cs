@@ -113,6 +113,41 @@ public class ProveedoresPedidosMigracionTests(WaysApiFixture fixture) : IClassFi
         Assert.Equal(1L, await EscalarAsync<long>(owner, "SELECT count(*) FROM proveedores WHERE razon_social = 'Existente'"));
     }
 
+    [Fact]
+    public async Task LaTablaDeDiasSinPedidoSeCreaConRlsYUnicoParcialPorPuntoDeVentaYElDownLaRetira()
+    {
+        await using var entorno = await EntornoAislado.CrearAsync(fixture);
+        await using var owner = new NpgsqlConnection(entorno.CadenaOwner);
+        await owner.OpenAsync();
+
+        await entorno.MigrarAsync("20261207223144_ProveedoresSeCompraPersonalmente");
+        Assert.Equal(0L, await ContarTablaSinPedidoAsync(owner));
+
+        await entorno.MigrarAsync();
+
+        Assert.Equal(1L, await ContarTablaSinPedidoAsync(owner));
+        Assert.True(
+            await EscalarAsync<bool>(
+                owner,
+                "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE relname = 'proveedores_dias_sin_pedido'"));
+        Assert.Equal(
+            1L,
+            await EscalarAsync<long>(
+                owner,
+                "SELECT count(*) FROM pg_indexes WHERE indexname = 'ux_proveedores_dias_sin_pedido_proveedor_punto_venta_fecha' " +
+                "AND indexdef LIKE '%id_punto_venta%' AND indexdef LIKE '%deleted_at IS NULL%'"));
+
+        await entorno.MigrarAsync("20261207223144_ProveedoresSeCompraPersonalmente");
+        Assert.Equal(0L, await ContarTablaSinPedidoAsync(owner));
+
+        await entorno.MigrarAsync();
+        Assert.Equal(1L, await ContarTablaSinPedidoAsync(owner));
+    }
+
+    private static Task<long> ContarTablaSinPedidoAsync(NpgsqlConnection owner) =>
+        EscalarAsync<long>(
+            owner, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'proveedores_dias_sin_pedido'");
+
     private static Task<long> ContarSeCompraPersonalmenteAsync(NpgsqlConnection owner) =>
         EscalarAsync<long>(
             owner,

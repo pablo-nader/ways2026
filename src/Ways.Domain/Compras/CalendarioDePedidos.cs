@@ -9,8 +9,15 @@ public readonly record struct ReglaDeCalendario(int IdProveedor, int DiaPedido, 
 public readonly record struct OrdenDelCalendario(
     int Id, long? Numero, int IdProveedor, DateOnly FechaEsperada, EstadoOrdenCompra Estado);
 
-/// <summary>Un pedido que toca en una fecha. <see cref="Orden"/> es <c>null</c> mientras está por hacer.</summary>
-public sealed record PedidoPlanificado(int IdProveedor, DateOnly FechaEntrega, OrdenDelCalendario? Orden);
+/// <summary>El día de pedido <see cref="Fecha"/> de un proveedor marcado "sin pedido": una marca por proveedor y día, que cubre
+/// todas sus entregas de ese día.</summary>
+public readonly record struct MarcaSinPedido(int IdProveedor, DateOnly Fecha, int IdUsuario, DateTimeOffset MarcadoEn);
+
+/// <summary>Un pedido que toca en una fecha. <see cref="Orden"/> es <c>null</c> mientras está por hacer;
+/// <see cref="SinPedido"/> es la marca "sin pedido" del proveedor ese día, y es <c>null</c> si no la hay o si alguna de sus
+/// entregas del día ya tiene orden (la orden gana).</summary>
+public sealed record PedidoPlanificado(
+    int IdProveedor, DateOnly FechaEntrega, OrdenDelCalendario? Orden, MarcaSinPedido? SinPedido = null);
 
 /// <summary>Reglas puras del calendario de pedidos y entregas: sin base de datos, para probarlas directo.</summary>
 public static class CalendarioDePedidos
@@ -39,17 +46,22 @@ public static class CalendarioDePedidos
 
     /// <summary>Los pedidos que tocan en <paramref name="fecha"/>. Un pedido está hecho cuando hay una orden no anulada del
     /// mismo proveedor cuya fecha esperada es la fecha de entrega calculada; si hay varias, la más vieja (menor id). La
-    /// fecha de emisión de la orden no participa.</summary>
+    /// fecha de emisión de la orden no participa. La marca "sin pedido" de un proveedor en <paramref name="fecha"/> se copia
+    /// a todos sus pedidos del día, salvo que alguno ya tenga orden: ahí el pedido está hecho y la marca no cuenta.</summary>
     public static IReadOnlyList<PedidoPlanificado> PedidosDelDia(
-        DateOnly fecha, IEnumerable<ReglaDeCalendario> reglas, IEnumerable<OrdenDelCalendario> ordenes)
+        DateOnly fecha,
+        IEnumerable<ReglaDeCalendario> reglas,
+        IEnumerable<OrdenDelCalendario> ordenes,
+        IEnumerable<MarcaSinPedido>? marcas = null)
     {
         var vigentes = ordenes
             .Where(o => o.Estado != EstadoOrdenCompra.Anulada)
             .OrderBy(o => o.Id)
             .ToList();
         var dia = DiaIso(fecha);
+        var delDia = (marcas ?? []).Where(m => m.Fecha == fecha).ToList();
 
-        return reglas
+        var pedidos = reglas
             .Where(r => r.DiaPedido == dia)
             .Select(r =>
             {
@@ -61,14 +73,22 @@ public static class CalendarioDePedidos
                 return new PedidoPlanificado(r.IdProveedor, entrega, orden);
             })
             .ToList();
+
+        var conOrden = pedidos.Where(p => p.Orden is not null).Select(p => p.IdProveedor).ToHashSet();
+
+        return pedidos
+            .Select(p => conOrden.Contains(p.IdProveedor)
+                ? p
+                : p with { SinPedido = delDia.Where(m => m.IdProveedor == p.IdProveedor).Select(m => (MarcaSinPedido?)m).FirstOrDefault() })
+            .ToList();
     }
 
     /// <summary>Cuántos proveedores tienen el pedido del día por hacer. Un proveedor con varias entregas en la fecha cuenta
-    /// una vez y su pedido está hecho apenas una de ellas tiene orden.</summary>
+    /// una vez y su pedido está hecho apenas una de ellas tiene orden; uno marcado "sin pedido" no cuenta.</summary>
     public static int ContarProveedoresConPedidoPorHacer(IEnumerable<PedidoPlanificado> pedidos) =>
         pedidos
             .GroupBy(p => p.IdProveedor)
-            .Count(g => g.All(p => p.Orden is null));
+            .Count(g => g.All(p => p.Orden is null && p.SinPedido is null));
 
     /// <summary>La mercadería todavía se espera: ni recibida ni anulada.</summary>
     public static bool EsEntregaPendiente(EstadoOrdenCompra estado) =>

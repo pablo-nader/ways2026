@@ -24,9 +24,25 @@ public sealed record DiaDelCalendario(
 
 /// <summary>Un pedido a un proveedor de días fijos. <see cref="Orden"/> es <c>null</c> mientras está por hacer.
 /// <see cref="SeCompraPersonalmente"/> marca una compra en persona: no hay entrega aparte, <see cref="FechaEntrega"/> es el
-/// mismo día.</summary>
+/// mismo día. <see cref="SinPedido"/> es la marca "sin pedido" del proveedor ese día (la misma en todas sus entregas) y es
+/// <c>null</c> si no la hay o si alguna de sus entregas del día ya tiene orden.</summary>
 public sealed record PedidoDelCalendario(
-    int IdProveedor, string Proveedor, DateOnly FechaEntrega, OrdenDelPedido? Orden, bool SeCompraPersonalmente = false);
+    int IdProveedor,
+    string Proveedor,
+    DateOnly FechaEntrega,
+    OrdenDelPedido? Orden,
+    bool SeCompraPersonalmente = false,
+    MarcaDeSinPedido? SinPedido = null);
+
+/// <summary>Quién y cuándo marcó el día "sin pedido". <see cref="MarcadoPor"/> es <c>null</c> si el usuario ya no existe.</summary>
+public sealed record MarcaDeSinPedido(string? MarcadoPor, DateTimeOffset MarcadoEn);
+
+/// <summary>Marca "sin pedido" del día <see cref="Fecha"/> (el día del pedido) del proveedor en el punto de venta.</summary>
+public sealed record SolicitudDeSinPedido(int IdProveedor, int IdPuntoVenta, DateOnly Fecha);
+
+/// <summary>La marca vigente. <see cref="Repetido"/> es <c>true</c> si el día ya estaba marcado y no se escribió nada.</summary>
+public sealed record SinPedidoMarcado(
+    int IdProveedor, int IdPuntoVenta, DateOnly Fecha, string? MarcadoPor, DateTimeOffset MarcadoEn, bool Repetido);
 
 public sealed record OrdenDelPedido(int Id, long? Numero);
 
