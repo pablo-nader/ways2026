@@ -192,15 +192,18 @@ export function PagoDePedido({ pedido, orden, alVolver, alCerrar, alPagar }: Pro
                   valor={linea.importe}
                   onChange={(importe) => setLineas((prev) => cambiarLineaDePago(prev, linea.clave, { importe }))}
                 />
-                <button
-                  type="button"
-                  className="btn btn-outline-danger ws-pago-pedido__quitar"
-                  aria-label={`Quitar línea ${numero}`}
-                  disabled={lineas.length <= 1}
-                  onClick={() => setLineas((prev) => quitarLineaDePago(prev, linea.clave))}
-                >
-                  ×
-                </button>
+                {lineas.length > 1 ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline-danger ws-pago-pedido__quitar"
+                    aria-label={`Quitar línea ${numero}`}
+                    onClick={() => setLineas((prev) => quitarLineaDePago(prev, linea.clave))}
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <span aria-hidden="true" />
+                )}
               </div>
             )
           })}

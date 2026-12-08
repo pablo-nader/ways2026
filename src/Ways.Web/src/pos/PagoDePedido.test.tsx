@@ -97,7 +97,7 @@ describe('PagoDePedido', () => {
 
   it('Agregar medio suma una línea y se puede quitar solo cuando hay más de una', async () => {
     const modal = await abrir()
-    expect(within(modal).getByRole('button', { name: 'Quitar línea 1' })).toBeDisabled()
+    expect(within(modal).queryByRole('button', { name: 'Quitar línea 1' })).not.toBeInTheDocument()
 
     await userEvent.click(within(modal).getByRole('button', { name: 'Agregar medio' }))
 
