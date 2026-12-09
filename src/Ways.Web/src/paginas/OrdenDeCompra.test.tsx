@@ -540,7 +540,7 @@ describe('OrdenDeCompra — precarga de Reposición', () => {
 describe('OrdenDeCompra — alta de una orden', () => {
   it('envía una línea por bulto con descuento y una por concepto con su IVA, con el costo neto', async () => {
     resultadosDeBusqueda['yerba'] = [
-      articuloFixture({ unidadesPorBulto: 12, costoLista: 121, costoListaPor: 'Unidad', costoListaIncluyeIva: true }),
+      articuloFixture({ unidadesPorBulto: 12, costoLista: 1452, costoListaPor: 'Bulto', costoListaIncluyeIva: true }),
     ]
     mockearReferencia()
     apiPostMock.mockResolvedValue(escritaFixture())

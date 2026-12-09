@@ -185,13 +185,9 @@ export function GrillaDeItemsDeCompra({
     })
   }
 
-  // El costo del alta rápida es por unidad. Con una cantidad ya tipeada la fila sigue en Unidad (pasarla a Bulto la
-  // multiplicaría) y solo queda habilitado el bulto; sin cantidad entra por bulto, con el costo del bulto.
   function cambiosDeAltaRapida(fila: LineaDeCompraFormulario, articulo: ArticuloListado): Partial<LineaDeCompraFormulario> {
     const base = articulo.costoLista === null ? fila : { ...fila, importe: null }
-    if (fila.cantidad.trim() === '') return cambiosAlElegirArticulo(base, articulo, alicuotas, 'alta', modoDePrecios)
-    const porUnidad = cambiosAlElegirArticulo(base, { ...articulo, unidadesPorBulto: null }, alicuotas, 'alta', modoDePrecios)
-    return { ...porUnidad, unidadesPorBulto: articulo.unidadesPorBulto || null }
+    return cambiosAlElegirArticulo(base, articulo, alicuotas, 'alta', modoDePrecios)
   }
 
   function alCrearArticulo(clave: number, articulo: ArticuloListado, codigoProveedor: string | null, modo: AltaEnCurso['modo']) {

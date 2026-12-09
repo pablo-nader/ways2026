@@ -737,11 +737,11 @@ describe('precarga desde un artículo', () => {
     expect(alicuotaParaArticulo({ idAlicuotaIva: 99 }, [ALICUOTAS[1]])).toBe('')
   })
 
-  it('elegir un artículo por código precarga Detalle, UM Bulto si tiene bulto (con el costo del bulto), descuento, IVA y marca la fila como resuelta por código', () => {
+  it('elegir un artículo por código precarga Detalle, UM Bulto si su costo está cargado por bulto (con el costo del bulto), descuento, IVA y marca la fila como resuelta por código', () => {
     const base = lineaFixture({ idArticulo: '', descripcion: '', cantidad: '3', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '', unidadDeMedida: 'Bulto' })
     const cambios = cambiosAlElegirArticulo(
       base,
-      articuloFixture({ costoLista: 200, descuentoProveedor: 10, idAlicuotaIva: 4, unidadesPorBulto: 12, controlaLote: true }),
+      articuloFixture({ costoLista: 2400, costoListaPor: 'Bulto', descuentoProveedor: 10, idAlicuotaIva: 4, unidadesPorBulto: 12, controlaLote: true }),
       ALICUOTAS,
       'codigo',
     )
@@ -1304,9 +1304,16 @@ describe('textoDeBultos', () => {
 })
 
 describe('UM Bulto al elegir un artículo', () => {
-  it('un artículo con bulto se carga por bulto, con el costo del bulto', () => {
-    const cambios = cambiosAlElegirArticulo(lineaDeCompraVacia(1), articuloFixture({ costoLista: 10, unidadesPorBulto: 12, idAlicuotaIva: 3 }), ALICUOTAS, 'busqueda')
+  it('un artículo con el costo cargado por bulto se carga por bulto, con el costo del bulto', () => {
+    const articulo = articuloFixture({ costoLista: 120, costoListaPor: 'Bulto', unidadesPorBulto: 12, idAlicuotaIva: 3 })
+    const cambios = cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda')
     expect(cambios).toMatchObject({ unidadDeMedida: 'Bulto', importe: 120, unidadesPorBulto: 12 })
+  })
+
+  it.each([['Unidad' as const], [null]])('un artículo con bulto y el costo cargado por %s se carga por unidad, con Bulto habilitado', (costoListaPor) => {
+    const articulo = articuloFixture({ costoLista: 10, costoListaPor, unidadesPorBulto: 12, idAlicuotaIva: 3 })
+    const cambios = cambiosAlElegirArticulo(lineaDeCompraVacia(1), articulo, ALICUOTAS, 'busqueda')
+    expect(cambios).toMatchObject({ unidadDeMedida: 'Unidad', importe: 10, unidadesPorBulto: 12 })
   })
 
   it('un artículo sin bulto se carga por unidad', () => {
@@ -1316,14 +1323,14 @@ describe('UM Bulto al elegir un artículo', () => {
 
   it('un importe tipeado que no salió del artículo se deja por unidad: no se reinterpreta como precio del bulto', () => {
     const tipeada = lineaFixture({ idArticulo: '', importe: 55, descuentoPorcentaje: null })
-    const cambios = cambiosAlElegirArticulo(tipeada, articuloFixture({ costoLista: null, unidadesPorBulto: 12 }), ALICUOTAS, 'busqueda')
+    const cambios = cambiosAlElegirArticulo(tipeada, articuloFixture({ costoLista: null, costoListaPor: 'Bulto', unidadesPorBulto: 12 }), ALICUOTAS, 'busqueda')
     expect(cambios).toMatchObject({ unidadDeMedida: 'Unidad', importe: 55 })
   })
 
   it('resolver por código con el importe tocado mientras la consulta estaba en vuelo no pasa a Bulto', () => {
     const alLanzar = lineaFixture({ idArticulo: '', importe: null, descuentoPorcentaje: null })
     const actual = { ...alLanzar, importe: 55 }
-    const cambios = cambiosAlResolverPorCodigo(alLanzar, actual, articuloFixture({ costoLista: 10, unidadesPorBulto: 12 }), ALICUOTAS)
+    const cambios = cambiosAlResolverPorCodigo(alLanzar, actual, articuloFixture({ costoLista: 10, costoListaPor: 'Bulto', unidadesPorBulto: 12 }), ALICUOTAS)
     expect(cambios).not.toHaveProperty('unidadDeMedida')
     expect(cambios).not.toHaveProperty('importe')
   })
@@ -1361,7 +1368,7 @@ describe('reconvertirImportesPorModo', () => {
 
   it('una fila precargada por bulto conserva el costo del bulto en el modo nuevo', () => {
     const base = lineaFixture({ idArticulo: '', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '' })
-    const articulo = articuloFixture({ costoLista: 121, costoListaIncluyeIva: true, unidadesPorBulto: 12, idAlicuotaIva: 3 })
+    const articulo = articuloFixture({ costoLista: 1452, costoListaIncluyeIva: true, costoListaPor: 'Bulto', unidadesPorBulto: 12, idAlicuotaIva: 3 })
     const porBulto = { ...base, ...cambiosAlElegirArticulo(base, articulo, ALICUOTAS, 'busqueda', NETOS) } as LineaDeCompraFormulario
     expect(porBulto).toMatchObject({ unidadDeMedida: 'Bulto', importe: 1200 })
     const [final] = reconvertirImportesPorModo([porBulto], NETOS, FINALES, PORCENTAJES)
