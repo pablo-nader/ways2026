@@ -737,7 +737,7 @@ describe('precarga desde un artículo', () => {
     expect(alicuotaParaArticulo({ idAlicuotaIva: 99 }, [ALICUOTAS[1]])).toBe('')
   })
 
-  it('elegir un artículo por código precarga Detalle, UM Bulto si tiene bulto (con el costo del bulto), descuento, IVA y marca la fila como resuelta por código', () => {
+  it('elegir un artículo por código precarga Detalle, UM Bulto si su costo está cargado por bulto (con el costo del bulto), descuento, IVA y marca la fila como resuelta por código', () => {
     const base = lineaFixture({ idArticulo: '', descripcion: '', cantidad: '3', importe: null, descuentoPorcentaje: null, idAlicuotaIva: '', unidadDeMedida: 'Bulto' })
     const cambios = cambiosAlElegirArticulo(
       base,
