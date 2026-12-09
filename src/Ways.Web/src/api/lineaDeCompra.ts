@@ -649,8 +649,8 @@ function datosDeCostoDelArticulo(articulo: ArticuloListado): PrecargaDeCosto['ar
 }
 
 /**
- * Cambios que deja elegir (o crear) un artículo en una fila: Detalle con su nombre, UM `Bulto` si el artículo
- * tiene bulto (con el costo del bulto) y `Unidad` si no, importe y descuento del artículo, su alícuota y los datos que habilitan bultos y lote. La
+ * Cambios que deja elegir (o crear) un artículo en una fila: Detalle con su nombre, UM `Bulto` si el costo del
+ * artículo está cargado por bulto (con el costo del bulto) y `Unidad` si no, importe y descuento del artículo, su alícuota y los datos que habilitan bultos y lote. La
  * cantidad no se toca. Cambiar de artículo invalida el lote ya cargado (era del anterior) y la
  * línea guardada, y el `actualizaCosto` vuelve a ser `true` (elegir el mismo artículo que la fila ya
  * tiene lo conserva). Elegir buscando deja el código sin consultar (queda por asociar al confirmar, sin importar si antes no se encontró). Un artículo recién creado desde la
@@ -673,8 +673,8 @@ export function cambiosAlElegirArticulo(
   const costo = costoDeArticuloParaCompra(articulo, { delArticulo: porcentajeDelArticulo, deLaFila: porcentajeIva }, modo)
   const importePorUnidad = conservarLoTipeado ? (l.importe ?? costo?.importe ?? null) : (costo?.importe ?? l.importe)
   const importeEsDelArticulo = costo !== null && importePorUnidad === costo.importe && (!conservarLoTipeado || l.importe === null)
-  // Un artículo con bulto se carga por bulto, con el costo del bulto; un importe que no salió del artículo se deja como está, por unidad.
-  const porBulto = articulo.unidadesPorBulto !== null && articulo.unidadesPorBulto > 0
+  // La UM sigue a cómo se cargó el costo del artículo: por bulto solo si su costo es por bulto. Un importe que no salió del artículo se deja como está, por unidad.
+  const porBulto = articulo.costoListaPor === 'Bulto' && articulo.unidadesPorBulto !== null && articulo.unidadesPorBulto > 0
   const enBultos = porBulto && (importeEsDelArticulo || importePorUnidad === null)
   const importe =
     enBultos && importePorUnidad !== null ? productoRedondeado([importePorUnidad, articulo.unidadesPorBulto as number], 4) : importePorUnidad

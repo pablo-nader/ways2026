@@ -173,7 +173,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
     expect(captura.lineas[0]).toMatchObject({ importe: 250, unidadDeMedida: 'Unidad', cantidad: '3000', unidadesPorBulto: 12 })
   })
 
-  it('sin cantidad tipeada, un alta con unidades por bulto deja la fila en Bulto con el costo del bulto', async () => {
+  it('sin cantidad tipeada, un alta con unidades por bulto deja la fila en Unidad con el costo por unidad y solo habilita el bulto', async () => {
     apiPostMock.mockResolvedValue(articuloCreado({ costoLista: 250, unidadesPorBulto: 12 }))
     const captura = { lineas: [] as LineaDeCompraFormulario[] }
     const usuario = userEvent.setup()
@@ -187,7 +187,7 @@ describe('GrillaDeItemsDeCompra — alta rápida desde la fila', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(apiPostMock.mock.calls[0][1]).toMatchObject({ unidadesPorBulto: 12 })
-    expect(captura.lineas[0]).toMatchObject({ unidadDeMedida: 'Bulto', unidadesPorBulto: 12, importe: 3000, cantidad: '' })
+    expect(captura.lineas[0]).toMatchObject({ unidadDeMedida: 'Unidad', unidadesPorBulto: 12, importe: 250, cantidad: '' })
   })
 
   it('un código de barras repetido deja el alta abierta y la fila como estaba', async () => {

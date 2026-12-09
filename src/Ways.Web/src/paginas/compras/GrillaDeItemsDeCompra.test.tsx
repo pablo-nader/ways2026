@@ -590,7 +590,8 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     id: 20,
     nombre: 'Leche en polvo 800g',
     codigoProveedor: 'AB-1',
-    costoLista: 200,
+    costoLista: 2400,
+    costoListaPor: 'Bulto',
     descuentoProveedor: 10,
     idAlicuotaIva: 4,
     unidadesPorBulto: 12,
@@ -847,7 +848,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
     await within(filaDeItems(0)).findByText('Buscando…')
     await usuario.selectOptions(campo(0, 'IVA'), '3')
     await act(async () => {
-      resolver({ items: [{ ...POR_CODIGO, costoLista: 121, descuentoProveedor: null }], total: 1, pagina: 1, tamanio: 25 })
+      resolver({ items: [{ ...POR_CODIGO, costoLista: 1452, descuentoProveedor: null }], total: 1, pagina: 1, tamanio: 25 })
     })
 
     expect(campo(0, 'IVA')).toHaveValue('3')
@@ -1059,7 +1060,7 @@ describe('GrillaDeItemsDeCompra — código del proveedor (T7)', () => {
 })
 
 describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
-  const LECHE = articuloFixture({ id: 20, nombre: 'Leche en polvo 800g', costoLista: 200, descuentoProveedor: 10, idAlicuotaIva: 4, unidadesPorBulto: 12 })
+  const LECHE = articuloFixture({ id: 20, nombre: 'Leche en polvo 800g', costoLista: 2400, costoListaPor: 'Bulto', descuentoProveedor: 10, idAlicuotaIva: 4, unidadesPorBulto: 12 })
 
   it('Enter sobre la opción resaltada la elige y precarga la fila igual que un código encontrado', async () => {
     respuestas['leche'] = () => pagina([LECHE])
@@ -1084,8 +1085,8 @@ describe('GrillaDeItemsDeCompra — Detalle (T8)', () => {
   })
 
   describe('cambiar la UM convierte el Importe para conservar el costo por unidad', () => {
-    async function precargar(usuario: ReturnType<typeof userEvent.setup>, costoLista: number) {
-      respuestas['leche'] = () => pagina([{ ...LECHE, costoLista, descuentoProveedor: null, idAlicuotaIva: 3 }])
+    async function precargar(usuario: ReturnType<typeof userEvent.setup>, costoPorUnidad: number) {
+      respuestas['leche'] = () => pagina([{ ...LECHE, costoLista: Math.round(costoPorUnidad * 12 * 10000) / 10000, descuentoProveedor: null, idAlicuotaIva: 3 }])
       await usuario.type(campo(0, 'Detalle'), 'leche')
       await screen.findByRole('option', { name: /Leche en polvo 800g/ })
       await usuario.keyboard('{ArrowDown}{Enter}')

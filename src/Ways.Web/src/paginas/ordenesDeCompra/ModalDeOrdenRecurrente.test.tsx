@@ -456,7 +456,7 @@ describe('ModalDeOrdenRecurrente — creación', () => {
   })
 
   it('una línea de artículo por bultos manda el costo por unidad (importe / unidades por bulto) y los bultos', async () => {
-    resultadosDeBusqueda['yerba'] = [articuloFixture({ unidadesPorBulto: 12 })]
+    resultadosDeBusqueda['yerba'] = [articuloFixture({ unidadesPorBulto: 12, costoListaPor: 'Bulto' })]
     apiPostMock.mockResolvedValue(loteFixture())
     const usuario = await abrirModal(userEvent.setup())
     await usuario.selectOptions(screen.getByLabelText('Proveedor'), '4')
