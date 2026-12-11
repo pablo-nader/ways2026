@@ -343,7 +343,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             orden.FechaEsperada, orden.Observaciones, orden.Estado, items, cobertura,
             comprobantesLigados, lineas, totales,
             CalculadorDeOrdenDeCompra.EstaAtrasada(orden.Estado, orden.FechaEsperada, hoy),
-            orden.IdOrdenCompraRecurrente);
+            orden.IdOrdenCompraRecurrente, orden.FechaPedido);
     }
 
     /// <summary>Todo el dinero de la orden es del back-office: el vendedor la lee para saber qué se
@@ -652,6 +652,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
         await PoliticaDeModoDePuntoVenta.ExigirPuntoVentaPropioDelDispositivoAsync(db, contexto, solicitud.IdPuntoVenta, ct);
         ExigirItemsPresentes(solicitud.Items);
+        ExigirFechaDePedidoPlausible(solicitud.FechaPedido);
 
         // El alcance es de la edición de una orden de un lote: una orden nueva no lo tiene y la solicitud no lo descarta en silencio.
         if (solicitud.Alcance is not null)
@@ -671,6 +672,14 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             await EjecutarCreacionAsync(idTenant, idEmpleado, solicitud, lineas, numero, momento, ct));
     }
 
+    private static void ExigirFechaDePedidoPlausible(DateOnly? fechaPedido)
+    {
+        if (fechaPedido is { } fecha && !CalendarioDePedidos.EsFechaPlausible(fecha))
+        {
+            throw new ErrorDominio("fecha_pedido_invalida", "La fecha de pedido tiene que estar entre 2000 y 2100.", 400);
+        }
+    }
+
     private async Task<OrdenDeCompraEscrita> EjecutarCreacionAsync(
         int idTenant, int idEmpleado, SolicitudDeOrdenDeCompra solicitud, LineasResueltas lineas, long numero,
         DateTimeOffset momento, CancellationToken ct)
@@ -686,6 +695,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             Numero = numero,
             FechaEmision = momento,
             FechaEsperada = solicitud.FechaEsperada,
+            FechaPedido = solicitud.FechaPedido,
             Observaciones = NormalizarOpcional(solicitud.Observaciones),
             Estado = EstadoOrdenCompra.Pendiente,
             CreatedAt = momento,
@@ -739,6 +749,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
         await PoliticaDeModoDePuntoVenta.ExigirPuntoVentaPropioDelDispositivoAsync(db, contexto, solicitud.IdPuntoVenta, ct);
         ExigirItemsPresentes(solicitud.Items);
+        ExigirFechaDePedidoPlausible(solicitud.FechaPedido);
         var lineas = await ResolverLineasAsync(solicitud.Items, ct);
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
@@ -890,6 +901,16 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             {
                 orden.IdProveedor = solicitud.IdProveedor;
                 orden.FechaEsperada = solicitud.FechaEsperada;
+
+                // La fecha de pedido enviada manda; omitida se conserva, salvo que cambie el proveedor: era de su calendario.
+                if (solicitud.FechaPedido is { } fechaPedido)
+                {
+                    orden.FechaPedido = fechaPedido;
+                }
+                else if (solicitud.IdProveedor != bloqueada.IdProveedor)
+                {
+                    orden.FechaPedido = null;
+                }
             }
 
             orden.Observaciones = observaciones;
@@ -1277,6 +1298,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         return new OrdenDeCompraEscrita(
             orden.Id, orden.IdProveedor, orden.IdPuntoVenta, orden.Numero, orden.FechaEmision,
             orden.FechaEsperada, orden.Observaciones, orden.Estado,
-            items.OrderBy(i => i.Orden).Select(i => ProyectarItem(i, calculada, puedeVerCostos: true)).ToList());
+            items.OrderBy(i => i.Orden).Select(i => ProyectarItem(i, calculada, puedeVerCostos: true)).ToList(),
+            FechaPedido: orden.FechaPedido);
     }
 }

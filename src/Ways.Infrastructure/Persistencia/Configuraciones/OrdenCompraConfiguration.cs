@@ -55,6 +55,7 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
 
         builder.Property(o => o.FechaEmision).HasColumnName("fecha_emision").IsRequired();
         builder.Property(o => o.FechaEsperada).HasColumnName("fecha_esperada").HasColumnType("date");
+        builder.Property(o => o.FechaPedido).HasColumnName("fecha_pedido").HasColumnType("date");
         builder.Property(o => o.Observaciones).HasColumnName("observaciones").HasColumnType("text");
 
         builder.Property(o => o.Estado)

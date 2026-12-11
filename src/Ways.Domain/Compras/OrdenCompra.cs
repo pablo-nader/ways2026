@@ -35,6 +35,11 @@ public class OrdenCompra : EntidadTenant
     /// por el proveedor, no un instante.</summary>
     public DateOnly? FechaEsperada { get; set; }
 
+    /// <summary>El día de pedido del calendario de proveedores desde el que se creó la orden (<c>date</c>). El calendario la da por
+    /// hecha ese día aunque <see cref="FechaEsperada"/> se haya movido. <c>NULL</c> = no nació de un renglón del calendario: ahí
+    /// el calendario compara por <see cref="FechaEsperada"/>.</summary>
+    public DateOnly? FechaPedido { get; set; }
+
     public string? Observaciones { get; set; }
 
     public EstadoOrdenCompra Estado { get; set; } = EstadoOrdenCompra.Pendiente;
