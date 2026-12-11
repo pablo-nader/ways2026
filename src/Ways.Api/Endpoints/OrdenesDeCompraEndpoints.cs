@@ -88,6 +88,14 @@ public static class OrdenesDeCompraEndpoints
             servicio.ObtenerComprasLigadasAsync(id, ct))
         .WithSummary("Compras ligadas a la orden, de cualquier estado: id, número, fechas, estado y total.");
 
+        grupo.MapGet("/{id:int}/compras-vinculables", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
+            servicio.ObtenerComprasVinculablesAsync(id, ct))
+        .WithSummary(
+            "Compras que se pueden ligar a la orden: del mismo proveedor y punto de venta, sin orden ligada, ni anuladas ni " +
+            "notas de crédito, de la más reciente a la más vieja por fecha del comprobante (los borradores sin fecha al " +
+            "final). Cada una trae id, numeroExterno, tipoComprobante, fechaComprobante, estado y total (null para quien no " +
+            "ve costos). 404 si la orden no existe.");
+
         grupo.MapGet("/{id:int}/faltantes", (ServicioDeOrdenesDeCompra servicio, int id, CancellationToken ct) =>
             servicio.ObtenerFaltantesAsync(id, ct))
         .RequireAuthorization(Politicas.GestionDeCatalogo)
@@ -134,6 +142,20 @@ public static class OrdenesDeCompraEndpoints
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Anula una orden de compra pendiente (409 si ya tiene recepción).");
+
+        grupo.MapPost("/{id:int}/vincular-compra", async (
+            ServicioDeCompras servicioDeCompras, int id, SolicitudDeVinculacionDeCompra solicitud, CancellationToken ct) =>
+        {
+            var vinculada = await servicioDeCompras.VincularCompraAsync(id, solicitud.IdCompra, ct);
+            return Results.Ok(vinculada);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Liga la orden a una compra ya cargada (borrador o confirmada) del mismo proveedor y punto de venta, sin orden " +
+            "ligada. Devuelve idOrdenCompra, idCompra y el estado en que quedó la orden (una compra confirmada la proyecta). " +
+            "404 si la orden o la compra no existen; 409 compra_anulada, compra_ya_vinculada, orden_compra_anulada u " +
+            "orden_compra_ya_recibida (la orden tiene que estar pendiente); 400 nota_de_credito_sin_orden_de_compra, " +
+            "proveedor_no_coincide_con_la_orden o punto_de_venta_no_coincide_con_la_orden.");
 
         return app;
     }
