@@ -23,6 +23,7 @@ import {
 import type {
   AlcanceDeEdicionDeOrden,
   CompraLigadaAOrden,
+  CompraVinculableAOrden,
   EstadoOc,
   ItemDeOrden,
   LineaDeOrdenFaltante,
@@ -30,6 +31,7 @@ import type {
   LoteRecurrenteCreado,
   OrdenDeCompraBorrador,
   OrdenDeCompraDetalle,
+  OrdenVinculadaACompra,
   PaginaDeOrdenesDeCompra,
   PrecargaDeOrdenFaltante,
   SolicitudDeLoteRecurrente,
@@ -116,6 +118,9 @@ export const clienteDeOrdenesDeCompra = {
   actualizar: (id: number, solicitud: SolicitudDeOrdenDeCompra) => api.put<OrdenDeCompraBorrador>(`/ordenes-compra/${id}`, solicitud),
   anular: (id: number) => api.post<OrdenDeCompraBorrador>(`/ordenes-compra/${id}/anular`),
   compras: (id: number) => api.get<CompraLigadaAOrden[]>(`/ordenes-compra/${id}/compras`),
+  comprasVinculables: (id: number) => api.get<CompraVinculableAOrden[]>(`/ordenes-compra/${id}/compras-vinculables`),
+  vincularCompra: (id: number, idCompra: number) =>
+    api.post<OrdenVinculadaACompra>(`/ordenes-compra/${id}/vincular-compra`, { idCompra }),
   faltantes: (id: number) => api.get<PrecargaDeOrdenFaltante>(`/ordenes-compra/${id}/faltantes`),
 }
 
