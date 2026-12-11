@@ -190,4 +190,79 @@ public class CalendarioDePedidosTests
         Assert.NotNull(pedido.SinPedido);
         Assert.Null(pedido.Orden);
     }
+
+    [Fact]
+    public void UnaOrdenConLaFechaDePedidoDelDiaDaElPedidoPorHechoAunqueSeHayaMovidoLaEntrega()
+    {
+        var movida = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(4), EstadoOrdenCompra.Pendiente, Lunes);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [movida]));
+
+        Assert.Equal(movida, pedido.Orden);
+    }
+
+    [Fact]
+    public void UnaOrdenConFechaDePedidoDeOtroDiaNoDaElPedidoPorHechoAunqueCoincidaLaEntrega()
+    {
+        var deOtroDia = new OrdenDelCalendario(
+            5, 39, 10, Lunes.AddDays(1), EstadoOrdenCompra.Pendiente, Lunes.AddDays(-7));
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [deOtroDia]));
+
+        Assert.Null(pedido.Orden);
+    }
+
+    [Fact]
+    public void SinFechaDePedidoLaOrdenSigueComparandoPorLaFechaDeEntrega()
+    {
+        var sinFecha = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(1), EstadoOrdenCompra.Pendiente, null);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [sinFecha]));
+
+        Assert.Equal(sinFecha, pedido.Orden);
+    }
+
+    [Fact]
+    public void UnaOrdenAnuladaConLaFechaDePedidoNoDaElPedidoPorHecho()
+    {
+        var anulada = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(1), EstadoOrdenCompra.Anulada, Lunes);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [anulada]));
+
+        Assert.Null(pedido.Orden);
+    }
+
+    [Fact]
+    public void UnaOrdenConFechaDePedidoDaPorHechasTodasLasEntregasDelProveedorEseDia()
+    {
+        var orden = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(5), EstadoOrdenCompra.Pendiente, Lunes);
+
+        var pedidos = CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2), new(10, 1, 3)], [orden]);
+
+        Assert.All(pedidos, p => Assert.Equal(orden, p.Orden));
+        Assert.Equal(0, CalendarioDePedidos.ContarProveedoresConPedidoPorHacer(pedidos));
+    }
+
+    [Fact]
+    public void UnaOrdenPorFechaDePedidoYOtraPorEntregaGanaLaMasVieja()
+    {
+        var porFecha = new OrdenDelCalendario(9, 41, 10, Lunes.AddDays(4), EstadoOrdenCompra.Pendiente, Lunes);
+        var porEntrega = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(1), EstadoOrdenCompra.Pendiente);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(Lunes, [new(10, 1, 2)], [porFecha, porEntrega]));
+
+        Assert.Equal(porEntrega, pedido.Orden);
+    }
+
+    [Fact]
+    public void UnaOrdenConFechaDePedidoGanaSobreLaMarcaSinPedido()
+    {
+        var movida = new OrdenDelCalendario(5, 39, 10, Lunes.AddDays(4), EstadoOrdenCompra.Pendiente, Lunes);
+
+        var pedido = Assert.Single(CalendarioDePedidos.PedidosDelDia(
+            Lunes, [new(10, 1, 2)], [movida], [Marca(10, Lunes)]));
+
+        Assert.Equal(movida, pedido.Orden);
+        Assert.Null(pedido.SinPedido);
+    }
 }

@@ -35,13 +35,20 @@ public partial class ServicioDeOrdenesDeCompra
             db.ProveedoresDiasPedido.Where(d => idsProveedor.Contains(d.IdProveedor)), ct);
         // Un pedido del domingo puede entregarse hasta seis días después: esas órdenes lo dan por hecho.
         var hasta = domingo.AddDays(6);
+        // También las que nacieron de un pedido de la semana, aunque su entrega se haya movido fuera de la ventana.
         var ordenes = await LeerOrdenesDelCalendarioAsync(
-            OrdenesDelAlcance(idPuntoVenta).Where(o => o.FechaEsperada >= lunes && o.FechaEsperada <= hasta), ct);
+            OrdenesDelAlcance(idPuntoVenta).Where(o =>
+                (o.FechaEsperada >= lunes && o.FechaEsperada <= hasta)
+                || (o.FechaPedido >= lunes && o.FechaPedido <= domingo)),
+            ct);
 
         var marcas = await LeerMarcasDeSinPedidoAsync(idsProveedor, idPuntoVenta, lunes, domingo, ct);
         var marcadores = await LeerNombresDeUsuariosAsync(marcas.Select(m => m.IdUsuario).Distinct().ToList(), ct);
 
-        var entregas = ordenes.Where(o => CalendarioDePedidos.EsEntregaPendiente(o.Estado)).ToList();
+        // La columna de entregas usa la fecha esperada real: una orden traída solo por su fecha de pedido puede caer fuera de la semana.
+        var entregas = ordenes
+            .Where(o => CalendarioDePedidos.EsEntregaPendiente(o.Estado) && o.FechaEsperada >= lunes && o.FechaEsperada <= hasta)
+            .ToList();
 
         var puedeVerCostos = PuedeVerCostos;
         var totales = puedeVerCostos
@@ -120,7 +127,8 @@ public partial class ServicioDeOrdenesDeCompra
         var ordenes = await LeerOrdenesDelCalendarioAsync(
             OrdenesDelAlcance(idPuntoVenta).Where(o =>
                 idsProveedor.Contains(o.IdProveedor)
-                && o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value)),
+                && ((o.FechaEsperada != null && fechasDeEntrega.Contains(o.FechaEsperada.Value))
+                    || o.FechaPedido == alcance.Hoy)),
             ct);
 
         var marcas = await LeerMarcasDeSinPedidoAsync(idsProveedor, idPuntoVenta, alcance.Hoy, alcance.Hoy, ct);
@@ -187,11 +195,11 @@ public partial class ServicioDeOrdenesDeCompra
         return idPuntoVenta is { } pv ? query.Where(o => o.IdPuntoVenta == pv) : query;
     }
 
-    /// <summary><paramref name="ordenes"/> ya viene limitada a órdenes con fecha esperada.</summary>
+    /// <summary><paramref name="ordenes"/> ya viene limitada a órdenes con fecha esperada o con fecha de pedido.</summary>
     private static async Task<List<OrdenDelCalendario>> LeerOrdenesDelCalendarioAsync(
         IQueryable<OrdenCompra> ordenes, CancellationToken ct) =>
         await ordenes
-            .Select(o => new OrdenDelCalendario(o.Id, o.Numero, o.IdProveedor, o.FechaEsperada!.Value, o.Estado))
+            .Select(o => new OrdenDelCalendario(o.Id, o.Numero, o.IdProveedor, o.FechaEsperada, o.Estado, o.FechaPedido))
             .ToListAsync(ct);
 
     /// <summary>El mismo total estimado que muestra el listado de órdenes.</summary>

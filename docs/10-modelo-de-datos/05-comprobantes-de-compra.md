@@ -865,6 +865,7 @@ ordenes_compra (               -- [operativa]
                                                   -- NULL solo en una anulada que antes era borrador
     fecha_emision          timestamptz NOT NULL,   -- IRelojDelSistema, sin DEFAULT now()
     fecha_esperada         date        NULL,       -- ETA declarada
+    fecha_pedido           date        NULL,       -- día de pedido del calendario de proveedores desde el que se creó; NULL = no nació de uno
     observaciones,
     estado estado_orden_compra NOT NULL,           -- enum: pendiente | parcial | recibida | anulada
     id_orden_compra_recurrente NULL,               -- lote de una orden recurrente; NULL = orden común (S16)
@@ -874,6 +875,12 @@ ordenes_compra (               -- [operativa]
     -- CHECK ck_ordenes_compra_recibida_manual_estado: fecha_recibida_manual IS NULL OR estado = 'recibida'
     -- FK fk_ordenes_compra_usuario_recibio_manual (RESTRICT) + índice ix_ordenes_compra_usuario_recibio_manual
 );
+
+-- `fecha_pedido` ancla la orden al renglón del calendario (`proveedores_dias_pedido`) del que salió: el calendario da por hecho el
+-- pedido de ese proveedor ese día aunque `fecha_esperada` se mueva (feriados, cambios de recorrido), y una orden con fecha de
+-- pedido deja de compararse por `fecha_esperada`. Se guarda al crear; el PUT la reemplaza si la envía y, si no, la conserva
+-- (se limpia al cambiar de proveedor). No lleva CHECK ni FK: la columna es una fecha informativa, sin backfill (las órdenes
+-- existentes quedan en NULL y siguen comparando por `fecha_esperada`).
 
 -- La marca manual (POST|DELETE /api/pos/pedidos-del-dia/ordenes/{id}/recibida) deja estado = recibida mientras esté puesta; la
 -- proyección desde el libro de recepción (EscriturasDeOrdenDeCompra.ProyectarEstadoAsync) la respeta, así que anular o editar una

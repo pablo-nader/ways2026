@@ -35,7 +35,11 @@ public sealed record LineaDeOrdenSolicitada(
 /// una orden que pertenece a un lote recurrente, donde es obligatorio; en cualquier otro caso se rechaza (400
 /// <c>alcance_no_aplica</c>) en vez de ignorarse. Viaja como texto (el nombre de <see cref="AlcanceDeEdicionDeOrden"/>, sin
 /// distinguir mayúsculas) y el servicio lo interpreta: un valor que no es ninguno de los dos, o vacío, es 400
-/// <c>alcance_invalido</c>; un enumerado en el binding lo habría rechazado antes, con el genérico <c>cuerpo_invalido</c>.</summary>
+/// <c>alcance_invalido</c>; un enumerado en el binding lo habría rechazado antes, con el genérico <c>cuerpo_invalido</c>.
+/// <see cref="FechaPedido"/> es el día de pedido del calendario de proveedores desde el que se crea la orden: el calendario la da
+/// por hecha ese día aunque <see cref="FechaEsperada"/> se mueva. Entre 2000 y 2100 (400 <c>fecha_pedido_invalida</c>); no se
+/// comprueba contra las reglas del proveedor. En el <c>PUT</c>, una fecha enviada reemplaza a la guardada; omitida se conserva,
+/// salvo que cambie el proveedor, caso en que se limpia.</summary>
 public sealed record SolicitudDeOrdenDeCompra(
     int IdProveedor,
     int IdPuntoVenta,
@@ -43,7 +47,8 @@ public sealed record SolicitudDeOrdenDeCompra(
     string? Observaciones,
     IReadOnlyList<LineaDeOrdenSolicitada> Items,
     [property: JsonConverter(typeof(AlcanceComoTextoConverter))]
-    string? Alcance = null);
+    string? Alcance = null,
+    DateOnly? FechaPedido = null);
 
 /// <summary>Lee el alcance como texto aunque el cliente mande un número (o un booleano): el servicio lo rechaza con
 /// <c>alcance_invalido</c> en vez de que el binding falle con el error genérico.</summary>
@@ -136,7 +141,8 @@ public sealed record OrdenDeCompraEscrita(
     [property: JsonPropertyName("estadoOc")]
     EstadoOrdenCompra Estado,
     IReadOnlyList<ItemDeOrden> Items,
-    PropagacionDeLote? Propagacion = null);
+    PropagacionDeLote? Propagacion = null,
+    DateOnly? FechaPedido = null);
 
 /// <summary>Slice 5 (design decisión 13, task 5.1): cobertura POR ARTÍCULO, nunca por línea —
 /// agrupar por <c>id_articulo</c> en ambos lados (design decisión 3) hace que un desglose por
@@ -185,7 +191,8 @@ public sealed record OrdenDeCompraDetalle(
     IReadOnlyList<LineaDeOrdenDetalle> Lineas,
     TotalesDeOrden Totales,
     bool Atrasada,
-    int? IdLoteRecurrente = null);
+    int? IdLoteRecurrente = null,
+    DateOnly? FechaPedido = null);
 
 /// <summary>La recepción de UNA línea de la orden, en el orden de <see cref="ItemDeOrden.Orden"/>. Lo recibido de un artículo
 /// se reparte entre sus líneas en ese orden (<c>CalculadorDeOrdenDeCompra.Cubrir</c>); una línea por concepto va toda en

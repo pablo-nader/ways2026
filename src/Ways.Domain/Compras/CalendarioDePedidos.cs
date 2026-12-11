@@ -5,9 +5,10 @@ namespace Ways.Domain.Compras;
 /// <summary>Un renglón pedido→entrega de un proveedor, en días ISO (1 = lunes … 7 = domingo).</summary>
 public readonly record struct ReglaDeCalendario(int IdProveedor, int DiaPedido, int DiaEntrega);
 
-/// <summary>Lo que el calendario necesita de una orden de compra con fecha esperada.</summary>
+/// <summary>Lo que el calendario necesita de una orden de compra con fecha esperada o con fecha de pedido.
+/// <see cref="FechaPedido"/> es el día de pedido del calendario desde el que se creó, si nació de uno.</summary>
 public readonly record struct OrdenDelCalendario(
-    int Id, long? Numero, int IdProveedor, DateOnly FechaEsperada, EstadoOrdenCompra Estado);
+    int Id, long? Numero, int IdProveedor, DateOnly? FechaEsperada, EstadoOrdenCompra Estado, DateOnly? FechaPedido = null);
 
 /// <summary>El día de pedido <see cref="Fecha"/> de un proveedor marcado "sin pedido": una marca por proveedor y día, que cubre
 /// todas sus entregas de ese día.</summary>
@@ -29,13 +30,16 @@ public static class CalendarioDePedidos
     /// <c>fecha_invalida</c>: en los extremos de <see cref="DateOnly"/> sumar días desborda.</summary>
     public static DateOnly InicioDeSemana(DateOnly fecha)
     {
-        if (fecha.Year is < AnioMinimo or > AnioMaximo)
+        if (!EsFechaPlausible(fecha))
         {
             throw new ErrorDominio("fecha_invalida", $"La fecha tiene que estar entre {AnioMinimo} y {AnioMaximo}.", 400);
         }
 
         return fecha.AddDays(1 - DiaIso(fecha));
     }
+
+    /// <summary>La fecha cae entre 2000 y 2100, el rango que acepta el calendario.</summary>
+    public static bool EsFechaPlausible(DateOnly fecha) => fecha.Year is >= AnioMinimo and <= AnioMaximo;
 
     public static int DiaIso(DateOnly fecha) => fecha.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)fecha.DayOfWeek;
 
@@ -45,8 +49,9 @@ public static class CalendarioDePedidos
         fechaPedido.AddDays((diaEntrega - DiaIso(fechaPedido) + 7) % 7);
 
     /// <summary>Los pedidos que tocan en <paramref name="fecha"/>. Un pedido está hecho cuando hay una orden no anulada del
-    /// mismo proveedor cuya fecha esperada es la fecha de entrega calculada; si hay varias, la más vieja (menor id). La
-    /// fecha de emisión de la orden no participa. La marca "sin pedido" de un proveedor en <paramref name="fecha"/> se copia
+    /// mismo proveedor cuya fecha de pedido es <paramref name="fecha"/> (una sola de esas órdenes da por hechas todas las
+    /// entregas del proveedor ese día) o, si la orden no trae fecha de pedido, cuya fecha esperada es la fecha de entrega
+    /// calculada; si hay varias, la más vieja (menor id). La fecha de emisión de la orden no participa. La marca "sin pedido" de un proveedor en <paramref name="fecha"/> se copia
     /// a todos sus pedidos del día, salvo que alguno ya tenga orden: ahí el pedido está hecho y la marca no cuenta.</summary>
     public static IReadOnlyList<PedidoPlanificado> PedidosDelDia(
         DateOnly fecha,
@@ -67,7 +72,8 @@ public static class CalendarioDePedidos
             {
                 var entrega = FechaDeEntrega(fecha, r.DiaEntrega);
                 var orden = vigentes
-                    .Where(o => o.IdProveedor == r.IdProveedor && o.FechaEsperada == entrega)
+                    .Where(o => o.IdProveedor == r.IdProveedor
+                        && (o.FechaPedido is { } pedido ? pedido == fecha : o.FechaEsperada == entrega))
                     .Select(o => (OrdenDelCalendario?)o)
                     .FirstOrDefault();
                 return new PedidoPlanificado(r.IdProveedor, entrega, orden);
