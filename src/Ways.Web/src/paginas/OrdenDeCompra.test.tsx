@@ -418,6 +418,23 @@ describe('OrdenDeCompra — precarga desde el calendario de Proveedores', () => 
     expect(apiPostMock.mock.calls[0][1]).toMatchObject({ fechaEsperada: '2099-01-15', fechaPedido: '2020-01-02' })
   })
 
+  it('si se cambia el proveedor del calendario, la orden no envía el día de pedido', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2099-01-15', fechaPedido: '2020-01-02' })
+    await esperarReferencia()
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    await usuario.selectOptions(screen.getByLabelText('Proveedor'), '5')
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idProveedor: 5 })
+    expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('fechaPedido')
+  })
+
   it('una orden creada sin día de pedido no lo envía', async () => {
     mockearReferencia()
     apiPostMock.mockResolvedValue(escritaFixture())
