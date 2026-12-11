@@ -16,6 +16,8 @@ type Props = {
   onCerrar: () => void
   /** La compra quedó ligada: la pantalla cierra el modal y relee el listado. */
   onVinculada: (resultado: OrdenVinculadaACompra) => void
+  /** Un rechazo dejó vieja también la orden (pudo dejar de estar pendiente): la pantalla relee su listado. */
+  onOrdenVieja?: () => void
 }
 
 const SIN_COMPRAS: readonly CompraVinculableAOrden[] = []
@@ -40,7 +42,7 @@ const RECHAZOS_QUE_ENVEJECEN_LA_LISTA = new Set([404, 409, 503])
  * escritura está en vuelo el modal entero queda inerte y no se puede cerrar, así que su respuesta no necesita gate: nada
  * puede reemplazar ni reabrir lo que escribe y no navega. La lectura sí lleva su generación.
  */
-export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada }: Props) {
+export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, onOrdenVieja }: Props) {
   const [compras, setCompras] = useState<CompraVinculableAOrden[] | null>(null)
   const [errorDeLectura, setErrorDeLectura] = useState('')
   const [elegida, setElegida] = useState<number | null>(null)
@@ -63,6 +65,9 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada }
       })
       .catch((e) => {
         if (generacionRef.current !== generacion) return
+        // Sin lista vigente no queda nada elegible: las filas viejas no se pueden volver a mandar.
+        setCompras(null)
+        setElegida(null)
         setErrorDeLectura(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras para vincular.')
       })
   }, [idOrden])
@@ -86,7 +91,10 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada }
       onVinculada(resultado)
     } catch (e) {
       setErrorDeEscritura(e instanceof ErrorApi ? e.message : 'No se pudo vincular la compra.')
-      if (e instanceof ErrorApi && RECHAZOS_QUE_ENVEJECEN_LA_LISTA.has(e.estado)) cargar()
+      if (e instanceof ErrorApi && RECHAZOS_QUE_ENVEJECEN_LA_LISTA.has(e.estado)) {
+        cargar()
+        onOrdenVieja?.()
+      }
     } finally {
       vinculandoRef.current = false
       setVinculando(false)

@@ -600,6 +600,7 @@ export function OrdenesDeCompra() {
           numero={etiquetaDeOrden(vinculacion)}
           onCerrar={() => setVinculacion(null)}
           onVinculada={alVincularCompra}
+          onOrdenVieja={() => void cargar()}
         />
       )}
 

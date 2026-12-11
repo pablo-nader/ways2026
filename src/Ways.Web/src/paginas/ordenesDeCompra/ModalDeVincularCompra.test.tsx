@@ -25,8 +25,9 @@ function comprasConOrdenesDistintas(): CompraVinculableAOrden[] {
 function renderModal() {
   const onCerrar = vi.fn()
   const onVinculada = vi.fn()
-  render(<ModalDeVincularCompra idOrden={5} numero="12" onCerrar={onCerrar} onVinculada={onVinculada} />)
-  return { onCerrar, onVinculada }
+  const onOrdenVieja = vi.fn()
+  render(<ModalDeVincularCompra idOrden={5} numero="12" onCerrar={onCerrar} onVinculada={onVinculada} onOrdenVieja={onOrdenVieja} />)
+  return { onCerrar, onVinculada, onOrdenVieja }
 }
 
 const comprobantes = () =>
@@ -114,6 +115,32 @@ describe('ModalDeVincularCompra', () => {
     expect(screen.getByRole('button', { name: 'Vincular' })).toBeDisabled()
     expect(onVinculada).not.toHaveBeenCalled()
     expect(onCerrar).not.toHaveBeenCalled()
+  })
+
+  it('un rechazo que envejece la orden avisa a la pantalla para que relea su listado', async () => {
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'orden_compra_ya_recibida', 'La orden ya fue recibida.'))
+    const usuario = userEvent.setup()
+    const { onOrdenVieja } = renderModal()
+    await elegir(usuario, 'FA 0002')
+
+    await usuario.click(screen.getByRole('button', { name: 'Vincular' }))
+
+    await screen.findByText('La orden ya fue recibida.')
+    expect(onOrdenVieja).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la relectura tras un rechazo falla, las filas viejas desaparecen y no se puede volver a vincular', async () => {
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'compra_ya_vinculada', 'La compra ya está ligada a otra orden.'))
+    const usuario = userEvent.setup()
+    renderModal()
+    await elegir(usuario, 'FA 0002')
+    apiGetMock.mockRejectedValue(new Error('caída'))
+
+    await usuario.click(screen.getByRole('button', { name: 'Vincular' }))
+
+    await screen.findByText('No se pudieron cargar las compras para vincular.')
+    expect(screen.queryByText('FA 0002')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Vincular' })).toBeDisabled()
   })
 
   it('un 400 de validación muestra el mensaje y no relee la lista', async () => {
