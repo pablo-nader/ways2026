@@ -214,7 +214,7 @@ describe('PedidosYEntregas — chips e importes', () => {
     expect(columna('jueves 3').getByRole('link', { name: 'Pedir a Panadero, entrega sáb 5' })).toHaveClass('ws-chip-porhacer')
     await usuario.click(columna('jueves 3').getByRole('link', { name: 'Pedir a Panadero, entrega sáb 5' }))
 
-    expect(screen.getByRole('status')).toHaveTextContent('/ordenes-compra/nueva {"idProveedor":5,"fechaEsperada":"2026-12-05"}')
+    expect(screen.getByRole('status')).toHaveTextContent('/ordenes-compra/nueva {"idProveedor":5,"fechaEsperada":"2026-12-05","fechaPedido":"2026-12-03"}')
   })
 
   it('un pedido sin hacer de un día pasado se marca vencido', async () => {
@@ -286,7 +286,7 @@ describe('PedidosYEntregas — panel del día', () => {
 
     await usuario.click(panel().getByRole('link', { name: 'Crear orden para Distribuidora Norte' }))
 
-    expect(screen.getByRole('status')).toHaveTextContent('/ordenes-compra/nueva {"idProveedor":3,"fechaEsperada":"2026-12-05"}')
+    expect(screen.getByRole('status')).toHaveTextContent('/ordenes-compra/nueva {"idProveedor":3,"fechaEsperada":"2026-12-05","fechaPedido":"2026-12-03"}')
   })
 
   it('sin nada para el día lo dice', async () => {

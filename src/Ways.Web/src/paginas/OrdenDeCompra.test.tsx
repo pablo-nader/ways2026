@@ -403,6 +403,36 @@ describe('OrdenDeCompra — precarga desde el calendario de Proveedores', () => 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
     expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idProveedor: 4, idPuntoVenta: 9, fechaEsperada: '2099-01-15' })
   })
+  it('crear la orden envía el día de pedido del calendario, aunque ya haya pasado', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2099-01-15', fechaPedido: '2020-01-02' })
+    await esperarReferencia()
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).toMatchObject({ fechaEsperada: '2099-01-15', fechaPedido: '2020-01-02' })
+  })
+
+  it('una orden creada sin día de pedido no lo envía', async () => {
+    mockearReferencia()
+    apiPostMock.mockResolvedValue(escritaFixture())
+    const usuario = userEvent.setup()
+
+    renderPantalla('/ordenes-compra/nueva', { idProveedor: 4, fechaEsperada: '2099-01-15' })
+    await esperarReferencia()
+    await waitFor(() => expect(screen.getByLabelText('Proveedor')).toHaveValue('4'))
+    await cargarFilaDeConcepto(usuario, 0, { detalle: 'Flete', cantidad: '1', costo: '500', iva: '3' })
+    await usuario.click(screen.getByRole('button', { name: 'Crear orden' }))
+
+    await waitFor(() => expect(apiPostMock).toHaveBeenCalledTimes(1))
+    expect(apiPostMock.mock.calls[0][1]).not.toHaveProperty('fechaPedido')
+  })
+
   it('el proveedor del calendario que la empresa del punto de venta no ofrece se quita y se avisa', async () => {
     mockearReferencia()
 
@@ -834,6 +864,7 @@ describe('OrdenDeCompra — edición de una orden pendiente', () => {
 
     await waitFor(() => expect(apiPutMock).toHaveBeenCalledTimes(1))
     expect(apiPutMock.mock.calls[0][1]).toMatchObject({ fechaEsperada: '2020-01-10' })
+    expect(apiPutMock.mock.calls[0][1]).not.toHaveProperty('fechaPedido')
   })
 
   it('una lectura vieja no pisa lo que se está editando', async () => {

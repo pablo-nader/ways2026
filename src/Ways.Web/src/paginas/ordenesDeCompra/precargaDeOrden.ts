@@ -2,7 +2,7 @@ import { fechaEsperadaVencida, type LineaDePrecargaDeOrden } from '../../api/ord
 
 /**
  * Lo que una orden nueva toma del `location.state` con el que se llega a `/ordenes-compra/nueva`: el calendario de Proveedores
- * (`{ idProveedor, fechaEsperada }`), Reposición (`{ idProveedor, idPuntoVenta, items }`) y "Volver a pedir faltantes" (lo de
+ * (`{ idProveedor, fechaEsperada, fechaPedido }`), Reposición (`{ idProveedor, idPuntoVenta, items }`) y "Volver a pedir faltantes" (lo de
  * Reposición más `idOrdenOrigen`/`numeroOrdenOrigen`, con líneas con descuento, IVA y conceptos). El estado llega de afuera de la
  * pantalla: cada campo se valida y lo que no tiene la forma esperada se descarta, nunca se confía en el tipo.
  */
@@ -10,6 +10,8 @@ export type PrecargaDeOrden = {
   idProveedor: number | null
   idPuntoVenta: number | null
   fechaEsperada: string
+  /** El día de pedido del calendario del que sale la orden; vacío si la precarga no viene de uno. Se conserva aunque sea pasado. */
+  fechaPedido: string
   origen: { idOrden: number; numero: number | null } | null
   items: LineaDePrecargaDeOrden[]
   /** Líneas del estado que no tenían la forma esperada y no se cargaron. */
@@ -54,6 +56,7 @@ export function precargaDeOrdenDesdeEstado(estado: unknown): PrecargaDeOrden | n
     idProveedor: entero(e.idProveedor),
     idPuntoVenta: entero(e.idPuntoVenta),
     fechaEsperada: typeof e.fechaEsperada === 'string' && FECHA_ISO.test(e.fechaEsperada) ? e.fechaEsperada : '',
+    fechaPedido: typeof e.fechaPedido === 'string' && FECHA_ISO.test(e.fechaPedido) ? e.fechaPedido : '',
     origen: idOrden === null ? null : { idOrden, numero: numeroONulo(e.numeroOrdenOrigen) },
     items,
     lineasDescartadas: recibidas.length - items.length,
@@ -63,6 +66,7 @@ export function precargaDeOrdenDesdeEstado(estado: unknown): PrecargaDeOrden | n
     precarga.idProveedor === null &&
     precarga.idPuntoVenta === null &&
     precarga.fechaEsperada === '' &&
+    precarga.fechaPedido === '' &&
     precarga.origen === null &&
     precarga.lineasDescartadas === 0 &&
     items.length === 0
