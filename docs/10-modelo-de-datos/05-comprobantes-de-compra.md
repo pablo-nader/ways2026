@@ -282,8 +282,11 @@ según margen del grupo/proveedor. `anulada` revierte con contramovimientos.
 > `fk_comprobantes_compra_orden_compra` compuesta `(id_orden_compra, id_tenant)` contra
 > `ordenes_compra`, RESTRICT, MATCH SIMPLE (el default): con `id_orden_compra` NULL la
 > constraint no se chequea, mismo precedente que `pagos.id_comprobante_compra`. Ninguna CHECK
-> ata `id_orden_compra` a `estado`: el link se setea mientras la compra está `borrador` (y la orden `pendiente`) y se congela después
-> por el guard de servicio (`ExigirOrdenLigableAsync`, slice 3), no por esquema. `NULL` sigue
+> ata `id_orden_compra` a `estado`: el link lo valida el guard de servicio (`ExigirOrdenLigableAsync`, slice 3), no el
+> esquema. Se escribe de tres maneras: al crear o guardar el borrador, al editar una compra confirmada (que re-proyecta la
+> orden) y, sobre una compra ya cargada que no tiene orden, desde la orden (`POST /api/ordenes-compra/{id}/vincular-compra`:
+> borrador o confirmada, no anulada ni nota de crédito, mismo proveedor y punto de venta, y la orden `pendiente`). Desde la
+> orden la ligadura no se cambia ni se quita: una compra con orden responde `409 compra_ya_vinculada`. `NULL` sigue
 > siendo el 100% del tráfico anterior a esta etapa, un estado permanentemente legítimo: no toda
 > compra viene de una orden.
 >

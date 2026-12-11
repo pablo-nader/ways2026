@@ -229,6 +229,26 @@ public sealed record CompraLigadaAOrden(
     EstadoCompra Estado,
     decimal? Total);
 
+/// <summary>Cuerpo de <c>POST /api/ordenes-compra/{id}/vincular-compra</c>: la compra ya cargada que pasa a ser la recepción de la
+/// orden. Es el único campo y lo usa <c>ServicioDeCompras.VincularCompraAsync</c>.</summary>
+public sealed record SolicitudDeVinculacionDeCompra(int IdCompra);
+
+/// <summary>Resultado de vincular una compra a una orden: la orden y la compra ligadas y el estado que la orden quedó
+/// después de ligar (<c>pendiente</c> si la compra era un borrador, que todavía no recibe nada; el proyectado por la compra
+/// si ya estaba confirmada).</summary>
+public sealed record CompraVinculadaAOrden(int IdOrdenCompra, int IdCompra, EstadoOrdenCompra EstadoDeLaOrden);
+
+/// <summary>Una compra que se puede ligar a la orden, de <c>GET /api/ordenes-compra/{id}/compras-vinculables</c>: del mismo
+/// proveedor y punto de venta que la orden, sin orden ligada, ni anulada ni nota de crédito. <see cref="Total"/> es
+/// <c>null</c> para quien no ve costos.</summary>
+public sealed record CompraVinculableAOrden(
+    int Id,
+    string? NumeroExterno,
+    string TipoComprobante,
+    DateOnly? FechaComprobante,
+    EstadoCompra Estado,
+    decimal? Total);
+
 /// <summary>Una línea para "Volver a pedir faltantes": la cantidad ya viene en unidades (no en bultos) y el costo SIN IVA.</summary>
 public sealed record LineaDeOrdenFaltante(
     int? IdArticulo,

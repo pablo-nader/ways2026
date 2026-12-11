@@ -605,6 +605,43 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
             .ToList();
     }
 
+    /// <summary>Las compras que se pueden ligar a la orden: del mismo proveedor y punto de venta, sin orden ligada, ni anuladas
+    /// ni notas de crédito (el signo del tipo es del catálogo global, leído sin el filtro de baja lógica como en
+    /// <c>EsNotaDeCreditoAsync</c>). De la más reciente a la más vieja por fecha del comprobante; un borrador sin fecha va al
+    /// final. 404 si la orden no existe para el tenant; el total va <c>null</c> para quien no ve costos. Es una lectura sin
+    /// lock: la autoridad es <c>ServicioDeCompras.VincularCompraAsync</c>, que revalida todo bajo lock.</summary>
+    public async Task<IReadOnlyList<CompraVinculableAOrden>> ObtenerComprasVinculablesAsync(int id, CancellationToken ct = default)
+    {
+        var orden = await db.OrdenesCompra.AsNoTracking()
+            .Where(o => o.Id == id)
+            .Select(o => new { o.IdProveedor, o.IdPuntoVenta })
+            .FirstOrDefaultAsync(ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la orden de compra {id}.");
+
+        var puedeVerCostos = PuedeVerCostos;
+        var compras = await db.ComprobantesCompra.AsNoTracking()
+            .Where(c => c.IdProveedor == orden.IdProveedor && c.IdPuntoVenta == orden.IdPuntoVenta
+                && c.IdOrdenCompra == null && c.DeletedAt == null && c.Estado != EstadoCompra.Anulada)
+            .Join(
+                db.TiposComprobante.IgnoreQueryFilters(["BajaLogica"]),
+                c => c.IdTipoComprobante, t => t.Id, (c, t) => new { Compra = c, Tipo = t })
+            .Where(x => x.Tipo.Signo >= 0)
+            .OrderBy(x => x.Compra.FechaComprobante == null)
+            .ThenByDescending(x => x.Compra.FechaComprobante)
+            .ThenByDescending(x => x.Compra.Id)
+            .Select(x => new
+            {
+                x.Compra.Id, x.Compra.NumeroExterno, Tipo = x.Tipo.Nombre, x.Compra.FechaComprobante, x.Compra.Estado,
+                x.Compra.Total
+            })
+            .ToListAsync(ct);
+
+        return compras
+            .Select(c => new CompraVinculableAOrden(
+                c.Id, c.NumeroExterno, c.Tipo, c.FechaComprobante, c.Estado, puedeVerCostos ? c.Total : null))
+            .ToList();
+    }
+
     /// <summary>La precarga de una orden nueva con lo que le faltó recibir a una orden PARCIAL: mismo proveedor y punto de
     /// venta, una línea por cada línea de artículo con faltante, por ese faltante en unidades (el reparto por línea de
     /// <see cref="CalculadorDeOrdenDeCompra.Cubrir"/>) y con el costo estimado y el descuento originales, sin IVA. Las líneas
