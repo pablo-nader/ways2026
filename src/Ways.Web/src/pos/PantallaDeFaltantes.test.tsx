@@ -186,6 +186,9 @@ describe('PantallaDeFaltantes', () => {
 
     await waitFor(() => expect(apiPostMock).toHaveBeenCalled())
     expect(apiPostMock.mock.calls[0][1]).toMatchObject({ idLocal: 'local-1', idUsuario: 9 })
+    // El envío sigue después del POST: sin esperarlo, su copia de pendientes se escribe en la base del test siguiente.
+    await waitFor(async () => expect(await leerColaDeFaltantes(7)).toEqual([]))
+    await waitFor(() => expect(screen.queryByText('Pendiente de sincronizar')).not.toBeInTheDocument())
   })
 
   it('una carga que otro filtro ya reemplazó no escribe la copia', async () => {
