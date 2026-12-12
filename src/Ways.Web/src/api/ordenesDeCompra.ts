@@ -332,12 +332,14 @@ export function encabezadoDeOrdenVacio(): EncabezadoDeOrdenFormulario {
 }
 
 /** `fechaEsperada` es `date` (`DateOnly`): viaja tal cual la entrega el campo de fecha, sin offset horario. Solo viajan las filas completas.
- * `alcance` solo se pasa al editar una orden de un lote: con él viaja también el costo cargado de cada línea; sin él, ninguno de los dos. */
+ * `alcance` solo se pasa al editar una orden de un lote: con él viaja también el costo cargado de cada línea; sin él, ninguno de los dos.
+ * `fechaPedido` es el día de pedido del calendario del que sale una orden nueva: vacía u omitida no viaja, y al editar no se pasa. */
 export function aSolicitudDeOrdenDeCompra(
   encabezado: EncabezadoDeOrdenFormulario,
   lineas: LineaDeCompraFormulario[],
   porcentajePorAlicuota: Record<number, number>,
   alcance?: AlcanceDeEdicionDeOrden,
+  fechaPedido?: string,
 ): SolicitudDeOrdenDeCompra {
   return {
     idProveedor: encabezado.idProveedor === '' ? 0 : encabezado.idProveedor,
@@ -346,6 +348,7 @@ export function aSolicitudDeOrdenDeCompra(
     observaciones: encabezado.observaciones.trim() === '' ? null : encabezado.observaciones.trim(),
     items: lineas.filter(lineaDeOrdenCompleta).map((l) => aLineaDeOrdenSolicitada(l, alcance !== undefined, porcentajePorAlicuota)),
     ...(alcance === undefined ? {} : { alcance }),
+    ...(fechaPedido === undefined || fechaPedido === '' ? {} : { fechaPedido }),
   }
 }
 

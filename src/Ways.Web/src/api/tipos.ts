@@ -3886,6 +3886,8 @@ export type SolicitudDeOrdenDeCompra = {
   items: LineaDeOrdenSolicitada[]
   /** Solo en el `PUT` de una orden de un lote recurrente, donde es obligatorio; en cualquier otra orden el servidor lo rechaza. */
   alcance?: AlcanceDeEdicionDeOrden
+  /** El día de pedido del calendario de proveedores desde el que se crea la orden (`yyyy-MM-dd`). Solo viaja al crear. */
+  fechaPedido?: string
 }
 
 /** Un item ya persistido — `orden` es el valor server-asignado (espejo de `ItemDeOrden`). `cantidadPedida` es el total en

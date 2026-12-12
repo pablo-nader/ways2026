@@ -38,9 +38,9 @@ function seOfreceCrear(puedeCrear: boolean, fechaEntrega: string, hoy: string): 
   return puedeCrear && fechaEntrega >= hoy
 }
 
-/** La orden nueva toma proveedor y fecha de `location.state` (ver `precargaDeOrden`). */
-function ordenNueva(idProveedor: number, fechaEsperada: string) {
-  return { to: '/ordenes-compra/nueva', state: { idProveedor, fechaEsperada } }
+/** La orden nueva toma proveedor, fecha de entrega y día de pedido de `location.state` (ver `precargaDeOrden`). */
+function ordenNueva(idProveedor: number, fechaEsperada: string, fechaPedido: string) {
+  return { to: '/ordenes-compra/nueva', state: { idProveedor, fechaEsperada, fechaPedido } }
 }
 
 function ContenidoDeChip({ icono, titulo, detalle }: { icono: ReactNode; titulo: string; detalle: string }) {
@@ -84,7 +84,7 @@ function ChipDePedido({ pedido, fecha, hoy, puedeCrear }: { pedido: PedidoDelCal
   if (!seOfreceCrear(puedeCrear, pedido.fechaEntrega, hoy)) return <div className={clase}>{contenido}</div>
 
   return (
-    <Link className={clase} {...ordenNueva(pedido.idProveedor, pedido.fechaEntrega)} aria-label={`${verbo} ${pedido.proveedor}, ${entrega}${vencido ? ', vencido' : ''}`}>
+    <Link className={clase} {...ordenNueva(pedido.idProveedor, pedido.fechaEntrega, fecha)} aria-label={`${verbo} ${pedido.proveedor}, ${entrega}${vencido ? ', vencido' : ''}`}>
       {contenido}
     </Link>
   )
@@ -170,7 +170,7 @@ function PanelDelDia({ semana, dia, puedeCrear, puedeMarcar, escribiendo, falloD
               ) : (
                 grupo.estado !== 'sinPedido' &&
                 seOfreceCrear(puedeCrear, sugerido.fechaEntrega, semana.hoy) && (
-                  <Link className="btn btn-sm btn-primary flex-shrink-0" {...ordenNueva(sugerido.idProveedor, sugerido.fechaEntrega)} aria-label={`Crear orden para ${sugerido.proveedor}`}>
+                  <Link className="btn btn-sm btn-primary flex-shrink-0" {...ordenNueva(sugerido.idProveedor, sugerido.fechaEntrega, dia.fecha)} aria-label={`Crear orden para ${sugerido.proveedor}`}>
                     Crear orden
                   </Link>
                 )

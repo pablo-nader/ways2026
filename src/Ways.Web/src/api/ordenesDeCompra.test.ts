@@ -378,6 +378,15 @@ describe('aSolicitudDeOrdenDeCompra', () => {
     expect(solicitud.fechaEsperada).toBe('2026-09-15')
   })
 
+  it('fechaPedido viaja solo si se pasa y no está vacía', () => {
+    const encabezado = { ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }
+
+    expect(aSolicitudDeOrdenDeCompra(encabezado, [], PORCENTAJES, undefined, '2026-12-05').fechaPedido).toBe('2026-12-05')
+    expect(aSolicitudDeOrdenDeCompra(encabezado, [], PORCENTAJES, 'SoloEsta', '2026-12-05').fechaPedido).toBe('2026-12-05')
+    expect('fechaPedido' in aSolicitudDeOrdenDeCompra(encabezado, [], PORCENTAJES)).toBe(false)
+    expect('fechaPedido' in aSolicitudDeOrdenDeCompra(encabezado, [], PORCENTAJES, undefined, '')).toBe(false)
+  })
+
   it('filtra las líneas incompletas y la fila vacía del final — nunca viajan a medio llenar', () => {
     const solicitud = aSolicitudDeOrdenDeCompra({ ...encabezadoDeOrdenVacio(), idProveedor: 1, idPuntoVenta: 2 }, [
       linea({ clave: 1 }),

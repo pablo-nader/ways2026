@@ -343,7 +343,9 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     // La pantalla se va con la escritura confirmada, salvo que un guardado con alcance "todas" haya omitido órdenes: ahí se queda a decirlo.
     let confirmada = false
     try {
-      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, porcentajePorAlicuota, alcance)
+      // El día de pedido pertenece al proveedor del calendario: si se cambió el proveedor, la orden ya no cumple ese pedido.
+      const fechaPedido = idOrden === null && precarga !== null && encabezado.idProveedor === precarga.idProveedor ? precarga.fechaPedido : undefined
+      const solicitud = aSolicitudDeOrdenDeCompra(encabezado, lineas, porcentajePorAlicuota, alcance, fechaPedido)
       if (idOrden === null) {
         const creada = await clienteDeOrdenesDeCompra.crear(solicitud)
         confirmada = true

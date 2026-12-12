@@ -585,6 +585,8 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
         Assert.Equal(
             [Dia(5), Dia(6), Dia(8)],
             Assert.Single(ordenes.Parametros.OfType<IEnumerable<DateOnly>>()).Order());
+        // Y las nacidas de un pedido de hoy, aunque su entrega se haya movido.
+        Assert.Contains(ordenes.Parametros, p => p is DateOnly fecha && fecha == Dia(5));
     }
 
     [Fact]
@@ -609,5 +611,202 @@ public class CalendarioDePedidosEndpointsTests(WaysApiFixture fixture) : IClassF
 
         Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
         Assert.Contains("fecha_invalida", await respuesta.Content.ReadAsStringAsync());
+    }
+
+    private sealed record ProveedorConRegla(Escenario E, int IdPv, int IdAlicuota, int IdProveedor, int IdOtroProveedor);
+
+    private async Task<ProveedorConRegla> SembrarProveedorDeSabadoAsync(string nombre)
+    {
+        var e = await AprovisionarAsync(nombre, fixture);
+        var momento = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        var idPv = await db.PuntosVenta.Where(x => x.IdTenant == e.IdTenant).Select(x => x.Id).SingleAsync();
+        var idAlicuota = await db.AlicuotasIva.Where(a => a.Porcentaje == 0m).Select(a => a.Id).FirstAsync();
+
+        Proveedor Nuevo(string razonSocial, bool conRegla)
+        {
+            var proveedor = new Proveedor
+            {
+                IdTenant = e.IdTenant, RazonSocial = razonSocial, IdCondicionFiscal = e.IdCondicionFiscalCf,
+                SePideCualquierDia = !conRegla, CreatedAt = momento, UpdatedAt = momento
+            };
+            if (conRegla)
+            {
+                // Sábado → lunes.
+                proveedor.DiasDePedido.Add(new ProveedorDiaPedido
+                {
+                    IdTenant = e.IdTenant, DiaPedido = 6, DiaEntrega = 1, CreatedAt = momento, UpdatedAt = momento
+                });
+            }
+
+            db.Proveedores.Add(proveedor);
+            return proveedor;
+        }
+
+        var principal = Nuevo($"{nombre} Principal", true);
+        var otro = Nuevo($"{nombre} Otro", true);
+        await db.SaveChangesAsync();
+
+        return new ProveedorConRegla(e, idPv, idAlicuota, principal.Id, otro.Id);
+    }
+
+    private static SolicitudDeOrdenDeCompra SolicitudDeSabado(
+        ProveedorConRegla s, int idProveedor, DateOnly? esperada, DateOnly? pedido) =>
+        new(idProveedor, s.IdPv, esperada, null,
+            [new LineaDeOrdenSolicitada(null, "Mercaderia", 1, 10m, IdAlicuotaIva: s.IdAlicuota)],
+            FechaPedido: pedido);
+
+    private static async Task<OrdenDeCompraEscrita> CrearOrdenAsync(HttpClient admin, SolicitudDeOrdenDeCompra solicitud)
+    {
+        var respuesta = await admin.PostAsJsonAsync("/api/ordenes-compra", solicitud);
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.Created, cuerpo);
+        return JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, Json)!;
+    }
+
+    private static async Task<OrdenDeCompraEscrita> ActualizarOrdenAsync(
+        HttpClient admin, int id, SolicitudDeOrdenDeCompra solicitud)
+    {
+        var respuesta = await admin.PutAsJsonAsync($"/api/ordenes-compra/{id}", solicitud);
+        var cuerpo = await respuesta.Content.ReadAsStringAsync();
+        Assert.True(respuesta.StatusCode == HttpStatusCode.OK, cuerpo);
+        return JsonSerializer.Deserialize<OrdenDeCompraEscrita>(cuerpo, Json)!;
+    }
+
+    /// <summary>La orden se crea desde el pedido del sábado 5 pero la entrega se corre del lunes 7 al domingo 20 (fuera de la ventana de entregas de la semana): el calendario la
+    /// sigue dando por hecha, en la semana y en el conteo, y la entrega aparece el día real.</summary>
+    [Fact]
+    public async Task UnaOrdenConFechaDePedidoYLaEntregaMovidaDaElPedidoPorHechoEnLaSemanaYEnElConteo()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalFechaPedido");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+        var consulta = $"fecha=2026-12-05&idPuntoVenta={s.IdPv}";
+
+        var antes = await SemanaAsync(admin, consulta);
+        var (conteoAntes, _) = await ContarRegistrandoAsync(s.E.IdTenant, s.IdPv, SabadoANoche);
+
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(20), Dia(5)));
+        var semana = await SemanaAsync(admin, consulta);
+        var (conteo, _) = await ContarRegistrandoAsync(s.E.IdTenant, s.IdPv, SabadoANoche);
+        var siguiente = await SemanaAsync(admin, $"fecha=2026-12-14&idPuntoVenta={s.IdPv}");
+
+        Assert.Equal(Dia(5), orden.FechaPedido);
+        Assert.Equal(
+            [(s.IdOtroProveedor, Dia(7), (int?)null), (s.IdProveedor, Dia(7), null)], Pedidos(antes, 5));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 2), conteoAntes);
+        Assert.Equal(
+            [(s.IdOtroProveedor, Dia(7), (int?)null), (s.IdProveedor, Dia(7), orden.Id)], Pedidos(semana, 5));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 1), conteo);
+        // La entrega sigue en su día real, ya en la semana siguiente.
+        Assert.Equal([orden.Id], siguiente.Dias.Single(d => d.Fecha == Dia(20)).Entregas.Select(x => x.Id));
+        Assert.DoesNotContain(semana.Dias.SelectMany(d => d.Entregas), x => x.Id == orden.Id);
+    }
+
+    /// <summary>Una orden con fecha de pedido de otro día no se compara por la fecha esperada: aunque coincida con la entrega del
+    /// sábado 5, el pedido sigue por hacer.</summary>
+    [Fact]
+    public async Task UnaOrdenConFechaDePedidoDeOtroDiaNoDaElPedidoPorHechoAunqueCoincidaLaEntrega()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalFechaOtroDia");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(7), Dia(-2)));
+        var semana = await SemanaAsync(admin, $"fecha=2026-12-05&idPuntoVenta={s.IdPv}");
+        var (conteo, _) = await ContarRegistrandoAsync(s.E.IdTenant, s.IdPv, SabadoANoche);
+
+        Assert.Equal(Dia(-2), orden.FechaPedido);
+        Assert.Equal(
+            [(s.IdOtroProveedor, Dia(7), (int?)null), (s.IdProveedor, Dia(7), null)], Pedidos(semana, 5));
+        Assert.Equal(new PedidosPorHacerHoy(Dia(5), 2), conteo);
+    }
+
+    /// <summary>Sin fecha de pedido la orden sigue comparándose por la fecha de entrega, como antes de la columna.</summary>
+    [Fact]
+    public async Task UnaOrdenSinFechaDePedidoSigueComparandoPorLaFechaDeEntrega()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalSinFechaPedido");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(7), null));
+        var semana = await SemanaAsync(admin, $"fecha=2026-12-05&idPuntoVenta={s.IdPv}");
+
+        Assert.Null(orden.FechaPedido);
+        Assert.Equal(
+            [(s.IdOtroProveedor, Dia(7), (int?)null), (s.IdProveedor, Dia(7), orden.Id)], Pedidos(semana, 5));
+    }
+
+    [Fact]
+    public async Task LaFechaDePedidoSeGuardaYSeLeeEnElDetalle()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalFechaDetalle");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(5)));
+        var detalle = await LeerAsync<OrdenDeCompraDetalle>(admin, $"/api/ordenes-compra/{orden.Id}");
+
+        Assert.Equal(Dia(5), detalle.FechaPedido);
+    }
+
+    [Fact]
+    public async Task ElPutConservaLaFechaDePedidoQueNoSeEnvia()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalPutConserva");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(5)));
+
+        var editada = await ActualizarOrdenAsync(admin, orden.Id, SolicitudDeSabado(s, s.IdProveedor, Dia(10), null));
+
+        Assert.Equal(Dia(5), editada.FechaPedido);
+        Assert.Equal(Dia(10), editada.FechaEsperada);
+    }
+
+    [Fact]
+    public async Task ElPutReemplazaLaFechaDePedidoQueSeEnvia()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalPutReemplaza");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(5)));
+
+        var editada = await ActualizarOrdenAsync(admin, orden.Id, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(12)));
+        var detalle = await LeerAsync<OrdenDeCompraDetalle>(admin, $"/api/ordenes-compra/{orden.Id}");
+
+        Assert.Equal(Dia(12), editada.FechaPedido);
+        Assert.Equal(Dia(12), detalle.FechaPedido);
+    }
+
+    [Fact]
+    public async Task ElPutQueCambiaDeProveedorLimpiaLaFechaDePedidoQueNoSeEnvia()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalPutProveedor");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(5)));
+
+        var editada = await ActualizarOrdenAsync(admin, orden.Id, SolicitudDeSabado(s, s.IdOtroProveedor, Dia(9), null));
+
+        Assert.Equal(s.IdOtroProveedor, editada.IdProveedor);
+        Assert.Null(editada.FechaPedido);
+    }
+
+    [Fact]
+    public async Task UnaFechaDePedidoFueraDeRangoSeRechazaAlCrearYAlEditar()
+    {
+        var s = await SembrarProveedorDeSabadoAsync("CalFechaPedidoRango");
+        using var admin = await ClienteAsync(s.E.MailAdmin, s.E.PasswordAdmin, fixture);
+        var orden = await CrearOrdenAsync(admin, SolicitudDeSabado(s, s.IdProveedor, Dia(9), Dia(5)));
+        var fuera = new DateOnly(1999, 12, 31);
+
+        var alCrear = await admin.PostAsJsonAsync(
+            "/api/ordenes-compra", SolicitudDeSabado(s, s.IdProveedor, Dia(9), fuera));
+        var alEditar = await admin.PutAsJsonAsync(
+            $"/api/ordenes-compra/{orden.Id}", SolicitudDeSabado(s, s.IdProveedor, Dia(9), fuera));
+        var inexistente = await admin.PutAsJsonAsync(
+            "/api/ordenes-compra/987654", SolicitudDeSabado(s, s.IdProveedor, Dia(9), fuera));
+
+        Assert.Equal(HttpStatusCode.BadRequest, alCrear.StatusCode);
+        Assert.Contains("fecha_pedido_invalida", await alCrear.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, alEditar.StatusCode);
+        Assert.Contains("fecha_pedido_invalida", await alEditar.Content.ReadAsStringAsync());
+        // update-404-first: una orden que no existe responde 404 antes de validar el cuerpo.
+        Assert.Equal(HttpStatusCode.NotFound, inexistente.StatusCode);
     }
 }

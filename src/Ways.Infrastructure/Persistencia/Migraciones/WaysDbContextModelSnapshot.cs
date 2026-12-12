@@ -2889,6 +2889,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("date")
                         .HasColumnName("fecha_esperada");
 
+                    b.Property<DateOnly?>("FechaPedido")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_pedido");
+
                     b.Property<DateTimeOffset?>("FechaRecibidaManual")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_recibida_manual");
