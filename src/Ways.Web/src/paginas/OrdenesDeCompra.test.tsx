@@ -745,24 +745,28 @@ describe('OrdenesDeCompra — acciones de fila', () => {
     expect(nombresDeAcciones('12')).toEqual([
       'Editar orden 12 en una pestaña nueva',
       'Registrar recepción de la orden 12',
+      'Vincular compra a la orden 12',
       'Ver compras de la orden 12 (Todavía no tiene compras)',
       'Anular orden 12',
     ])
     expect(nombresDeAcciones('13')).toEqual([
       'Ver orden 13 en una pestaña nueva',
       'Volver a pedir los faltantes de la orden 13',
+      'Vincular compra a la orden 13 (Solo una orden pendiente)',
       'Ver compras de la orden 13',
       'Anular orden 13 (Solo se anula una orden pendiente)',
     ])
     expect(nombresDeAcciones('14')).toEqual([
       'Ver orden 14 en una pestaña nueva',
       'Registrar recepción de la orden 14 (Ya fue recibida)',
+      'Vincular compra a la orden 14 (Ya fue recibida)',
       'Ver compras de la orden 14',
       'Anular orden 14 (Solo se anula una orden pendiente)',
     ])
     expect(nombresDeAcciones('15')).toEqual([
       'Ver orden 15 en una pestaña nueva',
       'Registrar recepción de la orden 15 (Está anulada)',
+      'Vincular compra a la orden 15 (Está anulada)',
       'Ver compras de la orden 15 (Todavía no tiene compras)',
       'Anular orden 15 (Ya está anulada)',
     ])
@@ -923,6 +927,58 @@ describe('OrdenesDeCompra — volver a pedir faltantes', () => {
       resolver(faltantesFixture())
     })
     await screen.findByTestId('sonda-nueva')
+  })
+})
+
+describe('OrdenesDeCompra — vincular compra', () => {
+  const vinculables = [{ id: 70, numeroExterno: '0001-00000042', tipoComprobante: 'FA', fechaComprobante: '2026-08-10', estado: 'Confirmada', total: 900 }]
+
+  function mockearVinculables(pagina: PaginaDeOrdenesDeCompra = paginaConUnaDeCadaEstado()) {
+    mockearRutasBase((ruta) => {
+      if (ruta.startsWith('/ordenes-compra?')) return Promise.resolve(pagina)
+      if (ruta === '/ordenes-compra/1/compras-vinculables') return Promise.resolve(vinculables)
+      return undefined
+    })
+  }
+
+  it('abre el modal de la orden, vincula la compra elegida, avisa y relee el listado', async () => {
+    mockearVinculables()
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 1, idCompra: 70, estadoDeLaOrden: 'recibida' })
+    const usuario = userEvent.setup()
+    renderPantalla()
+    await screen.findByText('12')
+    const lecturasAntes = llamadasAlListado().length
+    render(<Toaster />)
+
+    await usuario.click(within(fila('12')).getByRole('button', { name: 'Vincular compra a la orden 12' }))
+    const modal = await screen.findByRole('dialog', { name: 'Vincular compra a la orden 12' })
+    await usuario.click(await within(modal).findByRole('radio', { name: 'Elegir la compra FA 0001-00000042' }))
+    await usuario.click(within(modal).getByRole('button', { name: 'Vincular' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/1/vincular-compra', { idCompra: 70 })
+    expect(await screen.findByText('Compra vinculada')).toBeInTheDocument()
+    await waitFor(() => expect(llamadasAlListado().length).toBeGreaterThan(lecturasAntes))
+  })
+
+  it('una acción inerte no abre el modal', async () => {
+    mockearVinculables()
+    const usuario = userEvent.setup()
+    renderPantalla()
+    await screen.findByText('12')
+
+    await usuario.click(within(fila('14')).getByRole('button', { name: /^Vincular compra a la orden 14/ }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('quien no escribe no ve la acción', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Supervisor, rol: 'Supervisor' })
+    mockearVinculables()
+    renderPantalla()
+    await screen.findByText('12')
+
+    expect(screen.queryByRole('button', { name: /^Vincular compra/ })).not.toBeInTheDocument()
   })
 })
 

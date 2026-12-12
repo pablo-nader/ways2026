@@ -31,8 +31,8 @@ screen can only create a new compra. The OC stays `pendiente` forever and its co
 ## Tasks
 
 - [x] T1 Backend: endpoint + vinculables read + integration tests + docs 05 (route: delegated, 2+ non-trivial files) - commit 68a044d1
-- [ ] T2 Web: "Vincular compra" action in OC list + picker modal + tests (route: delegated, stacked on T1)
-- [ ] T3 Web: compra created from an OC proposes the OC `fecha_esperada` as fecha del comprobante (route: inline, one file + test)
+- [x] T2 Web: "Vincular compra" action in OC list + picker modal + tests (route: delegated, stacked on T1) - commit bcf37427
+- [x] T3 Web: compra created from an OC proposes the OC `fecha_esperada` as fecha del comprobante (route: inline, one file + test) - commit b9c0d916
 - [ ] T4 Calendar: an OC created from a calendar suggestion with a date other than the expected day still marks
       that pedido as made (holidays, route changes). Route: explore first, then delegated.
 
@@ -52,3 +52,13 @@ T1 (commit 68a044d1, branch feat/oc-vincular-compra):
   `SuperficieDeAutorizacion|AislamientoDeTenant|RutasDeLaSpa` 121 green.
 - Mutation evidence (mutate, test fails, revert): no compra_ya_vinculada, no NC check, no anulada check (also the pause race), esRecepcionNueva=false,
   no re-projection, no audit, and each vinculables clause (proveedor, PV, sin orden, anulada, NC, null-date ordering, date direction, total hidden for Vendedor).
+
+T2 (commit bcf37427, branch feat/oc-vincular-compra-web):
+- Action `vincular` ("Vincular compra", chain-link icon) sits right after the recepcion/repetir slot, writers only (Admin). Enabled only on a
+  Pendiente order: Anulada/Recibida give the recepcion reasons, Parcial gives "Solo una orden pendiente" (the server rejects a non-pendiente order).
+- Modal `ModalDeVincularCompra`: generation-gated read, sortable grid (Comprobante, Fecha, Estado, Total), radio per row, write with sync ref + inert modal;
+  404/409/503 re-read the list; the server message is shown. Page toast "Compra vinculada" and list refresh.
+- Tests: modal 13, page suites (OrdenesDeCompra*, ordenesDeCompra/*, api) 291 green. Mutations killed: no re-entrancy ref, no read generation.
+T3 (commit b9c0d916):
+- CompraEditor precarga sets `fechaComprobante` = min(fechaEsperada, today); null -> today. The form has no fecha de recepcion field (the server stamps it on confirm).
+- Tests: 4 new in CompraEditor.test.tsx; mutations killed: no cap at today, no precarga of the date.

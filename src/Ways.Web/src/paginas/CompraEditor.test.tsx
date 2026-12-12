@@ -1905,6 +1905,47 @@ describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)
     expect(filasDeItems()).toHaveLength(2) // la fila precargada y la vacía del final
   })
 
+  describe('fecha del comprobante propuesta por la orden', () => {
+    const montarConEsperada = async (fechaEsperada: string | null) => {
+      mockearReferencia((ruta) => (ruta === '/ordenes-compra/30' ? Promise.resolve({ ...ordenFixture(), fechaEsperada }) : undefined))
+      renderEditorEnRuta('/compras/nueva?idOrdenCompra=30')
+      await screen.findByText(/Vinculada a OC/)
+    }
+    const hoyEnPantalla = () => {
+      const hoy = new Date()
+      return `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`
+    }
+
+    it('propone la fecha esperada de la orden cuando ya pasó', async () => {
+      await montarConEsperada('2020-03-15')
+
+      await waitFor(() => expect(screen.getByLabelText('Fecha')).toHaveValue('15/03/2020'))
+    })
+
+    it('una fecha esperada futura no fecha el comprobante a futuro: queda hoy', async () => {
+      await montarConEsperada('2999-01-01')
+
+      await waitFor(() => expect(screen.getByLabelText('Fecha')).toHaveValue(hoyEnPantalla()))
+    })
+
+    it('una orden sin fecha esperada deja la de hoy', async () => {
+      await montarConEsperada(null)
+
+      expect(screen.getByLabelText('Fecha')).toHaveValue(hoyEnPantalla())
+    })
+
+    it('el operador puede cambiar la fecha propuesta', async () => {
+      const usuario = userEvent.setup()
+      await montarConEsperada('2020-03-15')
+      await waitFor(() => expect(screen.getByLabelText('Fecha')).toHaveValue('15/03/2020'))
+
+      await usuario.clear(screen.getByLabelText('Fecha'))
+      await usuario.type(screen.getByLabelText('Fecha'), '16/03/2020')
+
+      expect(screen.getByLabelText('Fecha')).toHaveValue('16/03/2020')
+    })
+  })
+
   it('excluye artículos con Pendiente = 0 (ya recibidos por completo)', async () => {
     mockearReferencia((ruta) => {
       if (ruta === '/ordenes-compra/30') {

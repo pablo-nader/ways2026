@@ -30,6 +30,7 @@ import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { AccionesDeOrdenDeCompra } from './ordenesDeCompra/AccionesDeOrdenDeCompra'
 import { ModalDeAnulacionDeOrden } from './ordenesDeCompra/ModalDeAnulacionDeOrden'
 import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
+import { ModalDeVincularCompra } from './ordenesDeCompra/ModalDeVincularCompra'
 import { ModalDeOrdenRecurrente } from './ordenesDeCompra/ModalDeOrdenRecurrente'
 import { textoDeRecurrencia } from './ordenesDeCompra/loteRecurrente'
 import {
@@ -190,6 +191,7 @@ export function OrdenesDeCompra() {
   const [proveedorNuevoAbierto, setProveedorNuevoAbierto] = useState(false)
   const [recurrenteAbierta, setRecurrenteAbierta] = useState(false)
   const [verCompras, setVerCompras] = useState<OrdenDeCompraListada | null>(null)
+  const [vinculacion, setVinculacion] = useState<OrdenDeCompraListada | null>(null)
   const [anulacion, setAnulacion] = useState<OrdenDeCompraListada | null>(null)
   const [anulando, setAnulando] = useState(false)
   const [errorAnular, setErrorAnular] = useState('')
@@ -211,6 +213,14 @@ export function OrdenesDeCompra() {
   // Mientras una escritura (o la lectura que termina en otra pantalla) está en vuelo ninguna fila responde, así que nada
   // puede reemplazar ni reabrir lo que su respuesta escribe.
   const bloqueado = anulando || pidiendoFaltantes
+
+  function alVincularCompra() {
+    setVinculacion(null)
+    setAviso('')
+    toast.exito('Compra vinculada')
+    // Refresca estado y cantidad de compras de la fila: la orden quedó parcial o recibida si la compra estaba confirmada.
+    void cargar()
+  }
 
   function abrirAnulacion(orden: OrdenDeCompraListada) {
     setAviso('')
@@ -503,6 +513,11 @@ export function OrdenesDeCompra() {
                             acciones={accionesDeOrden(o, puedeEscribir)}
                             bloqueado={bloqueado}
                             onRecepcion={() => navigate(`/compras/nueva?idOrdenCompra=${o.id}`)}
+                            onVincular={() => {
+                              setAviso('')
+                              setErrorDeAccion('')
+                              setVinculacion(o)
+                            }}
                             onRepetir={() => void volverAPedirFaltantes(o)}
                             onVerCompras={() => {
                               setAviso('')
@@ -576,6 +591,16 @@ export function OrdenesDeCompra() {
           numero={etiquetaDeOrden(verCompras)}
           veCostos={veCostos}
           onCerrar={() => setVerCompras(null)}
+        />
+      )}
+
+      {vinculacion && (
+        <ModalDeVincularCompra
+          idOrden={vinculacion.id}
+          numero={etiquetaDeOrden(vinculacion)}
+          onCerrar={() => setVinculacion(null)}
+          onVinculada={alVincularCompra}
+          onOrdenVieja={() => void cargar()}
         />
       )}
 

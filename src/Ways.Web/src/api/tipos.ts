@@ -4075,6 +4075,23 @@ export type CompraLigadaAOrden = {
   total: number | null
 }
 
+/** Una compra que la orden puede ligar, de `GET /api/ordenes-compra/{id}/compras-vinculables` (`CompraVinculableAOrden`); `total` es `null` para quien no ve costos. */
+export type CompraVinculableAOrden = {
+  id: number
+  numeroExterno: string | null
+  tipoComprobante: string
+  fechaComprobante: string | null
+  estado: EstadoCompra
+  total: number | null
+}
+
+/** Respuesta de `POST /api/ordenes-compra/{id}/vincular-compra`: el estado en que quedó la orden. */
+export type OrdenVinculadaACompra = {
+  idOrdenCompra: number
+  idCompra: number
+  estadoDeLaOrden: 'pendiente' | 'parcial' | 'recibida'
+}
+
 /** Una línea de `GET /api/ordenes-compra/{id}/faltantes`: cantidad ya en unidades y costo sin IVA. `idArticulo` nulo es una línea por concepto. */
 export type LineaDeOrdenFaltante = {
   idArticulo: number | null

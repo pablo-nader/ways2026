@@ -126,6 +126,13 @@ function fechaLocalDesdeIso(iso: string): string {
   return `${anio}-${mes}-${dia}`
 }
 
+/** Día de la recepción que propone una orden: la fecha esperada, sin pasar de hoy (un comprobante no se fecha a futuro). */
+function fechaDeComprobanteDesdeOrden(fechaEsperada: string | null, fechaDeHoy: string): string {
+  if (!fechaEsperada) return fechaDeHoy
+  const dia = fechaEsperada.slice(0, 10)
+  return dia < fechaDeHoy ? dia : fechaDeHoy
+}
+
 function encabezadoVacio(fechaDeHoy: string): EncabezadoDeCompraFormulario {
   return {
     idProveedor: '',
@@ -483,13 +490,14 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
       idProveedor: ordenParaPrecargar.idProveedor,
       idPuntoVenta: ordenParaPrecargar.idPuntoVenta,
       idOrdenCompra: ordenParaPrecargar.id,
+      fechaComprobante: fechaDeComprobanteDesdeOrden(ordenParaPrecargar.fechaEsperada, fechaDeHoy),
     }))
     const pendientes = ordenParaPrecargar.cobertura.filter((c) => c.pendiente > 0)
     const netas = pendientes.map((c) => lineaDesdeCoberturaDeOrden(proximaClaveRef.current++, c, ordenParaPrecargar.items))
     // Las tasas vienen con los items de la orden: no dependen de que el catálogo de alícuotas ya haya llegado.
     const filas = lineasDeOrdenEnModo(netas, modoDePreciosRef.current, porcentajesConAlicuotasDeItems({}, ordenParaPrecargar.items))
     setLineas(normalizarFilas(filas, proximaClaveRef.current++))
-  }, [ordenParaPrecargar])
+  }, [ordenParaPrecargar, fechaDeHoy])
 
   // Prefill desde el pago de origen: SOLO para un borrador nuevo (una compra ya creada/en edición
   // no vuelve a pisar lo que el operador ya tocó — mismo criterio que ordenParaPrecargar arriba).

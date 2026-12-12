@@ -1,7 +1,7 @@
 import type { OrdenDeCompraListada } from '../../api/tipos'
 import { formatearImporte } from '../../formato/importes'
 
-export type TipoDeAccionDeOrden = 'editar' | 'ver' | 'recepcion' | 'repetir' | 'verCompras' | 'anular'
+export type TipoDeAccionDeOrden = 'editar' | 'ver' | 'recepcion' | 'vincular' | 'repetir' | 'verCompras' | 'anular'
 
 export type AccionDeOrden = {
   tipo: TipoDeAccionDeOrden
@@ -42,6 +42,11 @@ function motivoDeQueNoSeRecibe(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): s
   return null
 }
 
+// Ligar una compra ya cargada es una recepción más: el servidor la admite solo sobre una orden pendiente.
+function motivoDeQueNoSeVincula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): string | null {
+  return motivoDeQueNoSeRecibe(orden) ?? (orden.estadoOc === 'Pendiente' ? null : 'Solo una orden pendiente')
+}
+
 function motivoDeQueNoSeAnula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): string | null {
   if (orden.estadoOc === 'Pendiente') return null
   return orden.estadoOc === 'Anulada' ? 'Ya está anulada' : 'Solo se anula una orden pendiente'
@@ -50,7 +55,8 @@ function motivoDeQueNoSeAnula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): st
 /**
  * Acciones de una fila de la grilla de órdenes, en el orden en que se muestran. Se edita solo una pendiente y solo quien
  * escribe; el resto se ve. El segundo lugar es de la recepción (pendiente) o de volver a pedir lo que faltó (parcial), y
- * una orden recibida o anulada lo deja inerte con su motivo. Quien no escribe solo ve la orden y sus compras: las
+ * una orden recibida o anulada lo deja inerte con su motivo. Vincular una compra ya cargada va a continuación y solo se
+ * ofrece disponible sobre una pendiente. Quien no escribe solo ve la orden y sus compras: las
  * escrituras son de `GestionDeCatalogo` en el servidor.
  */
 export function accionesDeOrden(orden: OrdenDeCompraListada, puedeEscribir: boolean): AccionDeOrden[] {
@@ -75,7 +81,9 @@ export function accionesDeOrden(orden: OrdenDeCompraListada, puedeEscribir: bool
       ? accion('repetir', 'Volver a pedir faltantes', `Volver a pedir los faltantes de la orden ${numero}`, null)
       : accion('recepcion', 'Registrar recepción', `Registrar recepción de la orden ${numero}`, motivoDeQueNoSeRecibe(orden))
 
-  return [abrir, segundoLugar, verCompras, accion('anular', 'Anular', `Anular orden ${numero}`, motivoDeQueNoSeAnula(orden))]
+  const vincular = accion('vincular', 'Vincular compra', `Vincular compra a la orden ${numero}`, motivoDeQueNoSeVincula(orden))
+
+  return [abrir, segundoLugar, vincular, verCompras, accion('anular', 'Anular', `Anular orden ${numero}`, motivoDeQueNoSeAnula(orden))]
 }
 
 /** El reloj junto a la fecha esperada: solo una pendiente que el servidor marca atrasada. */

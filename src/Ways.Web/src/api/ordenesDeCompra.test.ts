@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const apiGetMock = vi.fn()
+const apiPostMock = vi.fn()
+
+vi.mock('./cliente', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./cliente')>()),
+  api: { get: (...args: unknown[]) => apiGetMock(...args), post: (...args: unknown[]) => apiPostMock(...args) },
+}))
 import {
   aLineaDeOrdenSolicitada,
   aSolicitudDeOrdenDeCompra,
   camposInvalidosDeLineaDeOrden,
   claseDeBadgeDeEstadoOc,
+  clienteDeOrdenesDeCompra,
   COLUMNAS_ORDENABLES_DE_ORDENES_DE_COMPRA,
   construirQueryDeOrdenesDeCompra,
   ESTADOS_OC,
@@ -518,5 +527,25 @@ describe('alícuota de una línea guardada que ya no está en el catálogo', () 
     const porcentajes = porcentajesConAlicuotasDeItems(PORCENTAJES, [item])
     const fila = { ...itemDeOrdenAFormulario(1, item), importe: 100 }
     expect(aLineaDeOrdenSolicitada(fila, false, porcentajes).costoUnitarioEstimado).toBe(82.6446)
+  })
+})
+
+describe('clienteDeOrdenesDeCompra — vincular una compra existente', () => {
+  afterEach(() => {
+    apiGetMock.mockReset()
+    apiPostMock.mockReset()
+  })
+
+  it('lee las compras vinculables de la orden', async () => {
+    apiGetMock.mockResolvedValue([])
+    await clienteDeOrdenesDeCompra.comprasVinculables(7)
+    expect(apiGetMock).toHaveBeenCalledWith('/ordenes-compra/7/compras-vinculables')
+  })
+
+  it('vincula mandando solo idCompra en el cuerpo', async () => {
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 7, idCompra: 31, estadoDeLaOrden: 'recibida' })
+    const r = await clienteDeOrdenesDeCompra.vincularCompra(7, 31)
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/7/vincular-compra', { idCompra: 31 })
+    expect(r.estadoDeLaOrden).toBe('recibida')
   })
 })
