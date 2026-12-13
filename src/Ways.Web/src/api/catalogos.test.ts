@@ -4,6 +4,9 @@ import {
   descriptorGrupos,
   descriptorListasPrecio,
   descriptorMarcas,
+  descriptorProductos,
+  descriptorUnidadesDeMedida,
+  descriptorVariantes,
   avisoDeLasCuentas,
   descriptorMediosPago,
   columnasDeCatalogo,
@@ -626,5 +629,32 @@ describe('textoDeColumna', () => {
     expect(textoDeColumna(select, '', null)).toBe('')
     expect(textoDeColumna(select, undefined, null)).toBe('')
     expect(textoDeColumna(descriptorAreas.campos[0], '', null)).toBe('')
+  })
+})
+
+describe('descriptores de las partes del nombre del artículo', () => {
+  it('producto y variante viajan con nombre, estado y la empresa que ya tenían', () => {
+    for (const descriptor of [descriptorProductos, descriptorVariantes]) {
+      expect(descriptor.aAlta('Arroz', false, {}, 3)).toEqual({ nombre: 'Arroz', activo: false, idEmpresa: 3 })
+      expect(descriptor.aValores({ id: 1, nombre: 'Arroz', activo: true, idEmpresa: null })).toEqual({})
+    }
+    expect([descriptorProductos.sujetoDeBaja, descriptorVariantes.sujetoDeBaja]).toEqual(['el producto', 'la variante'])
+    expect(descriptorProductos.tituloDeAlta).toBe('Nuevo producto')
+  })
+
+  it('la unidad de medida pide la abreviatura, la recorta y la lista como columna', () => {
+    expect(descriptorUnidadesDeMedida.aAlta('Mililitro', true, { abreviatura: ' ml ' }, null)).toEqual({
+      nombre: 'Mililitro',
+      activo: true,
+      idEmpresa: null,
+      abreviatura: 'ml',
+    })
+    expect(
+      descriptorUnidadesDeMedida.aValores({ id: 1, nombre: 'Mililitro', abreviatura: 'ml', activo: true, idEmpresa: null }),
+    ).toEqual({ abreviatura: 'ml' })
+    expect(descriptorUnidadesDeMedida.campos).toMatchObject([
+      { clave: 'abreviatura', requerido: true, largoMaximo: 20, columnaEnListado: true },
+    ])
+    expect(columnasDeCatalogo(descriptorUnidadesDeMedida).celdas).toEqual(['id', 'nombre', 'abreviatura', 'estado', null])
   })
 })

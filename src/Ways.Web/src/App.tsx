@@ -25,6 +25,8 @@ import { Existencias } from './paginas/Existencias'
 import { Faltantes } from './paginas/Faltantes'
 import { Familia } from './paginas/Familia'
 import { Familias } from './paginas/Familias'
+import { ArticulosBase } from './paginas/ArticulosBase'
+import { Presentaciones } from './paginas/Presentaciones'
 import { HistoricoDeCajas } from './paginas/HistoricoDeCajas'
 import { Inicio } from './paginas/Inicio'
 import { Login } from './paginas/Login'
@@ -424,6 +426,23 @@ export function App() {
               element={
                 <RutaProtegida rolesPermitidos={[ROL.Admin]}>
                   <Articulos />
+                </RutaProtegida>
+              }
+            />
+
+            <Route
+              path="/articulos-base"
+              element={
+                <RutaProtegida rolesPermitidos={[ROL.Admin]}>
+                  <ArticulosBase />
+                </RutaProtegida>
+              }
+            />
+            <Route
+              path="/presentaciones"
+              element={
+                <RutaProtegida rolesPermitidos={[ROL.Admin]}>
+                  <Presentaciones />
                 </RutaProtegida>
               }
             />

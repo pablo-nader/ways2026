@@ -88,6 +88,8 @@ const MODELO: EntradaDelModelo[] = [
         titulo: 'Artículos',
         enlaces: [
           enlace(puedeGestionarCatalogos, 'Artículos', '/articulos'),
+          enlace(puedeGestionarCatalogos, 'Artículos base', '/articulos-base'),
+          enlace(puedeGestionarCatalogos, 'Presentaciones', '/presentaciones'),
           // Familias de artículos (doc 10 §3): admin-only end a end, la misma puerta que Artículos
           // (Politicas.GestionDeCatalogo del lado del servidor, también para las lecturas).
           enlace(puedeGestionarCatalogos, 'Familias', '/familias'),

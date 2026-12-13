@@ -352,3 +352,17 @@ describe('copiaDeFalloDeBaja — sucursales', () => {
     expect(conCajas).toBe('Tiene cajas. Movelas a otra sucursal desde la pantalla de Puntos de venta primero.')
   })
 })
+
+describe('bajas de las partes del nombre del artículo', () => {
+  it.each([
+    ['producto_en_uso', 'el producto'],
+    ['variante_en_uso', 'la variante'],
+    ['presentacion_en_uso', 'la presentación'],
+    ['unidad_medida_en_uso', 'la unidad de medida'],
+  ] as const)('%s suma al mensaje del servidor la salida de desactivar', (codigo, sujeto) => {
+    const copia = copiaDeFalloDeBaja(new ErrorApi(409, codigo, 'La usan 2 artículos.'), sujeto)
+
+    expect(copia).toContain('La usan 2 artículos.')
+    expect(copia).toContain(`desactivá ${sujeto}`)
+  })
+})

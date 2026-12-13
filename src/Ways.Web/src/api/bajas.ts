@@ -42,6 +42,11 @@ export type SujetoDeBaja =
   | 'el equipo'
   | 'la familia'
   | 'el dominio'
+  | 'el producto'
+  | 'la variante'
+  | 'la presentación'
+  | 'la unidad de medida'
+  | 'el artículo base'
 
 /**
  * Los códigos de conflicto de baja, cada uno con su propia guía. Nace con los SEIS de la etapa 20
@@ -73,6 +78,10 @@ const GUIA_POR_CODIGO: ReadonlyMap<string, string> = new Map([
   ['categoria_en_uso', 'Reasigná esos datos o desactivá la categoría para que no se ofrezca más.'],
   ['marca_en_uso', 'Reasigná esos datos o desactivá la marca para que no se ofrezca más.'],
   ['grupo_en_uso', 'Reasigná esos datos o desactivá el grupo para que no se ofrezca más.'],
+  ['producto_en_uso', 'Reasigná esos datos o desactivá el producto para que no se ofrezca más.'],
+  ['variante_en_uso', 'Reasigná esos datos o desactivá la variante para que no se ofrezca más.'],
+  ['presentacion_en_uso', 'Reasigná esos datos o desactivá la presentación para que no se ofrezca más.'],
+  ['unidad_medida_en_uso', 'Reasigná esos datos o desactivá la unidad de medida para que no se ofrezca más.'],
   ['medio_pago_en_uso', 'Reasigná esos datos o desactivá el medio de pago para que no se ofrezca más.'],
   ['lista_precio_en_uso', 'Reasigná esos datos o desactivá la lista de precios para que no se ofrezca más.'],
   ['proveedor_en_uso', 'Reasigná esos datos o desactivá el proveedor para que no se ofrezca más.'],

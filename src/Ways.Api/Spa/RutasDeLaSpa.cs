@@ -25,6 +25,7 @@ public static class RutasDeLaSpa
     public static readonly IReadOnlyList<string> RutasHeredadasDelBackOffice =
     [
         "articulos",
+        "articulos-base",
         "auditoria",
         "caja",
         "catalogos",
@@ -46,6 +47,7 @@ public static class RutasDeLaSpa
         "parametros",
         "personal",
         "pos",
+        "presentaciones",
         "presupuestos",
         "proveedores",
         "remitos",

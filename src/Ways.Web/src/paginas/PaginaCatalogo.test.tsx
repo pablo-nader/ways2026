@@ -3,7 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PaginaCatalogo } from './PaginaCatalogo'
 import { etiquetaParaValorFaltante } from './etiquetaParaValorFaltante'
-import { descriptorAreas, descriptorMarcas, descriptorListasPrecio, descriptorMediosPago } from '../api/catalogos'
+import {
+  descriptorAreas,
+  descriptorMarcas,
+  descriptorListasPrecio,
+  descriptorMediosPago,
+  descriptorUnidadesDeMedida,
+} from '../api/catalogos'
 import type { DescriptorDeCatalogo } from '../api/catalogos'
 import { ErrorApi } from '../api/cliente'
 import { Toaster } from '../toasts/Toaster'
@@ -1130,5 +1136,21 @@ describe('PaginaCatalogo — orden y filtros por columna', () => {
 
     expect(screen.getByRole('searchbox', { name: 'Filtrar por nombre' })).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Filtrar por estado' })).toBeDisabled()
+  })
+})
+
+describe('PaginaCatalogo — unidades de medida', () => {
+  it('la abreviatura es un campo de texto de hasta 20 caracteres, sin atributos numéricos', async () => {
+    apiGetMock.mockResolvedValue([])
+    render(<PaginaCatalogo definicion={descriptorUnidadesDeMedida} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Agregar' }))
+
+    const campo = screen.getByLabelText('Abreviatura')
+    expect(campo).toHaveAttribute('type', 'text')
+    expect(campo).toHaveAttribute('maxlength', '20')
+    expect(campo).not.toHaveAttribute('inputmode')
+    expect(campo).not.toHaveAttribute('pattern')
+    expect(campo).toBeRequired()
   })
 })
