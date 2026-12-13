@@ -43,12 +43,19 @@ public class ProyectorDeEstadoDeOrdenTests
     [InlineData(EstadoOrdenCompra.Parcial, false)]
     [InlineData(EstadoOrdenCompra.Recibida, false)]
     [InlineData(EstadoOrdenCompra.Anulada, false)]
-    public void EditarAnularYRecibirSoloAdmitenPendiente(EstadoOrdenCompra estado, bool admitida)
+    public void EditarYAnularSoloAdmitenPendiente(EstadoOrdenCompra estado, bool admitida)
     {
         Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteEdicion(estado));
         Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteAnulacion(estado));
-        Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteNuevaRecepcion(estado));
     }
+
+    [Theory]
+    [InlineData(EstadoOrdenCompra.Pendiente, true)]
+    [InlineData(EstadoOrdenCompra.Parcial, true)]
+    [InlineData(EstadoOrdenCompra.Recibida, true)]
+    [InlineData(EstadoOrdenCompra.Anulada, false)]
+    public void UnaOrdenAdmiteOtraCompraEnCualquierEstadoSalvoAnulada(EstadoOrdenCompra estado, bool admitida) =>
+        Assert.Equal(admitida, ProyectorDeEstadoDeOrden.AdmiteNuevaRecepcion(estado));
 
     [Theory]
     [InlineData(EstadoOrdenCompra.Pendiente, false, false)]

@@ -191,7 +191,7 @@ public partial class ServicioDeCompras
         // 2. Órdenes de compra afectadas, ascendentes por id y con lock exclusivo: la que la compra deja y la que toma. La
         // ligadura de la nueva (existe, no anulada, mismo proveedor y punto de venta) se verifica solo cuando la ligadura
         // cambia o cambia el proveedor o el punto de venta: una orden que se anuló después de ligarse no impide editar. Que
-        // además esté pendiente (una sola recepción termina la orden) se exige solo si la compra pasa a ser su recepción.
+        // además no esté anulada se exige también cuando la compra empieza a recibir mercadería.
         var ordenesAfectadas = new[] { idOrdenAnterior, solicitud.IdOrdenCompra }
             .Where(o => o is not null)
             .Select(o => o!.Value)
@@ -199,9 +199,9 @@ public partial class ServicioDeCompras
             .Order()
             .ToList();
 
-        // Con la ligadura intacta, la compra también pasa a ser recepción nueva cuando antes no recibía mercadería (solo
-        // conceptos, o neto cero) y ahora sí: si otra compra ya terminó la orden, una segunda recepción se rechaza. Editar la
-        // compra que YA es la recepción no cambia nada.
+        // Con la ligadura intacta, la compra también empieza a recibir cuando antes no recibía mercadería (solo conceptos, o
+        // neto cero) y ahora sí: si la orden se anuló después de ligarse, esa recepción se rechaza. Editar la compra que YA
+        // recibe no cambia nada.
         var pasaASerRecepcion =
             !ProyectorDeEstadoDeOrden.HayRecepcion(itemsExistentes.Select(i => (i.IdArticulo, i.Cantidad)))
             && ProyectorDeEstadoDeOrden.HayRecepcion(calculada.Items.Select(l => (l.IdArticulo, l.Cantidad)));
@@ -213,9 +213,7 @@ public partial class ServicioDeCompras
             if (idOrden == solicitud.IdOrdenCompra
                 && (idOrden != idOrdenAnterior || cambiaProveedor || cambiaPuntoVenta || pasaASerRecepcion))
             {
-                await ExigirOrdenLigableAsync(
-                    idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct,
-                    esRecepcionNueva: idOrden != idOrdenAnterior || pasaASerRecepcion);
+                await ExigirOrdenLigableAsync(idOrden, idTenant, solicitud.IdProveedor, solicitud.IdPuntoVenta, ct);
             }
         }
 

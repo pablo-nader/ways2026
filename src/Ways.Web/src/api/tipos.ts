@@ -4130,10 +4130,10 @@ export type CompraVinculableAOrden = {
   total: number | null
 }
 
-/** Respuesta de `POST /api/ordenes-compra/{id}/vincular-compra`: el estado en que quedó la orden. */
-export type OrdenVinculadaACompra = {
+/** Respuesta de `POST /api/ordenes-compra/{id}/vincular-compras`: las compras ligadas y el estado en que quedó la orden. */
+export type OrdenVinculadaACompras = {
   idOrdenCompra: number
-  idCompra: number
+  idsCompra: number[]
   estadoDeLaOrden: 'pendiente' | 'parcial' | 'recibida'
 }
 

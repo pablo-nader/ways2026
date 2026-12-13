@@ -284,9 +284,10 @@ según margen del grupo/proveedor. `anulada` revierte con contramovimientos.
 > constraint no se chequea, mismo precedente que `pagos.id_comprobante_compra`. Ninguna CHECK
 > ata `id_orden_compra` a `estado`: el link lo valida el guard de servicio (`ExigirOrdenLigableAsync`, slice 3), no el
 > esquema. Se escribe de tres maneras: al crear o guardar el borrador, al editar una compra confirmada (que re-proyecta la
-> orden) y, sobre una compra ya cargada que no tiene orden, desde la orden (`POST /api/ordenes-compra/{id}/vincular-compra`:
-> borrador o confirmada, no anulada ni nota de crédito, mismo proveedor y punto de venta, y la orden `pendiente`). Desde la
-> orden la ligadura no se cambia ni se quita: una compra con orden responde `409 compra_ya_vinculada`. `NULL` sigue
+> orden) y, sobre una compra ya cargada que no tiene orden, desde la orden (`POST /api/ordenes-compra/{id}/vincular-compras`,
+> varias a la vez y todas o ninguna: borrador o confirmada, no anulada ni nota de crédito, mismo proveedor y punto de venta,
+> y la orden en cualquier estado salvo `anulada`). Desde la orden la ligadura no se cambia ni se quita: una compra con
+> orden responde `409 compra_ya_vinculada`. `NULL` sigue
 > siendo el 100% del tráfico anterior a esta etapa, un estado permanentemente legítimo: no toda
 > compra viene de una orden.
 >
@@ -987,10 +988,9 @@ punto de venta ya queda bloqueada por `ordenes_compra_recurrentes` (inventario d
   edición) y la alineación de una familia propagan solo los artículos cuyo costo cambió. Una prueba estructural exige que todo
   escritor del costo de un artículo —y quien delega en uno que no propaga— la llame o figure con quien lo cubre.
 
-**Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Una sola
-recepción —una compra confirmada ligada— la termina hacia adelante: `recibida` si cubrió todo lo pedido por artículo,
-`parcial` si no; con otro estado que no sea `pendiente` no se liga ni se confirma otra recepción (`409
-orden_compra_ya_recibida`). Editar (`PUT`) y anular solo en `pendiente` (`409 orden_compra_no_editable` /
+**Ciclo de vida (rediseño de órdenes de compra, S11).** No hay borrador: la orden se crea numerada y `pendiente`. Las
+compras confirmadas ligadas, sumadas, la llevan hacia adelante: `recibida` si cubren todo lo pedido por artículo, `parcial`
+si no; una orden admite más compras en cualquier estado salvo `anulada` (`409 orden_compra_anulada`). Editar (`PUT`) y anular solo en `pendiente` (`409 orden_compra_no_editable` /
 `orden_compra_con_recepciones`); anular la compra recibida devuelve la orden a `pendiente`. `anulada` es terminal. Se quitan
 los botones y las rutas de enviar y de cerrar a mano, y las columnas `fecha_envio`, `fecha_cierre` e `id_empleado_cierre`.
 CHECK `ck_ordenes_compra_numero_asignado`: `estado = 'anulada' OR numero IS NOT NULL` (server-derivada; backstop
@@ -999,8 +999,7 @@ CHECK `ck_ordenes_compra_numero_asignado`: `estado = 'anulada' OR numero IS NOT 
 Migración `OrdenesDeCompraSinBorrador` (SQL puro, determinista, no consulta producción): `borrador` → `pendiente` con número, en
 orden de creación por punto de venta desde el contador de la serie `'OC'` (un borrador dado de baja lógica pasa a `anulada`
 sin número); `enviada` → `pendiente`; `recibida_parcial` → `parcial`; `cerrada` → `recibida` si TODAS las compras confirmadas
-ligadas cubren lo pedido, `parcial` si no. Una orden con 2+ compras ligadas sigue la misma regla y conserva todas sus ligaduras:
-la regla de una sola recepción rige hacia adelante.
+ligadas cubren lo pedido, `parcial` si no. Una orden con 2+ compras ligadas sigue la misma regla y conserva todas sus ligaduras.
 
 **Líneas con la forma de una compra (rediseño de órdenes de compra, S12).** Una línea de la orden lleva lo mismo que una de
 compra y se calcula con la misma aritmética (`CalculadorDeCompra`, vía `CalculadorDeOrdenDeCompra`; sin fórmulas propias de

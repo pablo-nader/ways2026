@@ -21,7 +21,14 @@ import {
 import { clienteDeOrganizacion } from '../api/organizacion'
 import { clienteDeProveedores, type OpcionDeProveedorDeCompra } from '../api/proveedores'
 import { ROL } from '../api/tipos'
-import type { AlcanceDeEdicionDeOrden, AlicuotaIvaListado, OrdenDeCompraDetalle, PropagacionDeLote, PuntoVentaListado } from '../api/tipos'
+import type {
+  AlcanceDeEdicionDeOrden,
+  AlicuotaIvaListado,
+  OrdenDeCompraDetalle,
+  OrdenVinculadaACompras,
+  PropagacionDeLote,
+  PuntoVentaListado,
+} from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { Box } from '../componentes/Box'
 import { CampoFecha } from '../componentes/CampoFecha'
@@ -39,13 +46,34 @@ import { proveedoresOfrecidos } from './compras/proveedorDeCompra'
 import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { BloqueDeTotalesDeOrden } from './ordenesDeCompra/BloqueDeTotalesDeOrden'
 import { DialogoDeAlcanceDeEdicion } from './ordenesDeCompra/DialogoDeAlcanceDeEdicion'
+import { ModalDeAnulacionDeOrden } from './ordenesDeCompra/ModalDeAnulacionDeOrden'
 import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
+import { ModalDeVincularCompras } from './ordenesDeCompra/ModalDeVincularCompras'
 import { fechaEsperadaDePrecarga, precargaDeOrdenDesdeEstado, type PrecargaDeOrden } from './ordenesDeCompra/precargaDeOrden'
 import { ordenCambioDeEstado, textoDeErrorDeGuardadoDeOrden } from './ordenesDeCompra/erroresDeOrden'
-import { etiquetaDeOrden, textoDeErrorDeFaltantes } from './ordenesDeCompra/reglasDeAccionesDeOrden'
+import {
+  accionesDeOrden,
+  etiquetaDeOrden,
+  textoDeComprasVinculadas,
+  textoDeErrorDeFaltantes,
+  type AccionDeOrden,
+  type TipoDeAccionDeOrden,
+} from './ordenesDeCompra/reglasDeAccionesDeOrden'
+import { useAnulacionDeOrden } from './ordenesDeCompra/useAnulacionDeOrden'
 import { TablaDeLineasDeOrden } from './ordenesDeCompra/TablaDeLineasDeOrden'
 import { mensajeDeLoQueImpideGuardarOrden } from './ordenesDeCompra/validacionDeOrden'
 import { conRecepcion, filasDeOrden } from './ordenesDeCompra/vistaDeOrden'
+
+type AccionDeLaPantalla = Exclude<TipoDeAccionDeOrden, 'editar' | 'ver'>
+
+// Las mismas acciones de la grilla, en el orden de la barra. Las que escriben o abren otra pantalla piden la orden guardada.
+const BOTON_DE_ACCION: Record<AccionDeLaPantalla, { posicion: number; clase: string; pideGuardar: boolean }> = {
+  recepcion: { posicion: 0, clase: 'btn-primary', pideGuardar: true },
+  vincular: { posicion: 1, clase: 'btn-outline-secondary', pideGuardar: true },
+  repetir: { posicion: 2, clase: 'btn-outline-secondary', pideGuardar: false },
+  verCompras: { posicion: 3, clase: 'btn-outline-secondary', pideGuardar: false },
+  anular: { posicion: 4, clase: 'btn-outline-danger', pideGuardar: true },
+}
 
 type PropsPantalla = { idOrden: number | null; precarga: PrecargaDeOrden | null }
 
@@ -134,13 +162,13 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const [errorDetalle, setErrorDetalle] = useState('')
   const generacionRef = useRef(0)
 
-  const cargarDetalle = useCallback(() => {
-    if (idOrden === null) return
+  const cargarDetalle = useCallback((): Promise<void> => {
+    if (idOrden === null) return Promise.resolve()
     const miGeneracion = (generacionRef.current += 1)
     setCargandoDetalle(true)
     setErrorDetalle('')
 
-    clienteDeOrdenesDeCompra
+    return clienteDeOrdenesDeCompra
       .obtener(idOrden)
       .then((d) => {
         if (generacionRef.current !== miGeneracion) return
@@ -158,11 +186,13 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   }, [idOrden])
 
   useEffect(() => {
-    cargarDetalle()
+    void cargarDetalle()
   }, [cargarDetalle])
 
   // ---- formulario: orden nueva (con o sin precarga) u orden pendiente abierta ------------------------------------------------------
   const proximaClaveRef = useRef(1)
+  // El usuario tocó la cabecera o las líneas desde la última vez que el formulario se cargó del servidor.
+  const [conCambios, setConCambios] = useState(false)
   const [encabezado, setEncabezado] = useState<EncabezadoDeOrdenFormulario>(() => ({
     ...encabezadoDeOrdenVacio(),
     idProveedor: precarga?.idProveedor ?? '',
@@ -192,6 +222,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
 
   useEffect(() => {
     if (detalle === null) return
+    setConCambios(false)
     setEncabezado({
       idProveedor: detalle.idProveedor,
       idPuntoVenta: detalle.idPuntoVenta,
@@ -270,15 +301,50 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const pidiendoFaltantesRef = useRef(false)
   const [errorDeAccion, setErrorDeAccion] = useState('')
   const [verCompras, setVerCompras] = useState(false)
+  const [vinculando, setVinculando] = useState(false)
+  const [releyendo, setReleyendo] = useState(false)
   const [eligiendoAlcance, setEligiendoAlcance] = useState(false)
   const [propagacion, setPropagacion] = useState<PropagacionDeLote | null>(null)
+  const volverRef = useRef<HTMLAnchorElement>(null)
 
-  const ocupado = guardando || pidiendoFaltantes
+  const {
+    anulacion,
+    anulando,
+    error: errorAnular,
+    rechazada: anulacionRechazada,
+    abrir: abrirAnulacion,
+    cerrar: cerrarAnulacion,
+    confirmar: anular,
+  } = useAnulacionDeOrden<OrdenDeCompraDetalle>({
+    alAnular: async () => {
+      toast.exito('Orden anulada.')
+      await cargarDetalle()
+    },
+    alRechazar: () => void cargarDetalle(),
+  })
+
+  const ocupado = guardando || pidiendoFaltantes || anulando || releyendo
+  // Con el diálogo de vincular abierto la pantalla de atrás tampoco responde.
+  const inerte = ocupado || vinculando
+
+  // La relectura rehidrata el formulario: queda inerte hasta que llega, o pisaría lo que se escriba mientras tanto.
+  function releerTrasVincular() {
+    setReleyendo(true)
+    void cargarDetalle().finally(() => setReleyendo(false))
+  }
+
+  function alVincularCompras(resultado: OrdenVinculadaACompras) {
+    setVinculando(false)
+    setErrorDeAccion('')
+    toast.exito(textoDeComprasVinculadas(resultado.idsCompra.length))
+    releerTrasVincular()
+  }
 
   function cambiarLinea(clave: number, cambios: Partial<LineaDeCompraFormulario>) {
     if (ocupado) return
     // Updater funcional: nunca lee `lineas` del cierre. La clave de la fila vacía que `normalizarFilas` puede necesitar se toma acá.
     const claveNueva = proximaClaveRef.current++
+    setConCambios(true)
     setLineas((prev) =>
       normalizarFilas(
         prev.map((l) => (l.clave === clave ? { ...l, ...cambios, ...(cambiaElArticulo(l, cambios) ? SIN_COSTO_CARGADO : {}) } : l)),
@@ -290,11 +356,13 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   function quitarLinea(clave: number) {
     if (ocupado) return
     const claveNueva = proximaClaveRef.current++
+    setConCambios(true)
     setLineas((prev) => normalizarFilas(prev.filter((l) => l.clave !== clave), claveNueva))
   }
 
   function cambiarProveedor(valor: string) {
     if (ocupado || esDeLote) return
+    setConCambios(true)
     setEncabezado((prev) => ({ ...prev, idProveedor: valor === '' ? '' : Number(valor) }))
     setCambiosDeProveedor((n) => n + 1)
   }
@@ -359,7 +427,8 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
             // El costo cargado de cada línea sale de lo que se acaba de escribir: no depende de que la relectura funcione.
             const filas = escrita.items.map((item) => itemDeOrdenAFormulario(proximaClaveRef.current++, item))
             setLineas(normalizarFilas(filas, proximaClaveRef.current++))
-            cargarDetalle()
+            setConCambios(false)
+            void cargarDetalle()
           }
           return
         }
@@ -371,7 +440,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
       if (!montado.current) return
       setError(textoDeErrorDeGuardadoDeOrden(e))
       // La orden cambió de estado desde que se abrió: se vuelve a leer para que la pantalla diga lo que hay.
-      if (idOrden !== null && ordenCambioDeEstado(e)) cargarDetalle()
+      if (idOrden !== null && ordenCambioDeEstado(e)) void cargarDetalle()
     } finally {
       guardandoRef.current = false
       // Con la escritura confirmada la pantalla se va: queda inerte hasta que se desmonta.
@@ -394,7 +463,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         e instanceof ErrorApi ? textoDeErrorDeFaltantes(e.estado, e.codigo, e.message) : 'No se pudieron leer los faltantes de la orden.',
       )
       // Un rechazo por estado o por orden inexistente quiere decir que la pantalla quedó vieja.
-      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) cargarDetalle()
+      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) void cargarDetalle()
     } finally {
       pidiendoFaltantesRef.current = false
       if (montado.current) setPidiendoFaltantes(false)
@@ -432,34 +501,46 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     </>
   )
 
-  const hayCompras = (detalle?.comprobantesLigados.length ?? 0) > 0
-  const puedeVolverAPedir = puedeEscribir && detalle?.estadoOc === 'Parcial'
+  const accionesDeLaPantalla =
+    esNuevo || detalle === null
+      ? []
+      : accionesDeOrden(
+          { id: detalle.id, numero: detalle.numero, estadoOc: detalle.estadoOc, cantidadDeCompras: detalle.comprobantesLigados.length },
+          puedeEscribir,
+        ).filter((a): a is AccionDeOrden & { tipo: AccionDeLaPantalla } => a.tipo in BOTON_DE_ACCION && !a.deshabilitada)
+  accionesDeLaPantalla.sort((a, b) => BOTON_DE_ACCION[a.tipo].posicion - BOTON_DE_ACCION[b.tipo].posicion)
+
+  function activar(tipo: AccionDeLaPantalla) {
+    if (detalle === null) return
+    if (tipo === 'recepcion') navigate(`/compras/nueva?idOrdenCompra=${detalle.id}`)
+    else if (tipo === 'vincular') setVinculando(true)
+    else if (tipo === 'repetir') void volverAPedirFaltantes()
+    else if (tipo === 'verCompras') setVerCompras(true)
+    else abrirAnulacion(detalle)
+  }
+
   const herramientas = (
-    <nav className="p-2 d-flex gap-2">
-      {!editable && detalle && (
-        <button
-          type="button"
-          className="btn btn-sm btn-outline-secondary text-nowrap"
-          aria-disabled={!hayCompras || ocupado ? true : undefined}
-          title={hayCompras ? undefined : 'Todavía no tiene compras'}
-          onClick={() => {
-            if (hayCompras && !ocupado) setVerCompras(true)
-          }}
-        >
-          Ver compras
-        </button>
-      )}
-      {puedeVolverAPedir && (
-        <button
-          type="button"
-          className="btn btn-sm btn-primary text-nowrap"
-          aria-disabled={ocupado ? true : undefined}
-          onClick={() => void volverAPedirFaltantes()}
-        >
-          Volver a pedir faltantes
-        </button>
-      )}
-      <Link className="btn btn-sm btn-outline-secondary text-nowrap" to="/ordenes-compra" aria-disabled={ocupado ? true : undefined}>
+    <nav className="p-2 d-flex flex-wrap gap-2">
+      {accionesDeLaPantalla.map((accion) => {
+        const { clase, pideGuardar } = BOTON_DE_ACCION[accion.tipo]
+        const sinGuardar = pideGuardar && conCambios
+        const sinResponder = inerte || sinGuardar
+        return (
+          <button
+            key={accion.tipo}
+            type="button"
+            className={`btn btn-sm ${clase} text-nowrap`}
+            aria-disabled={sinResponder ? true : undefined}
+            title={sinGuardar ? 'Guardá los cambios primero' : undefined}
+            onClick={() => {
+              if (!sinResponder) activar(accion.tipo)
+            }}
+          >
+            {accion.tooltip}
+          </button>
+        )
+      })}
+      <Link ref={volverRef} className="btn btn-sm btn-outline-secondary text-nowrap" to="/ordenes-compra" aria-disabled={inerte ? true : undefined}>
         Volver a órdenes de compra
       </Link>
     </nav>
@@ -544,6 +625,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   disabled={!esNuevo || ocupado || !referenciaOk}
                   onChange={(e) => {
                     const valor = e.target.value
+                    setConCambios(true)
                     setEncabezado((prev) => ({ ...prev, idPuntoVenta: valor === '' ? '' : Number(valor) }))
                   }}
                 >
@@ -565,7 +647,10 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   value={encabezado.fechaEsperada}
                   min={fechaOriginal !== '' && fechaOriginal < hoy ? fechaOriginal : hoy}
                   disabled={ocupado}
-                  onChange={(valor) => setEncabezado((prev) => ({ ...prev, fechaEsperada: valor }))}
+                  onChange={(valor) => {
+                    setConCambios(true)
+                    setEncabezado((prev) => ({ ...prev, fechaEsperada: valor }))
+                  }}
                 />
               </div>
               <div className="col-md-8 col-xl-3">
@@ -578,7 +663,10 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
                   className="form-control"
                   value={encabezado.observaciones}
                   disabled={ocupado}
-                  onChange={(e) => setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))}
+                  onChange={(e) => {
+                    setConCambios(true)
+                    setEncabezado((prev) => ({ ...prev, observaciones: e.target.value }))
+                  }}
                 />
               </div>
             </div>
@@ -657,6 +745,28 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         )}
       </Box>
       {eligiendoAlcance && <DialogoDeAlcanceDeEdicion numero={numeroDeLaOrden} onElegir={elegirAlcance} onCancelar={() => setEligiendoAlcance(false)} />}
+      {vinculando && detalle && (
+        <ModalDeVincularCompras
+          idOrden={detalle.id}
+          numero={numeroDeLaOrden}
+          totalDeLaOrden={detalle.totales.totalEstimado}
+          onCerrar={() => setVinculando(false)}
+          onVinculada={alVincularCompras}
+          onOrdenVieja={releerTrasVincular}
+        />
+      )}
+      {anulacion && (
+        <ModalDeAnulacionDeOrden
+          numero={numeroDeLaOrden}
+          proveedor={proveedorDeLaOrden}
+          anulando={anulando}
+          error={errorAnular}
+          rechazada={anulacionRechazada}
+          focoDeReserva={volverRef}
+          onConfirmar={() => void anular()}
+          onCancelar={cerrarAnulacion}
+        />
+      )}
       {verCompras && detalle && (
         <ModalDeComprasDeLaOrden idOrden={detalle.id} numero={numeroDeLaOrden} veCostos={veCostos} onCerrar={() => setVerCompras(false)} />
       )}

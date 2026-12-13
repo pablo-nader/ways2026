@@ -41,8 +41,9 @@ public static class ProyectorDeEstadoDeOrden
     /// <summary>Anular solo mientras está pendiente: una orden con recepción es un hecho.</summary>
     public static bool AdmiteAnulacion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
 
-    /// <summary>Una única recepción termina la orden: cualquier estado distinto de pendiente rechaza ligar otra.</summary>
-    public static bool AdmiteNuevaRecepcion(EstadoOrdenCompra estado) => estado is EstadoOrdenCompra.Pendiente;
+    /// <summary>Una orden admite otra compra en cualquier estado salvo anulada: el estado sale de la suma de todas las
+    /// confirmadas ligadas, no de la primera.</summary>
+    public static bool AdmiteNuevaRecepcion(EstadoOrdenCompra estado) => estado is not EstadoOrdenCompra.Anulada;
 
     /// <summary>Qué hacer con un pedido de marcar la orden como recibida a mano, dado su estado y si ya está marcada.</summary>
     public static DecisionDeMarcaManual DecidirMarca(EstadoOrdenCompra estado, bool recibidaManual) =>

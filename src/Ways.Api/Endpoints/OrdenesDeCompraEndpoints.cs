@@ -143,19 +143,20 @@ public static class OrdenesDeCompraEndpoints
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Anula una orden de compra pendiente (409 si ya tiene recepción).");
 
-        grupo.MapPost("/{id:int}/vincular-compra", async (
-            ServicioDeCompras servicioDeCompras, int id, SolicitudDeVinculacionDeCompra solicitud, CancellationToken ct) =>
+        grupo.MapPost("/{id:int}/vincular-compras", async (
+            ServicioDeCompras servicioDeCompras, int id, SolicitudDeVinculacionDeCompras solicitud, CancellationToken ct) =>
         {
-            var vinculada = await servicioDeCompras.VincularCompraAsync(id, solicitud.IdCompra, ct);
+            var vinculada = await servicioDeCompras.VincularComprasAsync(id, solicitud.IdsCompra, ct);
             return Results.Ok(vinculada);
         })
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary(
-            "Liga la orden a una compra ya cargada (borrador o confirmada) del mismo proveedor y punto de venta, sin orden " +
-            "ligada. Devuelve idOrdenCompra, idCompra y el estado en que quedó la orden (una compra confirmada la proyecta). " +
-            "404 si la orden o la compra no existen; 409 compra_anulada, compra_ya_vinculada, orden_compra_anulada u " +
-            "orden_compra_ya_recibida (la orden tiene que estar pendiente); 400 nota_de_credito_sin_orden_de_compra, " +
-            "proveedor_no_coincide_con_la_orden o punto_de_venta_no_coincide_con_la_orden.");
+            "Liga la orden a varias compras ya cargadas (borrador o confirmada) del mismo proveedor y punto de venta, sin " +
+            "orden ligada, todas o ninguna; la orden admite compras en cualquier estado salvo anulada. Devuelve idOrdenCompra, " +
+            "idsCompra (ascendentes) y el estado en que quedó la orden (las confirmadas la proyectan). 404 si la orden o " +
+            "alguna compra no existen; 409 compra_anulada, compra_ya_vinculada u orden_compra_anulada; 400 " +
+            "compras_requeridas, nota_de_credito_sin_orden_de_compra, proveedor_no_coincide_con_la_orden o " +
+            "punto_de_venta_no_coincide_con_la_orden.");
 
         return app;
     }

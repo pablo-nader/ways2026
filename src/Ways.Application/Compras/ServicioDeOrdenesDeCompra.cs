@@ -20,8 +20,8 @@ namespace Ways.Application.Compras;
 /// <summary>
 /// Órdenes de compra: creación ya numerada y pendiente (<see cref="CrearAsync"/>), edición y anulación solo mientras está
 /// pendiente, y las lecturas (listado y detalle con cobertura). El estado posterior a la recepción lo escribe únicamente
-/// <see cref="EscriturasDeOrdenDeCompra"/>, llamada SOLO desde <see cref="ServicioDeCompras"/>: una sola recepción —una
-/// compra confirmada ligada— termina la orden como <c>recibida</c> o <c>parcial</c>.
+/// <see cref="EscriturasDeOrdenDeCompra"/>, llamada SOLO desde <see cref="ServicioDeCompras"/>: las compras
+/// confirmadas ligadas, sumadas, la llevan a <c>recibida</c> o <c>parcial</c>.
 ///
 /// OD9 (orquestador, apply de esta slice): los resolvers 404 de proveedor/punto de venta son
 /// PRIVADOS y PROPIOS de esta clase — copian la FORMA exacta de
@@ -610,7 +610,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
     /// ni notas de crédito (el signo del tipo es del catálogo global, leído sin el filtro de baja lógica como en
     /// <c>EsNotaDeCreditoAsync</c>). De la más reciente a la más vieja por fecha del comprobante; un borrador sin fecha va al
     /// final. 404 si la orden no existe para el tenant; el total va <c>null</c> para quien no ve costos. Es una lectura sin
-    /// lock: la autoridad es <c>ServicioDeCompras.VincularCompraAsync</c>, que revalida todo bajo lock.</summary>
+    /// lock: la autoridad es <c>ServicioDeCompras.VincularComprasAsync</c>, que revalida todo bajo lock.</summary>
     public async Task<IReadOnlyList<CompraVinculableAOrden>> ObtenerComprasVinculablesAsync(int id, CancellationToken ct = default)
     {
         var orden = await db.OrdenesCompra.AsNoTracking()

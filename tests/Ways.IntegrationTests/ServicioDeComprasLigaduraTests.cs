@@ -301,13 +301,13 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal("orden_compra_anulada", problema!.Value.GetProperty("codigo").GetString());
     }
 
-    /// <summary>Una sola recepción termina la orden: con otro estado que no sea pendiente no se liga otro borrador de compra.</summary>
+    /// <summary>Una orden admite más compras en cualquier estado salvo anulada: también se liga un borrador a una parcial o recibida.</summary>
     [Theory]
     [InlineData(EstadoOrdenCompra.Parcial)]
     [InlineData(EstadoOrdenCompra.Recibida)]
-    public async Task LigarAUnaOrdenQueYaTuvoSuRecepcionEsRechazada409(EstadoOrdenCompra estadoDeLaOrden)
+    public async Task LigarAUnaOrdenQueYaTuvoRecepcionesEsPosible(EstadoOrdenCompra estadoDeLaOrden)
     {
-        var ctx = await PrepararAsync(nameof(LigarAUnaOrdenQueYaTuvoSuRecepcionEsRechazada409) + estadoDeLaOrden);
+        var ctx = await PrepararAsync(nameof(LigarAUnaOrdenQueYaTuvoRecepcionesEsPosible) + estadoDeLaOrden);
         var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 5m);
         await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
         {
@@ -318,9 +318,10 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         var (estado, creada, problema) = await CrearBorradorDeCompraAsync(
             ctx, SolicitudDeCompraSimple(ctx, idOrdenCompra: orden.Id));
 
-        Assert.Equal(HttpStatusCode.Conflict, estado);
-        Assert.Null(creada);
-        Assert.Equal("orden_compra_ya_recibida", problema!.Value.GetProperty("codigo").GetString());
+        Assert.Equal(HttpStatusCode.Created, estado);
+        Assert.Null(problema);
+        Assert.Equal(orden.Id, creada!.IdOrdenCompra);
+        Assert.Equal(estadoDeLaOrden, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
     [Fact]
@@ -368,13 +369,12 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
-    /// <summary>Una sola recepción termina la orden: la segunda compra, ligada mientras la orden seguía pendiente, no puede
-    /// confirmarse una vez que la primera la dejó parcial. La orden conserva el estado de la primera y la segunda sigue en
-    /// borrador, sin movimientos de stock.</summary>
+    /// <summary>Las compras se suman: la segunda, ligada mientras la orden seguía pendiente, se confirma después de la primera
+    /// (que la dejó parcial) y entre las dos la dejan recibida.</summary>
     [Fact]
-    public async Task ConfirmarUnaSegundaRecepcionDeLaMismaOrdenEsRechazada409()
+    public async Task ConfirmarUnaSegundaRecepcionDeLaMismaOrdenLaCompletaYLaDejaRecibida()
     {
-        var ctx = await PrepararAsync(nameof(ConfirmarUnaSegundaRecepcionDeLaMismaOrdenEsRechazada409));
+        var ctx = await PrepararAsync(nameof(ConfirmarUnaSegundaRecepcionDeLaMismaOrdenLaCompletaYLaDejaRecibida));
         var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
         var (_, primera, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 40m, idOrdenCompra: orden.Id));
         var (_, segunda, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 60m, idOrdenCompra: orden.Id));
@@ -383,13 +383,10 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
 
         var respuesta = await ConfirmarCompraHttpAsync(ctx, segunda!.Id);
 
-        var cuerpo = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(HttpStatusCode.Conflict, respuesta.StatusCode);
-        Assert.Equal("orden_compra_ya_recibida", cuerpo.GetProperty("codigo").GetString());
-        Assert.Equal(EstadoOrdenCompra.Parcial, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        Assert.Equal(EstadoCompra.Borrador, (await db.ComprobantesCompra.AsNoTracking().FirstAsync(c => c.Id == segunda.Id)).Estado);
-        Assert.Equal(0, await db.MovimientosStock.CountAsync(m => m.IdComprobanteCompra == segunda.Id));
+        Assert.Equal(EstadoCompra.Confirmada, (await db.ComprobantesCompra.AsNoTracking().FirstAsync(c => c.Id == segunda.Id)).Estado);
     }
 
     [Fact]
@@ -597,12 +594,12 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
     // task 3.22: la carrera confirm × confirm de dos recepciones de UNA orden (binding gate test c)
     // ================================================================================================
 
-    /// <summary>Dos recepciones ligadas a la misma orden se confirman a la vez: el lock de la orden las serializa y solo una
-    /// gana (200); la otra ve la orden ya recibida y recibe 409 sin escribir nada.</summary>
+    /// <summary>Dos recepciones ligadas a la misma orden se confirman a la vez: el lock de la orden las serializa, las dos
+    /// ganan (200) y la proyección de la segunda ve las dos, así que la orden queda recibida.</summary>
     [Fact]
-    public async Task DosConfirmacionesConcurrentesDeRecepcionesDeUnaOrdenDanUn200YUn409()
+    public async Task DosConfirmacionesConcurrentesDeRecepcionesDeUnaOrdenDan200YLaDejanRecibida()
     {
-        var ctx = await PrepararAsync(nameof(DosConfirmacionesConcurrentesDeRecepcionesDeUnaOrdenDanUn200YUn409));
+        var ctx = await PrepararAsync(nameof(DosConfirmacionesConcurrentesDeRecepcionesDeUnaOrdenDan200YLaDejanRecibida));
         var orden = await CrearBorradorDeOrdenAsync(
             ctx,
             new SolicitudDeOrdenDeCompra(
@@ -620,11 +617,8 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         var respuestas = await Task.WhenAll(
             ConfirmarCompraHttpAsync(ctx, compraA!.Id), ConfirmarCompraHttpAsync(ctx, compraB!.Id));
 
-        Assert.Equal(1, respuestas.Count(r => r.StatusCode == HttpStatusCode.OK));
-        var perdedora = Assert.Single(respuestas, r => r.StatusCode == HttpStatusCode.Conflict);
-        var cuerpo = await perdedora.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("orden_compra_ya_recibida", cuerpo.GetProperty("codigo").GetString());
-        Assert.Equal(EstadoOrdenCompra.Parcial, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
     [Fact]
@@ -819,7 +813,7 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
     }
 
     // ================================================================================================
-    // Una sola recepción: editar sin cambiar la ligadura, y guardar un borrador ya ligado
+    // Varias compras por orden: editar sin cambiar la ligadura, y guardar un borrador ya ligado
     // ================================================================================================
 
     private static SolicitudDeCompra SolicitudSoloConcepto(Contexto ctx, int idOrdenCompra) =>
@@ -835,12 +829,12 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         return JsonDocument.Parse(cuerpo).RootElement;
     }
 
-    /// <summary>Una compra confirmada solo por concepto ligada a la orden no la termina (sigue pendiente). Si otra compra la
-    /// recibe, agregarle líneas de artículo a la primera, sin tocar la ligadura, sería una segunda recepción: 409.</summary>
+    /// <summary>Una compra confirmada solo por concepto ligada a la orden no recibe nada. Aunque otra compra ya haya dejado la
+    /// orden recibida, agregarle líneas de artículo, sin tocar la ligadura, es posible: las compras se suman.</summary>
     [Fact]
-    public async Task EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEs409()
+    public async Task EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEsPosible()
     {
-        var ctx = await PrepararAsync(nameof(EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEs409));
+        var ctx = await PrepararAsync(nameof(EditarUnaCompraConfirmadaSoloPorConceptoParaQueRecibaMercaderiaConLaOrdenYaRecibidaEsPosible));
         var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
         var (_, conceptual, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudSoloConcepto(ctx, orden.Id));
         var confirmadaConceptual = await ConfirmarCompraAsync(ctx, conceptual!.Id);
@@ -852,11 +846,34 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
             $"/api/compras/{conceptual.Id}",
             SolicitudDeCompraSimple(ctx, unidades: 5m, idOrdenCompra: orden.Id) with { NumeroExterno = confirmadaConceptual.NumeroExterno });
 
-        var problema = await CodigoDeProblemaAsync(edicion, HttpStatusCode.Conflict);
-        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+        Assert.True(edicion.IsSuccessStatusCode, await edicion.Content.ReadAsStringAsync());
         Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
         await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
-        Assert.Equal(0, await db.ItemsComprobanteCompra.CountAsync(i => i.IdComprobanteCompra == conceptual.Id && i.IdArticulo != null));
+        Assert.Equal(1, await db.ItemsComprobanteCompra.CountAsync(i => i.IdComprobanteCompra == conceptual.Id && i.IdArticulo != null));
+    }
+
+    /// <summary>Si la orden se anuló después de ligarse, la compra que antes no recibía mercadería no puede empezar a recibirla
+    /// (la ligadura intacta no alcanza para saltear el guard).</summary>
+    [Fact]
+    public async Task EditarUnaCompraSoloPorConceptoParaQueRecibaConLaOrdenAnuladaEs409()
+    {
+        var ctx = await PrepararAsync(nameof(EditarUnaCompraSoloPorConceptoParaQueRecibaConLaOrdenAnuladaEs409));
+        var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
+        var (_, conceptual, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudSoloConcepto(ctx, orden.Id));
+        var confirmadaConceptual = await ConfirmarCompraAsync(ctx, conceptual!.Id);
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant)))
+        {
+            await db.OrdenesCompra.Where(o => o.Id == orden.Id)
+                .ExecuteUpdateAsync(x => x.SetProperty(o => o.Estado, EstadoOrdenCompra.Anulada));
+        }
+
+        var edicion = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{conceptual.Id}",
+            SolicitudDeCompraSimple(ctx, unidades: 5m, idOrdenCompra: orden.Id) with { NumeroExterno = confirmadaConceptual.NumeroExterno });
+
+        var problema = await CodigoDeProblemaAsync(edicion, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_anulada", problema.GetProperty("codigo").GetString());
+        Assert.Equal(EstadoOrdenCompra.Anulada, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
     /// <summary>La compra que YA es la recepción puede editarse con la ligadura intacta aunque la orden ya no esté pendiente.</summary>
@@ -876,12 +893,11 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
-    /// <summary>Un borrador ya ligado puede guardarse aunque otra compra haya movido la orden a parcial; confirmarlo sigue siendo
-    /// 409 (una sola recepción).</summary>
+    /// <summary>Un borrador ya ligado puede guardarse aunque otra compra haya movido la orden a parcial, y confirmarlo la completa.</summary>
     [Fact]
-    public async Task GuardarUnBorradorYaLigadoConLaOrdenYaRecibidaPorOtraCompraEsPosibleYConfirmarloEs409()
+    public async Task GuardarYConfirmarUnBorradorYaLigadoConLaOrdenParcialPorOtraCompraLaDejaRecibida()
     {
-        var ctx = await PrepararAsync(nameof(GuardarUnBorradorYaLigadoConLaOrdenYaRecibidaPorOtraCompraEsPosibleYConfirmarloEs409));
+        var ctx = await PrepararAsync(nameof(GuardarYConfirmarUnBorradorYaLigadoConLaOrdenParcialPorOtraCompraLaDejaRecibida));
         var orden = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
         var (_, primera, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 40m, idOrdenCompra: orden.Id));
         var (_, segunda, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx, unidades: 60m, idOrdenCompra: orden.Id));
@@ -897,25 +913,30 @@ public class ServicioDeComprasLigaduraTests(WaysApiFixture fixture) : IClassFixt
         Assert.True(guardado.IsSuccessStatusCode, await guardado.Content.ReadAsStringAsync());
 
         var confirmacion = await ConfirmarCompraHttpAsync(ctx, segunda.Id);
-        var problema = await CodigoDeProblemaAsync(confirmacion, HttpStatusCode.Conflict);
-        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+        Assert.Equal(HttpStatusCode.OK, confirmacion.StatusCode);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await LeerEstadoDeOrdenAsync(ctx, orden.Id));
     }
 
-    /// <summary>Cambiar la ligadura de un borrador hacia una orden ya recibida sigue siendo 409: ahí sí es una recepción nueva.</summary>
+    /// <summary>Cambiar la ligadura de un borrador hacia una orden ya recibida es posible; hacia una anulada, 409.</summary>
     [Fact]
-    public async Task LigarUnBorradorExistenteAOtraOrdenYaRecibidaSigueSiendo409()
+    public async Task LigarUnBorradorExistenteAOtraOrdenYaRecibidaEsPosibleYAUnaAnuladaEs409()
     {
-        var ctx = await PrepararAsync(nameof(LigarUnBorradorExistenteAOtraOrdenYaRecibidaSigueSiendo409));
+        var ctx = await PrepararAsync(nameof(LigarUnBorradorExistenteAOtraOrdenYaRecibidaEsPosibleYAUnaAnuladaEs409));
         var ordenRecibida = await CrearYEnviarOrdenAsync(ctx, cantidad: 100m);
         await CrearYConfirmarRecepcionAsync(ctx, ordenRecibida.Id, unidades: 100m);
+        var idOrdenAnulada = await SembrarOrdenAnuladaAsync(ctx);
         var (_, borrador, _) = await CrearBorradorDeCompraAsync(ctx, SolicitudDeCompraSimple(ctx));
 
-        var guardado = await ctx.Admin.PutAsJsonAsync(
+        var aRecibida = await ctx.Admin.PutAsJsonAsync(
             $"/api/compras/{borrador!.Id}",
             SolicitudDeCompraSimple(ctx, idOrdenCompra: ordenRecibida.Id) with { NumeroExterno = borrador.NumeroExterno });
+        Assert.True(aRecibida.IsSuccessStatusCode, await aRecibida.Content.ReadAsStringAsync());
 
-        var problema = await CodigoDeProblemaAsync(guardado, HttpStatusCode.Conflict);
-        Assert.Equal("orden_compra_ya_recibida", problema.GetProperty("codigo").GetString());
+        var aAnulada = await ctx.Admin.PutAsJsonAsync(
+            $"/api/compras/{borrador.Id}",
+            SolicitudDeCompraSimple(ctx, idOrdenCompra: idOrdenAnulada) with { NumeroExterno = borrador.NumeroExterno });
+        var problema = await CodigoDeProblemaAsync(aAnulada, HttpStatusCode.Conflict);
+        Assert.Equal("orden_compra_anulada", problema.GetProperty("codigo").GetString());
     }
 
     // ================================================================================================
