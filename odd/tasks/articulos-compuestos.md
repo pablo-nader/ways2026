@@ -165,3 +165,15 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   and the issued-only filter of previous returns.
 - Not covered: the fallback to the unidentified lot when the consumed lot was deleted. No path in
   the application deletes a lot.
+- T3 web screens (2026-12-13), route delegated direct (one writer). Composition tab, component
+  search, computed cost in Precios, "Compuesto" pill, "Alcanza para" and the two-request save of
+  both editors. T3 stays open until the visual comparison against the prototype.
+- Differs from the prototype: the tabs keep their names "Precios" and "Ofertas"; "Final" keeps
+  the "$" of the current field. The new-article editor builds its candidates from the article
+  search plus one recipe and one stock read each, because `/composicion/candidatos` needs an
+  existing article.
+- T3 verified in `src/Ways.Web`: `tsc -b` clean; oxlint exit 0 (warnings only in untouched
+  files); vitest 439 files, 13031 tests passed.
+- T3 mutation evidence (each red, then reverted): cost stripping on edit and on create, recipe
+  removed before the article, no second article on retry, superseded search response, row order
+  kept while typing, empty lists when the switch is off.
