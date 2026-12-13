@@ -61,7 +61,7 @@ namespace Ways.Application.Articulos;
 /// (contrato de fallo parcial documentado en <see cref="ActualizarAsync"/>).
 ///
 /// Familias de artículos (doc 10 §3): <see cref="ActualizarAsync"/> respeta el protocolo de locks de las
-/// familias — lock de membresía como primera sentencia (exclusivo solo con el alcance <c>SoloEste</c>),
+/// familias — lock de membresía (exclusivo solo con el alcance <c>SoloEste</c>), tras el de nombres,
 /// después las filas de <c>articulos</c> y, al final, los chequeos de catálogo — y aplica los dieciséis campos
 /// compartidos a TODOS los miembros vivos solo cuando el pedido cambia alguno y el cliente eligió el alcance
 /// <c>Familia</c>; los campos propios son siempre del artículo editado. <see cref="CrearAsync"/> con
@@ -204,7 +204,9 @@ public partial class ServicioDeArticulos(
                 Array.Empty<int>(), x.Articulo.Activo, x.Articulo.ControlaLote,
                 x.Articulo.AcumulaEnVenta, x.Articulo.IdFamilia, x.CodigoProveedor,
                 x.Articulo.DisponibleOnline, x.Articulo.DisponibleVenta, x.TieneImagen, x.Articulo.TeclaAtajo,
-                x.Articulo.ImpuestoInterno))
+                x.Articulo.ImpuestoInterno, x.Articulo.IdArticuloBase, x.Articulo.IdProducto, x.Articulo.IdVariante,
+                x.Articulo.IdPresentacion, x.Articulo.Tamano, x.Articulo.IdUnidadMedida,
+                x.Articulo.NombrePersonalizado))
             .ToListAsync(ct);
 
         if (!PuedeVerCostos)
@@ -263,7 +265,8 @@ public partial class ServicioDeArticulos(
     /// <summary>Lo que el alta decidió bajo sus locks: el miembro de referencia de la familia a la que entra (del que copia
     /// los precios), el costo nominal con el que nace el artículo y la lista General del precio inicial, si el pedido
     /// trae <c>PrecioGeneral</c>.</summary>
-    private sealed record DecisionDeAlta(int? IdDeLaReferencia, decimal? CostoNominal, int? IdListaGeneral = null);
+    private sealed record DecisionDeAlta(
+        int? IdDeLaReferencia, decimal? CostoNominal, CaracteristicasResueltas Caracteristicas, int? IdListaGeneral = null);
 
     /// <summary>Las validaciones del alta que no necesitan transacción, en el orden de siempre: normalización del pedido,
     /// reglas del artículo por importe y del costo, alícuota de IVA, subconjunto de empresas y los pre-chequeos
@@ -274,7 +277,8 @@ public partial class ServicioDeArticulos(
         // Un descuento sin cargar es 0, nunca nulo: el cálculo y lo guardado coinciden.
         datos = datos with { DescuentoProveedor = datos.DescuentoProveedor ?? 0m };
 
-        var nombre = NormalizarRequerido(datos.Nombre, "nombre", 150);
+        var nombre = NombreDelPedido(datos.Nombre, datos.Caracteristicas);
+        ExigirTamanoValido(datos.Caracteristicas?.Tamano);
         var descripcion = NormalizarOpcional(datos.Descripcion, "descripcion", null);
         var codigoInterno = NormalizarCodigoInternoOpcional(datos.CodigoInterno);
         var codigoProveedor = ReglaDeCodigoProveedor.NormalizarOpcional(datos.CodigoProveedor, "codigo_proveedor");
@@ -342,7 +346,7 @@ public partial class ServicioDeArticulos(
     /// el backstop real es <c>ux_articulos_codigo_interno</c>).
     ///
     /// <para>Con <see cref="AltaArticulo.IdFamilia"/> el artículo entra a una familia (doc 10 §3), en este orden
-    /// dentro de la transacción: lock de membresía EXCLUSIVO como primera sentencia, los 5 chequeos de
+    /// dentro de la transacción: tras el lock de nombres, lock de membresía EXCLUSIVO, los 5 chequeos de
     /// catálogo, la familia viva y activa leída y bloqueada <c>FOR SHARE</c>, la referencia —el miembro vivo
     /// de menor id, una sola lectura bajo esos locks— y la comparación de los dieciséis campos compartidos del
     /// pedido; recién entonces el INSERT del artículo y la copia de su estado de precios
@@ -357,7 +361,7 @@ public partial class ServicioDeArticulos(
     /// respaldos de la base y el rollback con la suelta del contexto son los mismos en todo alta.</para>
     ///
     /// <para>Con <see cref="AltaArticulo.NombreFamiliaNueva"/> la misma transacción crea la familia y le da al artículo
-    /// como único miembro: el lock de membresía exclusivo es la primera sentencia, igual que con
+    /// como único miembro: toma el lock de membresía exclusivo en el mismo lugar que con
     /// <c>IdFamilia</c>, y la familia se inserta —con su propio <c>SaveChangesAsync</c>, que da el id— justo antes del
     /// artículo. No hay referencia, ni comparación de campos compartidos, ni copia de precios. El nombre se pre-chequea
     /// como en <see cref="ServicioDeAgrupacionDeFamilias.CrearAsync"/>; el respaldo real es <c>ux_familias_nombre</c>, que
@@ -426,8 +430,8 @@ public partial class ServicioDeArticulos(
     }
 
     /// <summary>
-    /// La fase de locks y validaciones del alta, dentro de la transacción del llamador: el lock de membresía EXCLUSIVO
-    /// como primera sentencia si el artículo entra a una familia (existente o nueva), los 5 chequeos de catálogo y, con
+    /// La fase de locks y validaciones del alta, dentro de la transacción del llamador: el lock de nombres compartido como
+    /// primera sentencia, el de membresía EXCLUSIVO si el artículo entra a una familia (existente o nueva), los 5 chequeos de catálogo y, con
     /// <see cref="AltaArticulo.IdFamilia"/>, el ingreso a la familia (<see cref="ExigirIngresoALaFamiliaAsync"/>). No
     /// escribe nada: un rechazo no deja ni el artículo ni el contador del código interno consumido.
     /// </summary>
@@ -438,8 +442,12 @@ public partial class ServicioDeArticulos(
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        // Entrar a una familia es un cambio de PERTENENCIA: el lock de membresía EXCLUSIVO es la primera
-        // sentencia de la transacción, antes que los locks de los catálogos. Excluye a los demás escritores
+        // Primera sentencia de toda alta: compartido, para que ninguna edición de base o de catálogo recomponga nombres
+        // mientras este artículo fija los suyos.
+        await LockDeNombresDeArticulos.TomarCompartidoAsync(db, idTenant, ct);
+
+        // Entrar a una familia es un cambio de PERTENENCIA: el lock de membresía EXCLUSIVO se toma
+        // después del de nombres y antes que los locks de los catálogos. Excluye a los demás escritores
         // que toman ese lock —la escritura de precios y la edición de artículos, compartido salvo con "solo
         // este", y la confirmación de compras, compartido—, así que ninguno está a mitad de camino mientras
         // se lee la referencia y se copian sus precios. Un alta sin familia no cambia ninguna pertenencia y
@@ -450,8 +458,8 @@ public partial class ServicioDeArticulos(
             await LockDeMembresiaDeFamilias.TomarExclusivoAsync(conexion, transaccionCruda, idTenant, ct);
         }
 
-        // fix/articulos-lock-referencias: primeras sentencias del lambda —después del lock de membresía,
-        // si hay familia— bajo el lock de GuardaDeReferencias.BloquearSiEstaVivaAsync, no el pre-chequeo
+        // fix/articulos-lock-referencias: primeras sentencias del lambda —después de los locks de nombres y,
+        // si hay familia, de membresía— bajo el lock de GuardaDeReferencias.BloquearSiEstaVivaAsync, no el pre-chequeo
         // AnyAsync filtrado de antes (ver el doc-comment de la clase). Mismo orden área → categoría →
         // marca → grupo → proveedor que tenían los pre-chequeos, mismo código/mensaje de error.
         await ExigirAreaValidaAsync(datos.IdArea, ct);
@@ -459,6 +467,7 @@ public partial class ServicioDeArticulos(
         await ExigirMarcaValidaAsync(datos.IdMarca, ct);
         await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
         await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
+        var caracteristicas = await ResolverCaracteristicasDelAltaAsync(alta, ct);
 
         // La lista del precio inicial se resuelve antes de escribir nada, bloqueada viva como los demás catálogos:
         // sin lista default activa y fija el alta se rechaza entera y no consume el contador del código interno.
@@ -474,10 +483,10 @@ public partial class ServicioDeArticulos(
             var referencia = await ExigirIngresoALaFamiliaAsync(
                 conexion, transaccionCruda, idFamilia, idTenant, datos, alta.CostoNominal, ct);
 
-            return new DecisionDeAlta(referencia.Id, referencia.CostoNominal, idListaGeneral);
+            return new DecisionDeAlta(referencia.Id, referencia.CostoNominal, caracteristicas, idListaGeneral);
         }
 
-        return new DecisionDeAlta(IdDeLaReferencia: null, alta.CostoNominal, idListaGeneral);
+        return new DecisionDeAlta(IdDeLaReferencia: null, alta.CostoNominal, caracteristicas, idListaGeneral);
     }
 
     /// <summary>El código interno del alta: el provisto o, si se omitió, el siguiente del contador del tenant, dentro de
@@ -523,7 +532,7 @@ public partial class ServicioDeArticulos(
         var articulo = new Articulo
         {
             CodigoInterno = codigoInterno,
-            Nombre = alta.Nombre,
+            Nombre = decision.Caracteristicas.Nombre,
             Descripcion = alta.Descripcion,
             IdArea = datos.IdArea,
             IdCategoria = datos.IdCategoria,
@@ -550,6 +559,7 @@ public partial class ServicioDeArticulos(
             UpdatedAt = ahora
         };
 
+        decision.Caracteristicas.AplicarA(articulo);
         completar?.Invoke(articulo);
 
         db.Articulos.Add(articulo);
@@ -667,7 +677,7 @@ public partial class ServicioDeArticulos(
     /// compartidos del pedido, el destino de la edición en la familia y si la composición del costo es propia.</summary>
     private sealed record DecisionDeEdicion(
         ArticulosBloqueados Bloqueados, ValoresCompartidosDeFamilia Pedido, ResolucionDeAlcanceDeFamilia Resolucion,
-        bool ComposicionPropia);
+        bool ComposicionPropia, CaracteristicasResueltas Caracteristicas);
 
     /// <summary>Las validaciones de la edición que no necesitan transacción, después del 404 del llamador: el alcance
     /// (<c>alcance_invalido</c>), la normalización del pedido, las reglas del costo y de la tecla de atajo, la alícuota de
@@ -679,7 +689,8 @@ public partial class ServicioDeArticulos(
         // validación del payload como las de abajo: no abre transacción ni lee nada.
         var modo = ServicioDePrecios.ModoDeLaSolicitud(datos.Alcance);
 
-        var nombre = NormalizarRequerido(datos.Nombre, "nombre", 150);
+        var nombre = NombreDelPedido(datos.Nombre, datos.Caracteristicas);
+        ExigirTamanoValido(datos.Caracteristicas?.Tamano);
         var descripcion = NormalizarOpcional(datos.Descripcion, "descripcion", null);
 
         // Un descuento sin cargar es 0, nunca nulo: el cálculo y lo guardado coinciden.
@@ -720,8 +731,8 @@ public partial class ServicioDeArticulos(
     }
 
     /// <summary>
-    /// La fase de locks y validaciones de la edición, dentro de la transacción del llamador: el lock de membresía como
-    /// primera sentencia, las filas de <c>articulos</c> y su única lectura (<see cref="BloquearYLeerAsync"/>), el costo
+    /// La fase de locks y validaciones de la edición, dentro de la transacción del llamador: el lock de nombres como
+    /// primera sentencia, el de membresía, las filas de <c>articulos</c> y su única lectura (<see cref="BloquearYLeerAsync"/>), el costo
     /// nominal, los 5 chequeos de catálogo y la decisión sobre la familia. No muta ninguna entidad: un rechazo no puede
     /// dejar una mutación rastreada en el contexto del request. <paramref name="cambiaPrecios"/> indica que la misma
     /// operación escribe precios del artículo: en un miembro, eso también pide el alcance, igual que un cambio de campos
@@ -737,11 +748,14 @@ public partial class ServicioDeArticulos(
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        // PRIMERA sentencia de la transacción: el lock de membresía de familias, exclusivo solo cuando
+        // PRIMERA sentencia de la transacción: el lock de nombres, compartido (ver LockDeNombresDeArticulos).
+        await LockDeNombresDeArticulos.TomarCompartidoAsync(db, idTenant, ct);
+
+        // A continuación, el lock de membresía de familias, exclusivo solo cuando
         // el modo puede sacar al artículo de su familia ("solo este") y compartido en cualquier otro
         // caso, incluido el artículo sin familia. Se elige antes de leer nada y no se promueve después.
         //
-        // Orden global de locks de las familias: membresía → filas de articulos ascendentes → pares de
+        // Orden global de locks de las familias: nombres → membresía → filas de articulos ascendentes → pares de
         // precios. Los 5 chequeos de catálogo de más abajo (FOR KEY SHARE) van DESPUÉS de las filas de
         // articulos, como siempre: la baja de un catálogo toma el orden inverso —FOR UPDATE sobre el
         // catálogo y después LEE articulos— pero lo lee SIN lock (InspectorDeUso es read-only), así que
@@ -791,6 +805,7 @@ public partial class ServicioDeArticulos(
         await ExigirMarcaValidaAsync(datos.IdMarca, ct);
         await ExigirGrupoValidoAsync(datos.IdGrupo, ct);
         await ExigirProveedorHabitualValidoAsync(datos.IdProveedorHabitual, ct);
+        var caracteristicas = await ResolverCaracteristicasDeLaEdicionAsync(edicion, editado, ct);
 
         // Hasta acá todo fue validar (los 5 chequeos de catálogo) y desde acá se decide: ninguna entidad se
         // muta antes de la última validación, porque un rechazo no puede dejar una mutación rastreada en
@@ -843,7 +858,7 @@ public partial class ServicioDeArticulos(
             }
         }
 
-        return new DecisionDeEdicion(bloqueados, pedido, resolucion, composicionPropia);
+        return new DecisionDeEdicion(bloqueados, pedido, resolucion, composicionPropia, caracteristicas);
     }
 
     /// <summary>
@@ -897,9 +912,8 @@ public partial class ServicioDeArticulos(
         }
 
         // Los campos propios son siempre del artículo editado: los demás miembros no los tocan.
-        editado.Nombre = edicion.Nombre;
+        decision.Caracteristicas.AplicarA(editado);
         editado.Descripcion = edicion.Descripcion;
-        editado.IdMarca = datos.IdMarca;
         editado.DisponibleParaTodas = datos.DisponibleParaTodas;
         editado.Activo = datos.Activo;
         editado.TeclaAtajo = datos.TeclaAtajo;
@@ -2080,5 +2094,7 @@ public partial class ServicioDeArticulos(
         a.CostoLista, a.CostoListaPor, a.CostoListaIncluyeIva, a.DescuentoProveedor, a.CostoNominal,
         a.DisponibleParaTodas, idsEmpresas, a.Activo,
         a.ControlaLote, a.AcumulaEnVenta, a.IdFamilia, CodigoProveedor: null, a.DisponibleOnline, a.DisponibleVenta,
-        TeclaAtajo: a.TeclaAtajo, ImpuestoInterno: a.ImpuestoInterno);
+        TeclaAtajo: a.TeclaAtajo, ImpuestoInterno: a.ImpuestoInterno, IdArticuloBase: a.IdArticuloBase, IdProducto: a.IdProducto,
+        IdVariante: a.IdVariante, IdPresentacion: a.IdPresentacion, Tamano: a.Tamano, IdUnidadMedida: a.IdUnidadMedida,
+        NombrePersonalizado: a.NombrePersonalizado);
 }

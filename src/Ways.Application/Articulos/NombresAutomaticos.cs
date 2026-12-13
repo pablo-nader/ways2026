@@ -135,12 +135,12 @@ public static class NombresAutomaticos
         var unidades = Ids(partes.Select(p => p.IdUnidadMedida));
 
         return new Catalogos(
-            await db.Productos.Where(x => productos.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
-            await db.Marcas.Where(x => marcas.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
-            await db.Variantes.Where(x => variantes.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
-            await db.Presentaciones.Where(x => presentaciones.Contains(x.Id))
+            await db.Productos.AsNoTracking().Where(x => productos.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
+            await db.Marcas.AsNoTracking().Where(x => marcas.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
+            await db.Variantes.AsNoTracking().Where(x => variantes.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Nombre, ct),
+            await db.Presentaciones.AsNoTracking().Where(x => presentaciones.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => x.Abreviatura, ct),
-            await db.UnidadesMedida.Where(x => unidades.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Abreviatura, ct));
+            await db.UnidadesMedida.AsNoTracking().Where(x => unidades.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Abreviatura, ct));
     }
 
     private static List<int> Ids(IEnumerable<int?> ids) => [.. ids.OfType<int>().Distinct()];

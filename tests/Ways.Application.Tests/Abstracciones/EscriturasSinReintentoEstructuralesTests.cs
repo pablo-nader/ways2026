@@ -38,6 +38,10 @@ public class EscriturasSinReintentoEstructuralesTests
     {
         { "Ways.Application/Clientes/ServicioDeClientes.cs", "CrearAsync" },
         { "Ways.Application/Articulos/ServicioDeArticulos.cs", "CrearAsync" },
+        { "Ways.Application/ArticulosBase/ServicioDeArticulosBase.cs", "CrearAsync" },
+        { "Ways.Application/ArticulosBase/ServicioDeArticulosBase.cs", "ActualizarAsync" },
+        { "Ways.Application/ArticulosBase/ServicioDeArticulosBase.cs", "EliminarAsync" },
+        { "Ways.Application/Catalogos/ServicioDeCatalogoDeNombre.cs", "ActualizarAsync" },
 
         // fix/articulos-lock-referencias: ActualizarAsync pasó a abrir transacción explícita para
         // envolver los 5 chequeos de referencia lockeados (GuardaDeReferencias.BloquearSiEstaVivaAsync)
