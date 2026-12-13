@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -106,6 +107,67 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
 
         await ExigirRechazoAsync(
             await GuardarAsync(local.Admin, compuesto, [null!]), HttpStatusCode.BadRequest, "solicitud_invalida");
+    }
+
+    [Theory]
+    [InlineData("""{"componentes":[{"idArticulo":0,"cantidad":1}]}""")]
+    [InlineData("""{"componentes":[{"cantidad":1}]}""")]
+    public async Task UnComponenteSinArticuloEsUnaReferenciaInvalida(string cuerpo)
+    {
+        using var local = await apoyo.PrepararAsync($"componente-cero-{cuerpo.Length}");
+        var compuesto = await apoyo.ArticuloAsync(local, "compuesto");
+
+        await ExigirRechazoAsync(
+            await EnviarRecetaAsync(local.Admin, compuesto, cuerpo), HttpStatusCode.BadRequest, "referencia_invalida");
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"componentes":null,"conceptos":null}""")]
+    [InlineData("""{"componente":[{"idArticulo":1,"cantidad":1}]}""")]
+    public async Task UnCuerpoSinNingunaListaNoQuitaLaReceta(string cuerpo)
+    {
+        using var local = await apoyo.PrepararAsync($"sin-listas-{cuerpo.Length}");
+        var a = await apoyo.ArticuloAsync(local, "a");
+        var compuesto = await apoyo.ArticuloAsync(local, "compuesto");
+        await RecetaAsync(local, compuesto, (a, 1m));
+
+        await ExigirRechazoAsync(
+            await EnviarRecetaAsync(local.Admin, compuesto, cuerpo), HttpStatusCode.BadRequest, "solicitud_invalida");
+
+        Assert.True((await ComposicionAsync(local.Admin, compuesto, null)).EsCompuesto);
+    }
+
+    private static Task<HttpResponseMessage> EnviarRecetaAsync(HttpClient cliente, int idArticulo, string cuerpo) =>
+        cliente.PutAsync(
+            $"/api/articulos/{idArticulo}/composicion", new StringContent(cuerpo, Encoding.UTF8, "application/json"));
+
+    [Theory]
+    [InlineData(UnidadVenta.Unidad, false)]
+    [InlineData(UnidadVenta.Peso, true)]
+    public async Task PasarUnCompuestoAPesoExigeComponentesPorPeso(UnidadVenta delComponente, bool admitido)
+    {
+        using var local = await apoyo.PrepararAsync($"compuesto-a-peso-{delComponente}");
+        var a = await apoyo.ArticuloAsync(local, "a", unidad: delComponente);
+        var compuesto = await apoyo.ArticuloAsync(local, "compuesto");
+        await RecetaAsync(local, compuesto, (a, 1m));
+        var edicion = EdicionIgualA(await LeerAsync(compuesto)) with
+        {
+            UnidadVenta = UnidadVenta.Peso, CostoLista = null, DescuentoProveedor = 0m
+        };
+
+        var respuesta = await PutArticuloAsync(local.Admin, compuesto, edicion);
+
+        if (admitido)
+        {
+            await ExigirAsync(respuesta, HttpStatusCode.OK);
+        }
+        else
+        {
+            await ExigirRechazoAsync(respuesta, HttpStatusCode.BadRequest, "componente_no_es_por_peso");
+        }
+
+        Assert.Equal(admitido ? UnidadVenta.Peso : UnidadVenta.Unidad, (await LeerAsync(compuesto)).UnidadVenta);
     }
 
     [Fact]
@@ -249,7 +311,7 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             Assert.Equal(((decimal?)null, (decimal?)null), (fila.Minimo, fila.Reposicion));
         }
 
-        await ExigirAsync(await GuardarAsync(local.Admin, compuesto, null), HttpStatusCode.OK);
+        await ExigirAsync(await GuardarAsync(local.Admin, compuesto, [], []), HttpStatusCode.OK);
 
         Assert.False((await ComposicionAsync(local.Admin, compuesto, null)).EsCompuesto);
         var articulo = await LeerAsync(compuesto);

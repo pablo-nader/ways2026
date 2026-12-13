@@ -73,14 +73,7 @@ public static class ReglaDeComposicion
                 throw new ErrorDominio("componente_por_importe", "Un artículo por importe no puede ser componente.", 400);
             }
 
-            // Vendido por peso, el consumo es cantidad de receta por kilos: un componente por unidad quedaría fraccionado.
-            if (unidadDelCompuesto == UnidadVenta.Peso && componente.UnidadVenta != UnidadVenta.Peso)
-            {
-                throw new ErrorDominio(
-                    "componente_no_es_por_peso",
-                    "Un artículo compuesto que se vende por peso solo admite componentes por peso.",
-                    400);
-            }
+            ExigirComponentePorPeso(unidadDelCompuesto, componente.UnidadVenta);
 
             if (componente.Cantidad <= 0m || componente.Cantidad > CantidadMaxima
                 || !ReglaDeCantidadDeVenta.EsCantidadAdmitida(componente.UnidadVenta, componente.Cantidad))
@@ -116,6 +109,19 @@ public static class ReglaDeComposicion
                 throw new ErrorDominio(
                     "concepto_costo_invalido", "El costo de un concepto no es negativo y tiene hasta 2 decimales.", 400);
             }
+        }
+    }
+
+    /// <summary>Vale al cargar la receta y al cambiar la unidad de venta del compuesto. Vendido por peso, el consumo es
+    /// cantidad de receta por kilos: un componente por unidad quedaría fraccionado.</summary>
+    public static void ExigirComponentePorPeso(UnidadVenta unidadDelCompuesto, UnidadVenta unidadDelComponente)
+    {
+        if (unidadDelCompuesto == UnidadVenta.Peso && unidadDelComponente != UnidadVenta.Peso)
+        {
+            throw new ErrorDominio(
+                "componente_no_es_por_peso",
+                "Un artículo compuesto que se vende por peso solo admite componentes por peso.",
+                400);
         }
     }
 

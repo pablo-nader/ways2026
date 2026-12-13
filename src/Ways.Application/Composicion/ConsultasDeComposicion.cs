@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
 using Ways.Domain.Articulos;
 using Ways.Domain.Common;
+using Ways.Domain.Composicion;
 
 namespace Ways.Application.Composicion;
 
@@ -29,6 +30,22 @@ public static class ConsultasDeComposicion
                 .Distinct()
                 .OrderBy(id => id)
                 .ToListAsync(ct);
+
+    /// <summary>La unidad de venta que se le quiere dar a un compuesto tiene que admitir los componentes que ya tiene. Vale
+    /// con la fila del compuesto tomada: su receta no puede cambiar hasta el commit.</summary>
+    public static async Task ExigirComponentesAdmitidosAsync(
+        IWaysDbContext db, int idCompuesto, UnidadVenta unidadDelCompuesto, CancellationToken ct)
+    {
+        var unidades = await db.ArticulosComponentes
+            .Where(c => c.IdArticulo == idCompuesto)
+            .Join(db.Articulos, c => c.IdComponente, a => (int?)a.Id, (c, a) => a.UnidadVenta)
+            .ToListAsync(ct);
+
+        foreach (var unidad in unidades)
+        {
+            ReglaDeComposicion.ExigirComponentePorPeso(unidadDelCompuesto, unidad);
+        }
+    }
 
     /// <summary>Un compuesto no tiene stock propio: ningún documento de stock lo admite.</summary>
     public static async Task ExigirSinCompuestosAsync(

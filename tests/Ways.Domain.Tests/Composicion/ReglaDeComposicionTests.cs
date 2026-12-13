@@ -79,6 +79,18 @@ public class ReglaDeComposicionTests
     }
 
     [Theory]
+    [InlineData(UnidadVenta.Peso, UnidadVenta.Unidad, "componente_no_es_por_peso")]
+    [InlineData(UnidadVenta.Peso, UnidadVenta.Peso, null)]
+    [InlineData(UnidadVenta.Unidad, UnidadVenta.Unidad, null)]
+    public void LaUnidadDelCompuestoDecideSiAdmiteElComponente(
+        UnidadVenta delCompuesto, UnidadVenta delComponente, string? codigo)
+    {
+        var error = Record.Exception(() => ReglaDeComposicion.ExigirComponentePorPeso(delCompuesto, delComponente));
+
+        Assert.Equal(codigo, (error as ErrorDominio)?.Codigo);
+    }
+
+    [Theory]
     [InlineData(UnidadVenta.Unidad, "0")]
     [InlineData(UnidadVenta.Unidad, "-1")]
     [InlineData(UnidadVenta.Unidad, "1.5")]

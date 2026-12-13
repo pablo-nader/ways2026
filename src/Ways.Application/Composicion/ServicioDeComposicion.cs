@@ -92,6 +92,12 @@ public class ServicioDeComposicion(
             ?? throw new InvalidOperationException("ServicioDeComposicion requiere un actor de tenant.");
         var idSucursal = await ResolverSucursalAsync(idPuntoVenta, ct);
 
+        // Sin ninguna de las dos listas (cuerpo vacío o campos mal escritos) no se interpreta como "quitar la receta".
+        if (datos.Componentes is null && datos.Conceptos is null)
+        {
+            throw new ErrorDominio("solicitud_invalida", "La receta tiene que indicar componentes o conceptos.", 400);
+        }
+
         var componentes = datos.Componentes ?? [];
         var conceptos = datos.Conceptos ?? [];
         if (componentes.Any(c => c is null) || conceptos.Any(c => c is null))
@@ -170,9 +176,10 @@ public class ServicioDeComposicion(
         var ids = componentes.Select(c => c.IdArticulo).Distinct().ToList();
         var articulos = await db.Articulos.Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
 
-        if (ids.FirstOrDefault(id => !articulos.ContainsKey(id)) is var faltante && faltante != 0)
+        var faltantes = ids.Where(id => !articulos.ContainsKey(id)).ToList();
+        if (faltantes.Count > 0)
         {
-            throw new ErrorDominio("referencia_invalida", $"No existe el artículo {faltante}.", 400);
+            throw new ErrorDominio("referencia_invalida", $"No existe el artículo {faltantes[0]}.", 400);
         }
 
         var compuestos = await ConsultasDeComposicion.CompuestosEntreAsync(db, ids, ct);
