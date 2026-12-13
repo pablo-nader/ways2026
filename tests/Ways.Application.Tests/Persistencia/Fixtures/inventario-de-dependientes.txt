@@ -1,6 +1,7 @@
 Area | articulos | id_area,id_tenant | marcado
 Area | items_comprobante_venta | id_area,id_tenant | marcado
 Area | pagos | id_area,id_tenant | marcado
+ArticuloBase | articulos | id_articulo_base,id_tenant | marcado
 Categoria | articulos | id_categoria,id_tenant | marcado
 Categoria | categorias | id_categoria_padre,id_tenant | marcado
 Categoria | ofertas | id_categoria,id_tenant | marcado
@@ -51,7 +52,9 @@ Empresa | parametros via puntos_venta | id_punto_venta,id_tenant | marcado
 Empresa | parametros via sucursales | id_sucursal,id_empresa,id_tenant | marcado
 Empresa | parametros | id_empresa,id_tenant | marcado
 Empresa | personal | id_empresa,id_tenant | marcado
+Empresa | presentaciones | id_empresa,id_tenant | marcado
 Empresa | presupuestos via puntos_venta | id_punto_venta,id_tenant | marcado
+Empresa | productos | id_empresa,id_tenant | marcado
 Empresa | propuestas_tesoreria_mercadopago | id_empresa,id_tenant | marcado
 Empresa | proveedores | id_empresa,id_tenant | marcado
 Empresa | proveedores_dias_sin_pedido via puntos_venta | id_punto_venta,id_tenant | marcado
@@ -63,6 +66,8 @@ Empresa | stock_lotes via sucursales | id_sucursal,id_tenant | sinmarca
 Empresa | sucursales via sucursales | id_sucursal_fusion,id_empresa,id_tenant | marcado
 Empresa | sucursales | id_empresa,id_tenant | marcado
 Empresa | turnos_caja via puntos_venta | id_punto_venta,id_tenant | marcado
+Empresa | unidades_medida | id_empresa,id_tenant | marcado
+Empresa | variantes | id_empresa,id_tenant | marcado
 Empresa | vitrinas | id_empresa,id_tenant | marcado
 Familia | articulos | id_familia,id_tenant | marcado
 Familia | combos_componentes | id_familia,id_tenant | sinmarca
@@ -78,6 +83,7 @@ ListaPrecio | ofertas_listas | id_lista_precio,id_tenant | sinmarca
 ListaPrecio | precios | id_lista_precio,id_tenant | marcado
 ListaPrecio | vitrinas | id_lista_precio,id_tenant | marcado
 Marca | articulos | id_marca,id_tenant | marcado
+Marca | articulos_base | id_marca,id_tenant | marcado
 MedioPago | acumulados_de_facturacion | id_medio_pago,id_tenant | sinmarca
 MedioPago | arqueos_turno | id_medio_pago,id_tenant | sinmarca
 MedioPago | cobros | id_medio_pago,id_tenant | marcado
@@ -87,6 +93,9 @@ MedioPago | movimientos_cuenta | id_medio_pago,id_tenant | sinmarca
 MedioPago | turnos_caja | id_medio_pago_efectivo,id_tenant | marcado
 Personal | jornadas_personal | id_personal,id_tenant | sinmarca
 Personal | movimientos_personal | id_personal,id_tenant | sinmarca
+Presentacion | articulos | id_presentacion,id_tenant | marcado
+Producto | articulos | id_producto,id_tenant | marcado
+Producto | articulos_base | id_producto,id_tenant | marcado
 Proveedor | articulos | id_proveedor_habitual,id_tenant | marcado
 Proveedor | codigos_proveedor | id_proveedor,id_tenant | marcado
 Proveedor | comprobantes_compra | id_proveedor,id_tenant | marcado
@@ -157,6 +166,7 @@ Tenant | aplicaciones_pago | id_tenant | marcado
 Tenant | areas | id_tenant | marcado
 Tenant | arqueos_turno | id_tenant | sinmarca
 Tenant | articulos | id_tenant | marcado
+Tenant | articulos_base | id_tenant | marcado
 Tenant | articulos_empresas | id_tenant | sinmarca
 Tenant | auditoria | id_tenant | excluido
 Tenant | cajas_mercadopago | id_tenant | marcado
@@ -216,7 +226,9 @@ Tenant | parametros | id_tenant | marcado
 Tenant | percepciones_comprobante_compra | id_tenant | marcado
 Tenant | personal | id_tenant | marcado
 Tenant | precios | id_tenant | marcado
+Tenant | presentaciones | id_tenant | marcado
 Tenant | presupuestos | id_tenant | marcado
+Tenant | productos | id_tenant | marcado
 Tenant | propuestas_tesoreria_mercadopago | id_tenant | marcado
 Tenant | proveedores | id_tenant | marcado
 Tenant | proveedores_dias_pedido | id_tenant | marcado
@@ -228,8 +240,11 @@ Tenant | stock | id_tenant | sinmarca
 Tenant | stock_lotes | id_tenant | sinmarca
 Tenant | sucursales | id_tenant | marcado
 Tenant | turnos_caja | id_tenant | marcado
+Tenant | unidades_medida | id_tenant | marcado
 Tenant | usuarios | id_tenant | marcado
+Tenant | variantes | id_tenant | marcado
 Tenant | vitrinas | id_tenant | marcado
+UnidadMedida | articulos | id_unidad_medida,id_tenant | marcado
 Usuario | aplicaciones_cobro | id_empleado | marcado
 Usuario | aplicaciones_nota_credito_compra | id_empleado | marcado
 Usuario | aplicaciones_pago | id_empleado | marcado
@@ -263,3 +278,5 @@ Usuario | remitos | id_empleado | marcado
 Usuario | turnos_caja | id_empleado_apertura | marcado
 Usuario | turnos_caja | id_empleado_cierre | marcado
 Usuario | turnos_caja | id_empleado_recalculo | marcado
+Variante | articulos | id_variante,id_tenant | marcado
+Variante | articulos_base | id_variante,id_tenant | marcado
