@@ -35,9 +35,10 @@ describe('accionesDeOrden', () => {
     expect(porTipo(orden(), 'verCompras')).toMatchObject({ deshabilitada: true, tooltip: 'Todavía no tiene compras' })
   })
 
-  it('una parcial se abre para ver, ofrece volver a pedir los faltantes y no se anula', () => {
+  it('una parcial se abre para ver, admite otra recepción, ofrece volver a pedir los faltantes y no se anula', () => {
     const parcial = orden({ estadoOc: 'Parcial', cantidadDeCompras: 1 })
-    expect(tipos(parcial)).toEqual(['ver', 'repetir', 'vincular', 'verCompras', 'anular'])
+    expect(tipos(parcial)).toEqual(['ver', 'recepcion', 'repetir', 'vincular', 'verCompras', 'anular'])
+    expect(porTipo(parcial, 'recepcion')).toMatchObject({ deshabilitada: false, tooltip: 'Registrar recepción' })
     expect(porTipo(parcial, 'ver')).toMatchObject({ deshabilitada: false, tooltip: 'Ver detalle', href: '/ordenes-compra/4' })
     expect(porTipo(parcial, 'repetir')).toMatchObject({ deshabilitada: false, tooltip: 'Volver a pedir faltantes' })
     expect(porTipo(parcial, 'verCompras').deshabilitada).toBe(false)
@@ -53,25 +54,30 @@ describe('accionesDeOrden', () => {
     expect(porTipo(o, 'recepcion')).toMatchObject({ deshabilitada: true, tooltip: motivo, etiqueta: `Registrar recepción de la orden 12 (${motivo})` })
   })
 
-  it('vincular compra queda disponible solo en una pendiente, junto a la recepción', () => {
-    expect(porTipo(orden(), 'vincular')).toMatchObject({
+  it.each<EstadoOc>(['Pendiente', 'Parcial', 'Recibida'])('vincular compras queda disponible en una %s', (estadoOc) => {
+    expect(porTipo(orden({ estadoOc }), 'vincular')).toMatchObject({
       deshabilitada: false,
-      tooltip: 'Vincular compra',
-      etiqueta: 'Vincular compra a la orden 12',
+      tooltip: 'Vincular compras',
+      etiqueta: 'Vincular compras a la orden 12',
       href: null,
     })
   })
 
-  it.each<[EstadoOc, string]>([
-    ['Recibida', 'Ya fue recibida'],
-    ['Anulada', 'Está anulada'],
-    ['Parcial', 'Solo una orden pendiente'],
-  ])('vincular compra en una %s queda inerte con su motivo', (estadoOc, motivo) => {
-    expect(porTipo(orden({ estadoOc }), 'vincular')).toMatchObject({
+  it('vincular compras en una anulada queda inerte con su motivo', () => {
+    expect(porTipo(orden({ estadoOc: 'Anulada' }), 'vincular')).toMatchObject({
       deshabilitada: true,
-      tooltip: motivo,
-      etiqueta: `Vincular compra a la orden 12 (${motivo})`,
+      tooltip: 'Está anulada',
+      etiqueta: 'Vincular compras a la orden 12 (Está anulada)',
     })
+  })
+
+  it('volver a pedir faltantes solo se ofrece sobre una parcial', () => {
+    for (const estadoOc of ['Pendiente', 'Recibida', 'Anulada'] as const) expect(tipos(orden({ estadoOc }))).not.toContain('repetir')
+  })
+
+  it('acepta el detalle de la orden: solo lee id, número, estado y cantidad de compras', () => {
+    const detalle = { id: 4, numero: 12, estadoOc: 'Parcial' as const, cantidadDeCompras: 2 }
+    expect(accionesDeOrden(detalle, true).map((a) => a.tipo)).toEqual(['ver', 'recepcion', 'repetir', 'vincular', 'verCompras', 'anular'])
   })
 
   it('anular una anulada dice que ya está anulada', () => {

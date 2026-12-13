@@ -220,7 +220,7 @@ function mockearReferencia() {
 
 function UbicacionActual() {
   const ubicacion = useLocation()
-  return <div data-testid="ubicacion">{ubicacion.pathname}</div>
+  return <div data-testid="ubicacion">{ubicacion.pathname + ubicacion.search}</div>
 }
 
 function renderPantalla(ruta: string, state?: unknown, idPuntoVentaDeSesion: number | null = null) {
@@ -1412,5 +1412,239 @@ describe('OrdenDeCompra — orden de un lote recurrente', () => {
 
     expect(apiPutMock).toHaveBeenCalledTimes(1)
     await act(async () => escritura.resolver(escritaFixture({ propagacion: { actualizadas: [30], omitidas: [] } })))
+  })
+})
+
+describe('OrdenDeCompra — acciones de la barra', () => {
+  const vinculables = [
+    { id: 70, numeroExterno: '0001-00000042', tipoComprobante: 'FA', fechaComprobante: '2026-08-10', estado: 'Confirmada', total: 300 },
+    { id: 71, numeroExterno: '0001-00000043', tipoComprobante: 'FA', fechaComprobante: '2026-08-11', estado: 'Confirmada', total: 150 },
+  ]
+  let detalleActual: OrdenDeCompraDetalle
+
+  function abrir(detalle: OrdenDeCompraDetalle, extras: (ruta: string) => Promise<unknown> | undefined = () => undefined) {
+    detalleActual = detalle
+    rutasPropias = (ruta) => {
+      if (ruta === `/ordenes-compra/${detalle.id}`) return Promise.resolve(detalleActual)
+      if (ruta === `/ordenes-compra/${detalle.id}/compras-vinculables`) return Promise.resolve(vinculables)
+      return extras(ruta)
+    }
+    mockearReferencia()
+    return renderPantalla(`/ordenes-compra/${detalle.id}`)
+  }
+
+  const barra = () => screen.getByRole('link', { name: 'Volver a órdenes de compra' }).closest('nav') as HTMLElement
+  const accionesDeLaBarra = () => within(barra()).queryAllByRole('button').map((b) => b.textContent)
+  const lecturasDelDetalle = () => apiGetMock.mock.calls.filter((c) => c[0] === '/ordenes-compra/30').length
+  const conCompras = (estadoOc: OrdenDeCompraDetalle['estadoOc'], ligadas: number[] = [88]) =>
+    detalleFixture({ estadoOc, comprobantesLigados: ligadas })
+
+  it.each<[string, OrdenDeCompraDetalle, string[]]>([
+    ['una pendiente sin compras', detalleFixture(), ['Registrar recepción', 'Vincular compras', 'Anular']],
+    ['una pendiente con compras', conCompras('Pendiente'), ['Registrar recepción', 'Vincular compras', 'Ver compras', 'Anular']],
+    ['una parcial', conCompras('Parcial'), ['Registrar recepción', 'Vincular compras', 'Volver a pedir faltantes', 'Ver compras']],
+    ['una recibida', conCompras('Recibida'), ['Vincular compras', 'Ver compras']],
+    ['una anulada', conCompras('Anulada'), ['Ver compras']],
+    ['una anulada sin compras', detalleFixture({ estadoOc: 'Anulada' }), []],
+  ])('el Admin ve en %s solo las acciones disponibles, en el orden de la barra', async (_nombre, detalle, esperadas) => {
+    abrir(detalle)
+
+    await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(accionesDeLaBarra()).toEqual(esperadas)
+    for (const boton of within(barra()).queryAllByRole('button')) expect(boton).not.toHaveAttribute('aria-disabled')
+  })
+
+  it.each<[string, OrdenDeCompraDetalle, string[]]>([
+    ['una pendiente con compras', conCompras('Pendiente'), ['Ver compras']],
+    ['una parcial', conCompras('Parcial'), ['Ver compras']],
+    ['una pendiente sin compras', detalleFixture(), []],
+  ])('quien no escribe solo ve Ver compras: %s', async (_nombre, detalle, esperadas) => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Supervisor, rol: 'Supervisor' })
+    abrir(detalle)
+
+    await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(accionesDeLaBarra()).toEqual(esperadas)
+  })
+
+  it('una orden nueva no ofrece ninguna acción de orden', async () => {
+    mockearReferencia()
+    renderPantalla('/ordenes-compra/nueva')
+
+    await screen.findByRole('heading', { name: 'Nueva orden de compra' })
+    expect(accionesDeLaBarra()).toEqual([])
+  })
+
+  it('"Registrar recepción" abre la compra nueva ligada a la orden', async () => {
+    const usuario = userEvent.setup()
+    abrir(conCompras('Parcial'))
+
+    await usuario.click(await screen.findByRole('button', { name: 'Registrar recepción' }))
+
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/compras/nueva?idOrdenCompra=30')
+  })
+
+  it('"Vincular compras" vincula las elegidas, avisa, cierra y relee la orden', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 30, idsCompra: [70, 71], estadoDeLaOrden: 'parcial' })
+
+    await usuario.click(await screen.findByRole('button', { name: 'Vincular compras' }))
+    const modal = await screen.findByRole('dialog', { name: 'Vincular compras a la orden 55' })
+    await usuario.click(await within(modal).findByRole('checkbox', { name: 'Elegir la compra FA 0001-00000042' }))
+    await usuario.click(within(modal).getByRole('checkbox', { name: 'Elegir la compra FA 0001-00000043' }))
+    expect(within(modal).getByText('Total de la orden').closest('tr')).toHaveTextContent('$ 3.920,40')
+    const lecturasAntes = lecturasDelDetalle()
+    detalleActual = { ...conCompras('Parcial', [70, 71]) }
+    await usuario.click(within(modal).getByRole('button', { name: 'Vincular' }))
+
+    expect(await screen.findByText('2 compras vinculadas')).toBeInTheDocument()
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/30/vincular-compras', { idsCompra: [70, 71] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(lecturasDelDetalle()).toBe(lecturasAntes + 1))
+    expect(await screen.findByRole('button', { name: 'Volver a pedir faltantes' })).toBeInTheDocument()
+    expect(within(screen.getByRole('heading', { name: /Orden de compra 55/ })).getByText('Parcial')).toBeInTheDocument()
+  })
+
+  it('con el diálogo de vincular abierto la barra de atrás no responde', async () => {
+    const usuario = userEvent.setup()
+    abrir(conCompras('Parcial'))
+
+    await usuario.click(await screen.findByRole('button', { name: 'Vincular compras' }))
+    await screen.findByRole('dialog', { name: 'Vincular compras a la orden 55' })
+
+    expect(within(barra()).getByRole('link', { name: 'Volver a órdenes de compra' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(barra()).getByRole('button', { name: 'Ver compras', hidden: true })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('la barra se parte en renglones en pantallas angostas', async () => {
+    abrir(conCompras('Parcial'))
+
+    await screen.findByRole('heading', { name: /Orden de compra 55/ })
+    expect(barra()).toHaveClass('flex-wrap')
+  })
+
+  it('la orden vuelve a ser editable y sin cambios tras vincular si sigue pendiente', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 30, idsCompra: [70], estadoDeLaOrden: 'pendiente' })
+
+    await usuario.click(await screen.findByRole('button', { name: 'Vincular compras' }))
+    await usuario.click(await screen.findByRole('checkbox', { name: 'Elegir la compra FA 0001-00000042' }))
+    detalleActual = detalleFixture({ comprobantesLigados: [70], observaciones: 'Relevida' })
+    await usuario.click(screen.getByRole('button', { name: 'Vincular' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Relevida'))
+    expect(accionesDeLaBarra()).toEqual(['Registrar recepción', 'Vincular compras', 'Ver compras', 'Anular'])
+    for (const boton of within(barra()).queryAllByRole('button')) expect(boton).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('con cambios sin guardar, recepción, vincular y anular quedan inertes con su motivo y Ver compras sigue disponible', async () => {
+    const usuario = userEvent.setup()
+    abrir(conCompras('Pendiente'))
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana'))
+
+    await usuario.type(screen.getByLabelText('Observaciones'), '!')
+
+    for (const nombre of ['Registrar recepción', 'Vincular compras', 'Anular']) {
+      const boton = within(barra()).getByRole('button', { name: nombre })
+      expect(boton).toHaveAttribute('aria-disabled', 'true')
+      expect(boton).toHaveAttribute('title', 'Guardá los cambios primero')
+      await usuario.click(boton)
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ubicacion')).toHaveTextContent('/ordenes-compra/30')
+    expect(within(barra()).getByRole('button', { name: 'Ver compras' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('tocar una línea o el proveedor también deja inertes las acciones', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    await waitFor(() => expect(celda(0, 'UM')).toHaveValue('Bulto'))
+
+    await usuario.clear(celda(0, 'Cantidad'))
+    await usuario.type(celda(0, 'Cantidad'), '4')
+
+    expect(within(barra()).getByRole('button', { name: 'Anular' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('al releer la orden tras un rechazo el formulario se rehidrata y las acciones vuelven a responder', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    apiPutMock.mockRejectedValue(new ErrorApi(409, 'orden_compra_no_editable', 'x'))
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana'))
+    await usuario.type(screen.getByLabelText('Observaciones'), '!')
+    expect(within(barra()).getByRole('button', { name: 'Anular' })).toHaveAttribute('aria-disabled', 'true')
+    detalleActual = detalleFixture({ observaciones: 'Del servidor' })
+
+    await usuario.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Del servidor'))
+    expect(within(barra()).getByRole('button', { name: 'Anular' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('"Anular" confirma, anula, avisa y la orden queda anulada sin acciones de escritura', async () => {
+    const usuario = userEvent.setup()
+    abrir(conCompras('Pendiente'))
+    apiPostMock.mockResolvedValue(escritaFixture({ estadoOc: 'Anulada' }))
+
+    await usuario.click(await screen.findByRole('button', { name: 'Anular' }))
+    const dialogo = await screen.findByRole('alertdialog')
+    detalleActual = conCompras('Anulada')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
+
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/30/anular')
+    expect(await screen.findByText('Orden anulada.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    const titulo = screen.getByRole('heading', { name: /Orden de compra 55/ })
+    expect(within(titulo).getByText('Anulada')).toBeInTheDocument()
+    expect(accionesDeLaBarra()).toEqual(['Ver compras'])
+  })
+
+  it('si el servidor rechaza la anulación con un 409 lo dice dentro del diálogo y relee la orden', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'orden_compra_con_recepciones', 'La orden tiene un comprobante ligado todavía en borrador.'))
+
+    await usuario.click(await screen.findByRole('button', { name: 'Anular' }))
+    const dialogo = await screen.findByRole('alertdialog')
+    const lecturasAntes = lecturasDelDetalle()
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Anular orden' }))
+
+    expect(await within(dialogo).findByText('La orden tiene un comprobante ligado todavía en borrador.')).toBeInTheDocument()
+    expect(within(dialogo).getByRole('button', { name: 'Anular orden' })).toBeDisabled()
+    await waitFor(() => expect(lecturasDelDetalle()).toBe(lecturasAntes + 1))
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  })
+
+  it('dos clics en confirmar anulan una sola vez y mientras tanto la barra no responde', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    const escritura = deferida<OrdenDeCompraBorrador>()
+    apiPostMock.mockReturnValue(escritura.promesa)
+
+    await usuario.click(await screen.findByRole('button', { name: 'Anular' }))
+    const dialogo = await screen.findByRole('alertdialog')
+    const confirmar = within(dialogo).getByRole('button', { name: 'Anular orden' })
+    act(() => {
+      confirmar.click()
+      confirmar.click()
+    })
+
+    expect(apiPostMock).toHaveBeenCalledTimes(1)
+    expect(within(barra()).getByRole('link', { name: 'Volver a órdenes de compra' })).toHaveAttribute('aria-disabled', 'true')
+    await act(async () => escritura.resolver(escritaFixture({ estadoOc: 'Anulada' })))
+  })
+
+  it('"Volver a pedir faltantes" de la barra no se pide dos veces y deja inerte el resto', async () => {
+    const lectura = deferida<PrecargaDeOrdenFaltante>()
+    abrir(conCompras('Parcial'), (ruta) => (ruta === '/ordenes-compra/30/faltantes' ? lectura.promesa : undefined))
+
+    const boton = await screen.findByRole('button', { name: 'Volver a pedir faltantes' })
+    act(() => {
+      boton.click()
+    })
+
+    expect(within(barra()).getByRole('button', { name: 'Vincular compras' })).toHaveAttribute('aria-disabled', 'true')
+    await act(async () => lectura.resolver({ idOrdenOrigen: 30, numeroOrdenOrigen: 55, idProveedor: 4, idPuntoVenta: 9, items: [] }))
   })
 })

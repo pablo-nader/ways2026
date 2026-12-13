@@ -16,6 +16,9 @@ export type AccionDeOrden = {
 
 type OrdenParaEtiqueta = Pick<OrdenDeCompraListada, 'id' | 'numero'>
 
+/** Lo único que las reglas leen de una orden: la fila del listado y el detalle de la orden la cumplen. */
+export type OrdenParaAcciones = Pick<OrdenDeCompraListada, 'id' | 'numero' | 'estadoOc' | 'cantidadDeCompras'>
+
 export function etiquetaDeOrden(orden: OrdenParaEtiqueta): string {
   return orden.numero === null ? `#${orden.id}` : String(orden.numero)
 }
@@ -42,9 +45,9 @@ function motivoDeQueNoSeRecibe(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): s
   return null
 }
 
-// Ligar una compra ya cargada es una recepción más: el servidor la admite solo sobre una orden pendiente.
+// Una orden se factura en varias compras: el servidor admite ligar otra sobre cualquier orden que no esté anulada.
 function motivoDeQueNoSeVincula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): string | null {
-  return motivoDeQueNoSeRecibe(orden) ?? (orden.estadoOc === 'Pendiente' ? null : 'Solo una orden pendiente')
+  return orden.estadoOc === 'Anulada' ? 'Está anulada' : null
 }
 
 function motivoDeQueNoSeAnula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): string | null {
@@ -54,12 +57,12 @@ function motivoDeQueNoSeAnula(orden: Pick<OrdenDeCompraListada, 'estadoOc'>): st
 
 /**
  * Acciones de una fila de la grilla de órdenes, en el orden en que se muestran. Se edita solo una pendiente y solo quien
- * escribe; el resto se ve. El segundo lugar es de la recepción (pendiente) o de volver a pedir lo que faltó (parcial), y
- * una orden recibida o anulada lo deja inerte con su motivo. Vincular una compra ya cargada va a continuación y solo se
- * ofrece disponible sobre una pendiente. Quien no escribe solo ve la orden y sus compras: las
- * escrituras son de `GestionDeCatalogo` en el servidor.
+ * escribe; el resto se ve. La recepción está disponible sobre una pendiente o una parcial (el editor precarga solo lo que
+ * falta) y una orden recibida o anulada la deja inerte con su motivo; sobre una parcial sigue "Volver a pedir faltantes".
+ * Vincular compras ya cargadas está disponible sobre toda orden que no esté anulada. Quien no escribe solo ve la orden y
+ * sus compras: las escrituras son de `GestionDeCatalogo` en el servidor.
  */
-export function accionesDeOrden(orden: OrdenDeCompraListada, puedeEscribir: boolean): AccionDeOrden[] {
+export function accionesDeOrden(orden: OrdenParaAcciones, puedeEscribir: boolean): AccionDeOrden[] {
   const numero = etiquetaDeOrden(orden)
   const href = `/ordenes-compra/${orden.id}`
 
@@ -76,14 +79,19 @@ export function accionesDeOrden(orden: OrdenDeCompraListada, puedeEscribir: bool
   )
   if (!puedeEscribir) return [abrir, verCompras]
 
-  const segundoLugar =
+  const recepcion = accion('recepcion', 'Registrar recepción', `Registrar recepción de la orden ${numero}`, motivoDeQueNoSeRecibe(orden))
+  const repetir =
     orden.estadoOc === 'Parcial'
-      ? accion('repetir', 'Volver a pedir faltantes', `Volver a pedir los faltantes de la orden ${numero}`, null)
-      : accion('recepcion', 'Registrar recepción', `Registrar recepción de la orden ${numero}`, motivoDeQueNoSeRecibe(orden))
+      ? [accion('repetir', 'Volver a pedir faltantes', `Volver a pedir los faltantes de la orden ${numero}`, null)]
+      : []
+  const vincular = accion('vincular', 'Vincular compras', `Vincular compras a la orden ${numero}`, motivoDeQueNoSeVincula(orden))
 
-  const vincular = accion('vincular', 'Vincular compra', `Vincular compra a la orden ${numero}`, motivoDeQueNoSeVincula(orden))
+  return [abrir, recepcion, ...repetir, vincular, verCompras, accion('anular', 'Anular', `Anular orden ${numero}`, motivoDeQueNoSeAnula(orden))]
+}
 
-  return [abrir, segundoLugar, vincular, verCompras, accion('anular', 'Anular', `Anular orden ${numero}`, motivoDeQueNoSeAnula(orden))]
+/** Aviso de las compras que quedaron ligadas a la orden. */
+export function textoDeComprasVinculadas(cantidad: number): string {
+  return cantidad === 1 ? 'Compra vinculada' : `${cantidad} compras vinculadas`
 }
 
 /** El reloj junto a la fecha esperada: solo una pendiente que el servidor marca atrasada. */

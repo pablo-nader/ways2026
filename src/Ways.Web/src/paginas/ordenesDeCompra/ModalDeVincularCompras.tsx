@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorApi } from '../../api/cliente'
 import { etiquetaDeEstadoCompra } from '../../api/compras'
 import { clienteDeOrdenesDeCompra } from '../../api/ordenesDeCompra'
-import type { CompraVinculableAOrden, OrdenVinculadaACompra } from '../../api/tipos'
+import type { CompraVinculableAOrden, OrdenVinculadaACompras } from '../../api/tipos'
 import { Cargando } from '../../componentes/Cargando'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
 import { Modal } from '../../componentes/Modal'
-import { formatearImporte } from '../../formato/importes'
+import { formatearImporte, redondearImporte } from '../../formato/importes'
 import { fechaDeCalendarioATexto } from '../compras/reglasDePagosDeCompra'
 
 type Props = {
@@ -14,13 +14,16 @@ type Props = {
   /** Número de la orden, ya resuelto por la pantalla. */
   numero: string
   onCerrar: () => void
-  /** La compra quedó ligada: la pantalla cierra el modal y relee el listado. */
-  onVinculada: (resultado: OrdenVinculadaACompra) => void
-  /** Un rechazo dejó vieja también la orden (pudo dejar de estar pendiente): la pantalla relee su listado. */
+  /** Total estimado de la orden, para compararlo con lo elegido; `null` para quien no ve costos. */
+  totalDeLaOrden: number | null
+  /** Las compras quedaron ligadas: la pantalla cierra el modal y relee el listado. */
+  onVinculada: (resultado: OrdenVinculadaACompras) => void
+  /** Un rechazo dejó vieja también la orden (pudo anularse): la pantalla relee su listado. */
   onOrdenVieja?: () => void
 }
 
 const SIN_COMPRAS: readonly CompraVinculableAOrden[] = []
+const SIN_ELEGIDAS: ReadonlySet<number> = new Set()
 
 function etiquetaDeCompraVinculable(c: Pick<CompraVinculableAOrden, 'id' | 'numeroExterno' | 'tipoComprobante'>): string {
   return `${c.tipoComprobante} ${c.numeroExterno ?? `#${c.id}`}`
@@ -38,14 +41,14 @@ const COLUMNAS: ColumnasOrdenables<CompraVinculableAOrden> = {
 const RECHAZOS_QUE_ENVEJECEN_LA_LISTA = new Set([404, 409, 503])
 
 /**
- * Elegir una compra ya cargada (mismo proveedor y punto de venta, sin orden) para ligarla a la orden. Mientras la
+ * Elegir una o varias compras ya cargadas (mismo proveedor y punto de venta, sin orden) para ligarlas a la orden. Mientras la
  * escritura está en vuelo el modal entero queda inerte y no se puede cerrar, así que su respuesta no necesita gate: nada
  * puede reemplazar ni reabrir lo que escribe y no navega. La lectura sí lleva su generación.
  */
-export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, onOrdenVieja }: Props) {
+export function ModalDeVincularCompras({ idOrden, numero, totalDeLaOrden, onCerrar, onVinculada, onOrdenVieja }: Props) {
   const [compras, setCompras] = useState<CompraVinculableAOrden[] | null>(null)
   const [errorDeLectura, setErrorDeLectura] = useState('')
-  const [elegida, setElegida] = useState<number | null>(null)
+  const [elegidas, setElegidas] = useState<ReadonlySet<number>>(SIN_ELEGIDAS)
   const [vinculando, setVinculando] = useState(false)
   const [errorDeEscritura, setErrorDeEscritura] = useState('')
   // Cada lectura toma una generación nueva; solo la última en empezar aplica su resultado. Desmontar la invalida.
@@ -61,13 +64,16 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
         if (generacionRef.current !== generacion) return
         setErrorDeLectura('')
         setCompras(lista)
-        setElegida((previa) => (previa !== null && lista.some((c) => c.id === previa) ? previa : null))
+        setElegidas((previas) => {
+          const vigentes = new Set([...previas].filter((id) => lista.some((c) => c.id === id)))
+          return vigentes.size === previas.size ? previas : vigentes
+        })
       })
       .catch((e) => {
         if (generacionRef.current !== generacion) return
         // Sin lista vigente no queda nada elegible: las filas viejas no se pueden volver a mandar.
         setCompras(null)
-        setElegida(null)
+        setElegidas(SIN_ELEGIDAS)
         setErrorDeLectura(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras para vincular.')
       })
   }, [idOrden])
@@ -81,16 +87,27 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
 
   const { filas, orden, alternar } = useOrdenamiento(compras ?? SIN_COMPRAS, COLUMNAS)
 
+  const totalElegido = redondearImporte((compras ?? SIN_COMPRAS).filter((c) => elegidas.has(c.id)).reduce((suma, c) => suma + (c.total ?? 0), 0))
+
+  function alternarElegida(id: number) {
+    if (vinculandoRef.current) return
+    setElegidas((previas) => {
+      const siguientes = new Set(previas)
+      if (!siguientes.delete(id)) siguientes.add(id)
+      return siguientes
+    })
+  }
+
   async function vincular() {
-    if (elegida === null || vinculandoRef.current) return
+    if (elegidas.size === 0 || vinculandoRef.current) return
     vinculandoRef.current = true
     setVinculando(true)
     setErrorDeEscritura('')
     try {
-      const resultado = await clienteDeOrdenesDeCompra.vincularCompra(idOrden, elegida)
+      const resultado = await clienteDeOrdenesDeCompra.vincularCompras(idOrden, [...elegidas].sort((a, b) => a - b))
       onVinculada(resultado)
     } catch (e) {
-      setErrorDeEscritura(e instanceof ErrorApi ? e.message : 'No se pudo vincular la compra.')
+      setErrorDeEscritura(e instanceof ErrorApi ? e.message : 'No se pudieron vincular las compras.')
       if (e instanceof ErrorApi && RECHAZOS_QUE_ENVEJECEN_LA_LISTA.has(e.estado)) {
         cargar()
         onOrdenVieja?.()
@@ -103,8 +120,8 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
 
   return (
     <Modal
-      titulo={`Vincular compra a la orden ${numero}`}
-      etiquetaCerrar="Cerrar vincular compra"
+      titulo={`Vincular compras a la orden ${numero}`}
+      etiquetaCerrar="Cerrar vincular compras"
       tamano="lg"
       ocupado={vinculando}
       onCerrar={onCerrar}
@@ -113,7 +130,7 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
           <button type="button" className="btn btn-outline-secondary" disabled={vinculando} onClick={onCerrar}>
             Cancelar
           </button>
-          <button type="button" className="btn btn-primary" disabled={elegida === null || vinculando} onClick={() => void vincular()}>
+          <button type="button" className="btn btn-primary" disabled={elegidas.size === 0 || vinculando} onClick={() => void vincular()}>
             {vinculando ? 'Vinculando…' : 'Vincular'}
           </button>
         </>
@@ -151,20 +168,21 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
               {filas.map((c) => {
                 const etiqueta = etiquetaDeCompraVinculable(c)
                 return (
-                  <tr key={c.id}>
+                  <tr key={c.id} onClick={() => alternarElegida(c.id)}>
                     <td className="fw-semibold">{etiqueta}</td>
                     <td>{fechaDeCalendarioATexto(c.fechaComprobante)}</td>
                     <td>{etiquetaDeEstadoCompra(c.estado)}</td>
                     <td className="text-end text-nowrap">{formatearImporte(c.total, { simbolo: true })}</td>
                     <td className="text-end">
                       <input
-                        type="radio"
+                        type="checkbox"
                         className="form-check-input"
-                        name="compra-a-vincular"
                         aria-label={`Elegir la compra ${etiqueta}`}
-                        checked={elegida === c.id}
+                        checked={elegidas.has(c.id)}
                         disabled={vinculando}
-                        onChange={() => setElegida(c.id)}
+                        // El clic ya alterna la fila entera: sin cortar la burbuja se alternaría dos veces.
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => alternarElegida(c.id)}
                       />
                     </td>
                   </tr>
@@ -178,6 +196,26 @@ export function ModalDeVincularCompra({ idOrden, numero, onCerrar, onVinculada, 
                 </tr>
               )}
             </tbody>
+            {compras.length > 0 && (
+              <tfoot>
+                <tr className="fw-semibold">
+                  <th scope="row" colSpan={3}>
+                    Elegidas
+                  </th>
+                  <td className="text-end text-nowrap">{formatearImporte(totalElegido, { simbolo: true })}</td>
+                  <td />
+                </tr>
+                {totalDeLaOrden !== null && (
+                  <tr className="fw-semibold">
+                    <th scope="row" colSpan={3}>
+                      Total de la orden
+                    </th>
+                    <td className="text-end text-nowrap">{formatearImporte(totalDeLaOrden, { simbolo: true })}</td>
+                    <td />
+                  </tr>
+                )}
+              </tfoot>
+            )}
           </table>
         </div>
       )}

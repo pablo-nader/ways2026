@@ -745,28 +745,29 @@ describe('OrdenesDeCompra — acciones de fila', () => {
     expect(nombresDeAcciones('12')).toEqual([
       'Editar orden 12 en una pestaña nueva',
       'Registrar recepción de la orden 12',
-      'Vincular compra a la orden 12',
+      'Vincular compras a la orden 12',
       'Ver compras de la orden 12 (Todavía no tiene compras)',
       'Anular orden 12',
     ])
     expect(nombresDeAcciones('13')).toEqual([
       'Ver orden 13 en una pestaña nueva',
+      'Registrar recepción de la orden 13',
       'Volver a pedir los faltantes de la orden 13',
-      'Vincular compra a la orden 13 (Solo una orden pendiente)',
+      'Vincular compras a la orden 13',
       'Ver compras de la orden 13',
       'Anular orden 13 (Solo se anula una orden pendiente)',
     ])
     expect(nombresDeAcciones('14')).toEqual([
       'Ver orden 14 en una pestaña nueva',
       'Registrar recepción de la orden 14 (Ya fue recibida)',
-      'Vincular compra a la orden 14 (Ya fue recibida)',
+      'Vincular compras a la orden 14',
       'Ver compras de la orden 14',
       'Anular orden 14 (Solo se anula una orden pendiente)',
     ])
     expect(nombresDeAcciones('15')).toEqual([
       'Ver orden 15 en una pestaña nueva',
       'Registrar recepción de la orden 15 (Está anulada)',
-      'Vincular compra a la orden 15 (Está anulada)',
+      'Vincular compras a la orden 15 (Está anulada)',
       'Ver compras de la orden 15 (Todavía no tiene compras)',
       'Anular orden 15 (Ya está anulada)',
     ])
@@ -930,8 +931,11 @@ describe('OrdenesDeCompra — volver a pedir faltantes', () => {
   })
 })
 
-describe('OrdenesDeCompra — vincular compra', () => {
-  const vinculables = [{ id: 70, numeroExterno: '0001-00000042', tipoComprobante: 'FA', fechaComprobante: '2026-08-10', estado: 'Confirmada', total: 900 }]
+describe('OrdenesDeCompra — vincular compras', () => {
+  const vinculables = [
+    { id: 70, numeroExterno: '0001-00000042', tipoComprobante: 'FA', fechaComprobante: '2026-08-10', estado: 'Confirmada', total: 900 },
+    { id: 71, numeroExterno: '0001-00000043', tipoComprobante: 'FA', fechaComprobante: '2026-08-11', estado: 'Confirmada', total: 600.5 },
+  ]
 
   function mockearVinculables(pagina: PaginaDeOrdenesDeCompra = paginaConUnaDeCadaEstado()) {
     mockearRutasBase((ruta) => {
@@ -941,24 +945,42 @@ describe('OrdenesDeCompra — vincular compra', () => {
     })
   }
 
-  it('abre el modal de la orden, vincula la compra elegida, avisa y relee el listado', async () => {
+  it('abre el modal de la orden, vincula las compras elegidas, avisa en plural y relee el listado', async () => {
     mockearVinculables()
-    apiPostMock.mockResolvedValue({ idOrdenCompra: 1, idCompra: 70, estadoDeLaOrden: 'recibida' })
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 1, idsCompra: [70, 71], estadoDeLaOrden: 'recibida' })
     const usuario = userEvent.setup()
     renderPantalla()
     await screen.findByText('12')
     const lecturasAntes = llamadasAlListado().length
     render(<Toaster />)
 
-    await usuario.click(within(fila('12')).getByRole('button', { name: 'Vincular compra a la orden 12' }))
-    const modal = await screen.findByRole('dialog', { name: 'Vincular compra a la orden 12' })
-    await usuario.click(await within(modal).findByRole('radio', { name: 'Elegir la compra FA 0001-00000042' }))
+    await usuario.click(within(fila('12')).getByRole('button', { name: 'Vincular compras a la orden 12' }))
+    const modal = await screen.findByRole('dialog', { name: 'Vincular compras a la orden 12' })
+    await usuario.click(await within(modal).findByRole('checkbox', { name: 'Elegir la compra FA 0001-00000042' }))
+    await usuario.click(within(modal).getByRole('checkbox', { name: 'Elegir la compra FA 0001-00000043' }))
+    expect(within(modal).getByText('Total de la orden').closest('tr')).toHaveTextContent('$ 1.500,50')
     await usuario.click(within(modal).getByRole('button', { name: 'Vincular' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/1/vincular-compra', { idCompra: 70 })
-    expect(await screen.findByText('Compra vinculada')).toBeInTheDocument()
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/1/vincular-compras', { idsCompra: [70, 71] })
+    expect(await screen.findByText('2 compras vinculadas')).toBeInTheDocument()
     await waitFor(() => expect(llamadasAlListado().length).toBeGreaterThan(lecturasAntes))
+  })
+
+  it('una sola compra avisa en singular', async () => {
+    mockearVinculables()
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 1, idsCompra: [70], estadoDeLaOrden: 'parcial' })
+    const usuario = userEvent.setup()
+    renderPantalla()
+    await screen.findByText('12')
+    render(<Toaster />)
+
+    await usuario.click(within(fila('12')).getByRole('button', { name: 'Vincular compras a la orden 12' }))
+    const modal = await screen.findByRole('dialog', { name: 'Vincular compras a la orden 12' })
+    await usuario.click(await within(modal).findByRole('checkbox', { name: 'Elegir la compra FA 0001-00000042' }))
+    await usuario.click(within(modal).getByRole('button', { name: 'Vincular' }))
+
+    expect(await screen.findByText('Compra vinculada')).toBeInTheDocument()
   })
 
   it('una acción inerte no abre el modal', async () => {
@@ -967,7 +989,7 @@ describe('OrdenesDeCompra — vincular compra', () => {
     renderPantalla()
     await screen.findByText('12')
 
-    await usuario.click(within(fila('14')).getByRole('button', { name: /^Vincular compra a la orden 14/ }))
+    await usuario.click(within(fila('15')).getByRole('button', { name: /^Vincular compras a la orden 15/ }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -978,7 +1000,7 @@ describe('OrdenesDeCompra — vincular compra', () => {
     renderPantalla()
     await screen.findByText('12')
 
-    expect(screen.queryByRole('button', { name: /^Vincular compra/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Vincular compras/ })).not.toBeInTheDocument()
   })
 })
 

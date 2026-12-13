@@ -530,7 +530,7 @@ describe('alícuota de una línea guardada que ya no está en el catálogo', () 
   })
 })
 
-describe('clienteDeOrdenesDeCompra — vincular una compra existente', () => {
+describe('clienteDeOrdenesDeCompra — vincular compras existentes', () => {
   afterEach(() => {
     apiGetMock.mockReset()
     apiPostMock.mockReset()
@@ -542,10 +542,10 @@ describe('clienteDeOrdenesDeCompra — vincular una compra existente', () => {
     expect(apiGetMock).toHaveBeenCalledWith('/ordenes-compra/7/compras-vinculables')
   })
 
-  it('vincula mandando solo idCompra en el cuerpo', async () => {
-    apiPostMock.mockResolvedValue({ idOrdenCompra: 7, idCompra: 31, estadoDeLaOrden: 'recibida' })
-    const r = await clienteDeOrdenesDeCompra.vincularCompra(7, 31)
-    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/7/vincular-compra', { idCompra: 31 })
+  it('vincula mandando solo idsCompra en el cuerpo', async () => {
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 7, idsCompra: [31, 32], estadoDeLaOrden: 'recibida' })
+    const r = await clienteDeOrdenesDeCompra.vincularCompras(7, [31, 32])
+    expect(apiPostMock).toHaveBeenCalledWith('/ordenes-compra/7/vincular-compras', { idsCompra: [31, 32] })
     expect(r.estadoDeLaOrden).toBe('recibida')
   })
 })

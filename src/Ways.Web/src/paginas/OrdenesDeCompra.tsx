@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { api, ErrorApi } from '../api/cliente'
 import {
@@ -13,7 +12,7 @@ import {
   type OrdenDeOrdenesDeCompra,
 } from '../api/ordenesDeCompra'
 import { ROL } from '../api/tipos'
-import type { EstadoOc, LoteRecurrenteCreado, OrdenDeCompraListada, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
+import type { EstadoOc, LoteRecurrenteCreado, OrdenDeCompraListada, OrdenVinculadaACompras, PaginaDe, PaginaDeOrdenesDeCompra, ProveedorListado, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
 import { toast } from '../toasts/toasts'
 import { Box } from '../componentes/Box'
@@ -30,17 +29,18 @@ import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { AccionesDeOrdenDeCompra } from './ordenesDeCompra/AccionesDeOrdenDeCompra'
 import { ModalDeAnulacionDeOrden } from './ordenesDeCompra/ModalDeAnulacionDeOrden'
 import { ModalDeComprasDeLaOrden } from './ordenesDeCompra/ModalDeComprasDeLaOrden'
-import { ModalDeVincularCompra } from './ordenesDeCompra/ModalDeVincularCompra'
+import { ModalDeVincularCompras } from './ordenesDeCompra/ModalDeVincularCompras'
 import { ModalDeOrdenRecurrente } from './ordenesDeCompra/ModalDeOrdenRecurrente'
 import { textoDeRecurrencia } from './ordenesDeCompra/loteRecurrente'
 import {
   accionesDeOrden,
   etiquetaDeOrden,
   mostrarComoAtrasada,
-  textoDeErrorDeAnulacion,
+  textoDeComprasVinculadas,
   textoDeErrorDeFaltantes,
   textoDeSinRecibir,
 } from './ordenesDeCompra/reglasDeAccionesDeOrden'
+import { useAnulacionDeOrden } from './ordenesDeCompra/useAnulacionDeOrden'
 
 // Día de calendario con el que se emitió la orden (la parte de fecha del ISO), no el del huso horario del navegador.
 function formatearFecha(iso: string): string {
@@ -192,13 +192,8 @@ export function OrdenesDeCompra() {
   const [recurrenteAbierta, setRecurrenteAbierta] = useState(false)
   const [verCompras, setVerCompras] = useState<OrdenDeCompraListada | null>(null)
   const [vinculacion, setVinculacion] = useState<OrdenDeCompraListada | null>(null)
-  const [anulacion, setAnulacion] = useState<OrdenDeCompraListada | null>(null)
-  const [anulando, setAnulando] = useState(false)
-  const [errorAnular, setErrorAnular] = useState('')
-  const [anulacionRechazada, setAnulacionRechazada] = useState(false)
   const [pidiendoFaltantes, setPidiendoFaltantes] = useState(false)
   // Reentrada síncrona: dos clics en el mismo tick leen el mismo estado del render, la ref no.
-  const anulandoRef = useRef(false)
   const pidiendoFaltantesRef = useRef(false)
   const montadoRef = useRef(true)
   const botonNuevoProveedorRef = useRef<HTMLButtonElement>(null)
@@ -212,12 +207,30 @@ export function OrdenesDeCompra() {
 
   // Mientras una escritura (o la lectura que termina en otra pantalla) está en vuelo ninguna fila responde, así que nada
   // puede reemplazar ni reabrir lo que su respuesta escribe.
+  const {
+    anulacion,
+    anulando,
+    error: errorAnular,
+    rechazada: anulacionRechazada,
+    abrir: abrirAnulacionDeOrden,
+    cerrar: cerrarAnulacion,
+    confirmar: anular,
+  } = useAnulacionDeOrden<OrdenDeCompraListada>({
+    // El diálogo se cierra recién con el listado ya refrescado: si la fila desapareció por los filtros, el foco vuelve al
+    // destino de reserva.
+    alAnular: async () => {
+      setAviso('Orden anulada.')
+      await cargar()
+    },
+    // Un rechazo por estado o por orden inexistente quiere decir que el listado quedó viejo.
+    alRechazar: () => void cargar(),
+  })
   const bloqueado = anulando || pidiendoFaltantes
 
-  function alVincularCompra() {
+  function alVincularCompras(resultado: OrdenVinculadaACompras) {
     setVinculacion(null)
     setAviso('')
-    toast.exito('Compra vinculada')
+    toast.exito(textoDeComprasVinculadas(resultado.idsCompra.length))
     // Refresca estado y cantidad de compras de la fila: la orden quedó parcial o recibida si la compra estaba confirmada.
     void cargar()
   }
@@ -225,44 +238,7 @@ export function OrdenesDeCompra() {
   function abrirAnulacion(orden: OrdenDeCompraListada) {
     setAviso('')
     setErrorDeAccion('')
-    setErrorAnular('')
-    setAnulacionRechazada(false)
-    setAnulacion(orden)
-  }
-
-  function cerrarAnulacion() {
-    setAnulacion(null)
-    setErrorAnular('')
-    setAnulacionRechazada(false)
-  }
-
-  async function anular() {
-    if (anulacion === null || anulandoRef.current) return
-    anulandoRef.current = true
-    setAnulando(true)
-    setErrorAnular('')
-    try {
-      await clienteDeOrdenesDeCompra.anular(anulacion.id)
-      setAviso('Orden anulada.')
-      // El diálogo se cierra recién con el listado ya refrescado: si la fila desapareció por los filtros, el foco vuelve
-      // al destino de reserva. Este lo descarta si está inerte, y el modal lo lee en el mismo commit que lo desmonta,
-      // así que `anulando` se levanta antes en un commit propio (nada puede ocurrir entre ambos: es síncrono).
-      await cargar()
-      flushSync(() => setAnulando(false))
-      setAnulacion(null)
-    } catch (e) {
-      setErrorAnular(
-        e instanceof ErrorApi ? textoDeErrorDeAnulacion(e.estado, e.message) : 'No se pudo anular la orden de compra.',
-      )
-      // Un rechazo por estado o por orden inexistente quiere decir que el listado quedó viejo.
-      if (e instanceof ErrorApi && (e.estado === 404 || e.estado === 409)) {
-        setAnulacionRechazada(true)
-        void cargar()
-      }
-    } finally {
-      anulandoRef.current = false
-      setAnulando(false)
-    }
+    abrirAnulacionDeOrden(orden)
   }
 
   async function volverAPedirFaltantes(orden: OrdenDeCompraListada) {
@@ -595,11 +571,12 @@ export function OrdenesDeCompra() {
       )}
 
       {vinculacion && (
-        <ModalDeVincularCompra
+        <ModalDeVincularCompras
           idOrden={vinculacion.id}
           numero={etiquetaDeOrden(vinculacion)}
+          totalDeLaOrden={vinculacion.totalEstimado}
           onCerrar={() => setVinculacion(null)}
-          onVinculada={alVincularCompra}
+          onVinculada={alVincularCompras}
           onOrdenVieja={() => void cargar()}
         />
       )}
