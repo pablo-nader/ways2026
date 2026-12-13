@@ -286,7 +286,7 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
 
         await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
         var registro = await db.Set<Ways.Domain.Auditoria.Auditoria>().IgnoreQueryFilters()
-            .Where(x => x.IdTenant == local.E.IdTenant && x.Accion == Ways.Domain.Auditoria.AccionAuditada.CompraEdicion
+            .Where(x => x.IdTenant == local.E.IdTenant && x.Accion == "compra.edicion"
                 && x.IdEntidad == idCompra)
             .Select(x => x.ValorNuevo)
             .SingleAsync();
