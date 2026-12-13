@@ -63,6 +63,11 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
     public DbSet<Area> Areas => Set<Area>();
     public DbSet<Categoria> Categorias => Set<Categoria>();
     public DbSet<Marca> Marcas => Set<Marca>();
+    public DbSet<Producto> Productos => Set<Producto>();
+    public DbSet<Variante> Variantes => Set<Variante>();
+    public DbSet<Presentacion> Presentaciones => Set<Presentacion>();
+    public DbSet<UnidadMedida> UnidadesMedida => Set<UnidadMedida>();
+    public DbSet<ArticuloBase> ArticulosBase => Set<ArticuloBase>();
     public DbSet<Grupo> Grupos => Set<Grupo>();
     public DbSet<MedioPago> MediosPago => Set<MedioPago>();
     public DbSet<CondicionFiscal> CondicionesFiscales => Set<CondicionFiscal>();

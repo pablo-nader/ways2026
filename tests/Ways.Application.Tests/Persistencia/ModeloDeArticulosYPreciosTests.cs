@@ -118,7 +118,7 @@ public class ModeloDeArticulosYPreciosTests
     }
 
     [Fact]
-    public void ArticulosTieneLasOchoFksEsperadas()
+    public void ArticulosTieneLasTreceFksEsperadas()
     {
         using var db = CrearContexto();
 
@@ -133,7 +133,12 @@ public class ModeloDeArticulosYPreciosTests
         Assert.Contains("fk_articulos_proveedor_habitual", nombresDeFk);
         Assert.Contains("fk_articulos_alicuota_iva", nombresDeFk);
         Assert.Contains("fk_articulos_familia", nombresDeFk);
-        Assert.Equal(8, nombresDeFk.Count);
+        Assert.Contains("fk_articulos_articulo_base", nombresDeFk);
+        Assert.Contains("fk_articulos_producto", nombresDeFk);
+        Assert.Contains("fk_articulos_variante", nombresDeFk);
+        Assert.Contains("fk_articulos_presentacion", nombresDeFk);
+        Assert.Contains("fk_articulos_unidad_medida", nombresDeFk);
+        Assert.Equal(13, nombresDeFk.Count);
     }
 
     [Fact]

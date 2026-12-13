@@ -176,6 +176,17 @@ public class ManejadorDeErrores(
             // recién acá. Traduce el mismo 409 de negocio en vez de dejar pasar un 500 genérico
             // (que además sería un oráculo de enumeración cross-tenant: 409 vs 500 delataría si
             // el mail ya existe en otro tenant).
+            // Backstop del pre-chequeo de ServicioDeArticulosBase: una sola base viva por producto, marca y variante. Por
+            // nombre exacto, antes de ClasificarUnicidad.
+            { SqlState: "23505", ConstraintName: "ux_articulos_base_combinacion" } =>
+                (StatusCodes.Status409Conflict, "Ya existe un artículo base con ese producto, marca y variante.", "articulo_base_duplicado"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_base_al_menos_uno" } =>
+                (StatusCodes.Status400BadRequest, "El artículo base necesita producto, marca o variante.", "articulo_base_sin_datos"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_tamano" } =>
+                (StatusCodes.Status400BadRequest, "El tamaño tiene que ser mayor que cero.", "tamano_invalido"),
+
             { SqlState: "23505", ConstraintName: "ux_usuarios_mail" } =>
                 (StatusCodes.Status409Conflict, "El mail ya está en uso.", "mail_duplicado"),
 

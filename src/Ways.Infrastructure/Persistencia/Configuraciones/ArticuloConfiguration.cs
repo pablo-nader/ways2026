@@ -24,6 +24,7 @@ public class ArticuloConfiguration : IEntityTypeConfiguration<Articulo>
                 "ck_articulos_tecla_atajo_solo_importe", "tecla_atajo IS NULL OR unidad_venta = 'importe'");
             t.HasCheckConstraint(
                 "ck_articulos_importe_no_acumula", "unidad_venta <> 'importe' OR acumula_en_venta = false");
+            t.HasCheckConstraint("ck_articulos_tamano", "tamano IS NULL OR tamano > 0");
         });
 
         builder.HasKey(a => a.Id);
@@ -146,6 +147,20 @@ public class ArticuloConfiguration : IEntityTypeConfiguration<Articulo>
             .HasColumnType("text")
             .HasConversion<string>();
 
+        builder.Property(a => a.IdArticuloBase).HasColumnName("id_articulo_base");
+        builder.Property(a => a.IdProducto).HasColumnName("id_producto");
+        builder.Property(a => a.IdVariante).HasColumnName("id_variante");
+        builder.Property(a => a.IdPresentacion).HasColumnName("id_presentacion");
+        builder.Property(a => a.Tamano).HasColumnName("tamano").HasColumnType("numeric(12,3)");
+        builder.Property(a => a.IdUnidadMedida).HasColumnName("id_unidad_medida");
+
+        // El centinela en true hace que un false explícito viaje en el INSERT en vez de tomar el default de la columna.
+        builder.Property(a => a.NombrePersonalizado)
+            .HasColumnName("nombre_personalizado")
+            .HasDefaultValue(true)
+            .HasSentinel(true)
+            .IsRequired();
+
         builder.Property(a => a.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(a => a.UpdatedAt).HasColumnName("updated_at").IsRequired();
         builder.Property(a => a.DeletedAt).HasColumnName("deleted_at");
@@ -201,6 +216,58 @@ public class ArticuloConfiguration : IEntityTypeConfiguration<Articulo>
         builder.HasIndex(a => new { a.IdFamilia, a.IdTenant })
             .HasDatabaseName("ix_articulos_familia")
             .HasFilter("id_familia IS NOT NULL");
+
+        // Parciales, como ix_articulos_familia: solo se busca por un valor cargado.
+        builder.HasIndex(a => new { a.IdArticuloBase, a.IdTenant })
+            .HasDatabaseName("ix_articulos_articulo_base")
+            .HasFilter("id_articulo_base IS NOT NULL");
+        builder.HasIndex(a => new { a.IdProducto, a.IdTenant })
+            .HasDatabaseName("ix_articulos_producto")
+            .HasFilter("id_producto IS NOT NULL");
+        builder.HasIndex(a => new { a.IdVariante, a.IdTenant })
+            .HasDatabaseName("ix_articulos_variante")
+            .HasFilter("id_variante IS NOT NULL");
+        builder.HasIndex(a => new { a.IdPresentacion, a.IdTenant })
+            .HasDatabaseName("ix_articulos_presentacion")
+            .HasFilter("id_presentacion IS NOT NULL");
+        builder.HasIndex(a => new { a.IdUnidadMedida, a.IdTenant })
+            .HasDatabaseName("ix_articulos_unidad_medida")
+            .HasFilter("id_unidad_medida IS NOT NULL");
+
+        builder.HasOne<ArticuloBase>()
+            .WithMany()
+            .HasForeignKey(a => new { a.IdArticuloBase, a.IdTenant })
+            .HasPrincipalKey(x => new { x.Id, x.IdTenant })
+            .HasConstraintName("fk_articulos_articulo_base")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Producto>()
+            .WithMany()
+            .HasForeignKey(a => new { a.IdProducto, a.IdTenant })
+            .HasPrincipalKey(x => new { x.Id, x.IdTenant })
+            .HasConstraintName("fk_articulos_producto")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Variante>()
+            .WithMany()
+            .HasForeignKey(a => new { a.IdVariante, a.IdTenant })
+            .HasPrincipalKey(x => new { x.Id, x.IdTenant })
+            .HasConstraintName("fk_articulos_variante")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Presentacion>()
+            .WithMany()
+            .HasForeignKey(a => new { a.IdPresentacion, a.IdTenant })
+            .HasPrincipalKey(x => new { x.Id, x.IdTenant })
+            .HasConstraintName("fk_articulos_presentacion")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<UnidadMedida>()
+            .WithMany()
+            .HasForeignKey(a => new { a.IdUnidadMedida, a.IdTenant })
+            .HasPrincipalKey(x => new { x.Id, x.IdTenant })
+            .HasConstraintName("fk_articulos_unidad_medida")
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Tenant>()
             .WithMany()

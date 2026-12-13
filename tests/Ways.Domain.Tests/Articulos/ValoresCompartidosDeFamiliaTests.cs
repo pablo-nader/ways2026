@@ -57,7 +57,14 @@ public class ValoresCompartidosDeFamiliaTests
         "disponible_para_todas",
         "disponible_online",
         "disponible_venta",
-        "tecla_atajo"
+        "tecla_atajo",
+        "id_articulo_base",
+        "id_producto",
+        "id_variante",
+        "id_presentacion",
+        "tamano",
+        "id_unidad_medida",
+        "nombre_personalizado"
     ];
 
     /// <summary>Cambia UNA sola columna compartida a un valor distinto del de <see cref="CrearArticulo"/>.</summary>
@@ -106,7 +113,14 @@ public class ValoresCompartidosDeFamiliaTests
             ["disponible_para_todas"] = a => a.DisponibleParaTodas = false,
             ["disponible_online"] = a => a.DisponibleOnline = false,
             ["disponible_venta"] = a => a.DisponibleVenta = false,
-            ["tecla_atajo"] = a => a.TeclaAtajo = TeclaAtajo.F6
+            ["tecla_atajo"] = a => a.TeclaAtajo = TeclaAtajo.F6,
+            ["id_articulo_base"] = a => a.IdArticuloBase = 97,
+            ["id_producto"] = a => a.IdProducto = 98,
+            ["id_variante"] = a => a.IdVariante = 99,
+            ["id_presentacion"] = a => a.IdPresentacion = 100,
+            ["tamano"] = a => a.Tamano = 473m,
+            ["id_unidad_medida"] = a => a.IdUnidadMedida = 101,
+            ["nombre_personalizado"] = a => a.NombrePersonalizado = false
         };
 
     public static TheoryData<string> CamposCompartidos() => DatosDe(ColumnasCompartidas);
@@ -342,7 +356,14 @@ public class ValoresCompartidosDeFamiliaTests
             nameof(Articulo.DisponibleParaTodas),
             nameof(Articulo.DisponibleOnline),
             nameof(Articulo.DisponibleVenta),
-            nameof(Articulo.TeclaAtajo)
+            nameof(Articulo.TeclaAtajo),
+            nameof(Articulo.IdArticuloBase),
+            nameof(Articulo.IdProducto),
+            nameof(Articulo.IdVariante),
+            nameof(Articulo.IdPresentacion),
+            nameof(Articulo.Tamano),
+            nameof(Articulo.IdUnidadMedida),
+            nameof(Articulo.NombrePersonalizado)
         ];
 
         string[] estructurales =

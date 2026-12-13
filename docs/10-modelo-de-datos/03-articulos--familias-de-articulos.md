@@ -118,7 +118,8 @@ y sin pedirlo nace con `disponible_online = false`.
 
 **Alta dentro de una familia.** `POST /api/articulos` acepta un `idFamilia` opcional: el artículo nace como
 miembro de esa familia. Entrar es un cambio de pertenencia: el alta toma el lock de membresía **exclusivo**
-como primera sentencia de su transacción —antes que los locks de los catálogos del pedido—, y bajo él, después de
+después del lock de nombres (§3, "Artículos base, presentaciones y nombre automático") y antes que los locks de los
+catálogos del pedido, y bajo él, después de
 los chequeos de catálogo del pedido (una referencia inexistente es `400 referencia_invalida` aunque el pedido además
 difiera de la familia):
 
@@ -383,7 +384,8 @@ Dos escritores de familias no se esperan en ciclo porque ninguno toma un lock de
 uno de un tramo posterior y, dentro de un mismo tramo, todos los que lo toman lo hacen en el mismo orden. Esa
 garantía depende de que esos dos tramos sean solo de la confirmación —ningún otro escritor de familias toma
 filas de compra, de stock ni de lotes, ni escribe la fila del proveedor— y de que el lock de membresía siga
-siendo la primera sentencia de cada transacción; no cubre a las transacciones que no toman ese lock. Los
+siendo la primera sentencia de cada transacción —en el alta y la edición de artículos solo lo precede el lock de
+nombres, que ningún escritor pide con el de membresía ya tomado—; no cubre a las transacciones que no toman ese lock. Los
 chequeos de catálogo (`FOR KEY SHARE`, incluido el del proveedor habitual de la edición, del alta y de agrupar, que
 no choca con el `UPDATE` del proveedor de la confirmación) no chocan con ningún lock que tomen estos escritores y
 no entran en el orden. La fila de la familia sí entra: el alta de un artículo la lee `FOR SHARE` después de los

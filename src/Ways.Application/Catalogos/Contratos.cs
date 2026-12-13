@@ -142,3 +142,31 @@ public sealed record TipoComprobanteListado(
     short? CodigoAfip,
     bool Activo,
     bool RegistraLibroIva);
+
+public sealed record ProductoAlta(string Nombre, int? IdEmpresa, bool Activo = true)
+    : AltaDeCatalogo(Nombre, IdEmpresa, Activo);
+
+public sealed record ProductoListado(int Id, string Nombre, bool Activo, int? IdEmpresa)
+    : ListadoDeCatalogo(Id, Nombre, Activo, IdEmpresa);
+
+public sealed record VarianteAlta(string Nombre, int? IdEmpresa, bool Activo = true)
+    : AltaDeCatalogo(Nombre, IdEmpresa, Activo);
+
+public sealed record VarianteListado(int Id, string Nombre, bool Activo, int? IdEmpresa)
+    : ListadoDeCatalogo(Id, Nombre, Activo, IdEmpresa);
+
+/// <summary><c>Abreviatura</c> ausente, nula o en blanco deja la presentación sin abreviatura (también al editar).</summary>
+public sealed record PresentacionAlta(string Nombre, int? IdEmpresa, string? Abreviatura = null, bool Activo = true)
+    : AltaDeCatalogo(Nombre, IdEmpresa, Activo);
+
+/// <summary><c>Articulos</c> es la cantidad de artículos sin baja lógica que usan la presentación.</summary>
+public sealed record PresentacionListado(
+    int Id, string Nombre, bool Activo, int? IdEmpresa, string? Abreviatura, int Articulos = 0)
+    : ListadoDeCatalogo(Id, Nombre, Activo, IdEmpresa);
+
+/// <summary><c>Abreviatura</c> es obligatoria (<c>400 abreviatura_requerida</c>).</summary>
+public sealed record UnidadMedidaAlta(string Nombre, int? IdEmpresa, string? Abreviatura, bool Activo = true)
+    : AltaDeCatalogo(Nombre, IdEmpresa, Activo);
+
+public sealed record UnidadMedidaListado(int Id, string Nombre, bool Activo, int? IdEmpresa, string Abreviatura)
+    : ListadoDeCatalogo(Id, Nombre, Activo, IdEmpresa);

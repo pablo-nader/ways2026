@@ -25,8 +25,8 @@ using Ways.Infrastructure.Persistencia;
 namespace Ways.Infrastructure.Persistencia.Migraciones
 {
     [DbContext(typeof(WaysDbContext))]
-    [Migration("20261213192644_ArticulosCompuestos")]
-    partial class ArticulosCompuestos
+    [Migration("20261213171642_ArticulosBaseYNombresAutomaticos")]
+    partial class ArticulosBaseYNombresAutomaticos
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -191,6 +191,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("integer")
                         .HasColumnName("id_area");
 
+                    b.Property<int?>("IdArticuloBase")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_articulo_base");
+
                     b.Property<int?>("IdCategoria")
                         .HasColumnType("integer")
                         .HasColumnName("id_categoria");
@@ -207,6 +211,14 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasColumnType("integer")
                         .HasColumnName("id_marca");
 
+                    b.Property<int?>("IdPresentacion")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_presentacion");
+
+                    b.Property<int?>("IdProducto")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_producto");
+
                     b.Property<int?>("IdProveedorHabitual")
                         .HasColumnType("integer")
                         .HasColumnName("id_proveedor_habitual");
@@ -214,6 +226,14 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.Property<int>("IdTenant")
                         .HasColumnType("integer")
                         .HasColumnName("id_tenant");
+
+                    b.Property<int?>("IdUnidadMedida")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_unidad_medida");
+
+                    b.Property<int?>("IdVariante")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_variante");
 
                     b.Property<decimal>("ImpuestoInterno")
                         .ValueGeneratedOnAdd()
@@ -226,6 +246,16 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasMaxLength(150)
                         .HasColumnType("citext")
                         .HasColumnName("nombre");
+
+                    b.Property<bool>("NombrePersonalizado")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("nombre_personalizado");
+
+                    b.Property<decimal?>("Tamano")
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("tamano");
 
                     b.Property<string>("TeclaAtajo")
                         .HasColumnType("text")
@@ -257,6 +287,10 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdArea", "IdTenant")
                         .HasDatabaseName("ix_articulos_area");
 
+                    b.HasIndex("IdArticuloBase", "IdTenant")
+                        .HasDatabaseName("ix_articulos_articulo_base")
+                        .HasFilter("id_articulo_base IS NOT NULL");
+
                     b.HasIndex("IdCategoria", "IdTenant")
                         .HasDatabaseName("ix_articulos_categoria");
 
@@ -270,6 +304,14 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasIndex("IdMarca", "IdTenant")
                         .HasDatabaseName("ix_articulos_marca");
 
+                    b.HasIndex("IdPresentacion", "IdTenant")
+                        .HasDatabaseName("ix_articulos_presentacion")
+                        .HasFilter("id_presentacion IS NOT NULL");
+
+                    b.HasIndex("IdProducto", "IdTenant")
+                        .HasDatabaseName("ix_articulos_producto")
+                        .HasFilter("id_producto IS NOT NULL");
+
                     b.HasIndex("IdProveedorHabitual", "IdTenant")
                         .HasDatabaseName("ix_articulos_proveedor_habitual");
 
@@ -282,6 +324,14 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .IsUnique()
                         .HasDatabaseName("ux_articulos_tecla_atajo")
                         .HasFilter("deleted_at IS NULL AND tecla_atajo IS NOT NULL");
+
+                    b.HasIndex("IdUnidadMedida", "IdTenant")
+                        .HasDatabaseName("ix_articulos_unidad_medida")
+                        .HasFilter("id_unidad_medida IS NOT NULL");
+
+                    b.HasIndex("IdVariante", "IdTenant")
+                        .HasDatabaseName("ix_articulos_variante")
+                        .HasFilter("id_variante IS NOT NULL");
 
                     b.HasIndex(new[] { "IdTenant" }, "ix_articulos_controla_lote")
                         .HasDatabaseName("ix_articulos_controla_lote")
@@ -297,9 +347,76 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
 
                             t.HasCheckConstraint("ck_articulos_importe_no_acumula", "unidad_venta <> 'importe' OR acumula_en_venta = false");
 
+                            t.HasCheckConstraint("ck_articulos_tamano", "tamano IS NULL OR tamano > 0");
+
                             t.HasCheckConstraint("ck_articulos_tecla_atajo", "tecla_atajo IN ('F5', 'F6', 'F7', 'F8')");
 
                             t.HasCheckConstraint("ck_articulos_tecla_atajo_solo_importe", "tecla_atajo IS NULL OR unidad_venta = 'importe'");
+                        });
+                });
+
+            modelBuilder.Entity("Ways.Domain.Articulos.ArticuloBase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_articulo_base");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("IdMarca")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_marca");
+
+                    b.Property<int?>("IdProducto")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_producto");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<int?>("IdVariante")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_variante");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_articulos_base");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_articulos_base_id_articulo_base_id_tenant");
+
+                    b.HasIndex("IdMarca", "IdTenant")
+                        .HasDatabaseName("ix_articulos_base_marca");
+
+                    b.HasIndex("IdProducto", "IdTenant")
+                        .HasDatabaseName("ix_articulos_base_producto");
+
+                    b.HasIndex("IdVariante", "IdTenant")
+                        .HasDatabaseName("ix_articulos_base_variante");
+
+                    b.HasIndex("IdTenant", "IdProducto", "IdMarca", "IdVariante")
+                        .IsUnique()
+                        .HasDatabaseName("ux_articulos_base_combinacion")
+                        .HasFilter("deleted_at IS NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("IdTenant", "IdProducto", "IdMarca", "IdVariante"), false);
+
+                    b.ToTable("articulos_base", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_articulos_base_al_menos_uno", "id_producto IS NOT NULL OR id_marca IS NOT NULL OR id_variante IS NOT NULL");
                         });
                 });
 
@@ -1928,6 +2045,141 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         });
                 });
 
+            modelBuilder.Entity("Ways.Domain.Catalogos.Presentacion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_presentacion");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Abreviatura")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("abreviatura");
+
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activo");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("IdEmpresa")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("citext")
+                        .HasColumnName("nombre");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_presentaciones_id_presentacion_id_tenant");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_presentaciones_tenant");
+
+                    b.HasIndex("IdEmpresa", "IdTenant")
+                        .HasDatabaseName("ix_presentaciones_empresa");
+
+                    b.HasIndex("IdTenant", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_presentaciones_nombre_compartido")
+                        .HasFilter("id_empresa IS NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("IdTenant", "IdEmpresa", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_presentaciones_nombre_empresa")
+                        .HasFilter("id_empresa IS NOT NULL AND deleted_at IS NULL");
+
+                    b.ToTable("presentaciones", (string)null);
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.Producto", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_producto");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activo");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("IdEmpresa")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("citext")
+                        .HasColumnName("nombre");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_productos_id_producto_id_tenant");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_productos_tenant");
+
+                    b.HasIndex("IdEmpresa", "IdTenant")
+                        .HasDatabaseName("ix_productos_empresa");
+
+                    b.HasIndex("IdTenant", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_productos_nombre_compartido")
+                        .HasFilter("id_empresa IS NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("IdTenant", "IdEmpresa", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_productos_nombre_empresa")
+                        .HasFilter("id_empresa IS NOT NULL AND deleted_at IS NULL");
+
+                    b.ToTable("productos", (string)null);
+                });
+
             modelBuilder.Entity("Ways.Domain.Catalogos.TipoComprobante", b =>
                 {
                     b.Property<int>("Id")
@@ -2009,6 +2261,142 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("tipos_comprobante", (string)null);
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.UnidadMedida", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_unidad_medida");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Abreviatura")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("abreviatura");
+
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activo");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("IdEmpresa")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("citext")
+                        .HasColumnName("nombre");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_unidades_medida_id_unidad_medida_id_tenant");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_unidades_medida_tenant");
+
+                    b.HasIndex("IdEmpresa", "IdTenant")
+                        .HasDatabaseName("ix_unidades_medida_empresa");
+
+                    b.HasIndex("IdTenant", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_unidades_medida_nombre_compartido")
+                        .HasFilter("id_empresa IS NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("IdTenant", "IdEmpresa", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_unidades_medida_nombre_empresa")
+                        .HasFilter("id_empresa IS NOT NULL AND deleted_at IS NULL");
+
+                    b.ToTable("unidades_medida", (string)null);
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.Variante", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_variante");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activo");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("IdEmpresa")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_empresa");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("citext")
+                        .HasColumnName("nombre");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_variantes_id_variante_id_tenant");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_variantes_tenant");
+
+                    b.HasIndex("IdEmpresa", "IdTenant")
+                        .HasDatabaseName("ix_variantes_empresa");
+
+                    b.HasIndex("IdTenant", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_variantes_nombre_compartido")
+                        .HasFilter("id_empresa IS NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("IdTenant", "IdEmpresa", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_variantes_nombre_empresa")
+                        .HasFilter("id_empresa IS NOT NULL AND deleted_at IS NULL");
+
+                    b.ToTable("variantes", (string)null);
                 });
 
             modelBuilder.Entity("Ways.Domain.Clientes.Cliente", b =>
@@ -2311,72 +2699,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                             t.HasCheckConstraint("ck_combos_componentes_alcance_exclusivo", "num_nonnulls(id_articulo, id_familia) = 1");
 
                             t.HasCheckConstraint("ck_combos_componentes_cantidad_positiva", "cantidad > 0");
-                        });
-                });
-
-            modelBuilder.Entity("Ways.Domain.Composicion.ArticuloComponente", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id_articulo_componente");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<decimal>("Cantidad")
-                        .HasColumnType("numeric(12,3)")
-                        .HasColumnName("cantidad");
-
-                    b.Property<string>("Concepto")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("concepto");
-
-                    b.Property<decimal?>("CostoUnitario")
-                        .HasColumnType("numeric(14,2)")
-                        .HasColumnName("costo_unitario");
-
-                    b.Property<int>("IdArticulo")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_articulo");
-
-                    b.Property<int?>("IdComponente")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_componente");
-
-                    b.Property<int>("IdTenant")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_tenant");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("IdTenant")
-                        .HasDatabaseName("ix_articulos_componentes_tenant");
-
-                    b.HasIndex("IdArticulo", "IdComponente")
-                        .IsUnique()
-                        .HasDatabaseName("ux_articulos_componentes_componente")
-                        .HasFilter("id_componente IS NOT NULL");
-
-                    b.HasIndex("IdArticulo", "IdTenant")
-                        .HasDatabaseName("ix_articulos_componentes_articulo");
-
-                    b.HasIndex("IdComponente", "IdTenant")
-                        .HasDatabaseName("ix_articulos_componentes_componente");
-
-                    b.ToTable("articulos_componentes", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_articulos_componentes_alcance_exclusivo", "num_nonnulls(id_componente, concepto) = 1");
-
-                            t.HasCheckConstraint("ck_articulos_componentes_cantidad_positiva", "cantidad > 0");
-
-                            t.HasCheckConstraint("ck_articulos_componentes_concepto_valido", "concepto IS NULL OR (concepto = btrim(concepto) AND concepto <> '')");
-
-                            t.HasCheckConstraint("ck_articulos_componentes_costo_de_concepto", "(costo_unitario IS NOT NULL) = (concepto IS NOT NULL)");
-
-                            t.HasCheckConstraint("ck_articulos_componentes_costo_no_negativo", "costo_unitario IS NULL OR costo_unitario >= 0");
-
-                            t.HasCheckConstraint("ck_articulos_componentes_no_si_mismo", "id_componente IS NULL OR id_componente <> id_articulo");
                         });
                 });
 
@@ -7425,59 +7747,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         });
                 });
 
-            modelBuilder.Entity("Ways.Domain.Ventas.ItemComprobanteVentaConsumo", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id_consumo");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<decimal>("Cantidad")
-                        .HasColumnType("numeric(12,3)")
-                        .HasColumnName("cantidad");
-
-                    b.Property<int>("IdArticulo")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_articulo");
-
-                    b.Property<int>("IdItemComprobanteVenta")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_item_comprobante_venta");
-
-                    b.Property<int?>("IdLote")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_lote");
-
-                    b.Property<int>("IdTenant")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_tenant");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("IdTenant")
-                        .HasDatabaseName("ix_items_comprobante_venta_consumos_tenant");
-
-                    b.HasIndex("IdArticulo", "IdTenant")
-                        .HasDatabaseName("ix_items_comprobante_venta_consumos_id_articulo");
-
-                    b.HasIndex("IdItemComprobanteVenta", "IdArticulo")
-                        .IsUnique()
-                        .HasDatabaseName("ux_items_comprobante_venta_consumos_articulo");
-
-                    b.HasIndex("IdItemComprobanteVenta", "IdTenant")
-                        .HasDatabaseName("ix_items_comprobante_venta_consumos_item");
-
-                    b.HasIndex("IdLote", "IdArticulo", "IdTenant")
-                        .HasDatabaseName("ix_items_comprobante_venta_consumos_lote");
-
-                    b.ToTable("items_comprobante_venta_consumos", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_items_comprobante_venta_consumos_cantidad_no_negativa", "cantidad >= 0");
-                        });
-                });
-
             modelBuilder.Entity("Ways.Domain.Ventas.ItemPresupuesto", b =>
                 {
                     b.Property<int>("Id")
@@ -7678,9 +7947,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasKey("Id")
                         .HasName("pk_items_remito");
 
-                    b.HasAlternateKey("Id", "IdTenant")
-                        .HasName("ak_items_remito_id_item_id_tenant");
-
                     b.HasIndex("IdAlicuotaIva")
                         .HasDatabaseName("ix_items_remito_alicuota_iva");
 
@@ -7713,59 +7979,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                             t.HasCheckConstraint("ck_items_remito_costo_no_negativo", "costo_unitario IS NULL OR costo_unitario >= 0");
 
                             t.HasCheckConstraint("ck_items_remito_estimado_con_costo", "NOT costo_es_estimado OR costo_unitario IS NOT NULL");
-                        });
-                });
-
-            modelBuilder.Entity("Ways.Domain.Ventas.ItemRemitoConsumo", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id_consumo");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<decimal>("Cantidad")
-                        .HasColumnType("numeric(12,3)")
-                        .HasColumnName("cantidad");
-
-                    b.Property<int>("IdArticulo")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_articulo");
-
-                    b.Property<int>("IdItemRemito")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_item_remito");
-
-                    b.Property<int?>("IdLote")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_lote");
-
-                    b.Property<int>("IdTenant")
-                        .HasColumnType("integer")
-                        .HasColumnName("id_tenant");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("IdTenant")
-                        .HasDatabaseName("ix_items_remito_consumos_tenant");
-
-                    b.HasIndex("IdArticulo", "IdTenant")
-                        .HasDatabaseName("ix_items_remito_consumos_id_articulo");
-
-                    b.HasIndex("IdItemRemito", "IdArticulo")
-                        .IsUnique()
-                        .HasDatabaseName("ux_items_remito_consumos_articulo");
-
-                    b.HasIndex("IdItemRemito", "IdTenant")
-                        .HasDatabaseName("ix_items_remito_consumos_item");
-
-                    b.HasIndex("IdLote", "IdArticulo", "IdTenant")
-                        .HasDatabaseName("ix_items_remito_consumos_lote");
-
-                    b.ToTable("items_remito_consumos", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_items_remito_consumos_cantidad_no_negativa", "cantidad >= 0");
                         });
                 });
 
@@ -8131,6 +8344,13 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .IsRequired()
                         .HasConstraintName("fk_articulos_area");
 
+                    b.HasOne("Ways.Domain.Articulos.ArticuloBase", null)
+                        .WithMany()
+                        .HasForeignKey("IdArticuloBase", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_articulo_base");
+
                     b.HasOne("Ways.Domain.Catalogos.Categoria", null)
                         .WithMany()
                         .HasForeignKey("IdCategoria", "IdTenant")
@@ -8159,12 +8379,71 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_articulos_marca");
 
+                    b.HasOne("Ways.Domain.Catalogos.Presentacion", null)
+                        .WithMany()
+                        .HasForeignKey("IdPresentacion", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_presentacion");
+
+                    b.HasOne("Ways.Domain.Catalogos.Producto", null)
+                        .WithMany()
+                        .HasForeignKey("IdProducto", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_producto");
+
                     b.HasOne("Ways.Domain.Proveedores.Proveedor", null)
                         .WithMany()
                         .HasForeignKey("IdProveedorHabitual", "IdTenant")
                         .HasPrincipalKey("Id", "IdTenant")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_articulos_proveedor_habitual");
+
+                    b.HasOne("Ways.Domain.Catalogos.UnidadMedida", null)
+                        .WithMany()
+                        .HasForeignKey("IdUnidadMedida", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_unidad_medida");
+
+                    b.HasOne("Ways.Domain.Catalogos.Variante", null)
+                        .WithMany()
+                        .HasForeignKey("IdVariante", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_variante");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Articulos.ArticuloBase", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_articulos_base_tenant");
+
+                    b.HasOne("Ways.Domain.Catalogos.Marca", null)
+                        .WithMany()
+                        .HasForeignKey("IdMarca", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_base_marca");
+
+                    b.HasOne("Ways.Domain.Catalogos.Producto", null)
+                        .WithMany()
+                        .HasForeignKey("IdProducto", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_base_producto");
+
+                    b.HasOne("Ways.Domain.Catalogos.Variante", null)
+                        .WithMany()
+                        .HasForeignKey("IdVariante", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_articulos_base_variante");
                 });
 
             modelBuilder.Entity("Ways.Domain.Articulos.ArticuloEmpresa", b =>
@@ -8683,6 +8962,74 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasConstraintName("fk_parametros_sucursal");
                 });
 
+            modelBuilder.Entity("Ways.Domain.Catalogos.Presentacion", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_presentaciones_tenant");
+
+                    b.HasOne("Ways.Domain.Organizacion.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_presentaciones_empresa");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.Producto", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_productos_tenant");
+
+                    b.HasOne("Ways.Domain.Organizacion.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_productos_empresa");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.UnidadMedida", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_unidades_medida_tenant");
+
+                    b.HasOne("Ways.Domain.Organizacion.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_unidades_medida_empresa");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Catalogos.Variante", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_variantes_tenant");
+
+                    b.HasOne("Ways.Domain.Organizacion.Empresa", null)
+                        .WithMany()
+                        .HasForeignKey("IdEmpresa", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_variantes_empresa");
+                });
+
             modelBuilder.Entity("Ways.Domain.Clientes.Cliente", b =>
                 {
                     b.HasOne("Ways.Domain.Catalogos.CondicionFiscal", null)
@@ -8772,31 +9119,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasPrincipalKey("Id", "IdTenant")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_combos_componentes_familia");
-                });
-
-            modelBuilder.Entity("Ways.Domain.Composicion.ArticuloComponente", b =>
-                {
-                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_articulos_componentes_tenant");
-
-                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
-                        .WithMany()
-                        .HasForeignKey("IdArticulo", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_articulos_componentes_articulo");
-
-                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
-                        .WithMany()
-                        .HasForeignKey("IdComponente", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_articulos_componentes_componente");
                 });
 
             modelBuilder.Entity("Ways.Domain.Compras.AlicuotaComprobanteCompra", b =>
@@ -10515,39 +10837,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasConstraintName("fk_items_comprobante_venta_lote");
                 });
 
-            modelBuilder.Entity("Ways.Domain.Ventas.ItemComprobanteVentaConsumo", b =>
-                {
-                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_comprobante_venta_consumos_tenant");
-
-                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
-                        .WithMany()
-                        .HasForeignKey("IdArticulo", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_comprobante_venta_consumos_articulo");
-
-                    b.HasOne("Ways.Domain.Ventas.ItemComprobanteVenta", null)
-                        .WithMany()
-                        .HasForeignKey("IdItemComprobanteVenta", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_comprobante_venta_consumos_item");
-
-                    b.HasOne("Ways.Domain.Stock.Lote", null)
-                        .WithMany()
-                        .HasForeignKey("IdLote", "IdArticulo", "IdTenant")
-                        .HasPrincipalKey("Id", "IdArticulo", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_items_comprobante_venta_consumos_lote");
-                });
-
             modelBuilder.Entity("Ways.Domain.Ventas.ItemPresupuesto", b =>
                 {
                     b.HasOne("Ways.Domain.Catalogos.AlicuotaIva", null)
@@ -10649,39 +10938,6 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasPrincipalKey("Id", "IdArticulo", "IdTenant")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_items_remito_lote");
-                });
-
-            modelBuilder.Entity("Ways.Domain.Ventas.ItemRemitoConsumo", b =>
-                {
-                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
-                        .WithMany()
-                        .HasForeignKey("IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_remito_consumos_tenant");
-
-                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
-                        .WithMany()
-                        .HasForeignKey("IdArticulo", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_remito_consumos_articulo");
-
-                    b.HasOne("Ways.Domain.Ventas.ItemRemito", null)
-                        .WithMany()
-                        .HasForeignKey("IdItemRemito", "IdTenant")
-                        .HasPrincipalKey("Id", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_items_remito_consumos_item");
-
-                    b.HasOne("Ways.Domain.Stock.Lote", null)
-                        .WithMany()
-                        .HasForeignKey("IdLote", "IdArticulo", "IdTenant")
-                        .HasPrincipalKey("Id", "IdArticulo", "IdTenant")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_items_remito_consumos_lote");
                 });
 
             modelBuilder.Entity("Ways.Domain.Ventas.NumeracionComprobante", b =>

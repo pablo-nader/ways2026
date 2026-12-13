@@ -10,7 +10,7 @@ namespace Ways.Application.Tests.Articulos;
 /// aserción sobre el TEXTO FUENTE (mismo criterio que <c>ServicioDeAgrupacionDeFamiliasPosicionDeLocksTests</c>: los locks
 /// son SQL crudo y un interceptor de EF no los ve). La red real, que mira <c>pg_locks</c>, está en
 /// <c>ArticulosAltaConFamiliaNuevaTests</c>; esta fija lo que desde afuera no se ve: que el nombre se valide y se
-/// pre-chequee antes de abrir la transacción, que el lock de membresía exclusivo cubra también a la familia nueva y que la
+/// pre-chequee antes de abrir la transacción, que el lock de membresía exclusivo cubra también a la familia nueva, después del lock de nombres, y que la
 /// familia se inserte antes que el artículo, que la referencia por su id.
 /// </summary>
 public class ServicioDeArticulosAltaConFamiliaNuevaPosicionTests
@@ -49,7 +49,7 @@ public class ServicioDeArticulosAltaConFamiliaNuevaPosicionTests
     }
 
     [Fact]
-    public void ElLockExclusivoCubreLaFamiliaNuevaYEsLaPrimeraSentenciaDeLaTransaccion()
+    public void ElLockExclusivoCubreLaFamiliaNuevaYSigueAlDeNombres()
     {
         var cuerpo = Cuerpo();
         var guarda = Regex.Match(
@@ -59,8 +59,10 @@ public class ServicioDeArticulosAltaConFamiliaNuevaPosicionTests
 
         Assert.True(guarda.Success);
         Assert.True(guarda.Index < Posicion(cuerpo, "await ExigirAreaValidaAsync("));
-        Assert.True(guarda.Index > Posicion(cuerpo, "BeginTransactionAsync("));
-        Assert.DoesNotContain("TomarCompartidoAsync", cuerpo);
+        var nombres = Posicion(cuerpo, "await LockDeNombresDeArticulos.TomarCompartidoAsync(");
+        Assert.True(nombres > Posicion(cuerpo, "BeginTransactionAsync("));
+        Assert.True(guarda.Index > nombres);
+        Assert.DoesNotContain("LockDeMembresiaDeFamilias.TomarCompartidoAsync", cuerpo);
     }
 
     [Fact]
