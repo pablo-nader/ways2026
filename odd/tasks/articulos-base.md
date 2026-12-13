@@ -47,11 +47,11 @@ Decisions:
 - [x] T1 Domain name rule and tests (delegated: writer)
 - [x] T2 Catalogs, base articles, migration, RLS, backstops, docs/10 (delegated: writer)
 - [x] T3 Article contract, service, name propagation, integration tests (delegated: writer)
-- [ ] T4 Judgment-day, PR backend, auto-merge, Auto-fix
+- [x] T4 Judgment-day, PR backend, auto-merge, Auto-fix
 - [x] T5 Web: article General tab and quick creates, both article forms (delegated: writer)
 - [x] T6 Web: base articles, presentations, catalog screens, menu, SPA routes
-- [ ] T7 Visual check against the prototype on `articulos-base.localhost`
-- [ ] T8 Judgment-day, PR web
+- [x] T7 Visual check against the prototype on `articulos-base.localhost`
+- [x] T8 Judgment-day, PR web
 
 ## Delivery
 
@@ -82,3 +82,10 @@ Follow-ups (info findings):
 - Catalog edits recompose even when name/abbreviation did not change.
 - The two new CHECK backstop mappings have no direct test.
 - Units of measure are not seeded.
+
+Web close:
+
+- T4: PR #742 merged with green CI.
+- T7: screenshots on a throwaway local database compared with the prototype. The full-width
+  base selector fix came after the screenshots and was checked by class only.
+- T8: judgment-day APPROVED; no severe findings. Warnings fixed in two rounds and re-judged.
