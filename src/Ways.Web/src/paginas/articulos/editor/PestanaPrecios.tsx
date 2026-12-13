@@ -28,6 +28,8 @@ type Props = {
   costoNominal: number | null
   /** `null`: sin costo, sin margen o sin el múltiplo de la empresa todavía. */
   sugerencia: SugerenciaCalculada | null
+  /** El artículo es compuesto: su costo es el total de la receta y acá no se carga. */
+  compuesto?: boolean
   /** Solo en la edición: el precio vigente de cada lista, contra el que se compara el precio nuevo, y el historial de cada lista. */
   edicion?: { idArticulo: number; vigentes: PreciosVigentes; recarga: number }
 }
@@ -45,7 +47,7 @@ function textoDelMargen(sugerencia: SugerenciaCalculada): string {
   return `${String(sugerencia.margen).replace('.', ',')} % del ${sugerencia.origenDelMargen === 'grupo' ? 'grupo' : 'proveedor'}`
 }
 
-export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, deFamilia, marcaDeFamilia = deFamilia, desglosa, costoNominal, sugerencia, edicion }: Props) {
+export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, deFamilia, marcaDeFamilia = deFamilia, desglosa, costoNominal, sugerencia, compuesto = false, edicion }: Props) {
   const [historialAbierto, setHistorialAbierto] = useState<number | null>(null)
   const f = estado.formulario
   const costoBloqueado = deFamilia && !desglosa
@@ -90,6 +92,37 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
   for (const [id, precio] of Object.entries(estado.precios)) if (precio !== null) preciosEfectivos[Number(id)] = precio
   const columnas = edicion === undefined ? 2 : 5
 
+  const campoDeIva = (
+    <div>
+      <EtiquetaDeCampo htmlFor="ed-alicuota-iva" deFamilia={marcaDeFamilia}>
+        IVA
+      </EtiquetaDeCampo>
+      <select
+        id="ed-alicuota-iva"
+        className="form-select"
+        value={f.idAlicuotaIva}
+        disabled={deFamilia}
+        required
+        onChange={(e) => cambiar({ idAlicuotaIva: e.target.value === '' ? '' : Number(e.target.value) })}
+      >
+        <option value="" disabled>
+          Elegir…
+        </option>
+        {alicuotasIva.map((a) => (
+          <option key={a.id} value={a.id}>
+            {etiquetaDeAlicuota(a)}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+  const campoFinal = (
+    <div>
+      <EtiquetaDeCampo htmlFor="ed-costo-final">Final</EtiquetaDeCampo>
+      <input id="ed-costo-final" className="form-control text-end fw-bold" readOnly value={costoNominal === null ? '—' : formatearImporte(costoNominal, { simbolo: true })} />
+    </div>
+  )
+
   return (
     <div className="ws-ed-columna">
       <fieldset className="ws-ed-grupo">
@@ -97,6 +130,12 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
           Costo
           {marcaDeFamilia && !desglosa && <IconoDeFamilia />}
         </legend>
+        {compuesto ? (
+          <div className="ws-ed-rejilla ws-ed-rejilla-2 ws-comp-costo-fijo">
+            {campoDeIva}
+            {campoFinal}
+          </div>
+        ) : (
         <div className="ws-ed-rejilla ws-ed-rejilla-7">
           <div>
             <EtiquetaDeCampo htmlFor="ed-costo-por">Por</EtiquetaDeCampo>
@@ -124,28 +163,7 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
               onChange={(n) => cargarCosto(n, false, costoDeLista.sinIva)}
             />
           </div>
-          <div>
-            <EtiquetaDeCampo htmlFor="ed-alicuota-iva" deFamilia={marcaDeFamilia}>
-              IVA
-            </EtiquetaDeCampo>
-            <select
-              id="ed-alicuota-iva"
-              className="form-select"
-              value={f.idAlicuotaIva}
-              disabled={deFamilia}
-              required
-              onChange={(e) => cambiar({ idAlicuotaIva: e.target.value === '' ? '' : Number(e.target.value) })}
-            >
-              <option value="" disabled>
-                Elegir…
-              </option>
-              {alicuotasIva.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {etiquetaDeAlicuota(a)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {campoDeIva}
           <div>
             <EtiquetaDeCampo htmlFor="ed-costo-con-iva">Con IVA</EtiquetaDeCampo>
             <CampoImporte
@@ -178,12 +196,10 @@ export function PestanaPrecios({ estado, alCambiar, alicuotasIva, listasPrecio, 
               onChange={(e) => cambiar({ descuentoProveedor: e.target.value })}
             />
           </div>
-          <div>
-            <EtiquetaDeCampo htmlFor="ed-costo-final">Final</EtiquetaDeCampo>
-            <input id="ed-costo-final" className="form-control text-end fw-bold" readOnly value={costoNominal === null ? '—' : formatearImporte(costoNominal, { simbolo: true })} />
-          </div>
+          {campoFinal}
         </div>
-        {bultoSinDatos && (
+        )}
+        {bultoSinDatos && !compuesto && (
           <div className="text-danger small" role="alert">
             Un costo por bulto necesita las unidades por bulto.
           </div>

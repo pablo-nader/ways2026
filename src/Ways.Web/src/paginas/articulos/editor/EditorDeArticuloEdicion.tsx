@@ -5,6 +5,7 @@ import { ErrorApi } from '../../../api/cliente'
 import { clienteDeFamilias } from '../../../api/familias'
 import { clienteDePrecios } from '../../../api/precios'
 import { puedeGestionarCatalogos } from '../../../api/tipos'
+import { clienteDeComposicion } from '../../../api/composicion'
 import type { ArticuloListado, CategoriaListado, FamiliaDetalle, GrupoListado, ProveedorListado } from '../../../api/tipos'
 import { AuthContext } from '../../../auth/AuthContext'
 import { Cargando } from '../../../componentes/Cargando'
@@ -12,6 +13,7 @@ import { ConfirmacionDeBaja } from '../../../componentes/ConfirmacionDeBaja'
 import { Modal } from '../../../componentes/Modal'
 import { idDePanel, idDePestana } from '../../../componentes/idsDeTabs'
 import { Tabs } from '../../../componentes/Tabs'
+import { useIdDePuntoVentaDeSesion } from '../../../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../../../toasts/toasts'
 import { AltaRapidaCategoria } from '../AltaRapidaCategoria'
 import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
@@ -55,6 +57,9 @@ import { useOfertasYCombos } from './useOfertasYCombos'
 import { useResumenDelArticulo } from './useResumenDelArticulo'
 import { useUnionAFamilia } from './useUnionAFamilia'
 import { combosDelArticulo } from './ofertasYCombos'
+import { alcanzaTotal, composicionInvalida, costoTotal } from '../composicion/modeloDeComposicion'
+import { useComposicion } from '../composicion/useComposicion'
+import { PestanaComposicion } from './PestanaComposicion'
 import '../../../estilos/editor-articulo.css'
 
 const MENSAJE_ID_INVALIDO = 'No se especificó un artículo válido.'
@@ -97,6 +102,10 @@ function IconoDeEnlace() {
 export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, onCerrar, onGuardado, alCambiarLasFamilias, onSituacion }: Props) {
   const sesion = useContext(AuthContext)
   const puedeOfertas = sesion?.usuario != null && puedeGestionarCatalogos(sesion.usuario.rolId)
+  const soloLecturaDeReceta = sesion?.usuario != null && !puedeGestionarCatalogos(sesion.usuario.rolId)
+  const idPuntoVenta = useIdDePuntoVentaDeSesion()
+  const composicion = useComposicion({ idArticulo, idPuntoVenta })
+  const compuesto = composicion.borrador.compuesto
 
   const [errorDeDetalle, setErrorDeDetalle] = useState(idArticulo === null ? MENSAJE_ID_INVALIDO : '')
   const [detalle, setDetalle] = useState<ArticuloListado | null>(null)
@@ -107,7 +116,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [errorDeFamilia, setErrorDeFamilia] = useState('')
   const [recarga, setRecarga] = useState(0)
   const [imagenVersion, setImagenVersion] = useState<number | null>(null)
-  const [pestana, setPestana] = useState<PestanaDeEdicion>('general')
+  const [pestana, setPestana] = useState<PestanaDeEdicion | 'composicion'>('general')
   const [guardando, setGuardando] = useState(false)
   const [saliendo, setSaliendo] = useState(false)
   const [submodalAbierto, setSubmodalAbierto] = useState(false)
@@ -240,10 +249,11 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           contexto: { deFamilia: false, familiaLista: true, desglosa },
           catalogosFallidos: catalogos.erroresCatalogosRequeridos.length > 0,
         })
-  const sinGuardar = sucias.size > 0
+  const sinGuardar = sucias.size > 0 || composicion.sucia
+  const recetaInvalida = !soloLecturaDeReceta && composicionInvalida(composicion.borrador)
   const escribiendo = guardando || saliendo || uniendo
   const ocupado = escribiendo || submodalAbierto
-  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !ocupado && !membresiaSinRelectura
+  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !recetaInvalida && !ocupado && !membresiaSinRelectura
 
   const puedeUnirse = cargado && idDeLaFamilia === null && pestana === 'familia'
   const recargarLista = union.recargarLista
@@ -252,8 +262,10 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   }, [puedeUnirse, recargarLista])
 
   const pestanasSinGuardar = pestanasOfrecidas(puedeOfertas)
-    .filter((p) => sucias.has(p.clave))
-    .map((p) => p.etiqueta)
+    .flatMap((p) => [
+      ...(sucias.has(p.clave) ? [p.etiqueta] : []),
+      ...(p.clave === 'general' && composicion.sucia ? ['Composición'] : []),
+    ])
     .join(', ')
   useEffect(() => {
     onSituacion({ sinGuardar, ocupado, pestanasSinGuardar })
@@ -274,7 +286,11 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const margenDelGrupo = catalogos.grupos.find((g) => g.id === formulario?.idGrupo)?.margen ?? null
   const margenDelProveedor = catalogos.proveedores.find((p) => p.id === formulario?.idProveedorHabitual)?.margen ?? null
   // Al editar, la familia no bloquea la composición: el costo sale de lo que hay cargado, como lo recalcula el servidor.
-  const costoNominal = formulario === null ? null : costoNominalDelFormulario(formulario, catalogos.alicuotasIva, false)
+  const costoNominal = compuesto
+    ? costoTotal(composicion.borrador.filas)
+    : formulario === null
+      ? null
+      : costoNominalDelFormulario(formulario, catalogos.alicuotasIva, false)
   const multiplo = useMultiploDeRedondeo(catalogos.empresas[0]?.id ?? null)
   const sugerencia = multiplo === null ? null : calcularSugerenciaDePrecio({ costoNominal, margenDelGrupo, margenDelProveedor, multiplo })
 
@@ -331,11 +347,35 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     setErrorDeGuardado('')
     setErrorDeTecla(null)
     let seguimiento: (() => void) | null = null
+    const guardaArticulo = sucias.size > 0
+    const guardaReceta = composicion.sucia && !soloLecturaDeReceta
+    // Quitar la receta deja el costo calculado como costo de lista: si además se cargó un costo, la receta se quita primero
+    // para que el servidor lo admita.
+    const recetaPrimero = guardaReceta && !compuesto && enviado.formulario.costoLista.trim() !== ''
 
     try {
-      const actualizado = await clienteDeArticulos.guardarEdicion(idArticulo, construirGuardadoDeEdicion(enviado, base, listas, vigentes, opciones))
-      onGuardado()
-      if (opciones.alcance === 'SoloEste') alCambiarLasFamilias()
+      if (recetaPrimero) {
+        if (!(await composicion.guardar(idArticulo))) {
+          if (tokenRef.current === token) {
+            setPregunta(null)
+            setPestana('composicion')
+          }
+          return
+        }
+        onGuardado()
+      }
+
+      let actualizado = detalle
+      if (guardaArticulo) {
+        const pedido = construirGuardadoDeEdicion(enviado, base, listas, vigentes, opciones)
+        // El costo de un compuesto es el de su receta: no viaja uno cargado.
+        if (composicion.persistidoCompuesto && compuesto) {
+          pedido.datos = { ...pedido.datos, costoLista: null, descuentoProveedor: 0, impuestoInterno: 0 }
+        }
+        actualizado = await clienteDeArticulos.guardarEdicion(idArticulo, pedido)
+        onGuardado()
+        if (opciones.alcance === 'SoloEste') alCambiarLasFamilias()
+      }
 
       let tieneImagen = actualizado.tieneImagen
       if (enviado.imagen !== null) {
@@ -353,13 +393,31 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           toast.error(`El artículo se guardó, pero la imagen no se quitó. ${copiaDeFalloDeTienda(e, 'No se pudo quitar la imagen.')}`)
         }
       }
+
+      let recetaFallida = false
+      if (guardaReceta && !recetaPrimero) {
+        if (await composicion.guardar(idArticulo)) onGuardado()
+        else recetaFallida = true
+      }
+      // La receta cambia el costo del artículo: se vuelve a leer.
+      if (guardaReceta && !recetaFallida) {
+        actualizado = await clienteDeArticulos.obtener(idArticulo).catch(() => actualizado)
+      }
       if (tokenRef.current !== token) return
 
-      toast.exito('Artículo guardado.')
       setPregunta(null)
       setReemplazo(null)
+      if (recetaFallida) {
+        setPestana('composicion')
+        if (guardaArticulo) toast.error('El artículo se guardó, pero la composición no.')
+      } else {
+        toast.exito('Artículo guardado.')
+      }
       setImagenVersion(Date.now())
-      seguimiento = () => void cargar({ detalleYaLeido: { ...actualizado, tieneImagen } })
+      if (guardaArticulo || !recetaFallida) {
+        const releido = { ...actualizado, tieneImagen }
+        seguimiento = () => void cargar({ detalleYaLeido: releido })
+      }
     } catch (e) {
       if (tokenRef.current === token) seguimiento = tratarRechazo(e, enviado, opciones.alcance)
     } finally {
@@ -544,7 +602,12 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     ofertas: ofertasYCombos.ofertas === null || ofertasYCombos.combos === null ? undefined : ofertasYCombos.ofertas.length + combos.length,
     familia: familia === null ? undefined : familia.articulos.length,
   }
-  const pestanas = pestanasOfrecidas(puedeOfertas).map((p) => ({ ...p, conCambios: sucias.has(p.clave), cuenta: cuentas[p.clave] }))
+  const pestanas = pestanasOfrecidas(puedeOfertas).flatMap((p) => {
+    const propia = { ...p, conCambios: sucias.has(p.clave), cuenta: cuentas[p.clave] }
+    if (p.clave !== 'general') return [propia]
+    const cuenta = compuesto ? composicion.borrador.filas.length : undefined
+    return [propia, { clave: 'composicion', etiqueta: 'Composición', conCambios: composicion.sucia, cuenta }]
+  })
 
   const pie = cargado ? (
     <>
@@ -572,6 +635,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           cargado && detalle !== null ? (
             <>
               <span className={`ws-ed-pildora ${detalle.activo ? 'ws-ed-pildora-ok' : 'ws-ed-pildora-neutra'}`}>{detalle.activo ? 'Activo' : 'Inactivo'}</span>
+              {compuesto && <span className="ws-ed-pildora ws-ed-pildora-info">Compuesto</span>}
               {detalle.idFamilia !== null && (
                 <span className="ws-ed-chip-familia">
                   <IconoDeEnlace />
@@ -583,7 +647,12 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         }
         subtitulo={
           cargado && detalle !== null ? (
-            <ResumenDeLaCabecera codigoInterno={detalle.codigoInterno} stockTotal={stockDelArticulo(grilla, detalle.id)} resumen={resumen} />
+            <ResumenDeLaCabecera
+              codigoInterno={detalle.codigoInterno}
+              stockTotal={stockDelArticulo(grilla, detalle.id)}
+              resumen={resumen}
+              compuesto={compuesto ? { alcanzaPara: alcanzaTotal(composicion.borrador.filas) } : undefined}
+            />
           ) : undefined
         }
       >
@@ -601,7 +670,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         ) : (
           <>
             <div className="ws-ed-cabecera">
-              <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDeEdicion)} etiqueta="Secciones del artículo" idBase="ed" />
+              <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDeEdicion | 'composicion')} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 
             {catalogos.erroresCatalogosRequeridos.length > 0 && (
@@ -642,6 +711,14 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     edicion={{ urlDeLaImagen: detalle.tieneImagen ? urlDeImagenDeArticuloAdmin(detalle.id, imagenVersion) : null }}
                   />
                 )}
+                {pestana === 'composicion' && (
+                  <PestanaComposicion
+                    composicion={composicion}
+                    buscarCandidatos={(texto) => clienteDeComposicion.candidatos(detalle.id, texto, idPuntoVenta)}
+                    soloLectura={soloLecturaDeReceta}
+                    bloqueado={escribiendo}
+                  />
+                )}
                 {pestana === 'precios' && (
                   <PestanaPrecios
                     estado={estado}
@@ -653,6 +730,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     desglosa={desglosa}
                     costoNominal={costoNominal}
                     sugerencia={sugerencia}
+                    compuesto={compuesto}
                     edicion={{ idArticulo: detalle.id, vigentes, recarga }}
                   />
                 )}

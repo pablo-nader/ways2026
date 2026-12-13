@@ -381,10 +381,10 @@ describe('EditorDeArticuloEdicion — carga y cabecera', () => {
     expect(within(d).getByText('Inactivo', { selector: '.ws-ed-pildora' })).toBeInTheDocument()
   })
 
-  it('las cinco pestañas, con la cantidad de códigos, de ofertas y combos y de miembros de la familia', async () => {
+  it('las seis pestañas, con la cantidad de códigos, de ofertas y combos y de miembros de la familia', async () => {
     const d = await abrirEdicion({ detalle: articulo({ idFamilia: 7 }) })
 
-    expect(within(d).getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, '').trim())).toEqual(['General', 'Precios', 'Códigos', 'Ofertas', 'Familia'])
+    expect(within(d).getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, '').trim())).toEqual(['General', 'Composición', 'Precios', 'Códigos', 'Ofertas', 'Familia'])
     expect(within(d).getByRole('tab', { name: /Códigos/ })).toHaveTextContent('3')
     await waitFor(() => expect(within(d).getByRole('tab', { name: /Ofertas/ })).toHaveTextContent('3'))
     expect(await within(d).findByText('Gaseosas')).toBeInTheDocument()
