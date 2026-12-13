@@ -48,8 +48,8 @@ Decisions:
 - [x] T2 Catalogs, base articles, migration, RLS, backstops, docs/10 (delegated: writer)
 - [x] T3 Article contract, service, name propagation, integration tests (delegated: writer)
 - [ ] T4 Judgment-day, PR backend, auto-merge, Auto-fix
-- [ ] T5 Web: article General tab and quick creates, both article forms (delegated: writer)
-- [ ] T6 Web: base articles, presentations, catalog screens, menu, SPA routes
+- [x] T5 Web: article General tab and quick creates, both article forms (delegated: writer)
+- [x] T6 Web: base articles, presentations, catalog screens, menu, SPA routes
 - [ ] T7 Visual check against the prototype on `articulos-base.localhost`
 - [ ] T8 Judgment-day, PR web
 
@@ -66,6 +66,10 @@ integrate `origin/main` and regenerate.
   1673/1679, the 6 failing family lock-order tests fixed (their classes 118/118). Full
   integration suite left to CI. Route: delegated writer (2+ non-trivial files).
 - T4: judgment-day round 1 APPROVED (no severe finding from either judge).
+- T5-T6: commits b7713b10, 21475046. On the final tree: `npx vitest run` 434 files,
+  12961/12961 passed; `api/bajas` (test added afterwards) 30/30; `npx tsc -b` clean;
+  `npx oxlint` exit 0, no warning in the new files; `RutasDeLaSpaTests` 45/45. Not visually
+  checked (T7). Route: delegated writer.
 
 Follow-ups (info findings):
 
