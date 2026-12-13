@@ -15,8 +15,8 @@ namespace Ways.Application.Articulos;
 /// <see cref="Precios.ServicioDePrecios"/> (el único escritor de <c>precios</c>) y las altas, cambios y bajas de códigos—:
 /// acá solo se ordenan. Un rechazo en cualquier punto revierte todo y suelta del contexto lo que la operación rastreó.
 ///
-/// <para>Orden de los locks, el global de las familias: el lock de membresía (exclusivo si el alta entra a una familia o
-/// la edición es "solo este"), las filas de <c>articulos</c> ascendentes con su única lectura, los catálogos del
+/// <para>Orden de los locks, el global de las familias: el lock compartido de nombres de artículos, el de membresía
+/// (exclusivo si el alta entra a una familia o la edición es "solo este"),las filas de <c>articulos</c> ascendentes con su única lectura, los catálogos del
 /// artículo y los proveedores de los códigos (<c>FOR KEY SHARE</c>, ascendentes por id), las filas vivas de
 /// <c>codigos_proveedor</c> del artículo (<c>FOR UPDATE</c>) y al final los pares de precios por clave ascendente. "Ahora"
 /// se lee una sola vez, después de todos. En el alta el artículo todavía no existe: sus pares se bloquean después de
