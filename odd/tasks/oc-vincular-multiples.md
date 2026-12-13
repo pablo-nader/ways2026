@@ -29,7 +29,7 @@ confirming, so the second invoice could never be tied to the order. The order pa
 
 - [x] T1 Backend: rule, plural endpoint, tests, doc 05 (delegated: 2+ non-trivial files)
 - [x] T2 Web: multi-select modal, actions on the order page, tests (delegated: 2+ non-trivial files)
-- [ ] T3 Visual check in the running app
+- [x] T3 Visual check in the running app
 - [ ] T4 judgment-day, PR
 
 Out of scope: unlinking a compra from the order.
@@ -46,3 +46,9 @@ Discarded drafts are physically deleted, so `comprobantesLigados` needs no extra
 
 T2: `tsc -b` clean, 410 tests of the touched areas green. Killed mutations: row double toggle, selection pruning, write re-entrancy,
 unsaved-changes gate, inert toolbar while annulling or linking, action availability per state.
+
+T3: checked in the running app against a throwaway database. 300k + 150k linked together -> Recibida; one of them alone -> Parcial with
+register, link, re-order and view; annulling from the order page -> Anulada.
+
+T4: both judges clean of severe findings. One WARNING fixed: the form stays inert while the order is re-read after linking (test, mutation
+killed). Accepted as is: the comment in the already applied migration describes the rule of its time.

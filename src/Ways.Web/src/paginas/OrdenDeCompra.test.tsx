@@ -998,10 +998,11 @@ describe('OrdenDeCompra — solo lectura', () => {
     expect(within(totales).getByText('Desvío').nextSibling).toHaveClass('text-danger')
   })
 
-  it('una parcial ofrece Ver compras y "Volver a pedir faltantes" como acción principal', async () => {
+  it('una parcial ofrece "Registrar recepción" como acción principal, y también volver a pedir y ver compras', async () => {
     abrir(parcial())
 
-    expect(await screen.findByRole('button', { name: 'Volver a pedir faltantes' })).toHaveClass('btn-primary')
+    expect(await screen.findByRole('button', { name: 'Registrar recepción' })).toHaveClass('btn-primary')
+    expect(screen.getByRole('button', { name: 'Volver a pedir faltantes' })).not.toHaveClass('btn-primary')
     expect(screen.getByRole('button', { name: 'Ver compras' })).toBeEnabled()
   })
 
@@ -1536,6 +1537,27 @@ describe('OrdenDeCompra — acciones de la barra', () => {
     await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Relevida'))
     expect(accionesDeLaBarra()).toEqual(['Registrar recepción', 'Vincular compras', 'Ver compras', 'Anular'])
     for (const boton of within(barra()).queryAllByRole('button')) expect(boton).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('mientras se relee la orden tras vincular, el formulario no acepta cambios que la relectura pisaría', async () => {
+    const usuario = userEvent.setup()
+    abrir(detalleFixture())
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 30, idsCompra: [70], estadoDeLaOrden: 'pendiente' })
+
+    await usuario.click(await screen.findByRole('button', { name: 'Vincular compras' }))
+    await usuario.click(await screen.findByRole('checkbox', { name: 'Elegir la compra FA 0001-00000042' }))
+    let resolver!: (d: OrdenDeCompraDetalle) => void
+    const base = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta === '/ordenes-compra/30' ? new Promise((r) => (resolver = r)) : base(ruta),
+    )
+    await usuario.click(screen.getByRole('button', { name: 'Vincular' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Observaciones')).toBeDisabled()
+
+    await act(async () => resolver(detalleFixture({ comprobantesLigados: [70] })))
+    expect(screen.getByLabelText('Observaciones')).toBeEnabled()
   })
 
   it('con cambios sin guardar, recepción, vincular y anular quedan inertes con su motivo y Ver compras sigue disponible', async () => {

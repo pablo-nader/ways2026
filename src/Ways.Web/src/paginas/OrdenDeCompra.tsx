@@ -302,6 +302,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const [errorDeAccion, setErrorDeAccion] = useState('')
   const [verCompras, setVerCompras] = useState(false)
   const [vinculando, setVinculando] = useState(false)
+  const [releyendo, setReleyendo] = useState(false)
   const [eligiendoAlcance, setEligiendoAlcance] = useState(false)
   const [propagacion, setPropagacion] = useState<PropagacionDeLote | null>(null)
   const volverRef = useRef<HTMLAnchorElement>(null)
@@ -322,15 +323,21 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     alRechazar: () => void cargarDetalle(),
   })
 
-  const ocupado = guardando || pidiendoFaltantes || anulando
+  const ocupado = guardando || pidiendoFaltantes || anulando || releyendo
   // Con el diálogo de vincular abierto la pantalla de atrás tampoco responde.
   const inerte = ocupado || vinculando
+
+  // La relectura rehidrata el formulario: queda inerte hasta que llega, o pisaría lo que se escriba mientras tanto.
+  function releerTrasVincular() {
+    setReleyendo(true)
+    void cargarDetalle().finally(() => setReleyendo(false))
+  }
 
   function alVincularCompras(resultado: OrdenVinculadaACompras) {
     setVinculando(false)
     setErrorDeAccion('')
     toast.exito(textoDeComprasVinculadas(resultado.idsCompra.length))
-    void cargarDetalle()
+    releerTrasVincular()
   }
 
   function cambiarLinea(clave: number, cambios: Partial<LineaDeCompraFormulario>) {
@@ -745,7 +752,7 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
           totalDeLaOrden={detalle.totales.totalEstimado}
           onCerrar={() => setVinculando(false)}
           onVinculada={alVincularCompras}
-          onOrdenVieja={() => void cargarDetalle()}
+          onOrdenVieja={releerTrasVincular}
         />
       )}
       {anulacion && (
