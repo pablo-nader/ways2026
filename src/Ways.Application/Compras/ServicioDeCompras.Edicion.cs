@@ -857,6 +857,16 @@ public partial class ServicioDeCompras
             return sinCambios;
         }
 
+        // El costo de un compuesto es calculado: una línea anterior a su receta no lo escribe ni lo audita, ni bloquea su
+        // fila antes que las de los componentes.
+        var compuestos = await ConsultasDeComposicion.BloquearYLeerCompuestosAsync(
+            db, [.. aCambiar.Select(a => a.IdArticulo).Distinct()], ct);
+        aCambiar = [.. aCambiar.Where(a => !compuestos.Contains(a.IdArticulo))];
+        if (aCambiar.Count == 0)
+        {
+            return sinCambios;
+        }
+
         var bloqueados = await BloquearArticulosConCostoAsync(conexion, transaccion, idTenant, aCambiar, ct);
         if (bloqueados.Count == 0)
         {

@@ -197,6 +197,7 @@ public partial class ServicioDeOrdenesDeCompra
         }
 
         await db.SaveChangesAsync(ct);
+        await ExigirLineasSinCompuestosAsync(lineas, ct);
         await transaccion.CommitAsync(ct);
 
         return new LoteRecurrenteCreado(

@@ -13,15 +13,15 @@ public class ReglaDeComposicionTests
 
     private static ErrorDominio Rechazo(
         IReadOnlyList<ComponenteDeReceta> componentes, IReadOnlyList<ConceptoDeReceta>? conceptos = null,
-        bool compuestoEsComponenteDeOtro = false) =>
-        Assert.Throws<ErrorDominio>(() =>
-            ReglaDeComposicion.ValidarReceta(1, compuestoEsComponenteDeOtro, componentes, conceptos ?? []));
+        bool compuestoEsComponenteDeOtro = false, UnidadVenta unidadDelCompuesto = UnidadVenta.Unidad) =>
+        Assert.Throws<ErrorDominio>(() => ReglaDeComposicion.ValidarReceta(
+            1, unidadDelCompuesto, compuestoEsComponenteDeOtro, componentes, conceptos ?? []));
 
     [Fact]
     public void UnaRecetaConComponentesYConceptosValidosPasa()
     {
         ReglaDeComposicion.ValidarReceta(
-            1, false,
+            1, UnidadVenta.Unidad, false,
             [Componente(2, cantidad: 3m), Componente(3, UnidadVenta.Peso, cantidad: 0.125m)],
             [new ConceptoDeReceta("Mano de obra", 0.5m, 0m)]);
     }
@@ -66,6 +66,30 @@ public class ReglaDeComposicionTests
     public void UnArticuloPorImporteNoEsComponente() =>
         Assert.Equal("componente_por_importe", Rechazo([Componente(unidad: UnidadVenta.Importe)]).Codigo);
 
+    [Fact]
+    public void UnCompuestoPorPesoSoloAdmiteComponentesPorPeso()
+    {
+        ReglaDeComposicion.ValidarReceta(
+            1, UnidadVenta.Peso, false, [Componente(2, UnidadVenta.Peso, cantidad: 0.5m)], []);
+
+        var error = Rechazo(
+            [Componente(2, UnidadVenta.Peso), Componente(3)], unidadDelCompuesto: UnidadVenta.Peso);
+
+        Assert.Equal("componente_no_es_por_peso", error.Codigo);
+    }
+
+    [Theory]
+    [InlineData(UnidadVenta.Peso, UnidadVenta.Unidad, "componente_no_es_por_peso")]
+    [InlineData(UnidadVenta.Peso, UnidadVenta.Peso, null)]
+    [InlineData(UnidadVenta.Unidad, UnidadVenta.Unidad, null)]
+    public void LaUnidadDelCompuestoDecideSiAdmiteElComponente(
+        UnidadVenta delCompuesto, UnidadVenta delComponente, string? codigo)
+    {
+        var error = Record.Exception(() => ReglaDeComposicion.ExigirComponentePorPeso(delCompuesto, delComponente));
+
+        Assert.Equal(codigo, (error as ErrorDominio)?.Codigo);
+    }
+
     [Theory]
     [InlineData(UnidadVenta.Unidad, "0")]
     [InlineData(UnidadVenta.Unidad, "-1")]
@@ -100,7 +124,7 @@ public class ReglaDeComposicionTests
     [Fact]
     public void ElNombreDeUnConceptoAdmiteHasta150Caracteres()
     {
-        ReglaDeComposicion.ValidarReceta(1, false, [Componente()], [new ConceptoDeReceta(new string('a', 150), 1m, 1m)]);
+        ReglaDeComposicion.ValidarReceta(1, UnidadVenta.Unidad, false, [Componente()], [new ConceptoDeReceta(new string('a', 150), 1m, 1m)]);
 
         var error = Rechazo([Componente()], [new ConceptoDeReceta(new string('a', 151), 1m, 1m)]);
 
@@ -120,6 +144,19 @@ public class ReglaDeComposicionTests
     {
         Assert.Null(ReglaDeComposicion.CostoCalculado([(2m, 10m), (1m, null)]));
         Assert.Null(ReglaDeComposicion.CostoCalculado([]));
+    }
+
+    [Fact]
+    public void UnCostoQueNoEntraEnLaColumnaQuedaNuloAlRecalcularYSeRechazaAlCargarLaReceta()
+    {
+        ReglaDeComposicion.ExigirCostoRepresentable([(1m, 999_999_999_999.99m)]);
+        Assert.Equal(999_999_999_999.99m, ReglaDeComposicion.CostoCalculado([(1m, 999_999_999_999.99m)]));
+
+        (decimal, decimal?)[] excedida = [(1m, 999_999_999_999.99m), (1m, 0.01m)];
+
+        Assert.Null(ReglaDeComposicion.CostoCalculado(excedida));
+        var error = Assert.Throws<ErrorDominio>(() => ReglaDeComposicion.ExigirCostoRepresentable(excedida));
+        Assert.Equal("costo_de_compuesto_fuera_de_rango", error.Codigo);
     }
 
     [Theory]

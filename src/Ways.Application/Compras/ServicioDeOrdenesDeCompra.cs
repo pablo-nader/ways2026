@@ -745,6 +745,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         var items = MaterializarItems(orden.Id, idTenant, lineas, momento);
         db.ItemsOrdenCompra.AddRange(items);
         await db.SaveChangesAsync(ct);
+        await ExigirLineasSinCompuestosAsync(lineas, ct);
         await transaccion.CommitAsync(ct);
 
         return Proyectar(orden, items);
@@ -969,6 +970,7 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         }
 
         await db.SaveChangesAsync(ct);
+        await ExigirLineasSinCompuestosAsync(lineas, ct);
         await transaccion.CommitAsync(ct);
 
         var escrita = Proyectar(ordenes.First(o => o.Id == id), itemsDeLaEditada);
@@ -1203,6 +1205,13 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
     /// <summary>Las líneas de la solicitud ya resueltas contra el catálogo y calculadas: <see cref="Lineas"/> y su
     /// <see cref="Calculada"/>, en el mismo orden.</summary>
     private sealed record LineasResueltas(IReadOnlyList<LineaDeOrden> Lineas, OrdenCalculada Calculada);
+
+    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de orden de compra. Este es el
+    /// chequeo que decide: se llama después de insertar las líneas, cuya FK bloqueó las filas de sus artículos. El de
+    /// <see cref="ResolverLineasAsync"/>, sin lock, existe para que un rechazo no consuma números de la serie.</summary>
+    private Task ExigirLineasSinCompuestosAsync(LineasResueltas lineas, CancellationToken ct) =>
+        ConsultasDeComposicion.ExigirSinCompuestosAsync(
+            db, [.. lineas.Lineas.Where(l => l.IdArticulo is not null).Select(l => l.IdArticulo!.Value).Distinct()], ct);
 
     /// <summary>Resuelve y valida las líneas ANTES de abrir ninguna transacción: el artículo existe (400
     /// <c>referencia_invalida</c>), la alícuota existe y, si la solicitud no la trae, es la del artículo

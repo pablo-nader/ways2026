@@ -805,6 +805,7 @@ public partial class ServicioDeArticulos(
         {
             ReglaDeComposicion.ExigirAtributosDeCompuesto(datos.UnidadVenta, datos.ControlaLote);
             ReglaDeComposicion.ExigirSinCostoCargado(datos.CostoLista, datos.DescuentoProveedor ?? 0m, impuestoInterno);
+            await ConsultasDeComposicion.ExigirComponentesAdmitidosAsync(db, id, datos.UnidadVenta, ct);
         }
 
         var porcentajeIvaGuardado = editado.IdAlicuotaIva == datos.IdAlicuotaIva

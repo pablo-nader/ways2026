@@ -645,6 +645,16 @@ public class ManejadorDeErrores(
             { SqlState: "23514", ConstraintName: "ck_articulos_componentes_concepto_valido" } =>
                 (StatusCodes.Status400BadRequest, "El concepto necesita un nombre.", "concepto_nombre_invalido"),
 
+            // Consumos de compuestos (db-error-backstops): los escribe solo el servidor, una fila por item y componente
+            // dentro de la transacción del documento y con la cantidad ya calculada. Exentos de prueba de carrera: el
+            // item se acaba de insertar (o el header del remito de transicionar), así que nadie más escribe sus filas.
+            { SqlState: "23505", ConstraintName: "ux_items_comprobante_venta_consumos_articulo" or "ux_items_remito_consumos_articulo" } =>
+                (StatusCodes.Status409Conflict, "Ese componente ya figura en el consumo de la línea.", "consumo_duplicado"),
+
+            { SqlState: "23514", ConstraintName: "ck_items_comprobante_venta_consumos_cantidad_no_negativa"
+                    or "ck_items_remito_consumos_cantidad_no_negativa" } =>
+                (StatusCodes.Status400BadRequest, "El consumo de un componente no puede ser negativo.", "consumo_invalido"),
+
             // Dominios por tenant (db-error-backstops): ux_dominios_host — un host resuelve a un solo
             // tenant, así que dos altas del mismo host (incluso de tenants distintos, que el lock por
             // tenant de ServicioDeDominios no serializa) chocan acá. Exact-match ANTES del brazo

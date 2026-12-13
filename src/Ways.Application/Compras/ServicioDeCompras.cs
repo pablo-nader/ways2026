@@ -409,7 +409,6 @@ public partial class ServicioDeCompras(
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
         var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
-        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         var esNotaDeCredito = await ValidarSegunElTipoAsync(tipo, solicitud, puntoVenta, momento, ct);
 
         // El asistente carga facturas de proveedor: no tiene dónde indicar la factura que una nota corrige ni sabe
@@ -438,7 +437,8 @@ public partial class ServicioDeCompras(
                 idTenant, idEmpleado, solicitud, origen, numeroExterno, discriminaIva, lineas, calculada, codigosDeProveedor, momento, ct));
     }
 
-    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de compra.</summary>
+    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de compra. Se llama después de
+    /// insertar las líneas, cuya FK bloqueó las filas de sus artículos.</summary>
     private Task ExigirLineasSinCompuestosAsync(SolicitudDeCompra solicitud, CancellationToken ct) =>
         ConsultasDeComposicion.ExigirSinCompuestosAsync(
             db, [.. solicitud.Items.Where(i => i.IdArticulo is not null).Select(i => i.IdArticulo!.Value).Distinct()], ct);
@@ -494,6 +494,7 @@ public partial class ServicioDeCompras(
         var percepcionesEntidad = MaterializarPercepciones(comprobante.Id, idTenant, calculada, momento);
         db.PercepcionesComprobanteCompra.AddRange(percepcionesEntidad);
         await db.SaveChangesAsync(ct);
+        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         await transaccion.CommitAsync(ct);
 
         return Proyectar(comprobante, itemsEntidad, alicuotasEntidad, percepcionesEntidad, pagado: 0m);
@@ -522,7 +523,6 @@ public partial class ServicioDeCompras(
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
         var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
-        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         var esNotaDeCredito = await ValidarSegunElTipoAsync(tipo, solicitud, puntoVenta, momento, ct);
         var numeroExterno = NormalizarNumeroExterno(tipo, solicitud.NumeroExterno);
         var discriminaIva = ReglaDeDiscriminacionDeIva.Resolver(tipo.RegistraLibroIva, tipo.DiscriminaIva, solicitud.DiscriminaIva);
@@ -610,6 +610,7 @@ public partial class ServicioDeCompras(
         db.PercepcionesComprobanteCompra.AddRange(percepcionesNuevas);
 
         await db.SaveChangesAsync(ct);
+        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         await transaccion.CommitAsync(ct);
 
         return Proyectar(comprobante, itemsNuevos, alicuotasNuevas, percepcionesNuevas, pagado: 0m);

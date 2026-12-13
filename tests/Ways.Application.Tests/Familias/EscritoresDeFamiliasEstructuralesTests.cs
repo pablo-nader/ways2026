@@ -144,6 +144,8 @@ public class EscritoresDeFamiliasEstructuralesTests
     /// enumera:
     /// <list type="bullet">
     /// <item><c>RecalculadorDeCostoDeCompuestos</c>: <c>costo_nominal</c> de los compuestos, que nunca integran una familia.</item>
+    /// <item><c>ServicioDeComposicion</c>: las columnas de costo cargado de un artículo al volverse compuesto o dejar de
+    /// serlo; rechaza los de una familia.</item>
     /// <item><c>ServicioDeArticulos</c>: la edición (<c>ActualizarAsync</c>) y el alta
     /// (<c>CrearAsync</c>, con <c>idFamilia</c>) respetan el protocolo y replican a la familia.</item>
     /// <item><c>ServicioDeAgrupacionDeFamilias</c>: agrupar (<c>CrearAsync</c> y <c>AgregarArticulosAsync</c>) asigna
@@ -164,6 +166,7 @@ public class EscritoresDeFamiliasEstructuralesTests
             [
                 "Ways.Application/Articulos/ServicioDeArticulos.cs",
                 "Ways.Application/Composicion/RecalculadorDeCostoDeCompuestos.cs",
+                "Ways.Application/Composicion/ServicioDeComposicion.cs",
                 "Ways.Application/Compras/ServicioDeCompras.cs",
                 "Ways.Application/Familias/ServicioDeAgrupacionDeFamilias.cs",
                 "Ways.Application/Familias/ServicioDeFamilias.cs",

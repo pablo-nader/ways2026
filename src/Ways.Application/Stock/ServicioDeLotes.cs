@@ -439,8 +439,16 @@ public class ServicioDeLotes(IWaysDbContext db, IRelojDelSistema reloj, IContext
             FechaVencimiento = solicitud.FechaVencimiento,
             EsSinIdentificar = false
         };
-        db.Lotes.Add(lote);
-        await db.SaveChangesAsync(ct);
+        // Sin reintento: un commit ambiguo reintentado chocaría con el lote que ya insertó.
+        await FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db).ExecuteAsync(async () =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+            await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [solicitud.IdArticulo], ct);
+            db.Lotes.Add(lote);
+            await db.SaveChangesAsync(ct);
+            await transaccion.CommitAsync(ct);
+        });
 
         // Honestidad documental: "hoy" acá es UTC naive (interino por diseño en este slice 3),
         // no la zona_horaria del PV — mismo criterio que ListarAsync. El reporte de

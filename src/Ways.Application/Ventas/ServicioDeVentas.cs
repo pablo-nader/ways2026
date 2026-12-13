@@ -7,6 +7,7 @@ using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
 using Ways.Application.Caja;
 using Ways.Application.Combos;
+using Ways.Application.Composicion;
 using Ways.Application.CuentaCorriente;
 using Ways.Application.Exportacion;
 using Ways.Application.Familias;
@@ -655,7 +656,7 @@ public class ServicioDeVentas(
             pagosDelPlan, cliente.LimiteCredito, cliente.CreditoIlimitado,
             DireccionDeEntrega(solicitud, cliente), NormalizarOpcional(solicitud.Observaciones),
             presupuestoOrigen?.Id, hoyEnZonaDelPuntoVenta, solicitud.LimiteDeCreditoNoValidado, solicitud.ForzarFactura,
-            Devolucion: devolucion, AjustePorPisoTotal: totales.AjustePorPisoTotal);
+            Devolucion: devolucion, AjustePorPisoTotal: totales.AjustePorPisoTotal, LotesHabilitado: lotesHabilitado);
 
         // Corrección de esta slice al decisión 2 original (ver el doc-comment de
         // VentasAtomicidadYConcurrenciaTests): la numeración se reserva y COMITEA en su PROPIA
@@ -1737,6 +1738,72 @@ public class ServicioDeVentas(
         }
     }
 
+    /// <summary>Los movimientos de stock de la venta, todos en una sola pasada de <see cref="EscritorDeStock"/>: las líneas de
+    /// producto y, por cada línea de un artículo compuesto, lo que consume o repone de sus componentes (sumado por artículo
+    /// y lote), que además queda guardado por línea.</summary>
+    private async Task AsentarStockDeLaVentaAsync(
+        DbConnection conexion, DbTransaction? transaccion, PlanDeVenta plan, int idComprobante,
+        IReadOnlyList<ItemComprobanteVenta> itemsEntidad, CancellationToken ct)
+    {
+        var conArticulo = plan.Items
+            .Select((item, indice) => (Item: item, Indice: indice))
+            .Where(x => x.Item.IdArticulo is not null)
+            .ToList();
+
+        if (conArticulo.Count == 0)
+        {
+            return;
+        }
+
+        ConsumosDelDocumento compuestos;
+        if (plan.Devolucion is { } devolucion)
+        {
+            var vendidas = devolucion.Vendidos.ToDictionary(v => v.IdItem, v => v.Cantidad);
+            compuestos = await ConsumoDeCompuestos.ReponerAsync(
+                db, conexion, transaccion, plan.IdTenant, plan.IdPuntoVenta, devolucion.IdTicket, idComprobante,
+                [.. conArticulo
+                    .Where(x => x.Item.IdItemDeOrigen is not null)
+                    .Select(x => new LineaQueDevuelve(
+                        x.Indice, x.Item.IdItemDeOrigen!.Value, -x.Item.Cantidad, vendidas[x.Item.IdItemDeOrigen.Value]))],
+                plan.Momento, ct);
+        }
+        else
+        {
+            compuestos = await ConsumoDeCompuestos.ConsumirAsync(
+                servicioDeLotes, conexion, transaccion, plan.IdTenant, plan.IdPuntoVenta,
+                [.. conArticulo.Select(x => new LineaConArticulo(x.Indice, x.Item.IdArticulo!.Value, x.Item.Cantidad))],
+                () => Task.FromResult(plan.LotesHabilitado), plan.Momento, ct);
+        }
+
+        if (compuestos.Consumos.Count > 0)
+        {
+            db.ItemsComprobanteVentaConsumos.AddRange(compuestos.Consumos.Select(c => new ItemComprobanteVentaConsumo
+            {
+                IdTenant = plan.IdTenant,
+                IdItemComprobanteVenta = itemsEntidad[c.Indice].Id,
+                IdArticulo = c.IdArticulo,
+                IdLote = c.IdLote,
+                Cantidad = c.Cantidad
+            }));
+            await db.SaveChangesAsync(ct);
+        }
+
+        var signo = plan.Devolucion is null ? -1m : 1m;
+        var asientos = conArticulo
+            .Where(x => x.Item.EsProducto && !compuestos.LineasCompuestas.Contains(x.Indice))
+            .Select(x => (IdArticulo: x.Item.IdArticulo!.Value, x.Item.IdLote, Cantidad: -x.Item.Cantidad))
+            .Concat(compuestos.Sumados().Select(c => (c.IdArticulo, c.IdLote, Cantidad: signo * c.Cantidad)))
+            .Select(a => new AsientoDeStock(
+                plan.IdTenant, compuestos.IdSucursal, plan.IdPuntoVenta, a.IdArticulo, a.Cantidad, MotivoStock.Venta,
+                plan.IdEmpleado, plan.Momento)
+            {
+                IdLote = a.IdLote,
+                IdComprobanteVenta = idComprobante
+            });
+
+        await EscritorDeStock.AsentarAsync(conexion, transaccion, asientos, ct);
+    }
+
     /// <summary>Toma el <c>FOR UPDATE</c> del ticket de origen de una devolución y juzga, ya bajo ese lock, lo que pudo cambiar desde
     /// que se armó el plan: que el ticket siga emitido y sin factura fiscal aprobada o en trámite (el espejo de una factura nace
     /// con el lock de la venta, así que no puede aparecer mientras esta transacción lo tiene), y lo que las demás notas de crédito
@@ -2324,22 +2391,9 @@ public class ServicioDeVentas(
         // filtro: EsProducto = false. El upsert agregado (`stock`, id_lote NULL) corre
         // SIEMPRE, primero; el upsert de `stock_lotes` solo cuando el item resolvió un lote.
         // El stock es de la sucursal de la caja, resuelta acá, dentro de la transacción; EscritorDeStock aplica el orden.
-        var lineasDeStock = plan.Items.Where(i => i.EsProducto).ToList();
-        if (lineasDeStock.Count > 0)
-        {
-            var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, plan.IdPuntoVenta, ct);
-
-            await EscritorDeStock.AsentarAsync(
-                conexion, transaccionCruda,
-                lineasDeStock.Select(item => new AsientoDeStock(
-                    plan.IdTenant, idSucursal, plan.IdPuntoVenta, item.IdArticulo!.Value, -item.Cantidad, MotivoStock.Venta,
-                    plan.IdEmpleado, plan.Momento)
-                {
-                    IdLote = item.IdLote,
-                    IdComprobanteVenta = comprobante.Id
-                }),
-                ct);
-        }
+        // Una línea de un artículo compuesto no mueve su propio stock: mueve el de sus componentes. Corre después de
+        // insertar los items, cuyas FK ya bloquearon las filas de articulos (ver ConsumoDeCompuestos).
+        await AsentarStockDeLaVentaAsync(conexion, transaccionCruda, plan, comprobante.Id, itemsEntidad, ct);
 
         // 6. Cuenta corriente — un pago por vez, en el orden pedido (raw ADO: un
         // `cliente.Saldo += x` trackeado por EF duplicaría el incremento en un reintento, ver
@@ -3588,7 +3642,8 @@ public class ServicioDeVentas(
         bool ForzarFactura = false,
         PagoACuentaDelPlan? PagoACuenta = null,
         DevolucionDelTicket? Devolucion = null,
-        decimal AjustePorPisoTotal = 0m);
+        decimal AjustePorPisoTotal = 0m,
+        bool LotesHabilitado = false);
 
     /// <summary>El recibo (RC) que se lleva el excedente de la venta, con su número ya reservado.</summary>
     private sealed record PagoACuentaDelPlan(

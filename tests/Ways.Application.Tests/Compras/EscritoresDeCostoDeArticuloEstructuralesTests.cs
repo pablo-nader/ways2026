@@ -99,6 +99,12 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
                 "Ways.Application/Compras/ServicioDeCompras.cs::ConfirmarAsync",
                 "Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"
             ]),
+        ["Ways.Application/Composicion/ServicioDeComposicion.cs::ReemplazarRecetaAsync"] = new(
+            "Escribe el costo dentro de la transacción de la receta; la propagación corre después del commit, en GuardarAsync.",
+            ["Ways.Application/Composicion/ServicioDeComposicion.cs::GuardarAsync"]),
+        ["Ways.Application/Composicion/ServicioDeComposicion.cs::QuitarRecetaAsync"] = new(
+            "Escribe el costo dentro de la transacción de la receta; la propagación corre después del commit, en GuardarAsync.",
+            ["Ways.Application/Composicion/ServicioDeComposicion.cs::GuardarAsync"]),
         ["Ways.Domain/Articulos/ValoresCompartidosDeFamilia.cs::AplicarA"] = new(
             "Es la primitiva de Domain que copia los campos compartidos sobre un artículo: no persiste nada, y todo llamador en src/ " +
             "figura como escritor por su propio `.AplicarA(`.",
