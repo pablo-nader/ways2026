@@ -94,7 +94,7 @@ export function PaginaCatalogo<TListado extends CatalogoListado, TAlta>({
   const [apertura, setApertura] = useState(0)
   const [lecturaRemota, setLecturaRemota] = useState<LecturaRemota>({ apertura: 0, porClave: {} })
 
-  const { recurso, titulo, tituloSingular, campos, valoresPorDefecto, aValores, aAlta, sujetoDeBaja } = definicion
+  const { recurso, titulo, tituloSingular, tituloDeAlta, campos, valoresPorDefecto, aValores, aAlta, sujetoDeBaja } = definicion
 
   const columnas = useMemo(() => columnasDeCatalogo(definicion), [definicion])
   const {
@@ -426,6 +426,7 @@ export function PaginaCatalogo<TListado extends CatalogoListado, TAlta>({
           valor={formulario}
           campos={campos}
           tituloSingular={tituloSingular}
+          tituloDeAlta={tituloDeAlta}
           guardando={guardando}
           bloqueado={bloqueado}
           error={errorFormulario}
@@ -445,6 +446,7 @@ function ModalDeCatalogo({
   valor,
   campos,
   tituloSingular,
+  tituloDeAlta,
   guardando,
   bloqueado,
   error,
@@ -458,6 +460,7 @@ function ModalDeCatalogo({
   valor: Formulario
   campos: CampoDescriptor[]
   tituloSingular: string
+  tituloDeAlta?: string
   guardando: boolean
   bloqueado: boolean
   error: string
@@ -488,7 +491,7 @@ function ModalDeCatalogo({
 
   return (
     <Modal
-      titulo={esNuevo ? `Nueva ${tituloSingular}` : `Editar ${tituloSingular}`}
+      titulo={esNuevo ? (tituloDeAlta ?? `Nueva ${tituloSingular}`) : `Editar ${tituloSingular}`}
       tamano="lg"
       ocupado={bloqueado}
       focoDeReserva={focoDeReserva}
@@ -579,7 +582,9 @@ function ModalDeCatalogo({
               ) : (
                 <input
                   id={`f-${campo.clave}`}
-                  {...atributosDeCampoNumerico(campo)}
+                  {...(campo.tipo === 'texto'
+                    ? { type: 'text', maxLength: campo.largoMaximo }
+                    : atributosDeCampoNumerico(campo))}
                   className="form-control"
                   value={valorActual}
                   onChange={(e) => cambiarValorPropio(campo.clave, e.target.value)}

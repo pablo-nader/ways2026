@@ -26,6 +26,7 @@ import {
   type CambioDeNominal,
   type EstadoDeUnionAFamilia,
 } from './familia'
+import { nombreVigente, tamanoInvalido, sinNombreAutomatico } from './nombre/nombreDeArticulo'
 import { aAlta, aEdicion, aFormulario, formularioVacio, type ErrorDeTecla, type Formulario } from './FormularioArticulo'
 import { mensajeDeFalloDeEscritura } from '../familias/mensajes'
 import { usePrevisualizacion } from '../familias/usePrevisualizacion'
@@ -64,6 +65,11 @@ type Opciones = {
   compra?: { idProveedor: number | null }
 }
 
+/** Un nombre que llega precargado (la descripción de una línea de compra) es personalizado: no lo compone el sistema. */
+function conNombrePrecargado(formulario: Formulario): Formulario {
+  return formulario.nombre.trim() === '' ? formulario : { ...formulario, nombrePersonalizado: true }
+}
+
 /** El código que viaja con un alta: solo si el formulario lo ofrece, hay proveedor habitual y se tipeó algo. Con
  * `idProveedorDeLaCompra` (el alta desde una compra), solo si el proveedor habitual es el de la compra: el código es de
  * ese proveedor y no se le puede asociar a otro. */
@@ -92,7 +98,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
 
   // El área y la alícuota por defecto de una alta precargada las completa el efecto de más abajo cuando llegan los catálogos.
   const [inicial] = useState<Formulario | null>(() =>
-    precargaInicial === undefined ? null : { ...formularioVacio(), ...precargaInicial.campos },
+    precargaInicial === undefined ? null : conNombrePrecargado({ ...formularioVacio(), ...precargaInicial.campos }),
   )
   const [formulario, setFormulario] = useState<Formulario | null>(inicial)
   const [claveFormulario, setClaveFormulario] = useState<number | 'nuevo'>('nuevo')
@@ -223,7 +229,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
     setErrorDetalle('')
     setErrorGuardado('')
     setCargandoDetalle(false)
-    const nuevo = { ...formularioVacio(), idArea: areaPorDefecto, idAlicuotaIva: alicuotaPorDefecto, ...precarga.campos }
+    const nuevo = conNombrePrecargado({ ...formularioVacio(), idArea: areaPorDefecto, idAlicuotaIva: alicuotaPorDefecto, ...precarga.campos })
     articuloEnModalRef.current = 'nuevo'
     setCodigoProveedor(precarga.codigoProveedor ?? null)
     codigoOriginalRef.current = precarga.codigoProveedor ?? null
@@ -281,7 +287,8 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
    * pregunta el alcance (doc 10 §3). Todo lo demás —el alta, la edición de quien no es miembro y la que solo cambia
    * campos propios, que no tiene nada que replicar— guarda directo. */
   function pedirGuardado() {
-    if (!formulario) return
+    // Un tamaño inválido viajaría como "sin tamaño": el envío por teclado tampoco lo guarda.
+    if (!formulario || tamanoInvalido(formulario.tamano)) return
 
     const original = formularioOriginalRef.current
     if (formulario.id !== null && formulario.idFamilia !== '' && original !== null) {
@@ -336,7 +343,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
           const cargado = aFormulario(creado)
           toast.exito(
             mensajeDeAlta(
-              formulario.nombre,
+              formulario.nombrePersonalizado ? formulario.nombre : creado.nombre,
               creado.codigoInterno,
               familiaDelArticulo(creado.idFamilia ?? '', familias.detalle),
               formulario.nombreFamiliaNueva.trim(),
@@ -356,7 +363,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
         if (tokenEdicionRef.current === token) {
           const cargado = aFormulario(actualizado)
           toast.exito(
-            mensajeDeEdicion(formulario.nombre, alcance, familiaDelArticulo(formulario.idFamilia, familias.detalle)?.nombre ?? null),
+            mensajeDeEdicion(formulario.nombrePersonalizado ? formulario.nombre : actualizado.nombre, alcance, familiaDelArticulo(formulario.idFamilia, familias.detalle)?.nombre ?? null),
           )
           setFormulario(cargado)
           formularioOriginalRef.current = cargado
@@ -374,7 +381,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
     } catch (e) {
       if (tokenEdicionRef.current === token) {
         setDecisionDeAlcance(null)
-        seguimiento = tratarFalloDeGuardado(e, formulario, token)
+        seguimiento = tratarFalloDeGuardado(e, { ...formulario, nombre: nombreVigente(formulario, catalogos) }, token)
       }
     } finally {
       // Sin gate de token: la reentrancia se destraba siempre (react-async-state regla 11).
@@ -742,7 +749,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
   // formularios con el mismo conjunto de empresas pueden serializar distinto — comparar ordenado
   // evita el falso positivo de "cambios sin guardar".
   function normalizarParaComparar(f: Formulario) {
-    return { ...f, idsEmpresas: [...f.idsEmpresas].sort((a, b) => a - b) }
+    return { ...sinNombreAutomatico(f), idsEmpresas: [...f.idsEmpresas].sort((a, b) => a - b) }
   }
 
   function haySinGuardar(): boolean {
@@ -824,7 +831,7 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
       consejoDeReintento: catalogos.consejoDeReintento,
       areas: catalogos.areas,
       categorias: catalogos.categorias,
-      marcas: catalogos.marcas,
+      catalogosDeNombre: catalogos,
       grupos: catalogos.grupos,
       proveedores: catalogos.proveedores,
       proveedoresTruncados: catalogos.proveedoresTruncados,
@@ -848,7 +855,6 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
       alDeEscribir,
       alCambiarTienda: () => alGuardar?.(),
       onCategoriaCreada: catalogos.alCrearCategoria,
-      onMarcaCreada: catalogos.alCrearMarca,
       onGrupoCreada: catalogos.alCrearGrupo,
       onProveedorCreado: catalogos.alCrearProveedor,
     }

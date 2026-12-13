@@ -27,6 +27,12 @@ import type {
   MedioPagoAdministrado,
   MedioPagoAdministradoAlta,
   ModoLista,
+  ProductoAlta,
+  ProductoListado,
+  UnidadMedidaAlta,
+  UnidadMedidaListado,
+  VarianteAlta,
+  VarianteListado,
   TipoComprobanteListado,
 } from './tipos'
 import { COMPORTAMIENTOS_MEDIO_PAGO } from './tipos'
@@ -78,6 +84,8 @@ export type CampoDescriptor = {
   opcionVacia?: string
   /** Texto de ayuda debajo del campo. */
   ayuda?: string
+  /** Largo máximo de un campo de texto. */
+  largoMaximo?: number
   /** Granularidad del campo numérico (`0.001` = hasta tres decimales), cuando el valor por defecto (0.01) no alcanza. */
   paso?: string
 }
@@ -86,6 +94,8 @@ export type DescriptorDeCatalogo<TListado extends CatalogoListado, TAlta> = {
   recurso: string
   titulo: string
   tituloSingular: string
+  /** Título del formulario de alta cuando no es "Nueva <singular>". */
+  tituloDeAlta?: string
   campos: CampoDescriptor[]
   valoresPorDefecto: Record<string, ValorDeCampo>
   /** Extrae los valores editables de un item de listado, para precargar el formulario. */
@@ -148,6 +158,47 @@ export const descriptorMarcas: DescriptorDeCatalogo<MarcaListado, MarcaAlta> = {
   aValores: () => ({}),
   aAlta: (nombre, activo, _valores, idEmpresa) => ({ nombre, idEmpresa, activo }),
   sujetoDeBaja: 'la marca',
+}
+
+export const descriptorProductos: DescriptorDeCatalogo<ProductoListado, ProductoAlta> = {
+  recurso: 'productos',
+  titulo: 'Productos',
+  tituloSingular: 'producto',
+  tituloDeAlta: 'Nuevo producto',
+  campos: [],
+  valoresPorDefecto: {},
+  aValores: () => ({}),
+  aAlta: (nombre, activo, _valores, idEmpresa) => ({ nombre, idEmpresa, activo }),
+  sujetoDeBaja: 'el producto',
+}
+
+export const descriptorVariantes: DescriptorDeCatalogo<VarianteListado, VarianteAlta> = {
+  recurso: 'variantes',
+  titulo: 'Variantes',
+  tituloSingular: 'variante',
+  campos: [],
+  valoresPorDefecto: {},
+  aValores: () => ({}),
+  aAlta: (nombre, activo, _valores, idEmpresa) => ({ nombre, idEmpresa, activo }),
+  sujetoDeBaja: 'la variante',
+}
+
+export const descriptorUnidadesDeMedida: DescriptorDeCatalogo<UnidadMedidaListado, UnidadMedidaAlta> = {
+  recurso: 'unidades-medida',
+  titulo: 'Unidades de medida',
+  tituloSingular: 'unidad de medida',
+  campos: [
+    { clave: 'abreviatura', etiqueta: 'Abreviatura', tipo: 'texto', largoMaximo: 20, requerido: true, columnaEnListado: true },
+  ],
+  valoresPorDefecto: { abreviatura: '' },
+  aValores: (item) => ({ abreviatura: item.abreviatura }),
+  aAlta: (nombre, activo, valores, idEmpresa) => ({
+    nombre,
+    idEmpresa,
+    activo,
+    abreviatura: String(valores.abreviatura ?? '').trim(),
+  }),
+  sujetoDeBaja: 'la unidad de medida',
 }
 
 export const descriptorGrupos: DescriptorDeCatalogo<GrupoListado, GrupoAlta> = {
@@ -389,6 +440,9 @@ export const DESCRIPTORES_DE_CATALOGO = {
   areas: descriptorAreas,
   marcas: descriptorMarcas,
   grupos: descriptorGrupos,
+  productos: descriptorProductos,
+  variantes: descriptorVariantes,
+  'unidades-medida': descriptorUnidadesDeMedida,
   'medios-pago': descriptorMediosPago,
 }
 

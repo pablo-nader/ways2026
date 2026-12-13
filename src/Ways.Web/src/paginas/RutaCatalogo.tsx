@@ -1,5 +1,13 @@
 import { useParams } from 'react-router'
-import { descriptorAreas, descriptorGrupos, descriptorMarcas, descriptorMediosPago } from '../api/catalogos'
+import {
+  descriptorAreas,
+  descriptorGrupos,
+  descriptorMarcas,
+  descriptorMediosPago,
+  descriptorProductos,
+  descriptorUnidadesDeMedida,
+  descriptorVariantes,
+} from '../api/catalogos'
 import { PaginaCatalogo } from './PaginaCatalogo'
 
 /**
@@ -18,6 +26,12 @@ export function RutaCatalogo() {
       return <PaginaCatalogo key="marcas" definicion={descriptorMarcas} />
     case 'grupos':
       return <PaginaCatalogo key="grupos" definicion={descriptorGrupos} />
+    case 'productos':
+      return <PaginaCatalogo key="productos" definicion={descriptorProductos} />
+    case 'variantes':
+      return <PaginaCatalogo key="variantes" definicion={descriptorVariantes} />
+    case 'unidades-medida':
+      return <PaginaCatalogo key="unidades-medida" definicion={descriptorUnidadesDeMedida} />
     case 'medios-pago':
       return <PaginaCatalogo key="medios-pago" definicion={descriptorMediosPago} />
     default:

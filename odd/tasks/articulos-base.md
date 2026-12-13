@@ -47,11 +47,11 @@ Decisions:
 - [x] T1 Domain name rule and tests (delegated: writer)
 - [x] T2 Catalogs, base articles, migration, RLS, backstops, docs/10 (delegated: writer)
 - [x] T3 Article contract, service, name propagation, integration tests (delegated: writer)
-- [ ] T4 Judgment-day, PR backend, auto-merge, Auto-fix
-- [ ] T5 Web: article General tab and quick creates, both article forms (delegated: writer)
-- [ ] T6 Web: base articles, presentations, catalog screens, menu, SPA routes
-- [ ] T7 Visual check against the prototype on `articulos-base.localhost`
-- [ ] T8 Judgment-day, PR web
+- [x] T4 Judgment-day, PR backend, auto-merge, Auto-fix
+- [x] T5 Web: article General tab and quick creates, both article forms (delegated: writer)
+- [x] T6 Web: base articles, presentations, catalog screens, menu, SPA routes
+- [x] T7 Visual check against the prototype on `articulos-base.localhost`
+- [x] T8 Judgment-day, PR web
 
 ## Delivery
 
@@ -66,6 +66,13 @@ integrate `origin/main` and regenerate.
   1673/1679, the 6 failing family lock-order tests fixed (their classes 118/118). Full
   integration suite left to CI. Route: delegated writer (2+ non-trivial files).
 - T4: judgment-day round 1 APPROVED (no severe finding from either judge).
+- T5-T6: commits b7713b10, 21475046. On the final tree: `npx vitest run` 434 files,
+  12961/12961 passed; `api/bajas` (test added afterwards) 30/30; `npx tsc -b` clean;
+  `npx oxlint` exit 0, no warning in the new files; `RutasDeLaSpaTests` 45/45. Not visually
+  checked (T7). Route: delegated writer.
+- T5-T6 review fixes: full `npx vitest run` 12981/12983, the 2 failures being 5 s timeouts
+  under load in the family >100 items tests (both files 125/125 alone); `npx tsc -b` and
+  `npx oxlint` exit 0.
 
 Follow-ups (info findings):
 
@@ -75,3 +82,10 @@ Follow-ups (info findings):
 - Catalog edits recompose even when name/abbreviation did not change.
 - The two new CHECK backstop mappings have no direct test.
 - Units of measure are not seeded.
+
+Web close:
+
+- T4: PR #742 merged with green CI.
+- T7: screenshots on a throwaway local database compared with the prototype. The full-width
+  base selector fix came after the screenshots and was checked by class only.
+- T8: judgment-day APPROVED; no severe findings. Warnings fixed in two rounds and re-judged.

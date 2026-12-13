@@ -278,6 +278,7 @@ function mockearApi(escenario: Escenario = {}) {
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve([alicuota21])
     if (ruta === '/empresas') return Promise.resolve([])
     if (ruta === '/catalogos/listas-precio') return Promise.resolve([listaGeneral, listaMayorista])
+    if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }

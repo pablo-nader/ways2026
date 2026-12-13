@@ -198,6 +198,42 @@ export type AreaAlta = { nombre: string; idEmpresa: number | null; orden: number
 export type MarcaListado = CatalogoListado
 export type MarcaAlta = { nombre: string; idEmpresa: number | null; activo: boolean }
 
+export type ProductoListado = CatalogoListado
+export type ProductoAlta = { nombre: string; idEmpresa: number | null; activo: boolean }
+export type VarianteListado = CatalogoListado
+export type VarianteAlta = { nombre: string; idEmpresa: number | null; activo: boolean }
+export type PresentacionListado = CatalogoListado & { abreviatura: string | null; articulos: number }
+export type PresentacionAlta = { nombre: string; idEmpresa: number | null; activo: boolean; abreviatura: string | null }
+export type UnidadMedidaListado = CatalogoListado & { abreviatura: string }
+export type UnidadMedidaAlta = { nombre: string; idEmpresa: number | null; activo: boolean; abreviatura: string }
+
+export type ArticuloBaseListado = {
+  id: number
+  nombre: string
+  idProducto: number | null
+  producto: string | null
+  idMarca: number | null
+  marca: string | null
+  idVariante: number | null
+  variante: string | null
+  cantidadArticulos: number
+}
+export type ArticuloDeBase = { id: number; nombre: string; nombrePersonalizado: boolean }
+export type ArticuloBaseDetalle = ArticuloBaseListado & { articulos: ArticuloDeBase[] }
+export type AltaArticuloBase = { idProducto: number | null; idMarca: number | null; idVariante: number | null }
+export type EdicionArticuloBase = AltaArticuloBase & { idsArticulosAQuitar?: number[] }
+
+/** Las partes del nombre de un artículo. En una edición reemplaza todo lo guardado; la marca viaja aparte, en `idMarca`. */
+export type CaracteristicasDeArticulo = {
+  idArticuloBase: number | null
+  idProducto: number | null
+  idVariante: number | null
+  idPresentacion: number | null
+  tamano: number | null
+  idUnidadMedida: number | null
+  nombrePersonalizado: boolean
+}
+
 export type GrupoListado = CatalogoListado & { margen: number | null }
 export type GrupoAlta = { nombre: string; idEmpresa: number | null; margen: number | null; activo: boolean }
 
@@ -897,6 +933,13 @@ export type ArticuloListado = {
   disponibleVenta: boolean
   /** El artículo tiene una imagen cargada; los bytes salen de `GET /api/articulos/{id}/imagen`. */
   tieneImagen: boolean
+  idArticuloBase?: number | null
+  idProducto?: number | null
+  idVariante?: number | null
+  idPresentacion?: number | null
+  tamano?: number | null
+  idUnidadMedida?: number | null
+  nombrePersonalizado?: boolean
 }
 
 /** `codigoInterno: null` deja que el servidor lo autogenere desde el contador atómico del
@@ -904,7 +947,9 @@ export type ArticuloListado = {
  * `disponibleParaTodas` es `false`. */
 export type AltaArticulo = {
   codigoInterno: string | null
-  nombre: string
+  /** `null` con nombre automático (`caracteristicas.nombrePersonalizado` en `false`): lo compone el servidor. */
+  nombre: string | null
+  caracteristicas?: CaracteristicasDeArticulo
   descripcion: string | null
   idArea: number
   idCategoria: number | null

@@ -268,6 +268,7 @@ function mockearApi(entorno: Entorno = {}) {
     }
     if (ruta === '/catalogos/listas-precio') return Promise.resolve(LISTAS)
     if (ruta.startsWith('/parametros/redondeo_sugerencia_precio')) return Promise.resolve({ clave: 'redondeo_sugerencia_precio', valor: '10' })
+    if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
   apiPutMock.mockImplementation((ruta: string) => (ruta === '/articulos/31/guardado' ? Promise.resolve(detalle) : Promise.reject(new Error(`PUT no mockeado: ${ruta}`))))

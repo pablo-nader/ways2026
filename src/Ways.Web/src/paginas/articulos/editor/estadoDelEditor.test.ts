@@ -40,7 +40,7 @@ const LISTAS = [
 ]
 
 function conNombre(estado: EstadoDelEditor, nombre = 'Coca'): EstadoDelEditor {
-  return { ...estado, formulario: { ...estado.formulario, nombre } }
+  return { ...estado, formulario: { ...estado.formulario, nombre, nombrePersonalizado: true } }
 }
 
 const referencia: ValoresCompartidosDeLaFamilia = {
@@ -115,6 +115,15 @@ describe('pestanasConCambios', () => {
 
   it('un campo de identificación ensucia solo General', () => {
     expect([...pestanasConCambios(conNombre(base), base)]).toEqual(['general'])
+  })
+
+  it.each([
+    ['tamano', '500'],
+    ['idPresentacion', 4],
+    ['idUnidadMedida', 5],
+  ])('%s ensucia solo General', (campo, valor) => {
+    const cambiado = { ...base, formulario: { ...base.formulario, [campo]: valor } }
+    expect([...pestanasConCambios(cambiado, base)]).toEqual(['general'])
   })
 
   it('el costo, la alícuota y los precios ensucian Precios', () => {

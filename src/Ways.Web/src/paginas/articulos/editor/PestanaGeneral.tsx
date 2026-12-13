@@ -5,7 +5,6 @@ import type {
   CategoriaListado,
   EmpresaListado,
   GrupoListado,
-  MarcaListado,
   ProveedorListado,
   TeclaAtajo,
   UnidadVenta,
@@ -17,15 +16,17 @@ import { etiquetaDeProveedor, opcionesConValorActual } from '../helpers'
 import type { EstadoDelEditor } from './estadoDelEditor'
 import { Icono } from '../../../componentes/BotonIcono'
 import { EtiquetaDeCampo } from './EtiquetaDeCampo'
+import { PresentacionYNombre } from '../nombre/PresentacionYNombre'
+import type { CatalogosDeNombre } from '../nombre/nombreDeArticulo'
 
-export type PadronDeAltaRapida = 'categoria' | 'marca' | 'grupo' | 'proveedor'
+export type PadronDeAltaRapida = 'categoria' | 'grupo' | 'proveedor'
 
 type Props = {
   estado: EstadoDelEditor
   alCambiar: (actualizar: (previo: EstadoDelEditor) => EstadoDelEditor) => void
   areas: AreaListado[]
   categorias: CategoriaListado[]
-  marcas: MarcaListado[]
+  catalogos: CatalogosDeNombre
   grupos: GrupoListado[]
   proveedores: ProveedorListado[]
   proveedoresTruncados: boolean
@@ -135,7 +136,7 @@ export function PestanaGeneral({
   alCambiar,
   areas,
   categorias,
-  marcas,
+  catalogos,
   grupos,
   proveedores,
   proveedoresTruncados,
@@ -171,10 +172,12 @@ export function PestanaGeneral({
 
   return (
     <div className="ws-ed-columna">
+      <PresentacionYNombre prefijo="ed" campos={f} catalogos={catalogos} alCambiar={cambiar} />
+
       <div className="ws-ed-dos-columnas">
         <fieldset className="ws-ed-grupo">
           <legend>Identificación</legend>
-          <div className="ws-ed-rejilla ws-ed-rejilla-3">
+          <div className="ws-ed-rejilla ws-ed-rejilla-2">
             <div>
               <label className="form-label" htmlFor="ed-codigo-interno">
                 Código interno
@@ -188,12 +191,6 @@ export function PestanaGeneral({
                 value={f.codigoInterno}
                 onChange={(e) => cambiar({ codigoInterno: e.target.value })}
               />
-            </div>
-            <div className="ws-ed-span-2">
-              <label className="form-label" htmlFor="ed-nombre">
-                Nombre
-              </label>
-              <input id="ed-nombre" className="form-control" maxLength={150} value={f.nombre} onChange={(e) => cambiar({ nombre: e.target.value })} />
             </div>
             <div>
               <EtiquetaDeCampo htmlFor="ed-unidad-venta" deFamilia={marcaDeFamilia}>
@@ -241,7 +238,7 @@ export function PestanaGeneral({
                 </EtiquetaDeCampo>
               </div>
             </div>
-            <div className="ws-ed-span-3">
+            <div className="ws-ed-span-2">
               <label className="form-label" htmlFor="ed-descripcion">
                 Descripción
               </label>
@@ -279,24 +276,6 @@ export function PestanaGeneral({
                 <option key={c.id} value={c.id}>
                   {c.nombre}
                   {!c.activo ? ' (inactiva)' : ''}
-                </option>
-              ))}
-            </SelectConAlta>
-            <SelectConAlta
-              id="ed-marca"
-              etiqueta="Marca"
-              deFamilia={false}
-              bloqueado={false}
-              valor={f.idMarca}
-              etiquetaDeAlta="Nueva marca"
-              onAlta={() => onAlta('marca')}
-              onCambio={(v) => cambiar({ idMarca: v })}
-            >
-              <option value="">Sin especificar</option>
-              {opcionesConValorActual(marcas, f.idMarca).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nombre}
-                  {!m.activo ? ' (inactiva)' : ''}
                 </option>
               ))}
             </SelectConAlta>
