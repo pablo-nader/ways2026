@@ -141,9 +141,8 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   minimum and replenishment; a composite sold by weight only takes components sold by weight; an
   overflowing cost rejects the recipe (and leaves the cost NULL when a component change causes
   it); the cost-only purchase edit skips composites.
-- Open: `ServicioDeArticulos` can still change a composite's unit to weight while its components
-  are sold by unit; existencias, the article grid stock filter and the article sheet show a
-  composite as zero stock.
+- Open: existencias, the article grid stock filter and the article sheet show a composite as
+  zero stock.
 - T2 commits: `4764edbf` (domain rules), `6584f16f` (consumption), `639b8999` (stock and
   purchase writers), `df233156` (service, endpoints, tests, docs) and the test-only commits after
   it.
@@ -156,4 +155,13 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   thresholds; zero count; previous returns subtracted; cost hidden from the seller; 404 before the
   body; candidates exclude composites. The recipe being read after the sale items insert has no
   mutation: its sale-side test covers the behavior only.
-
+- Second review fixes (2026-12-13): a component without an article answers `referencia_invalida`
+  (was 500); a recipe body with neither `componentes` nor `conceptos` answers
+  `solicitud_invalida` (one absent list still counts as empty); editing a composite to sell by
+  weight requires components sold by weight; purchase orders and recurring batches reject
+  composites before numbering, keeping the check after the line insert as authoritative; a voided
+  return is covered as not counting. Mutation evidence, each red then reverted: missing-component
+  check, empty-body guard, unit-edit check, order pre-check, the three post-insert order checks,
+  and the issued-only filter of previous returns.
+- Not covered: the fallback to the unidentified lot when the consumed lot was deleted. No path in
+  the application deletes a lot.

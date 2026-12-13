@@ -58,7 +58,7 @@ Reglas que el esquema no expresa y que viven en `ReglaDeComposicion`:
   pasa a ser compuesto. El esquema lo admite a propósito, para habilitarlo más adelante.
 - El componente es un producto con stock, no se vende por importe, y su cantidad sigue su unidad de venta (entera para
   `Unidad`, hasta 3 decimales para `Peso`). Un compuesto que se vende por peso solo lleva componentes por peso
-  (`400 componente_no_es_por_peso`).
+  (`400 componente_no_es_por_peso`); la regla vale al guardar la receta y al editar la unidad de venta del compuesto.
 - El compuesto no se vende por importe ni controla lotes, y no integra una familia (`409 articulo_compuesto_en_familia`).
 
 **Costo.** El costo del compuesto es la suma de cantidad por costo unitario de sus renglones, a 2 decimales, y se persiste
@@ -77,7 +77,8 @@ compuesto (`FOR UPDATE`), y valida leyendo después. Quien consume o rechaza un 
 posterior a tener la fila del artículo (`FOR KEY SHARE`, explícito o por la FK del item insertado).
 
 **Endpoints** (`/api/articulos/{id}/composicion`): `GET` (receta, costos solo para quien los ve, stock y "alcanza para"
-de la sucursal de `idPuntoVenta`), `PUT` (reemplaza la receta; sin componentes ni conceptos la quita) y
+de la sucursal de `idPuntoVenta`), `PUT` (reemplaza la receta; una lista ausente vale como
+vacía y con las dos vacías la quita; un cuerpo sin ninguna de las dos responde `400 solicitud_invalida`) y
 `GET /candidatos` (búsqueda de componentes). Volverse compuesto borra mínimo y reposición del artículo. Dejar de serlo
 deja el último costo calculado como costo de lista, por unidad y con IVA.
 
@@ -87,8 +88,9 @@ controla lote sale de un lote FEFO por documento. La anulación revierte los mov
 proporcionalmente a partir de lo consumido por el item de origen, nunca de la receta vigente.
 
 **Sin stock propio.** Un compuesto no entra en compras, órdenes de compra, ajustes, decomisos, transferencias, conteos,
-mínimos ni lotes (`409 articulo_compuesto_sin_stock`). La anulación y la devolución de un documento anterior a la
-receta sí se permiten y reponen el propio artículo; para limpiarlo se admite un conteo en cero.
+mínimos ni lotes (`409 articulo_compuesto_sin_stock`). Las órdenes de compra lo rechazan antes de numerar, para no
+consumir números de la serie, y vuelven a mirarlo con las filas de los artículos tomadas. La anulación y la devolución
+de un documento anterior a la receta sí se permiten y reponen el propio artículo; para limpiarlo se admite un conteo en cero.
 
 **Componente en uso.** Mientras figure en una receta, un artículo no se da de baja, no cambia su unidad de venta ni deja
 de ser producto (`409 articulo_en_uso`); desactivarlo sí. La baja de un compuesto borra su receta.
