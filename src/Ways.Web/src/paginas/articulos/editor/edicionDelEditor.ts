@@ -255,9 +255,9 @@ export function stockDelArticulo(grilla: readonly FilaDeGrillaDeArticulos[] | nu
 
 export const PESTANAS_DE_EDICION: readonly { clave: PestanaDeEdicion; etiqueta: string }[] = [
   { clave: 'general', etiqueta: 'General' },
-  { clave: 'precios', etiqueta: 'Precios' },
+  { clave: 'precios', etiqueta: 'Precios y costo' },
   { clave: 'codigos', etiqueta: 'Códigos' },
-  { clave: 'ofertas', etiqueta: 'Ofertas' },
+  { clave: 'ofertas', etiqueta: 'Ofertas y combos' },
   { clave: 'familia', etiqueta: 'Familia' },
 ]
 

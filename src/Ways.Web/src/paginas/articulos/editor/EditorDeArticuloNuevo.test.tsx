@@ -311,7 +311,7 @@ describe('Editor de alta — paso de la familia', () => {
     await sinFamilia()
 
     const pestanas = within(dialogo()).getAllByRole('tab')
-    expect(pestanas.map((p) => p.textContent)).toEqual(['General', 'Composición', 'Precios', 'Códigos'])
+    expect(pestanas.map((p) => p.textContent)).toEqual(['General', 'Composición', 'Precios y costo', 'Códigos'])
     expect(within(dialogo()).getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
     expect(within(dialogo()).queryByTitle('De la familia')).not.toBeInTheDocument()
     expect(within(dialogo()).getByRole('button', { name: 'Cambiar familia' })).toBeInTheDocument()

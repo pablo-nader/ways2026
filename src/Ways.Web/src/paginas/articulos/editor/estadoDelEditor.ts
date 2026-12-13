@@ -30,7 +30,7 @@ export type PestanaDelEditor = 'general' | 'precios' | 'codigos'
 
 export const PESTANAS_DEL_EDITOR: readonly { clave: PestanaDelEditor; etiqueta: string }[] = [
   { clave: 'general', etiqueta: 'General' },
-  { clave: 'precios', etiqueta: 'Precios' },
+  { clave: 'precios', etiqueta: 'Precios y costo' },
   { clave: 'codigos', etiqueta: 'Códigos' },
 ]
 
