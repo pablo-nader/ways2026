@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
 using Ways.Domain.Articulos;
 using Ways.Domain.Common;
@@ -31,16 +32,41 @@ public static class ConsultasDeComposicion
 
     /// <summary>Un compuesto no tiene stock propio: ningún documento de stock lo admite.</summary>
     public static async Task ExigirSinCompuestosAsync(
-        IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct)
-    {
-        var compuestos = await CompuestosEntreAsync(db, idsArticulo, ct);
+        IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct) =>
+        Rechazar(await CompuestosEntreAsync(db, idsArticulo, ct));
 
+    private static void Rechazar(IReadOnlyList<int> compuestos)
+    {
         if (compuestos.Count > 0)
         {
             throw ErrorDominio.Conflicto(
                 CodigoSinStock, $"El artículo {compuestos[0]} es compuesto: no tiene stock propio.");
         }
     }
+
+    /// <summary>Los compuestos entre <paramref name="idsArticulo"/>, leídos después de un <c>FOR KEY SHARE</c> sobre sus
+    /// filas: choca con el <c>FOR UPDATE</c> de quien escribe una receta, así que la respuesta vale hasta el commit. Exige
+    /// una transacción abierta en <paramref name="db"/>.</summary>
+    public static async Task<IReadOnlyList<int>> BloquearYLeerCompuestosAsync(
+        IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct)
+    {
+        if (idsArticulo.Count == 0)
+        {
+            return [];
+        }
+
+        var transaccion = db.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException("El bloqueo de artículos requiere la transacción del llamador.");
+        await ConsumoDeCompuestos.BloquearArticulosAsync(db.Database.GetDbConnection(), transaccion, idsArticulo, ct);
+
+        return await CompuestosEntreAsync(db, idsArticulo, ct);
+    }
+
+    /// <summary><see cref="ExigirSinCompuestosAsync"/> para quien escribe stock sin que una FK haya bloqueado antes las
+    /// filas de los artículos.</summary>
+    public static async Task BloquearYExigirSinCompuestosAsync(
+        IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct) =>
+        Rechazar(await BloquearYLeerCompuestosAsync(db, idsArticulo, ct));
 
     public static string MensajeDeComponenteEnUso(Articulo articulo) =>
         $"El artículo {articulo.CodigoInterno} es componente de un artículo compuesto: no puede cambiar la unidad de venta " +

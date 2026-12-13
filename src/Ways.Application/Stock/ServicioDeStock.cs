@@ -92,6 +92,7 @@ public class ServicioDeStock(
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
+        await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [idArticulo], ct);
         var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, idPuntoVenta, ct);
 
         // El agregado siempre antes que el lote (orden de locks de EscritorDeStock); el lote solo cuando el artículo es
@@ -152,8 +153,18 @@ public class ServicioDeStock(
         await ResolverArticuloAsync(solicitud.IdArticulo, ct);
         await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
 
-        var conexion = await ObtenerConexionAbiertaAsync(ct);
-        var fila = await UpsertParametrosDeReposicionAsync(conexion, idTenant, solicitud, ct);
+        // El upsert es idempotente: la estrategia con reintento vale. La transacción sostiene el lock del artículo.
+        var fila = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+            var conexion = await ObtenerConexionAbiertaAsync(ct);
+
+            await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [solicitud.IdArticulo], ct);
+            var escrita = await UpsertParametrosDeReposicionAsync(conexion, idTenant, solicitud, ct);
+            await transaccion.CommitAsync(ct);
+
+            return escrita;
+        });
 
         return new MinimosDeStock(
             solicitud.IdPuntoVenta, solicitud.IdArticulo, fila.Cantidad, fila.Minimo, fila.Reposicion,
@@ -264,6 +275,7 @@ public class ServicioDeStock(
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
+        await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [idArticulo], ct);
         var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, idPuntoVenta, ct);
 
         var aplicado = (await EscritorDeStock.AsentarAsync(
@@ -451,6 +463,9 @@ public class ServicioDeStock(
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+        await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(
+            db, [.. lineas.Select(l => l.IdArticulo).Distinct()], ct);
 
         // Las dos cajas se toman con FOR SHARE en orden de id, el mismo orden en que la fusión de sucursales las toma con
         // FOR UPDATE: tomarlas en orden origen/destino podría cruzarse con ella.
@@ -777,7 +792,8 @@ public class ServicioDeStock(
         ExigirExactamenteUnaFormaDeConteo(solicitud.Contada, solicitud.Lotes);
         var observaciones = ExigirObservaciones(solicitud.Observaciones);
 
-        var articulo = await ResolverArticuloAsync(solicitud.IdArticulo, ct);
+        // Un conteo en cero es la única forma de vaciar el stock que una reversa le puede dejar a un compuesto.
+        var articulo = await ResolverArticuloAsync(solicitud.IdArticulo, ct, admiteCompuesto: solicitud.Contada == 0m);
         var puntoVenta = await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
 
         var lotesHabilitado = await ResolverLotesHabilitadoAsync(puntoVenta.IdEmpresa, puntoVenta.Id, ct);
@@ -815,6 +831,11 @@ public class ServicioDeStock(
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+        if (contada != 0m)
+        {
+            await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [idArticulo], ct);
+        }
 
         var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, idPuntoVenta, ct);
         var actual = await EscritorDeStock.BloquearYCrearSiFaltaAsync(conexion, transaccionCruda, idTenant, idSucursal, idArticulo, ct);
@@ -882,6 +903,8 @@ public class ServicioDeStock(
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+        await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [idArticulo], ct);
 
         // ---- ADQUISICIÓN: todos los locks, en el orden pineado (agregado, después cada lote
         // ascendente por id_lote) — ningún delta escrito todavía.
@@ -980,7 +1003,7 @@ public class ServicioDeStock(
 
     // ---- validaciones -------------------------------------------------------------------------
 
-    private async Task<Articulo> ResolverArticuloAsync(int idArticulo, CancellationToken ct)
+    private async Task<Articulo> ResolverArticuloAsync(int idArticulo, CancellationToken ct, bool admiteCompuesto = false)
     {
         var articulo = await db.Articulos.FirstOrDefaultAsync(a => a.Id == idArticulo, ct)
             // Mismo código que ServicioDeOfertas/ServicioDeVentas (referencia_invalida, 400): el
@@ -988,7 +1011,11 @@ public class ServicioDeStock(
             // existe" y "es de otro tenant" caen en la misma rama.
             ?? throw new ErrorDominio("referencia_invalida", $"No existe el artículo {idArticulo}.", 400);
 
-        await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, [idArticulo], ct);
+        if (!admiteCompuesto)
+        {
+            await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, [idArticulo], ct);
+        }
+
         return articulo;
     }
 
