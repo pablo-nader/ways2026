@@ -129,3 +129,19 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   - The computed cost can overflow `numeric(14,2)` inside another writer's transaction.
   - A cost-only edit of a confirmed purchase on a composite writes a misleading audit row and
     locks the composite before the component.
+- T2 (2026-12-13), route delegated direct (one writer). Recipe endpoints
+  (`/api/articulos/{id}/composicion`, `/candidatos`), consumption on online sale, offline sync,
+  budget conversion and remito emission, restoration on void, return and remito void. No
+  migration. Lock order of the recipe write: per-tenant advisory lock, components `FOR SHARE`,
+  composite `FOR UPDATE`; compatible with a lock taken first by `ServicioDeArticulos`.
+- D3 correction: invoicing a remito (`TXR`) creates no sale items and `TXR` cannot be returned, so
+  there is no consumption to copy; it stays on the remito and voiding the remito restores it.
+- Follow-ups resolved: stock, lot, purchase draft and order writers re-check under the article row
+  lock; a stock count of exactly zero is allowed on a composite; turning composition on clears
+  minimum and replenishment; a composite sold by weight only takes components sold by weight; an
+  overflowing cost rejects the recipe (and leaves the cost NULL when a component change causes
+  it); the cost-only purchase edit skips composites.
+- Open: `ServicioDeArticulos` can still change a composite's unit to weight while its components
+  are sold by unit; existencias, the article grid stock filter and the article sheet show a
+  composite as zero stock.
+

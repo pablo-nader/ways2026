@@ -283,6 +283,17 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
 
         var articulo = await LeerAsync(compuesto);
         Assert.Equal(((decimal?)null, (decimal?)45m), (articulo.CostoLista, articulo.CostoNominal));
+
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        var registro = await db.Set<Ways.Domain.Auditoria.Auditoria>().IgnoreQueryFilters()
+            .Where(x => x.IdTenant == local.E.IdTenant && x.Accion == Ways.Domain.Auditoria.AccionAuditada.CompraEdicion
+                && x.IdEntidad == idCompra)
+            .Select(x => x.ValorNuevo)
+            .SingleAsync();
+        var costos = JsonDocument.Parse(registro).RootElement;
+        Assert.True(
+            !costos.TryGetProperty("costos_actualizados", out var actualizados) || actualizados.GetArrayLength() == 0,
+            registro);
     }
 
     private async Task<SolicitudDeCompra> CompraAsync(Local local, int idArticulo, decimal costoUnitario)
