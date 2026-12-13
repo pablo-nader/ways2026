@@ -93,7 +93,7 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
 
         foreach (var id in new[] { deOtro, 987654 })
         {
-            var respuesta = await GuardarAsync(local.Admin, id, [new(id, -1m)]);
+            var respuesta = await GuardarAsync(local.Admin, id, [null!]);
             Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
         }
     }
