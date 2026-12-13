@@ -143,6 +143,7 @@ public class EscritoresDeFamiliasEstructuralesTests
     /// escrituras de alguno de los campos compartidos o de la pertenencia. Cada uno es un escritor que doc 10
     /// enumera:
     /// <list type="bullet">
+    /// <item><c>RecalculadorDeCostoDeCompuestos</c>: <c>costo_nominal</c> de los compuestos, que nunca integran una familia.</item>
     /// <item><c>ServicioDeArticulos</c>: la edición (<c>ActualizarAsync</c>) y el alta
     /// (<c>CrearAsync</c>, con <c>idFamilia</c>) respetan el protocolo y replican a la familia.</item>
     /// <item><c>ServicioDeAgrupacionDeFamilias</c>: agrupar (<c>CrearAsync</c> y <c>AgregarArticulosAsync</c>) asigna
@@ -162,6 +163,7 @@ public class EscritoresDeFamiliasEstructuralesTests
         Assert.Equal(
             [
                 "Ways.Application/Articulos/ServicioDeArticulos.cs",
+                "Ways.Application/Composicion/RecalculadorDeCostoDeCompuestos.cs",
                 "Ways.Application/Compras/ServicioDeCompras.cs",
                 "Ways.Application/Familias/ServicioDeAgrupacionDeFamilias.cs",
                 "Ways.Application/Familias/ServicioDeFamilias.cs",

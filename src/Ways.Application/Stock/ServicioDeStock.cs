@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Auditoria;
 using Ways.Application.Parametros;
 using Ways.Domain.Articulos;
@@ -979,12 +980,17 @@ public class ServicioDeStock(
 
     // ---- validaciones -------------------------------------------------------------------------
 
-    private async Task<Articulo> ResolverArticuloAsync(int idArticulo, CancellationToken ct) =>
-        await db.Articulos.FirstOrDefaultAsync(a => a.Id == idArticulo, ct)
+    private async Task<Articulo> ResolverArticuloAsync(int idArticulo, CancellationToken ct)
+    {
+        var articulo = await db.Articulos.FirstOrDefaultAsync(a => a.Id == idArticulo, ct)
             // Mismo código que ServicioDeOfertas/ServicioDeVentas (referencia_invalida, 400): el
             // filtro de EF (+ RLS) ya deja invisible un artículo de otro tenant, así que "no
             // existe" y "es de otro tenant" caen en la misma rama.
             ?? throw new ErrorDominio("referencia_invalida", $"No existe el artículo {idArticulo}.", 400);
+
+        await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, [idArticulo], ct);
+        return articulo;
+    }
 
     private async Task<PuntoVenta> ResolverPuntoVentaAsync(int idPuntoVenta, CancellationToken ct) =>
         await db.PuntosVenta.FirstOrDefaultAsync(pv => pv.Id == idPuntoVenta, ct)

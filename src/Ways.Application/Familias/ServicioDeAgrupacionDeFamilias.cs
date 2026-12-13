@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Compras;
 using Ways.Application.Bajas;
 using Ways.Application.Precios;
@@ -124,6 +125,15 @@ public class ServicioDeAgrupacionDeFamilias(
         var alineables = destinosPedidos
             .Where(id => articulos.TryGetValue(id, out var a) && (a.IdFamilia is null || a.IdFamilia == referencia.IdFamilia))
             .ToList();
+
+        problemas.AddRange((await ConsultasDeComposicion.CompuestosEntreAsync(db, [.. alineables.Append(referencia.Id)], ct))
+            .Select(id => new ProblemaDeAgrupacion(
+                ConsultasDeComposicion.CodigoCompuestoEnFamilia, MensajeDeCompuestoEnFamilia(articulos[id]), id, null)));
+
+        problemas.AddRange((await ConsultasDeComposicion.ComponentesQueCambiarianAsync(
+                db, [.. alineables.Select(id => articulos[id])], referencia.UnidadVenta, referencia.EsProducto, ct))
+            .Select(id => new ProblemaDeAgrupacion(
+                "articulo_en_uso", ConsultasDeComposicion.MensajeDeComponenteEnUso(articulos[id]), id, null)));
 
         problemas.AddRange(alineables
             .Where(id => PerderiaSuTeclaDeAtajo(articulos[id], referencia))
@@ -376,6 +386,17 @@ public class ServicioDeAgrupacionDeFamilias(
                         "articulo_en_otra_familia", MensajeDeArticuloEnOtraFamilia(articulos[enOtraFamilia[0]], nombres));
                 }
 
+                var compuestos = await ConsultasDeComposicion.CompuestosEntreAsync(db, [.. destinos.Append(referencia.Id)], ct);
+
+                if (compuestos.Count > 0)
+                {
+                    throw ErrorDominio.Conflicto(
+                        ConsultasDeComposicion.CodigoCompuestoEnFamilia, MensajeDeCompuestoEnFamilia(articulos[compuestos[0]]));
+                }
+
+                await ConsultasDeComposicion.ExigirComponentesSinCambioDeVentaAsync(
+                    db, [.. destinos.Select(id => articulos[id])], referencia.UnidadVenta, referencia.EsProducto, ct);
+
                 if (destinos.Select(id => articulos[id]).FirstOrDefault(d => PerderiaSuTeclaDeAtajo(d, referencia)) is { } conTecla)
                 {
                     throw ErrorDominio.Conflicto(
@@ -474,6 +495,8 @@ public class ServicioDeAgrupacionDeFamilias(
 
                 await servicioDePrecios.EscribirAlineacionAsync(plan, idTenant, ahora, ct);
                 await db.SaveChangesAsync(ct);
+                idsConCostoCambiado.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                    db, idTenant, destinos, ahora, ct));
                 await transaccion.CommitAsync(ct);
 
                 resultado = new ResultadoDeAgrupacion(idFamilia, nombreDeLaFamilia, referencia.Id, cambios);
@@ -524,6 +547,9 @@ public class ServicioDeAgrupacionDeFamilias(
     private static ValoresCompartidosDeFamilia ValoresQueQuedan(
         ValoresCompartidosDeFamilia deLaReferencia, ValoresCompartidosDeFamilia actuales, bool permiteDesglosarCosto) =>
         permiteDesglosarCosto ? deLaReferencia.ConComposicionDe(actuales) : deLaReferencia;
+
+    private static string MensajeDeCompuestoEnFamilia(Articulo articulo) =>
+        $"El artículo {articulo.CodigoInterno} es compuesto: no puede integrar una familia.";
 
     private enum Catalogo
     {

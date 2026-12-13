@@ -340,7 +340,8 @@ public class FamiliasAgrupacionConcurrenciaTests(WaysApiFixture fixture) : IClas
 
         await AgruparAsync(operacion, servicio, s, s.D1, s.D3);
 
-        var lectura = Assert.Single(registro.Sentencias, sentencia => sentencia.Contains("FROM articulos", StringComparison.Ordinal));
+        var lectura = Assert.Single(
+            registro.Sentencias, sentencia => System.Text.RegularExpressions.Regex.IsMatch(sentencia, @"FROM articulos\b"));
         Assert.Contains("id_articulo = ANY", lectura, StringComparison.Ordinal);
         Assert.Contains("ORDER BY", lectura, StringComparison.Ordinal);
     }

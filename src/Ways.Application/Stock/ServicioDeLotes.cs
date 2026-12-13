@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Domain.Articulos;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
@@ -412,6 +413,7 @@ public class ServicioDeLotes(IWaysDbContext db, IRelojDelSistema reloj, IContext
     public async Task<LoteListado> CrearAsync(SolicitudDeLote solicitud, CancellationToken ct)
     {
         await ResolverArticuloAsync(solicitud.IdArticulo, ct);
+        await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, [solicitud.IdArticulo], ct);
 
         var codigoNormalizado = string.IsNullOrWhiteSpace(solicitud.Codigo) ? null : solicitud.Codigo.Trim();
 

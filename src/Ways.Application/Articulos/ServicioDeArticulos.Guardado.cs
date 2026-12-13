@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.CatalogoOnline;
 using Ways.Domain.Articulos;
 using Ways.Domain.Common;
@@ -207,6 +208,8 @@ public partial class ServicioDeArticulos
 
                 await EscribirCodigosAsync(id, planDeBarra, barraVivos, planDeProveedor, proveedorVivos, ahora, ct);
                 await db.SaveChangesAsync(ct);
+                activados.Escritos.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                    db, idTenant, activados.Escritos, ahora, ct));
                 await transaccion.CommitAsync(ct);
 
                 return activados;

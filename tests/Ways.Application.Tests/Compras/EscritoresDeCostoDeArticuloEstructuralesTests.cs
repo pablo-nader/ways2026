@@ -89,6 +89,16 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
             "Es la transacción de la edición de una compra confirmada y llama a ActualizarCostosDeLaEdicionAsync; la propagación corre " +
             "después de su commit, en ActualizarConfirmadaAsync.",
             ["Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"]),
+        ["Ways.Application/Composicion/RecalculadorDeCostoDeCompuestos.cs::RecalcularCompuestosAsync"] = new(
+            "Escribe el costo calculado de los compuestos dentro de la transacción de quien cambió un componente; cada llamador " +
+            "agrega los compuestos cambiados a lo que propaga después de su commit.",
+            [
+                "Ways.Application/Articulos/ServicioDeArticulos.cs::ActualizarAsync",
+                "Ways.Application/Articulos/ServicioDeArticulos.Guardado.cs::GuardarEdicionAsync",
+                "Ways.Application/Familias/ServicioDeAgrupacionDeFamilias.cs::AgruparAsync",
+                "Ways.Application/Compras/ServicioDeCompras.cs::ConfirmarAsync",
+                "Ways.Application/Compras/ServicioDeCompras.Edicion.cs::ActualizarConfirmadaAsync"
+            ]),
         ["Ways.Domain/Articulos/ValoresCompartidosDeFamilia.cs::AplicarA"] = new(
             "Es la primitiva de Domain que copia los campos compartidos sobre un artículo: no persiste nada, y todo llamador en src/ " +
             "figura como escritor por su propio `.AplicarA(`.",
@@ -139,15 +149,22 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
 
     /// <summary>Los miembros de <paramref name="archivos"/> (ruta relativa a <c>src/</c> con <c>/</c> y su texto) que escriben un
     /// campo de costo, y si cada uno llama a la propagación.</summary>
-    internal static List<Escritor> Analizar(IEnumerable<(string Ruta, string Fuente)> archivos)
+    internal static List<Escritor> Analizar(IEnumerable<(string Ruta, string Fuente)> archivos) =>
+        Analizar(
+            archivos, EscritorDeCosto, LlamaALaPropagacion,
+            Excepciones.Where(e => e.Value.CubiertoPor.Length == 0).Select(e => e.Key).ToHashSet(StringComparer.Ordinal));
+
+    /// <summary>El mismo análisis para otra regla "quien escribe tiene que llamar": lo usa la red de los compuestos.</summary>
+    internal static List<Escritor> Analizar(
+        IEnumerable<(string Ruta, string Fuente)> archivos, Regex escritura, Regex llamada, IReadOnlySet<string> sinObligacion)
     {
         var miembros = archivos
             .SelectMany(a => Miembros(SinComentarios(a.Fuente))
-                .Select(m => (a.Ruta, m.Nombre, m.Cuerpo, Propaga: LlamaALaPropagacion.IsMatch(m.Cuerpo))))
+                .Select(m => (a.Ruta, m.Nombre, m.Cuerpo, Propaga: llamada.IsMatch(m.Cuerpo))))
             .ToList();
 
         var resultado = miembros
-            .Where(m => EscritorDeCosto.IsMatch(m.Cuerpo))
+            .Where(m => escritura.IsMatch(m.Cuerpo))
             .Select(m => new Escritor(m.Ruta, m.Nombre, m.Propaga))
             .ToList();
 
@@ -156,7 +173,7 @@ public class EscritoresDeCostoDeArticuloEstructuralesTests
         // AplicarA) no obliga a sus llamadores: ya se ven por su propia forma, o no tienen nada que propagar.
         var conocidos = resultado.Select(e => e.Clave).ToHashSet(StringComparer.Ordinal);
         var obligados = resultado
-            .Where(e => !e.LlamaALaPropagacion && !(Excepciones.TryGetValue(e.Clave, out var x) && x.CubiertoPor.Length == 0))
+            .Where(e => !e.LlamaALaPropagacion && !sinObligacion.Contains(e.Clave))
             .Select(e => e.Miembro)
             .ToHashSet(StringComparer.Ordinal);
 

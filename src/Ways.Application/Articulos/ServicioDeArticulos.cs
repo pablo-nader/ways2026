@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Compras;
 using Ways.Application.Bajas;
 using Ways.Application.Familias;
@@ -15,6 +16,7 @@ using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
+using Ways.Domain.Composicion;
 using Ways.Domain.Ofertas;
 using Ways.Domain.Precios;
 using Ways.Domain.Proveedores;
@@ -645,6 +647,8 @@ public partial class ServicioDeArticulos(
             momentoDeLaEdicion = aplicada.Momento;
 
             await db.SaveChangesAsync(ct);
+            idsEscritos.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                db, idTenant, idsEscritos, momentoDeLaEdicion, ct));
             await transaccion.CommitAsync(ct);
         });
 
@@ -770,6 +774,13 @@ public partial class ServicioDeArticulos(
         var impuestoInterno = datos.ImpuestoInterno ?? editado.ImpuestoInterno;
         ExigirUnidadesParaCostoPorBulto(costoListaPor, datos.UnidadesPorBulto);
 
+        var esCompuesto = await ConsultasDeComposicion.EsCompuestoAsync(db, id, ct);
+        if (esCompuesto)
+        {
+            ReglaDeComposicion.ExigirAtributosDeCompuesto(datos.UnidadVenta, datos.ControlaLote);
+            ReglaDeComposicion.ExigirSinCostoCargado(datos.CostoLista, datos.DescuentoProveedor ?? 0m, impuestoInterno);
+        }
+
         var porcentajeIvaGuardado = editado.IdAlicuotaIva == datos.IdAlicuotaIva
             ? porcentajeIva
             : await LeerPorcentajeDeAlicuotaIvaAsync(editado.IdAlicuotaIva, ct) ?? porcentajeIva;
@@ -780,6 +791,7 @@ public partial class ServicioDeArticulos(
             new CalculadorDeCostoNominal.Entradas(
                 datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
                 datos.DescuentoProveedor, impuestoInterno));
+        // En un compuesto este cálculo da null: el recalculador lo vuelve a escribir desde la receta antes del commit.
         var costoNominal = cambiaElCalculo
             ? CalcularCostoNominal(
                 datos.CostoLista, costoListaPor, costoListaIncluyeIva, datos.UnidadesPorBulto, porcentajeIva,
@@ -842,6 +854,10 @@ public partial class ServicioDeArticulos(
                     "la unidad de venta de la familia no puede dejar de ser por importe mientras tenga una.");
             }
         }
+
+        await ConsultasDeComposicion.ExigirComponentesSinCambioDeVentaAsync(
+            db, resolucion == ResolucionDeAlcanceDeFamilia.TodaLaFamilia ? bloqueados.Miembros : [editado],
+            pedido.UnidadVenta, pedido.EsProducto, ct);
 
         return new DecisionDeEdicion(bloqueados, pedido, resolucion, composicionPropia);
     }
@@ -1245,6 +1261,16 @@ public partial class ServicioDeArticulos(
                 throw ErrorDominio.Conflicto(
                     "articulo_en_uso", "No se puede dar de baja el artículo porque tiene combos.");
             }
+
+            if (await db.ArticulosComponentes.AnyAsync(c => c.IdComponente == id, ct))
+            {
+                throw ErrorDominio.Conflicto(
+                    "articulo_en_uso",
+                    "No se puede dar de baja el artículo porque es componente de un artículo compuesto.");
+            }
+
+            db.ArticulosComponentes.RemoveRange(
+                await db.ArticulosComponentes.Where(c => c.IdArticulo == id).ToListAsync(ct));
 
             var ahora = reloj.Ahora;
             articulo.DeletedAt = ahora;

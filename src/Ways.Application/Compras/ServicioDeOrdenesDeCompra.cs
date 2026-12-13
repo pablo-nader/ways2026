@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Listados;
 using Ways.Application.Organizacion;
 using Ways.Application.Ventas;
@@ -1224,6 +1225,8 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         {
             throw new ErrorDominio("referencia_invalida", $"No existe el artículo {faltantes[0]}.", 400);
         }
+
+        await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, idsArticulo, ct);
 
         var idsAlicuota = items
             .Select(i => i.IdAlicuotaIva
