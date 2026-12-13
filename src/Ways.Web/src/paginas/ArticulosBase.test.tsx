@@ -164,6 +164,15 @@ describe('ArticulosBase', () => {
     expect(celdas()).toEqual(['Shampoo Sedal 340ml', 'Promo inviernoPersonalizado'])
   })
 
+  it('la grilla de artículos del modal filtra por artículo', async () => {
+    const dialogo = await abrirShampoo()
+
+    await userEvent.type(within(dialogo).getByLabelText('Filtrar por artículo'), 'invierno')
+
+    expect(within(dialogo).getByRole('cell', { name: /Promo invierno/ })).toBeInTheDocument()
+    expect(within(dialogo).queryByRole('cell', { name: /340ml/ })).not.toBeInTheDocument()
+  })
+
   it('el modal se siembra con la base recién leída, no con la fila, y espera para dejar editar', async () => {
     let entregar: (leida: ArticuloBaseDetalle) => void = () => {}
     apiGetMock.mockImplementation((ruta: string) =>

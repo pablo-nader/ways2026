@@ -402,6 +402,22 @@ describe('AltaRapidaDeArticuloDeCompra — validación y rechazos', () => {
     expect(await within(dialogo).findByText(/No se pudieron cargar las áreas\./)).toBeInTheDocument()
     expect(crear(dialogo)).toBeDisabled()
   })
+
+  it.each(['/articulos-base', '/catalogos/productos', '/catalogos/variantes', '/catalogos/presentaciones', '/catalogos/unidades-medida'])(
+    'que %s no cargue no frena el alta rápida, que no usa las partes del nombre',
+    async (ruta) => {
+      responderCatalogos(ruta)
+      apiPostMock.mockResolvedValue(articuloCreado())
+      const usuario = userEvent.setup()
+      const { onCreado } = montar()
+      const dialogo = await abrir()
+
+      await usuario.click(crear(dialogo))
+
+      await waitFor(() => expect(onCreado).toHaveBeenCalledTimes(1))
+      expect(within(dialogo).queryByText(/No se pudieron cargar/)).not.toBeInTheDocument()
+    },
+  )
 })
 
 describe('AltaRapidaDeArticuloDeCompra — escritura en vuelo', () => {

@@ -52,7 +52,14 @@ const clienteUnidades = clienteDeCatalogo<UnidadMedidaListado, UnidadMedidaAlta>
  * alícuotas de IVA, empresas y listas de precio), leídos una vez al montar. Los que el formulario exige para
  * guardar dejan su motivo en `erroresCatalogosRequeridos`; el de las listas de precio, en `avisoListasPrecio`.
  */
-export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDeUnaCompra?: boolean } = {}) {
+export function useCatalogosDeArticulo({
+  dentroDeUnaCompra = false,
+  sinPartesDelNombre = false,
+}: {
+  dentroDeUnaCompra?: boolean
+  /** Para un formulario sin las partes del nombre: no se leen, así que su falla no le bloquea el guardado. */
+  sinPartesDelNombre?: boolean
+} = {}) {
   // Dentro de una compra recargar descartaría lo cargado sin guardar: el reintento que sirve es cerrar y reabrir el alta.
   const consejoDeReintento = dentroDeUnaCompra ? CONSEJO_DENTRO_DE_UNA_COMPRA : CONSEJO_DE_LA_PAGINA
   const [areas, setAreas] = useState<AreaListado[]>([])
@@ -98,41 +105,43 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
     clienteCategorias.listar(true).then(aplicar(setCategorias)).catch(() => aplicar(setCategorias)([]))
     clienteMarcas.listar(true).then(aplicar(setMarcas)).catch(() => aplicar(setMarcas)([]))
     clienteGrupos.listar(true).then(aplicar(setGrupos)).catch(() => aplicar(setGrupos)([]))
-    clienteDeArticulosBase.listar()
-      .then(aplicar(setBases))
-      .catch(() => {
-        if (!vigente) return
-        setBases([])
-        agregarErrorCatalogoRequerido('No se pudieron cargar los artículos base.')
-      })
-    clienteProductos.listar(true)
-      .then(aplicar(setProductos))
-      .catch(() => {
-        if (!vigente) return
-        setProductos([])
-        agregarErrorCatalogoRequerido('No se pudieron cargar los productos.')
-      })
-    clienteVariantes.listar(true)
-      .then(aplicar(setVariantes))
-      .catch(() => {
-        if (!vigente) return
-        setVariantes([])
-        agregarErrorCatalogoRequerido('No se pudieron cargar las variantes.')
-      })
-    clientePresentaciones.listar(true)
-      .then(aplicar(setPresentaciones))
-      .catch(() => {
-        if (!vigente) return
-        setPresentaciones([])
-        agregarErrorCatalogoRequerido('No se pudieron cargar las presentaciones.')
-      })
-    clienteUnidades.listar(true)
-      .then(aplicar(setUnidadesDeMedida))
-      .catch(() => {
-        if (!vigente) return
-        setUnidadesDeMedida([])
-        agregarErrorCatalogoRequerido('No se pudieron cargar las unidades de medida.')
-      })
+    if (!sinPartesDelNombre) {
+      clienteDeArticulosBase.listar()
+        .then(aplicar(setBases))
+        .catch(() => {
+          if (!vigente) return
+          setBases([])
+          agregarErrorCatalogoRequerido('No se pudieron cargar los artículos base.')
+        })
+      clienteProductos.listar(true)
+        .then(aplicar(setProductos))
+        .catch(() => {
+          if (!vigente) return
+          setProductos([])
+          agregarErrorCatalogoRequerido('No se pudieron cargar los productos.')
+        })
+      clienteVariantes.listar(true)
+        .then(aplicar(setVariantes))
+        .catch(() => {
+          if (!vigente) return
+          setVariantes([])
+          agregarErrorCatalogoRequerido('No se pudieron cargar las variantes.')
+        })
+      clientePresentaciones.listar(true)
+        .then(aplicar(setPresentaciones))
+        .catch(() => {
+          if (!vigente) return
+          setPresentaciones([])
+          agregarErrorCatalogoRequerido('No se pudieron cargar las presentaciones.')
+        })
+      clienteUnidades.listar(true)
+        .then(aplicar(setUnidadesDeMedida))
+        .catch(() => {
+          if (!vigente) return
+          setUnidadesDeMedida([])
+          agregarErrorCatalogoRequerido('No se pudieron cargar las unidades de medida.')
+        })
+    }
     // tamanio grande a propósito: es un selector de referencia, no un listado paginado. Si el
     // tenant tiene más proveedores que el clamp del servidor, avisamos que la lista quedó
     // truncada en vez de esconder el resto en silencio. Sin `incluirInactivos` acá: a diferencia

@@ -82,7 +82,7 @@ export function AltaRapidaDeArticuloDeCompra({ precarga, idProveedor, costoInclu
     }
   }, [])
 
-  const catalogos = useCatalogosDeArticulo({ dentroDeUnaCompra: true })
+  const catalogos = useCatalogosDeArticulo({ dentroDeUnaCompra: true, sinPartesDelNombre: true })
 
   // Los valores por defecto llegan con los catálogos, que pueden tardar: se resuelven al leer y no se copian al estado.
   const idArea = valor.idArea !== '' ? valor.idArea : catalogos.areaPorDefecto

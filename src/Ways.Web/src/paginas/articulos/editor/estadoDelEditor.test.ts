@@ -117,6 +117,15 @@ describe('pestanasConCambios', () => {
     expect([...pestanasConCambios(conNombre(base), base)]).toEqual(['general'])
   })
 
+  it.each([
+    ['tamano', '500'],
+    ['idPresentacion', 4],
+    ['idUnidadMedida', 5],
+  ])('%s ensucia solo General', (campo, valor) => {
+    const cambiado = { ...base, formulario: { ...base.formulario, [campo]: valor } }
+    expect([...pestanasConCambios(cambiado, base)]).toEqual(['general'])
+  })
+
   it('el costo, la alícuota y los precios ensucian Precios', () => {
     const costo = { ...base, formulario: { ...base.formulario, costoLista: '10' } }
     const iva = { ...base, formulario: { ...base.formulario, idAlicuotaIva: 3 as const } }
