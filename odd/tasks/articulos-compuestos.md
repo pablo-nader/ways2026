@@ -69,7 +69,7 @@ snapshot is never hand-resolved.
 
 - [x] T1 (PR1, delegated: writer): tables + migration with RLS, domain rules, cost recalculation
   and its hooks, guards D6/D7/D8, docs/10. No endpoint can create a composite yet.
-- [ ] T2 (PR2, delegated: writer): composition service and endpoints, sale/return/remito
+- [x] T2 (PR2, delegated: writer): composition service and endpoints, sale/return/remito
   consumption, integration tests (sale, void, return with the recipe changed in between,
   concurrent sales).
 - [ ] T3 (PR3, delegated: writer): Composición tab, read-only cost in Precios y costo, "Compuesto"
@@ -144,4 +144,16 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 - Open: `ServicioDeArticulos` can still change a composite's unit to weight while its components
   are sold by unit; existencias, the article grid stock filter and the article sheet show a
   composite as zero stock.
+- T2 commits: `4764edbf` (domain rules), `6584f16f` (consumption), `639b8999` (stock and
+  purchase writers), `df233156` (service, endpoints, tests, docs) and the test-only commits after
+  it.
+- T2 verified: `dotnet build` 0 errors; Domain 3129/3129; Application 1997/1997; integration with
+  the full T2 filter 3545/3545 (1 h 48 m).
+- T2 mutation evidence (each red, then reverted): article lock of remito emission; composite
+  `FOR UPDATE`; component `FOR SHARE`; recipe advisory lock; stock check of the conversion; every
+  stock, lot, purchase and order re-check (11 of 11 cases); composite excluded from the direct
+  movements of sale and remito; composite excluded from the cost-only purchase edit; clearing of
+  thresholds; zero count; previous returns subtracted; cost hidden from the seller; 404 before the
+  body; candidates exclude composites. The recipe being read after the sale items insert has no
+  mutation: its sale-side test covers the behavior only.
 
