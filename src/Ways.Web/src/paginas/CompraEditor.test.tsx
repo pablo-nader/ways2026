@@ -1934,6 +1934,25 @@ describe('CompraEditor — desvincular de la orden', () => {
     expect(screen.getByText(/Vinculada a OC/)).toBeInTheDocument()
   })
 
+  it('si ya no estaba vinculada, al cerrar el diálogo la pantalla relee la compra', async () => {
+    const usuario = userEvent.setup()
+    const { ErrorApi } = await import('../api/cliente')
+    abrirLigada()
+    const boton = await screen.findByRole('button', { name: 'Desvincular' })
+    await waitFor(() => expect(boton).toBeEnabled())
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'compra_no_vinculada', 'La compra ya no está vinculada a esta orden de compra.'))
+    mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ idOrdenCompra: null })) : undefined))
+
+    await usuario.click(boton)
+    const dialogo = await screen.findByRole('alertdialog')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Desvincular' }))
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('ya no está vinculada')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
+
+    await waitFor(() => expect(screen.queryByText(/Vinculada a OC/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toBeEnabled())
+  })
+
   it('una anulada no ofrece desvincular', async () => {
     abrirLigada({ estado: 'Anulada' })
     await screen.findByText(/Vinculada a OC/)

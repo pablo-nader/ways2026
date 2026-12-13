@@ -877,6 +877,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const [errorRecarga, setErrorRecarga] = useState('')
 
   const [disparadorDeDesvincular, setDisparadorDeDesvincular] = useState<HTMLElement | null>(null)
+  const desvinculacionRechazadaRef = useRef(false)
 
   // Las puertas de "descartar cambios", "cambiar el proveedor" y "desvincular de la orden" dejan inerte el resto de la
   // pantalla mientras están abiertas.
@@ -1180,14 +1181,20 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
    */
   async function cancelarEdicion() {
     if (recargandoRef.current || idCompra === null) return
-    recargandoRef.current = true
-    setRecargando(true)
     setError('')
     setAdvertencia('')
-    setErrorRecarga('')
     setIntentoFallido(null)
     setEditando(false)
     setCompra((prev) => (prev === null ? prev : { ...prev }))
+    await recargarCompra()
+  }
+
+  /** Vuelve a leer la compra con la pantalla inerte: la respuesta rehidrata el formulario. */
+  async function recargarCompra() {
+    if (recargandoRef.current || idCompra === null) return
+    recargandoRef.current = true
+    setRecargando(true)
+    setErrorRecarga('')
     const miGeneracion = (generacionRef.current += 1)
 
     try {
@@ -1483,7 +1490,15 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
               setDisparadorDeDesvincular(null)
               toast.exito('Compra desvinculada')
             }}
-            onCancelar={() => setDisparadorDeDesvincular(null)}
+            onRechazada={() => {
+              desvinculacionRechazadaRef.current = true
+            }}
+            onCancelar={() => {
+              setDisparadorDeDesvincular(null)
+              // Se relee al cerrar y no antes: el motivo del rechazo se lee con el diálogo abierto.
+              if (desvinculacionRechazadaRef.current) void recargarCompra()
+              desvinculacionRechazadaRef.current = false
+            }}
           />
         )}
         {idDesdePago !== null && !pagoVinculado && (
