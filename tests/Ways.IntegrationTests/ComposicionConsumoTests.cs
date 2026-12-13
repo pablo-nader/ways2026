@@ -93,6 +93,20 @@ public class ComposicionConsumoTests(WaysApiFixture fixture) : IClassFixture<Way
     }
 
     [Fact]
+    public async Task UnaDevolucionAnuladaNoCuentaEnLaSiguiente()
+    {
+        using var x = await PrepararAsync(nameof(UnaDevolucionAnuladaNoCuentaEnLaSiguiente));
+        var venta = await VenderAsync(x.Local, new LineaDeVenta(x.Compuesto, 3m, null));
+        var parcial = await DevolverAsync(x.Local, venta.Id, x.Compuesto, 1m);
+        await ExigirAsync(await x.Local.Admin.PostAsync($"/api/ventas/{parcial.Id}/anulacion", null), HttpStatusCode.OK);
+        await ExigirStockAsync(x.Local, (x.A, 94m), (x.B, 91m));
+
+        await DevolverAsync(x.Local, venta.Id, x.Compuesto, 3m);
+
+        await ExigirStockAsync(x.Local, (x.A, 100m), (x.B, 100m));
+    }
+
+    [Fact]
     public async Task LoVendidoAntesDeSerCompuestoSeReponeSobreElPropioArticuloYElConteoEnCeroLoLimpia()
     {
         using var local = await apoyo.PrepararAsync(
