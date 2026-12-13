@@ -7675,6 +7675,9 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.HasKey("Id")
                         .HasName("pk_items_remito");
 
+                    b.HasAlternateKey("Id", "IdTenant")
+                        .HasName("ak_items_remito_id_item_id_tenant");
+
                     b.HasIndex("IdAlicuotaIva")
                         .HasDatabaseName("ix_items_remito_alicuota_iva");
 
@@ -7707,6 +7710,59 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                             t.HasCheckConstraint("ck_items_remito_costo_no_negativo", "costo_unitario IS NULL OR costo_unitario >= 0");
 
                             t.HasCheckConstraint("ck_items_remito_estimado_con_costo", "NOT costo_es_estimado OR costo_unitario IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Ways.Domain.Ventas.ItemRemitoConsumo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_consumo");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Cantidad")
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("cantidad");
+
+                    b.Property<int>("IdArticulo")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_articulo");
+
+                    b.Property<int>("IdItemRemito")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_item_remito");
+
+                    b.Property<int?>("IdLote")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_lote");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdTenant")
+                        .HasDatabaseName("ix_items_remito_consumos_tenant");
+
+                    b.HasIndex("IdArticulo", "IdTenant")
+                        .HasDatabaseName("ix_items_remito_consumos_id_articulo");
+
+                    b.HasIndex("IdItemRemito", "IdArticulo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_items_remito_consumos_articulo");
+
+                    b.HasIndex("IdItemRemito", "IdTenant")
+                        .HasDatabaseName("ix_items_remito_consumos_item");
+
+                    b.HasIndex("IdLote", "IdArticulo", "IdTenant")
+                        .HasDatabaseName("ix_items_remito_consumos_lote");
+
+                    b.ToTable("items_remito_consumos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_items_remito_consumos_cantidad_no_negativa", "cantidad >= 0");
                         });
                 });
 
@@ -10590,6 +10646,39 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .HasPrincipalKey("Id", "IdArticulo", "IdTenant")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_items_remito_lote");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Ventas.ItemRemitoConsumo", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_items_remito_consumos_tenant");
+
+                    b.HasOne("Ways.Domain.Articulos.Articulo", null)
+                        .WithMany()
+                        .HasForeignKey("IdArticulo", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_items_remito_consumos_articulo");
+
+                    b.HasOne("Ways.Domain.Ventas.ItemRemito", null)
+                        .WithMany()
+                        .HasForeignKey("IdItemRemito", "IdTenant")
+                        .HasPrincipalKey("Id", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_items_remito_consumos_item");
+
+                    b.HasOne("Ways.Domain.Stock.Lote", null)
+                        .WithMany()
+                        .HasForeignKey("IdLote", "IdArticulo", "IdTenant")
+                        .HasPrincipalKey("Id", "IdArticulo", "IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_remito_consumos_lote");
                 });
 
             modelBuilder.Entity("Ways.Domain.Ventas.NumeracionComprobante", b =>

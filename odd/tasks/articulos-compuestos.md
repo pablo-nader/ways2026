@@ -45,7 +45,8 @@ snapshot is never hand-resolved.
   write. If any component has no cost the composite cost is NULL, not a partial sum. A composite
   keeps `costo_lista` NULL, discount 0 and internal tax 0; the server rejects typed cost.
 - D3. `items_comprobante_venta_consumos` snapshots what each sale item consumed (article, lot,
-  quantity). Returns restore from it, proportionally to the quantity returned, and exactly on the
+  quantity); `items_remito_consumos` does the same for remito items, which are what moves their
+  stock (invoicing a remito does not move it again). Returns restore from it, proportionally to the quantity returned, and exactly on the
   full return. Voids negate the stored movements, as today. An item sold before the article was
   composite restores the article itself.
 - D4. Lot-controlled components are allowed: each takes one FEFO lot per line, like a sale line.
@@ -89,7 +90,7 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 
 - Exploration done (2026-12-13).
 - T1 done (2026-12-13), route delegated direct (one writer). Commits `7ed0ec77` (tables, migration
-  `20261213171657_ArticulosCompuestos`, domain rules), `88bc3764` (recalculator, guards, tests) and
+  `20261213171657_ArticulosCompuestos`, later regenerated, domain rules), `88bc3764` (recalculator, guards, tests) and
   the docs commit that carries this note. About 1,600 authored lines without the migration files.
 - Model: `articulos_componentes` (recipe; composite FKs with `id_tenant`, partial unique per
   component, six CHECKs) and `items_comprobante_venta_consumos` (unique per item and article), both
@@ -113,3 +114,18 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   propagates the returned ids to purchase orders; sales and remitos must consume components (they
   are not guarded yet). `ServicioDeStock` and `ServicioDeLotes` check for a composite before their
   transaction, so a recipe written mid-request is not seen there.
+- Review fixes (2026-12-13): the edit and full-save responses of a composite now return the
+  recalculated cost (they answered the stale `null`); `items_remito_consumos` added inside the
+  branch migration, now `20261213192644_ArticulosCompuestos`, which also adds
+  `ak_items_remito_id_item_id_tenant`. No service writes it yet.
+- T2 also owns these review follow-ups:
+  - The composite guards of adjustment, waste, count, transfer, minimums and lots are
+    pre-transaction reads: the recipe write and those writers must serialize (lock, or re-check
+    under lock).
+  - Voiding or returning a sale made before the article became composite restores stock on a
+    composite, which no stock operation can then remove.
+  - Minimum thresholds set before the conversion cannot be cleared.
+  - A composite sold by weight with components sold by unit consumes fractional units.
+  - The computed cost can overflow `numeric(14,2)` inside another writer's transaction.
+  - A cost-only edit of a confirmed purchase on a composite writes a misleading audit row and
+    locks the composite before the component.

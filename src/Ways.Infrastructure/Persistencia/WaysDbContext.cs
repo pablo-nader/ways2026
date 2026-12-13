@@ -113,6 +113,7 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
     public DbSet<ComboComponente> CombosComponentes => Set<ComboComponente>();
     public DbSet<ArticuloComponente> ArticulosComponentes => Set<ArticuloComponente>();
     public DbSet<ItemComprobanteVentaConsumo> ItemsComprobanteVentaConsumos => Set<ItemComprobanteVentaConsumo>();
+    public DbSet<ItemRemitoConsumo> ItemsRemitoConsumos => Set<ItemRemitoConsumo>();
 
     // stage-5-pos-ventas, Slice 2: NumeracionesComprobante NO se expone en IWaysDbContext —
     // mismo criterio que NumeracionesArticulos (no NumeracionesClientes): su único escritor
@@ -347,6 +348,7 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
         AplicarFiltroDeTenantEnComboComponente(modelBuilder);
         AplicarFiltroDeTenantEnArticuloComponente(modelBuilder);
         AplicarFiltroDeTenantEnItemComprobanteVentaConsumo(modelBuilder);
+        AplicarFiltroDeTenantEnItemRemitoConsumo(modelBuilder);
         AplicarFiltroDeTenantEnNumeracionComprobante(modelBuilder);
         AplicarFiltroDeTenantEnStock(modelBuilder);
         AplicarFiltroDeTenantEnStockLote(modelBuilder);
@@ -840,6 +842,18 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
 
         var parametro = Expression.Parameter(typeof(ItemComprobanteVentaConsumo), "e");
         var propiedadIdTenant = Expression.Property(parametro, nameof(ItemComprobanteVentaConsumo.IdTenant));
+        var filtro = ConstruirFiltroDeTenant(parametro, propiedadIdTenant);
+
+        entidad.SetQueryFilter("Tenant", filtro);
+    }
+
+    /// <summary>Mismo motivo que <see cref="AplicarFiltroDeTenantEnComboComponente"/>: no hereda de <see cref="EntidadTenant"/>.</summary>
+    private void AplicarFiltroDeTenantEnItemRemitoConsumo(ModelBuilder modelBuilder)
+    {
+        var entidad = modelBuilder.Model.FindEntityType(typeof(ItemRemitoConsumo))!;
+
+        var parametro = Expression.Parameter(typeof(ItemRemitoConsumo), "e");
+        var propiedadIdTenant = Expression.Property(parametro, nameof(ItemRemitoConsumo.IdTenant));
         var filtro = ConstruirFiltroDeTenant(parametro, propiedadIdTenant);
 
         entidad.SetQueryFilter("Tenant", filtro);

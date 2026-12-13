@@ -7,7 +7,7 @@ sándwich = 1 pan + 0,100 kg de jamón + 0,100 kg de queso, más el concepto de 
 tiene filas en `articulos_componentes`; `articulos` no suma columnas.
 
 > **Estado:** implementados el esquema, las reglas de dominio, el costo calculado y las guardas. Todavía ningún endpoint
-> escribe una receta ni la venta consume componentes.
+> escribe una receta, y ni la venta ni el remito consumen componentes.
 
 ```sql
 articulos_componentes (       -- [catálogo] hijo de articulos, sin auditoría ni baja lógica (PK propia)
@@ -36,7 +36,20 @@ items_comprobante_venta_consumos (   -- lo que consumió cada línea vendida de 
 );
 CHECK (cantidad >= 0);
 UNIQUE (id_item_comprobante_venta, id_articulo); -- ux_items_comprobante_venta_consumos_articulo
+
+items_remito_consumos (              -- lo que consumió cada línea de remito de un compuesto
+    id_consumo, id_tenant,
+    id_item_remito integer NOT NULL,             -- FK (id_item, id_tenant) -> items_remito
+    id_articulo integer NOT NULL,                -- el componente
+    id_lote     integer NULL,                    -- FK (id_lote, id_articulo, id_tenant) -> lotes
+    cantidad    numeric(12,3) NOT NULL           -- total de la línea
+);
+CHECK (cantidad >= 0);
+UNIQUE (id_item_remito, id_articulo);            -- ux_items_remito_consumos_articulo
 ```
+
+El remito guarda su propia foto porque es él quien mueve el stock: facturarlo crea las líneas de venta sin volver a
+moverlo. La FK a `items_remito` suma `ak_items_remito_id_item_id_tenant`.
 
 Reglas que el esquema no expresa y que viven en `ReglaDeComposicion`:
 

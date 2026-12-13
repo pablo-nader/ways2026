@@ -192,6 +192,7 @@ Tenant | items_orden_compra | id_tenant | marcado
 Tenant | items_pago | id_tenant | marcado
 Tenant | items_presupuesto | id_tenant | marcado
 Tenant | items_remito | id_tenant | marcado
+Tenant | items_remito_consumos | id_tenant | sinmarca
 Tenant | jornadas_personal | id_tenant | sinmarca
 Tenant | listas_precio | id_tenant | marcado
 Tenant | locales_mercadopago | id_tenant | marcado

@@ -99,6 +99,7 @@ public interface IWaysDbContext
     DbSet<ComboComponente> CombosComponentes { get; }
     DbSet<ArticuloComponente> ArticulosComponentes { get; }
     DbSet<ItemComprobanteVentaConsumo> ItemsComprobanteVentaConsumos { get; }
+    DbSet<ItemRemitoConsumo> ItemsRemitoConsumos { get; }
 
     // stage-5-pos-ventas, Slice 4: ServicioDeVentas es el primer consumidor de Application de
     // estos 6 — Slice 3 solo adelantaba el modelo a la migración (design: Table Shapes A/B/C).
