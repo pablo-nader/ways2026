@@ -617,6 +617,23 @@ public class ManejadorDeErrores(
                     "Un artículo o una familia puede figurar una sola vez en el combo.",
                     "combo_componente_duplicado"),
 
+            // Composición de artículos (db-error-backstops): ReglaDeComposicion rechaza antes con estos mismos códigos; esto
+            // atrapa una carrera o una escritura cruda. Antes del brazo genérico de ClasificarUnicidad.
+            { SqlState: "23505", ConstraintName: "ux_articulos_componentes_componente" } =>
+                (StatusCodes.Status409Conflict, "Un artículo figura una sola vez en la receta.", "componente_repetido"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_componentes_no_si_mismo" } =>
+                (StatusCodes.Status400BadRequest, "Un artículo no puede ser componente de sí mismo.", "componente_de_si_mismo"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_componentes_cantidad_positiva" } =>
+                (StatusCodes.Status400BadRequest, "La cantidad de un componente tiene que ser mayor a cero.", "componente_cantidad_invalida"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_componentes_costo_no_negativo" } =>
+                (StatusCodes.Status400BadRequest, "El costo de un concepto no puede ser negativo.", "concepto_costo_invalido"),
+
+            { SqlState: "23514", ConstraintName: "ck_articulos_componentes_concepto_valido" } =>
+                (StatusCodes.Status400BadRequest, "El concepto necesita un nombre.", "concepto_nombre_invalido"),
+
             // Dominios por tenant (db-error-backstops): ux_dominios_host — un host resuelve a un solo
             // tenant, así que dos altas del mismo host (incluso de tenants distintos, que el lock por
             // tenant de ServicioDeDominios no serializa) chocan acá. Exact-match ANTES del brazo
