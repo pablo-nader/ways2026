@@ -22,11 +22,14 @@ public static class ReglaDeComposicion
     private const decimal CantidadMaxima = 999_999_999.999m;
     private const decimal CostoUnitarioMaximo = 999_999_999_999.99m;
 
+    /// <summary>El tope de <c>articulos.costo_nominal</c>.</summary>
+    private const decimal CostoMaximo = 999_999_999_999.99m;
+
     /// <summary>La receta completa que se quiere guardar para <paramref name="idCompuesto"/>.
     /// <paramref name="compuestoEsComponenteDeOtro"/> dice si ese artículo ya figura en la receta de otro.</summary>
     public static void ValidarReceta(
-        int idCompuesto, bool compuestoEsComponenteDeOtro, IReadOnlyList<ComponenteDeReceta> componentes,
-        IReadOnlyList<ConceptoDeReceta> conceptos)
+        int idCompuesto, UnidadVenta unidadDelCompuesto, bool compuestoEsComponenteDeOtro,
+        IReadOnlyList<ComponenteDeReceta> componentes, IReadOnlyList<ConceptoDeReceta> conceptos)
     {
         if (componentes.Count == 0)
         {
@@ -68,6 +71,15 @@ public static class ReglaDeComposicion
             if (componente.UnidadVenta == UnidadVenta.Importe)
             {
                 throw new ErrorDominio("componente_por_importe", "Un artículo por importe no puede ser componente.", 400);
+            }
+
+            // Vendido por peso, el consumo es cantidad de receta por kilos: un componente por unidad quedaría fraccionado.
+            if (unidadDelCompuesto == UnidadVenta.Peso && componente.UnidadVenta != UnidadVenta.Peso)
+            {
+                throw new ErrorDominio(
+                    "componente_no_es_por_peso",
+                    "Un artículo compuesto que se vende por peso solo admite componentes por peso.",
+                    400);
             }
 
             if (componente.Cantidad <= 0m || componente.Cantidad > CantidadMaxima
@@ -133,8 +145,22 @@ public static class ReglaDeComposicion
     }
 
     /// <summary>Suma de cantidad por costo unitario, a 2 decimales. <c>null</c> si algún renglón no tiene costo (nunca una
-    /// suma parcial) o si no hay renglones.</summary>
-    public static decimal? CostoCalculado(IReadOnlyCollection<(decimal Cantidad, decimal? CostoUnitario)> renglones)
+    /// suma parcial), si no hay renglones o si el resultado no entra en la columna del costo: el recálculo corre dentro
+    /// de la transacción de otro escritor y no puede hacerlo fallar.</summary>
+    public static decimal? CostoCalculado(IReadOnlyCollection<(decimal Cantidad, decimal? CostoUnitario)> renglones) =>
+        SumaDeCostos(renglones) is { } suma && suma <= CostoMaximo ? suma : null;
+
+    /// <summary>La receta tiene todos sus costos y la suma no entra en la columna del costo.</summary>
+    public static void ExigirCostoRepresentable(IReadOnlyCollection<(decimal Cantidad, decimal? CostoUnitario)> renglones)
+    {
+        if (SumaDeCostos(renglones) > CostoMaximo)
+        {
+            throw new ErrorDominio(
+                "costo_de_compuesto_fuera_de_rango", "El costo calculado de la receta es demasiado grande.", 400);
+        }
+    }
+
+    private static decimal? SumaDeCostos(IReadOnlyCollection<(decimal Cantidad, decimal? CostoUnitario)> renglones)
     {
         if (renglones.Count == 0 || renglones.Any(r => r.CostoUnitario is null))
         {
