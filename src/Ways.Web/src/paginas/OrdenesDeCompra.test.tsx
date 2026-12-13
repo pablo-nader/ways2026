@@ -1105,6 +1105,76 @@ describe('OrdenesDeCompra — ver compras', () => {
   })
 })
 
+describe('OrdenesDeCompra — desvincular una compra', () => {
+  async function abrirCompras(usuario: ReturnType<typeof userEvent.setup>) {
+    mockearRutasBase((ruta) => {
+      if (ruta.startsWith('/ordenes-compra?')) return Promise.resolve(paginaConUnaDeCadaEstado())
+      if (ruta === '/ordenes-compra/2/compras') return Promise.resolve(comprasFixture())
+      return undefined
+    })
+    renderPantalla()
+    await screen.findByText('12')
+    await usuario.click(within(fila('13')).getByRole('button', { name: 'Ver compras de la orden 13' }))
+    const modal = await screen.findByRole('dialog', { name: 'Compras de la orden 13' })
+    await within(modal).findByText('A-0002')
+    return modal
+  }
+  const lecturasDelListado = () => apiGetMock.mock.calls.filter(([ruta]) => (ruta as string).startsWith('/ordenes-compra?')).length
+  const lecturasDeCompras = () => apiGetMock.mock.calls.filter(([ruta]) => ruta === '/ordenes-compra/2/compras').length
+
+  it('pide confirmación, saca la fila, avisa y refresca el listado; una anulada no ofrece desvincular', async () => {
+    const usuario = userEvent.setup()
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 2, idCompra: 70, estadoDeLaOrden: 'Pendiente' })
+    render(<Toaster />)
+    const modal = await abrirCompras(usuario)
+    expect(within(modal).queryByRole('button', { name: 'Desvincular compra A-0001' })).not.toBeInTheDocument()
+    const antes = lecturasDelListado()
+
+    await usuario.click(within(modal).getByRole('button', { name: 'Desvincular compra A-0002' }))
+    const dialogo = await screen.findByRole('alertdialog', { name: 'Desvincular compra' })
+    expect(dialogo).toHaveTextContent('¿Desvincular la compra A-0002 de la orden?')
+    expect(apiPostMock).not.toHaveBeenCalled()
+    await usuario.dblClick(within(dialogo).getByRole('button', { name: 'Desvincular' }))
+
+    await waitFor(() => expect(within(modal).queryByText('A-0002')).not.toBeInTheDocument())
+    expect(apiPostMock.mock.calls).toEqual([['/ordenes-compra/2/desvincular-compra', { idCompra: 70 }]])
+    expect(within(modal).getByText('A-0001')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(await screen.findByText('Compra desvinculada')).toBeInTheDocument()
+    expect(lecturasDelListado()).toBe(antes + 1)
+  })
+
+  it('Cancelar no desvincula', async () => {
+    const usuario = userEvent.setup()
+    const modal = await abrirCompras(usuario)
+    await usuario.click(within(modal).getByRole('button', { name: 'Desvincular compra A-0002' }))
+    await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(apiPostMock).not.toHaveBeenCalled()
+    expect(within(modal).getByText('A-0002')).toBeInTheDocument()
+  })
+
+  it('un rechazo se muestra en el diálogo y relee las compras', async () => {
+    const usuario = userEvent.setup()
+    const modal = await abrirCompras(usuario)
+    apiPostMock.mockRejectedValue(await errorDeApi(409, 'compra_no_vinculada', 'La compra A-0002 (#70) ya no está vinculada a esta orden de compra.'))
+    const antes = lecturasDeCompras()
+    await usuario.click(within(modal).getByRole('button', { name: 'Desvincular compra A-0002' }))
+    const dialogo = await screen.findByRole('alertdialog')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Desvincular' }))
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('ya no está vinculada')
+    expect(lecturasDeCompras()).toBe(antes + 1)
+  })
+
+  it('quien no escribe no ve el botón', async () => {
+    usuarioActual = usuarioFixture({ rolId: ROL.Supervisor, rol: 'Supervisor' })
+    const modal = await abrirCompras(userEvent.setup())
+    expect(within(modal).queryByRole('button', { name: /^Desvincular/ })).not.toBeInTheDocument()
+  })
+})
+
 describe('OrdenesDeCompra — anular', () => {
   async function abrirAnulacion(usuario: ReturnType<typeof userEvent.setup>, pagina: PaginaDeOrdenesDeCompra = paginaConUnaDeCadaEstado()) {
     mockearRutasBase((ruta) => (ruta.startsWith('/ordenes-compra?') ? Promise.resolve(pagina) : undefined))

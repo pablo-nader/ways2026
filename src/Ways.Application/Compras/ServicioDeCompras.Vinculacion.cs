@@ -10,7 +10,8 @@ using Ways.Domain.Compras;
 namespace Ways.Application.Compras;
 
 /// <summary>
-/// Ligar una orden de compra a compras que ya se cargaron por separado (<c>POST /api/ordenes-compra/{id}/vincular-compras</c>).
+/// Ligar una orden de compra a compras que ya se cargaron por separado (<c>POST /api/ordenes-compra/{id}/vincular-compras</c>)
+/// y soltar una ligada (<c>POST /api/ordenes-compra/{id}/desvincular-compra</c>).
 /// Es la contraparte, desde la orden, de lo que ya hace el editor de la compra: escribe el mismo
 /// <c>comprobantes_compra.id_orden_compra</c> y reusa <see cref="ExigirOrdenLigableAsync"/> y la proyección de
 /// <see cref="EscriturasDeOrdenDeCompra"/>.
@@ -123,23 +124,7 @@ public partial class ServicioDeCompras
 
             foreach (var (id, compra) in confirmadas)
             {
-                var lineas = await db.ItemsComprobanteCompra
-                    .AsNoTracking()
-                    .Where(i => i.IdComprobanteCompra == id)
-                    .OrderBy(i => i.Orden)
-                    .Select(i => new LineaAuditadaDeCompra(i.IdArticulo, i.Cantidad, i.Total))
-                    .ToListAsync(ct);
-
-                var anterior = new ResumenDeCompraEditada(
-                    compra.IdProveedor, compra.IdPuntoVenta, compra.NumeroExterno, null, compra.Total, lineas);
-                var nuevo = anterior with { IdOrdenCompra = idOrdenCompra };
-                var (valorAnterior, valorNuevo) = PayloadDeAuditoria.EdicionDeCompra(anterior, nuevo, [], []);
-
-                await new ServicioDeAuditoria(db, reloj, contexto).RegistrarAsync(
-                    conexion, transaccionCruda,
-                    new RegistroDeAuditoria(
-                        idTenant, compra.IdPuntoVenta, AccionAuditada.CompraEdicion, id, valorAnterior, valorNuevo),
-                    ct);
+                await AuditarCambioDeOrdenAsync(conexion, transaccionCruda, idTenant, id, compra, idOrdenCompra, ct);
             }
         }
 
@@ -148,12 +133,115 @@ public partial class ServicioDeCompras
         return new ComprasVinculadasAOrden(idOrdenCompra, ids, estadoDeLaOrden);
     }
 
+    /// <summary>Suelta una compra de la orden a la que está ligada: deshace <see cref="VincularComprasAsync"/> sin tocar el stock, la
+    /// cuenta del proveedor, los pagos ni los costos. Misma forma transaccional y mismo orden de locks que la ligadura.
+    ///
+    /// <para>Los rechazos, en este orden: 404 si la orden o la compra no existen para el tenant, 409 <c>compra_no_vinculada</c> si
+    /// la compra no está ligada a ESTA orden y 409 <c>compra_anulada</c>. El estado de la orden no la frena: soltar un borrador de
+    /// una orden anulada es lo que le permite confirmarse. Una confirmada re-proyecta la orden y queda auditada como
+    /// <c>compra.edicion</c>; un borrador nunca contó como recepción.</para></summary>
+    public async Task<CompraDesvinculadaDeOrden> DesvincularCompraAsync(int idOrdenCompra, int idCompra, CancellationToken ct = default)
+    {
+        var idTenant = ExigirTenantDeLaSesion();
+        var momento = reloj.Ahora;
+
+        if (!await db.OrdenesCompra.AsNoTracking().AnyAsync(o => o.Id == idOrdenCompra, ct))
+        {
+            throw ErrorDominio.NoEncontrado($"No existe la orden de compra {idOrdenCompra}.");
+        }
+
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+        return await estrategia.ExecuteAsync(async () =>
+            await EjecutarDesvinculacionAsync(idOrdenCompra, idCompra, idTenant, momento, ct));
+    }
+
+    private async Task<CompraDesvinculadaDeOrden> EjecutarDesvinculacionAsync(
+        int idOrdenCompra, int idCompra, int idTenant, DateTimeOffset momento, CancellationToken ct)
+    {
+        await using var transaccion = await db.Database.BeginTransactionAsync(ct);
+
+        var conexion = await ObtenerConexionAbiertaAsync(ct);
+        var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
+
+        var compra = await BloquearYLeerCompraAsync(conexion, transaccionCruda, idCompra, idTenant, ct)
+            ?? throw ErrorDominio.NoEncontrado($"No existe la compra {idCompra}.");
+
+        if (compra.IdOrdenCompra != idOrdenCompra)
+        {
+            throw new ErrorDominio(
+                "compra_no_vinculada", $"La compra {Etiqueta(idCompra, compra)} ya no está vinculada a esta orden de compra.", 409);
+        }
+
+        if (compra.Estado == EstadoCompra.Anulada)
+        {
+            throw new ErrorDominio(
+                "compra_anulada", $"La compra {Etiqueta(idCompra, compra)} está anulada: no se puede desvincular.", 409);
+        }
+
+        var estadoDeLaOrden = await EscriturasDeOrdenDeCompra.BloquearAsync(conexion, transaccionCruda, idTenant, idOrdenCompra, ct);
+
+        await using (var comando = conexion.CreateCommand())
+        {
+            comando.Transaction = transaccionCruda;
+            comando.CommandText =
+                "UPDATE comprobantes_compra SET id_orden_compra = NULL, updated_at = $3 " +
+                "WHERE id_comprobante_compra = $1 AND id_tenant = $2";
+            ParametrosDeComando.Agregar(comando, idCompra);
+            ParametrosDeComando.Agregar(comando, idTenant);
+            ParametrosDeComando.Agregar(comando, momento);
+
+            if (await comando.ExecuteNonQueryAsync(ct) != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Desvincular la compra {idCompra} no afectó ninguna fila bajo el lock ya tomado.");
+            }
+        }
+
+        if (compra.Estado == EstadoCompra.Confirmada)
+        {
+            estadoDeLaOrden = await EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(
+                conexion, transaccionCruda, idTenant, idOrdenCompra, momento, ct);
+            await AuditarCambioDeOrdenAsync(conexion, transaccionCruda, idTenant, idCompra, compra, null, ct);
+        }
+
+        await transaccion.CommitAsync(ct);
+
+        return new CompraDesvinculadaDeOrden(idOrdenCompra, idCompra, estadoDeLaOrden);
+    }
+
+    /// <summary>El rastro de una confirmada que cambió de orden y de nada más: mismo evento y mismo payload que su edición, sin
+    /// diferencias de stock ni de cuenta.</summary>
+    private async Task AuditarCambioDeOrdenAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idCompra, CompraBloqueadaParaVincular compra,
+        int? idOrdenNueva, CancellationToken ct)
+    {
+        var lineas = await db.ItemsComprobanteCompra
+            .AsNoTracking()
+            .Where(i => i.IdComprobanteCompra == idCompra)
+            .OrderBy(i => i.Orden)
+            .Select(i => new LineaAuditadaDeCompra(i.IdArticulo, i.Cantidad, i.Total))
+            .ToListAsync(ct);
+
+        var anterior = new ResumenDeCompraEditada(
+            compra.IdProveedor, compra.IdPuntoVenta, compra.NumeroExterno, compra.IdOrdenCompra, compra.Total, lineas);
+        var nuevo = anterior with { IdOrdenCompra = idOrdenNueva };
+        var (valorAnterior, valorNuevo) = PayloadDeAuditoria.EdicionDeCompra(anterior, nuevo, [], []);
+
+        await new ServicioDeAuditoria(db, reloj, contexto).RegistrarAsync(
+            conexion, transaccion,
+            new RegistroDeAuditoria(idTenant, compra.IdPuntoVenta, AccionAuditada.CompraEdicion, idCompra, valorAnterior, valorNuevo),
+            ct);
+    }
+
+    private static string Etiqueta(int idCompra, CompraBloqueadaParaVincular compra) =>
+        compra.NumeroExterno is { Length: > 0 } numero ? $"{numero} (#{idCompra})" : $"#{idCompra}";
+
     /// <summary>Las reglas de ligar UNA compra, ya bloqueada, a la orden ya bloqueada. Cada mensaje nombra la compra: con varias
     /// en el pedido, el rechazo tiene que decir cuál es.</summary>
     private async Task ExigirCompraLigableAsync(
         int idOrdenCompra, int idCompra, CompraBloqueadaParaVincular compra, int idTenant, CancellationToken ct)
     {
-        var etiqueta = compra.NumeroExterno is { Length: > 0 } numero ? $"{numero} (#{idCompra})" : $"#{idCompra}";
+        var etiqueta = Etiqueta(idCompra, compra);
 
         if (compra.Estado == EstadoCompra.Anulada)
         {
@@ -220,7 +308,7 @@ public partial class ServicioDeCompras
             lector.GetDecimal(6));
     }
 
-    /// <summary>Lo que <see cref="VincularComprasAsync"/> necesita del encabezado, leído bajo su lock.</summary>
+    /// <summary>Lo que ligar y soltar necesitan del encabezado, leído bajo su lock.</summary>
     private readonly record struct CompraBloqueadaParaVincular(
         EstadoCompra Estado, short SignoDelTipo, int IdProveedor, int IdPuntoVenta, int? IdOrdenCompra, string? NumeroExterno,
         decimal Total);

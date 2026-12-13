@@ -241,6 +241,10 @@ public class EscriturasSinReintentoEstructuralesTests
         // idempotencia; un reintento tras un commit ambiguo respondería 409 compra_ya_vinculada a una ligadura que sí tuvo éxito.
         { "Ways.Application/Compras/ServicioDeCompras.Vinculacion.cs", "VincularComprasAsync" },
 
+        // Soltar una compra de su orden: la inversa de la anterior; un reintento tras un commit ambiguo respondería 409
+        // compra_no_vinculada a una desvinculación que sí tuvo éxito.
+        { "Ways.Application/Compras/ServicioDeCompras.Vinculacion.cs", "DesvincularCompraAsync" },
+
         // Cambio de medios de una venta: da de baja e inserta cobros, mueve el acumulado de facturación, recalcula el arqueo
         // y escribe ajustes de cuenta y auditoría sin clave de idempotencia; un reintento tras un commit ambiguo los repetiría
         // (o respondería 409 cambio_de_medios_sin_diferencia a un cambio que sí tuvo éxito).

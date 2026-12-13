@@ -1880,6 +1880,67 @@ function ordenFixture(sobrescribir: Partial<{ id: number; idProveedor: number; i
   }
 }
 
+describe('CompraEditor — desvincular de la orden', () => {
+  function abrirLigada(sobrescribir: Partial<CompraDetalle> = {}) {
+    mockearReferencia((ruta) => (ruta === '/compras/1' ? Promise.resolve(compraFixture({ idOrdenCompra: 30, ...sobrescribir })) : undefined))
+    renderEditor(1)
+  }
+
+  it.each(['Borrador', 'Confirmada'] as const)('una %s se desvincula tras confirmar y la pantalla deja de mostrar la orden', async (estado) => {
+    const usuario = userEvent.setup()
+    apiPostMock.mockResolvedValue({ idOrdenCompra: 30, idCompra: 1, estadoDeLaOrden: 'Pendiente' })
+    abrirLigada({ estado })
+    const boton = await screen.findByRole('button', { name: 'Desvincular' })
+    await waitFor(() => expect(boton).toBeEnabled())
+
+    await usuario.click(boton)
+    const dialogo = await screen.findByRole('alertdialog', { name: 'Desvincular compra' })
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Desvincular' }))
+
+    await waitFor(() => expect(screen.queryByText(/Vinculada a OC/)).not.toBeInTheDocument())
+    expect(apiPostMock.mock.calls).toEqual([['/ordenes-compra/30/desvincular-compra', { idCompra: 1 }]])
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await toastDeExito('Compra desvinculada')
+    if (estado === 'Borrador') {
+      // Desvincular no cuenta como un cambio sin guardar: cancelar sale directo.
+      await usuario.click(screen.getByRole('button', { name: 'Cancelar' }))
+      expect(await screen.findByText('Listado de compras')).toBeInTheDocument()
+    }
+  })
+
+  it('con cambios sin guardar queda inerte', async () => {
+    const usuario = userEvent.setup()
+    abrirLigada()
+    const boton = await screen.findByRole('button', { name: 'Desvincular' })
+    await waitFor(() => expect(boton).toBeEnabled())
+
+    await usuario.type(screen.getByLabelText('Observaciones'), 'x')
+
+    expect(boton).toBeDisabled()
+    expect(boton).toHaveAttribute('title', 'Guardá los cambios primero')
+  })
+
+  it('un rechazo queda en el diálogo y la compra sigue vinculada', async () => {
+    const usuario = userEvent.setup()
+    apiPostMock.mockRejectedValue(new Error('caída'))
+    abrirLigada({ estado: 'Confirmada' })
+    const boton = await screen.findByRole('button', { name: 'Desvincular' })
+    await waitFor(() => expect(boton).toBeEnabled())
+    await usuario.click(boton)
+    const dialogo = await screen.findByRole('alertdialog')
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Desvincular' }))
+
+    expect(await within(dialogo).findByRole('alert')).toHaveTextContent('No se pudo desvincular la compra.')
+    expect(screen.getByText(/Vinculada a OC/)).toBeInTheDocument()
+  })
+
+  it('una anulada no ofrece desvincular', async () => {
+    abrirLigada({ estado: 'Anulada' })
+    await screen.findByText(/Vinculada a OC/)
+    expect(screen.queryByRole('button', { name: 'Desvincular' })).not.toBeInTheDocument()
+  })
+})
+
 describe('CompraEditor — pre-carga desde una orden de compra (?idOrdenCompra=)', () => {
   it('precarga proveedor/punto de venta/idOrdenCompra y una línea por artículo con Pendiente > 0', async () => {
     mockearReferencia((ruta) => {
