@@ -1,0 +1,115 @@
+# articulos-compuestos
+
+## Objective
+
+A composite article has a recipe. Selling it takes stock from the components, not from the
+article itself. Example: "Pebete de jamón y queso" = 1 pebete + 0,100 kg jamón + 0,100 kg
+queso + 2 mayonesa sachets, plus the cost concept "film".
+
+## Problem
+
+Ways can only sell what it stocks. Combos are a discount spread over lines and families force
+one price and cost; neither is a recipe. Requested and designed (commented prototype) by the
+owner, approved 2026-12-13. Prototype: artifact `67f114f3-31b6-4128-9100-7f8186288d74`
+(`Composicion.dc.html`, `Buscador.dc.html`).
+
+## Scope and coordination
+
+A parallel session (`articulos-base`) owns `Articulo.cs`, its configuration, `ArticulosEndpoints`,
+article DTOs, `FormularioArticulo`, `PestanaGeneral`, `useFormularioDeArticulo`, grids and menu.
+This feature adds no column to `articulos`. Shared files get small additive edits only. A
+migration is regenerated on top of `origin/main` if the other session merged one first; the
+snapshot is never hand-resolved.
+
+## Owner decisions
+
+- A recipe has components (article + quantity) and cost concepts without stock (name, quantity,
+  unit cost local to that recipe).
+- No composite inside a composite, and not itself, for now. The model must allow nesting later:
+  the restriction lives in a Domain rule, not in the schema.
+- No pre-assembly: the composite has no stock of its own. "Alcanza para N" is the minimum over
+  components; concepts do not count.
+- Sale deducts components in the same transaction; current negative-stock policy applies.
+- Void and return restore exactly what that sale consumed, even if the recipe changed.
+- The composite cost is computed and never typed; price and margin work as always, only in
+  "Precios y costo".
+
+## Design decisions taken by the agent (owner may overrule)
+
+- D1. One table `articulos_componentes`; an article is composite when it has rows. Each row is
+  either a component article or a concept. A composite needs at least one component article.
+- D2. The computed cost is persisted in `articulos.costo_nominal`, the single source every reader
+  already uses (margin, price floor, sale cost snapshot, profitability, valuation, grids, POS
+  snapshot). It is recomputed in the same transaction by every writer of a component's cost
+  (article edit, family grouping, purchase confirm, confirmed purchase edit) and by the recipe
+  write. If any component has no cost the composite cost is NULL, not a partial sum. A composite
+  keeps `costo_lista` NULL, discount 0 and internal tax 0; the server rejects typed cost.
+- D3. `items_comprobante_venta_consumos` snapshots what each sale item consumed (article, lot,
+  quantity). Returns restore from it, proportionally to the quantity returned, and exactly on the
+  full return. Voids negate the stored movements, as today. An item sold before the article was
+  composite restores the article itself.
+- D4. Lot-controlled components are allowed: each takes one FEFO lot per line, like a sale line.
+- D5. Lock order stays `EscritorDeStock`'s: every stock entry of a document goes through one
+  `AsentarAsync` call. Component entries of one document are summed per (article, lot).
+- D6. A composite has no stock documents: purchase, purchase order, adjustment, waste, transfer,
+  count, thresholds and lots are rejected (`409 articulo_compuesto_sin_stock`). Reversals of old
+  documents stay allowed.
+- D7. Turning an article into a composite is rejected while it has stock (`409
+  compuesto_con_stock`), when it belongs to a family, controls lots, is sold by amount, or is
+  already a component of another composite. A composite cannot join a family.
+- D8. A component must be a stocked product, not sold by amount, not composite, not itself; its
+  quantity follows its unit (integer for `unidad`, 3 decimals for `peso`). While it is used in a
+  recipe it cannot be deleted, change unit, stop being a product (`409 articulo_en_uso`).
+  Deactivating it stays allowed.
+- D9. Turning composition off keeps the last computed cost as list cost (per unit, VAT included).
+- D10. Offline POS sales apply the recipe in force when they sync.
+
+## Tasks
+
+- [x] T1 (PR1, delegated: writer): tables + migration with RLS, domain rules, cost recalculation
+  and its hooks, guards D6/D7/D8, docs/10. No endpoint can create a composite yet.
+- [ ] T2 (PR2, delegated: writer): composition service and endpoints, sale/return/remito
+  consumption, integration tests (sale, void, return with the recipe changed in between,
+  concurrent sales).
+- [ ] T3 (PR3, delegated: writer): Composición tab, read-only cost in Precios y costo, "Compuesto"
+  pill and "Alcanza para", visual comparison against the prototype.
+
+## Acceptance
+
+PRs merged into main with CI green; no intermediate state on main lets a composite be created that
+does not deduct components; screens match the prototype.
+
+## Checks
+
+`dotnet build`; `dotnet test tests/Ways.Domain.Tests`; `tests/Ways.Application.Tests` (whole
+project, structural guards); targeted integration filters plus `SuperficieDeAutorizacion` and
+`AislamientoDeTenant`; web `tsc -b`, oxlint, vitest.
+
+## Progress and evidence
+
+- Exploration done (2026-12-13).
+- T1 done (2026-12-13), route delegated direct (one writer). Commits `7ed0ec77` (tables, migration
+  `20261213171657_ArticulosCompuestos`, domain rules), `88bc3764` (recalculator, guards, tests) and
+  the docs commit that carries this note. About 1,600 authored lines without the migration files.
+- Model: `articulos_componentes` (recipe; composite FKs with `id_tenant`, partial unique per
+  component, six CHECKs) and `items_comprobante_venta_consumos` (unique per item and article), both
+  with tenant RLS. Detail in `docs/10-modelo-de-datos/03-articulos--composicion.md`.
+- Verified: `dotnet build` 0 errors; Domain 3119/3119; Application 1997/1997. Integration filter
+  (compras, stock, articulos, familias, agrupacion, lotes, minimos, composition, tenant isolation,
+  authorization surface): 2468/2470, the 2 failures being a statement-text test that also matched
+  `FROM articulos_componentes`; fixed and `FamiliasAgrupacion` rerun 30/30. The other 2440 were not
+  rerun after that test-only fix.
+- Mutation evidence (`ArticulosCompuestosTests`, each red then reverted): parent lock removed,
+  single stale read, guards for stock, lot, purchase draft, confirm, confirmed edit, order, typed
+  cost, attributes, component edit (alone and family-wide), delete, recipe removal, family,
+  grouping alignment, and each of the five recalculation hooks. A "keep the stored cost" clause in
+  the article edit survived (equivalent: the recalculator rewrites it) and was removed.
+- Differs from the plan: the recalculator locks parents `FOR NO KEY UPDATE`, not `FOR UPDATE`,
+  which would deadlock against the `FOR KEY SHARE` that sale items take on the composite.
+- Delivery: no review assessment run and nothing pushed.
+- Next, T2 obligations: the recipe write locks component rows `FOR SHARE` (ascending), then the
+  composite `FOR UPDATE`, checks D7 (`compuesto_con_stock`, family, lots, amount, already a
+  component) under those locks, calls `RecalcularCompuestosAsync` with the composite id and
+  propagates the returned ids to purchase orders; sales and remitos must consume components (they
+  are not guarded yet). `ServicioDeStock` and `ServicioDeLotes` check for a composite before their
+  transaction, so a recipe written mid-request is not seen there.

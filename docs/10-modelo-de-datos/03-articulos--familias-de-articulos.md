@@ -17,7 +17,8 @@ miembros en la misma transacción. El esquema no fuerza la igualdad; la sostiene
 > familias"). La **baja lógica** de un artículo también cambia quién es miembro (`deleted_at`) y no sigue ese
 > protocolo: no toma el lock de membresía sino el `FOR UPDATE` de la fila del artículo, y los escritores que
 > bloquean miembros reevalúan `deleted_at IS NULL` sobre cada fila bajo su propio lock de fila, así que un
-> miembro dado de baja a mitad de camino queda fuera de lo que escriben. Tres operaciones de gestión cambian la
+> miembro dado de baja a mitad de camino queda fuera de lo que escriben. `RecalculadorDeCostoDeCompuestos` también
+> escribe `costo_nominal`, solo de artículos compuestos, que no integran familias ("Artículos compuestos"). Tres operaciones de gestión cambian la
 > pertenencia y siguen el protocolo con el lock de membresía exclusivo ("Gestión de familias"): **agrupar
 > artículos** —crear una familia con un artículo de referencia y agregar artículos que ya existen a una
 > familia—, que los ALINEA con la referencia en los dieciséis campos compartidos y en los precios ("Alinear"), y las dos

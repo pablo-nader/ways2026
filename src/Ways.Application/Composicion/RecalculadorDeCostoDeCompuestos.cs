@@ -21,8 +21,8 @@ namespace Ways.Application.Composicion;
 /// y con la edición del compuesto, sin chocar con el <c>FOR KEY SHARE</c> que toman las ventas por sus FK.</para>
 ///
 /// <para><b>Orden de locks:</b> componentes antes que compuestos. Quien escriba una receta tiene que bloquear primero las
-/// filas de los componentes (<c>FOR SHARE</c>, que choca con el lock de quien les cambia el costo) y recién después llamar
-/// a este método; si no, un cambio de costo que no ve la receta sin comitear la dejaría con el costo viejo.</para>
+/// filas de los componentes (<c>FOR SHARE</c>, que choca con el lock de quien les cambia el costo), después la del
+/// compuesto (<c>FOR UPDATE</c>, que espera a los documentos de stock en curso) y recién entonces llamar a este método; si no, un cambio de costo que no ve la receta sin comitear la dejaría con el costo viejo.</para>
 /// </summary>
 public static class RecalculadorDeCostoDeCompuestos
 {
