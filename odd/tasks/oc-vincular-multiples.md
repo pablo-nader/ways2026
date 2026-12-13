@@ -30,7 +30,7 @@ confirming, so the second invoice could never be tied to the order. The order pa
 - [x] T1 Backend: rule, plural endpoint, tests, doc 05 (delegated: 2+ non-trivial files)
 - [x] T2 Web: multi-select modal, actions on the order page, tests (delegated: 2+ non-trivial files)
 - [x] T3 Visual check in the running app
-- [ ] T4 judgment-day, PR
+- [x] T4 judgment-day, PR
 
 Out of scope: unlinking a compra from the order.
 
