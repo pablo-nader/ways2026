@@ -3,6 +3,7 @@ import { clienteDeArticulosBase } from '../../api/articulosBase'
 import { clienteDeCatalogo } from '../../api/catalogos'
 import { ErrorApi } from '../../api/cliente'
 import type {
+  ArticuloBaseDetalle,
   ArticuloBaseListado,
   ArticuloDeBase,
   MarcaAlta,
@@ -32,6 +33,14 @@ const clienteProductos = clienteDeCatalogo<ProductoListado, ProductoAlta>('produ
 const clienteMarcas = clienteDeCatalogo<MarcaListado, MarcaAlta>('marcas')
 const clienteVariantes = clienteDeCatalogo<VarianteListado, VarianteAlta>('variantes')
 
+const SIN_VALORES: ValoresDeBase = { idProducto: '', idMarca: '', idVariante: '' }
+
+const valoresDe = (base: ArticuloBaseListado): ValoresDeBase => ({
+  idProducto: base.idProducto ?? '',
+  idMarca: base.idMarca ?? '',
+  idVariante: base.idVariante ?? '',
+})
+
 const ORDENABLES: ColumnasOrdenables<ArticuloDeBase> = { articulo: { valor: (a) => a.nombre } }
 const FILTRABLES: ColumnasFiltrables<ArticuloDeBase> = { articulo: { etiqueta: 'Artículo', valor: (a) => a.nombre } }
 const CELDAS_DE_FILTROS = ['articulo', null]
@@ -46,15 +55,12 @@ type Props = {
 }
 
 export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar }: Props) {
-  const [valores, setValores] = useState<ValoresDeBase>({
-    idProducto: base?.idProducto ?? '',
-    idMarca: base?.idMarca ?? '',
-    idVariante: base?.idVariante ?? '',
-  })
+  const [valores, setValores] = useState<ValoresDeBase>(SIN_VALORES)
+  /** La base recién leída: la fila de la grilla puede estar vieja y no siembra el formulario. */
+  const [detalle, setDetalle] = useState<ArticuloBaseDetalle | null>(null)
   const [productos, setProductos] = useState<ProductoListado[]>([])
   const [marcas, setMarcas] = useState<MarcaListado[]>([])
   const [variantes, setVariantes] = useState<VarianteListado[]>([])
-  const [articulos, setArticulos] = useState<ArticuloDeBase[] | null>(base === null ? [] : null)
   const [aQuitar, setAQuitar] = useState<number[]>([])
   const [errorDeCarga, setErrorDeCarga] = useState('')
   const [error, setError] = useState('')
@@ -73,7 +79,11 @@ export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar 
     if (idBase !== null) {
       clienteDeArticulosBase
         .obtener(idBase)
-        .then((detalle) => vigente && setArticulos(detalle.articulos))
+        .then((leida) => {
+          if (!vigente) return
+          setDetalle(leida)
+          setValores(valoresDe(leida))
+        })
         .catch(fallo)
     }
     return () => {
@@ -81,20 +91,32 @@ export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar 
     }
   }, [idBase])
 
+  const listo = base === null || detalle !== null
+  const articulos = base === null ? [] : (detalle?.articulos ?? null)
+
   const nombreCompuesto = componerNombre({
-    producto: valores.idProducto === '' ? null : (productos.find((p) => p.id === valores.idProducto)?.nombre ?? base?.producto),
-    marca: valores.idMarca === '' ? null : (marcas.find((m) => m.id === valores.idMarca)?.nombre ?? base?.marca),
-    variante: valores.idVariante === '' ? null : (variantes.find((v) => v.id === valores.idVariante)?.nombre ?? base?.variante),
+    producto: valores.idProducto === '' ? null : (productos.find((p) => p.id === valores.idProducto)?.nombre ?? detalle?.producto),
+    marca: valores.idMarca === '' ? null : (marcas.find((m) => m.id === valores.idMarca)?.nombre ?? detalle?.marca),
+    variante: valores.idVariante === '' ? null : (variantes.find((v) => v.id === valores.idVariante)?.nombre ?? detalle?.variante),
   })
-  const titulo = base === null ? 'Nuevo artículo base' : nombreCompuesto || 'Artículo base'
+  const titulo = base === null ? 'Nuevo artículo base' : (listo ? nombreCompuesto : base.nombre) || 'Artículo base'
   const sinDatos = valores.idProducto === '' && valores.idMarca === '' && valores.idVariante === ''
 
   const quedan = (articulos ?? []).filter((a) => !aQuitar.includes(a.id))
   const { filas: filtradas, filtros, cambiar, limpiar, hayFiltros } = useFiltrosDeColumna(quedan, FILTRABLES)
   const { filas: visibles, orden, alternar } = useOrdenamiento(filtradas, ORDENABLES)
 
+  const sinGuardar =
+    aQuitar.length > 0 ||
+    (detalle !== null &&
+      (valores.idProducto !== valoresDe(detalle).idProducto ||
+        valores.idMarca !== valoresDe(detalle).idMarca ||
+        valores.idVariante !== valoresDe(detalle).idVariante))
+  // Salir hacia el artículo perdería lo pendiente: el enlace no se ofrece mientras haya algo sin guardar.
+  const sinSalida = guardando || sinGuardar
+
   async function guardar() {
-    if (ocupadoRef.current || sinDatos) return
+    if (ocupadoRef.current || !listo || sinDatos) return
     ocupadoRef.current = true
     setGuardando(true)
     setError('')
@@ -128,7 +150,7 @@ export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar 
       <button type="button" className="btn btn-outline-secondary" onClick={onCerrar} disabled={guardando}>
         Cancelar
       </button>
-      <button type="button" className="btn btn-success" onClick={() => void guardar()} disabled={guardando || sinDatos}>
+      <button type="button" className="btn btn-success" onClick={() => void guardar()} disabled={guardando || !listo || sinDatos}>
         {guardando ? 'Guardando…' : 'Guardar'}
       </button>
     </>
@@ -154,7 +176,7 @@ export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar 
           alCrearVariante: (nueva) => setVariantes((previo) => insertarOrdenadoPor(previo, nueva, (v) => v.nombre)),
         }}
         alCambiar={(parche) => setValores((previo) => ({ ...previo, ...parche }))}
-        deshabilitado={guardando}
+        deshabilitado={guardando || !listo}
       />
 
       {articulos === null && !errorDeCarga && <Cargando />}
@@ -190,7 +212,11 @@ export function ModalDeArticuloBase({ base, focoDeReserva, onGuardado, onCerrar 
                     {a.nombrePersonalizado && <span className="ws-ed-pildora ws-ed-pildora-aviso ms-2">Personalizado</span>}
                   </td>
                   <td className="text-end text-nowrap">
-                    <EnlaceIcono icono="editar" etiqueta="Editar artículo" to={`/articulos/edit/${a.id}`} className="me-1" />
+                    {sinSalida ? (
+                      <BotonIcono icono="editar" etiqueta="Editar artículo" disabled className="me-1" />
+                    ) : (
+                      <EnlaceIcono icono="editar" etiqueta="Editar artículo" to={`/articulos/edit/${a.id}`} className="me-1" />
+                    )}
                     <BotonIcono
                       icono="eliminar"
                       etiqueta="Quitar de la base"

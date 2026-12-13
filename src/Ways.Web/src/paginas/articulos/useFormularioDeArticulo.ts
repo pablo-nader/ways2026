@@ -26,7 +26,7 @@ import {
   type CambioDeNominal,
   type EstadoDeUnionAFamilia,
 } from './familia'
-import { nombreVigente, sinNombreAutomatico } from './nombre/nombreDeArticulo'
+import { nombreVigente, tamanoInvalido, sinNombreAutomatico } from './nombre/nombreDeArticulo'
 import { aAlta, aEdicion, aFormulario, formularioVacio, type ErrorDeTecla, type Formulario } from './FormularioArticulo'
 import { mensajeDeFalloDeEscritura } from '../familias/mensajes'
 import { usePrevisualizacion } from '../familias/usePrevisualizacion'
@@ -287,7 +287,8 @@ export function useFormularioDeArticulo({ alCrear, alGuardar, precargaInicial, c
    * pregunta el alcance (doc 10 §3). Todo lo demás —el alta, la edición de quien no es miembro y la que solo cambia
    * campos propios, que no tiene nada que replicar— guarda directo. */
   function pedirGuardado() {
-    if (!formulario) return
+    // Un tamaño inválido viajaría como "sin tamaño": el envío por teclado tampoco lo guarda.
+    if (!formulario || tamanoInvalido(formulario.tamano)) return
 
     const original = formularioOriginalRef.current
     if (formulario.id !== null && formulario.idFamilia !== '' && original !== null) {

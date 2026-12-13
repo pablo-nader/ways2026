@@ -118,6 +118,96 @@ describe('ArticulosBase', () => {
     expect(screen.queryByRole('button', { name: 'Editar Arroz' })).not.toBeInTheDocument()
   })
 
+  it('activar un encabezado de la grilla la ordena y lo anuncia', async () => {
+    await montar()
+    const nombres = () =>
+      screen
+        .getAllByRole('row')
+        .slice(2)
+        .map((fila) => within(fila).getAllByRole('cell')[0].textContent)
+    const [filaDeTitulos] = screen.getAllByRole('row')
+    const titulo = (i: number) => within(filaDeTitulos).getAllByRole('columnheader')[i]
+    const activar = (i: number) => userEvent.click(within(titulo(i)).getByRole('button'))
+
+    expect(nombres()).toEqual(['Arroz', 'Shampoo Sedal'])
+    await activar(0)
+    expect(titulo(0)).toHaveAttribute('aria-sort', 'descending')
+    expect(nombres()).toEqual(['Shampoo Sedal', 'Arroz'])
+
+    await activar(4)
+    expect(titulo(4)).toHaveAttribute('aria-sort', 'ascending')
+    expect(titulo(0)).toHaveAttribute('aria-sort', 'none')
+    expect(nombres()).toEqual(['Arroz', 'Shampoo Sedal'])
+
+    await activar(1)
+    expect(titulo(1)).toHaveAttribute('aria-sort', 'ascending')
+    await activar(1)
+    expect(titulo(1)).toHaveAttribute('aria-sort', 'descending')
+    expect(nombres()).toEqual(['Shampoo Sedal', 'Arroz'])
+  })
+
+  it('el encabezado de la grilla de artículos del modal ordena en los dos sentidos', async () => {
+    const dialogo = await abrirShampoo()
+    const celdas = () =>
+      within(dialogo)
+        .getAllByRole('row')
+        .slice(2)
+        .map((fila) => within(fila).getAllByRole('cell')[0].textContent)
+    const titulo = () => within(within(dialogo).getAllByRole('row')[0]).getAllByRole('columnheader')[0]
+
+    expect(celdas()).toEqual(['Shampoo Sedal 340ml', 'Promo inviernoPersonalizado'])
+    await userEvent.click(within(titulo()).getByRole('button'))
+    expect(titulo()).toHaveAttribute('aria-sort', 'ascending')
+    expect(celdas()).toEqual(['Promo inviernoPersonalizado', 'Shampoo Sedal 340ml'])
+    await userEvent.click(within(titulo()).getByRole('button'))
+    expect(titulo()).toHaveAttribute('aria-sort', 'descending')
+    expect(celdas()).toEqual(['Shampoo Sedal 340ml', 'Promo inviernoPersonalizado'])
+  })
+
+  it('el modal se siembra con la base recién leída, no con la fila, y espera para dejar editar', async () => {
+    let entregar: (leida: ArticuloBaseDetalle) => void = () => {}
+    apiGetMock.mockImplementation((ruta: string) =>
+      ruta === '/articulos-base/1' ? new Promise<ArticuloBaseDetalle>((resolver) => (entregar = resolver)) : responder(ruta),
+    )
+    await montar()
+    await userEvent.click(screen.getByRole('button', { name: 'Editar Shampoo Sedal' }))
+    const dialogo = screen.getByRole('dialog')
+    await within(dialogo).findByRole('option', { name: 'Arroz' })
+
+    for (const etiqueta of ['Producto', 'Marca', 'Variante']) expect(within(dialogo).getByLabelText(etiqueta)).toBeDisabled()
+    expect(within(dialogo).getByRole('button', { name: 'Guardar' })).toBeDisabled()
+
+    entregar({ ...detalle, idProducto: 11, producto: 'Arroz' })
+
+    await waitFor(() => expect(within(dialogo).getByLabelText('Producto')).toHaveValue('11'))
+    expect(within(dialogo).getByLabelText('Producto')).toBeEnabled()
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(apiPutMock).toHaveBeenCalledWith('/articulos-base/1', { idProducto: 11, idMarca: 20, idVariante: null }))
+  })
+
+  it.each([
+    ['una quita pendiente', (d: HTMLElement) => userEvent.click(within(d).getAllByRole('button', { name: 'Quitar de la base' })[0])],
+    ['un selector cambiado', (d: HTMLElement) => userEvent.selectOptions(within(d).getByLabelText('Producto'), '11')],
+  ])('con %s no se puede salir a editar un artículo', async (_, cambiar) => {
+    const dialogo = await abrirShampoo()
+    await within(dialogo).findByRole('option', { name: 'Arroz' })
+
+    await cambiar(dialogo)
+
+    expect(within(dialogo).queryByRole('link', { name: 'Editar artículo' })).not.toBeInTheDocument()
+    for (const boton of within(dialogo).getAllByRole('button', { name: 'Editar artículo' })) expect(boton).toBeDisabled()
+  })
+
+  it('mientras guarda tampoco se puede salir a editar un artículo', async () => {
+    apiPutMock.mockReturnValue(new Promise(() => {}))
+    const dialogo = await abrirShampoo()
+
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Guardar' }))
+
+    expect(within(dialogo).queryByRole('link', { name: 'Editar artículo' })).not.toBeInTheDocument()
+    expect(within(dialogo).getAllByRole('button', { name: 'Editar artículo' })[0]).toBeDisabled()
+  })
+
   it('solo se elimina una base sin artículos, y el rechazo del servidor se muestra', async () => {
     apiDeleteMock.mockRejectedValue(new ErrorApi(409, 'articulo_base_en_uso', 'La usa un artículo eliminado.'))
     await montar()

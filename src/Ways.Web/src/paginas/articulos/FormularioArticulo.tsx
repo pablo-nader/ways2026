@@ -49,7 +49,7 @@ import { SeccionDeFamilia } from './SeccionDeFamilia'
 import { SeccionDeDisponibilidad } from './SeccionDeDisponibilidad'
 import { atributosDeCampoDecimal, parsearNumeroDecimal, formatearNumeroDecimal } from '../../formato/numeros'
 import { PresentacionYNombre } from './nombre/PresentacionYNombre'
-import { caracteristicasDelFormulario, nombreVigente, type CatalogosDeNombre } from './nombre/nombreDeArticulo'
+import { caracteristicasDelFormulario, nombreVigente, tamanoInvalido, type CatalogosDeNombre } from './nombre/nombreDeArticulo'
 
 /** Una tecla de atajo que el servidor rechazó por estar ya tomada por otro artículo, con el texto para mostrar. */
 export type ErrorDeTecla = { tecla: TeclaAtajo; mensaje: string }
@@ -403,6 +403,7 @@ export function FormularioArticulo({
   const [errorDeSalida, setErrorDeSalida] = useState('')
   const refNombre = useRef<HTMLInputElement>(null)
   const nombre = nombreVigente(valor, catalogosDeNombre)
+  const conTamanoInvalido = tamanoInvalido(valor.tamano)
   const nombresDeCatalogo = useMemo<NombresDeCatalogo>(
     () => ({
       areas: mapaDeNombres(areas, (a) => a.nombre),
@@ -1069,8 +1070,10 @@ export function FormularioArticulo({
             <button
               type="submit"
               className="btn btn-success"
-              disabled={bloqueado || bloqueadoPorCatalogos || !altaLista || bultoSinUnidadesPorBulto}
-              aria-describedby={bultoSinUnidadesPorBulto ? 'art-costo-bulto-error' : undefined}
+              disabled={bloqueado || bloqueadoPorCatalogos || !altaLista || bultoSinUnidadesPorBulto || conTamanoInvalido}
+              aria-describedby={
+                bultoSinUnidadesPorBulto ? 'art-costo-bulto-error' : conTamanoInvalido ? 'art-tamano-error' : undefined
+              }
             >
               {guardando ? 'Guardando…' : 'Guardar'}
             </button>

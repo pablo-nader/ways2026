@@ -6,7 +6,7 @@ type Props<T> = {
   titulo: string
   /** Sin especificar, solo se pide el nombre. */
   abreviatura?: 'opcional' | 'requerida'
-  /** Lo ya cargado: un nombre repetido se elige en vez de crearse de nuevo. */
+  /** Lo ya cargado: un nombre repetido y activo, sin otra abreviatura tipeada, se elige en vez de crearse de nuevo. */
   existentes: readonly T[]
   crear: (nombre: string, abreviatura: string) => Promise<T>
   onCreado: (creado: T) => void
@@ -14,7 +14,7 @@ type Props<T> = {
   onCancelar: () => void
 }
 
-export function AltaRapidaDeNombre<T extends { id: number; nombre: string }>({
+export function AltaRapidaDeNombre<T extends { id: number; nombre: string; activo: boolean; abreviatura?: string | null }>({
   titulo,
   abreviatura,
   existentes,
@@ -36,7 +36,11 @@ export function AltaRapidaDeNombre<T extends { id: number; nombre: string }>({
     if (bloqueadoRef.current) return
     const limpio = nombre.trim()
     if (limpio === '' || (abreviatura === 'requerida' && abreviada.trim() === '')) return
-    const existente = existentes.find((e) => e.nombre.trim().toLocaleLowerCase('es') === limpio.toLocaleLowerCase('es'))
+    const igual = (a: string, b: string) => a.trim().toLocaleLowerCase('es') === b.trim().toLocaleLowerCase('es')
+    // Uno inactivo o con otra abreviatura no es lo pedido: se intenta crear y el servidor rechaza el nombre repetido.
+    const existente = existentes.find(
+      (e) => e.activo && igual(e.nombre, limpio) && (abreviada.trim() === '' || igual(e.abreviatura ?? '', abreviada)),
+    )
     if (existente !== undefined) {
       onElegido(existente)
       return

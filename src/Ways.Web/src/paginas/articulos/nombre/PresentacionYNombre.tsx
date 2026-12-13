@@ -7,7 +7,7 @@ import '../../../estilos/editor-articulo.css'
 import { opcionesConValorActual } from '../helpers'
 import { AltaRapidaDeArticuloBase } from './AltaRapidaDeArticuloBase'
 import { AltaRapidaDeNombre } from './AltaRapidaDeNombre'
-import { nombreVigente, type CamposDeNombre, type CatalogosDeNombre } from './nombreDeArticulo'
+import { nombreVigente, tamanoInvalido, type CamposDeNombre, type CatalogosDeNombre } from './nombreDeArticulo'
 import { SelectConAlta } from './SelectConAlta'
 import { SelectoresDeBase } from './SelectoresDeBase'
 
@@ -30,6 +30,7 @@ export function PresentacionYNombre({ prefijo, campos, catalogos, alCambiar, ocu
   const refInput = refNombre ?? refPropia
   const conBase = campos.idArticuloBase !== ''
   const cerrar = () => setAlta(null)
+  const conTamanoInvalido = tamanoInvalido(campos.tamano)
 
   function elegirBase(idArticuloBase: number | '') {
     const base = catalogos.bases.find((b) => b.id === idArticuloBase)
@@ -45,7 +46,7 @@ export function PresentacionYNombre({ prefijo, campos, catalogos, alCambiar, ocu
       <legend>Presentación y nombre</legend>
 
       <div className="ws-ed-rejilla ws-ed-rejilla-3">
-        <div className="ws-ed-span-2">
+        <div className="ws-ed-span-3">
           <SelectConAlta
             id={`${prefijo}-articulo-base`}
             etiqueta="Artículo base"
@@ -87,11 +88,18 @@ export function PresentacionYNombre({ prefijo, campos, catalogos, alCambiar, ocu
           <input
             id={`${prefijo}-tamano`}
             {...atributosDeCampoDecimal({ decimales: 3 })}
-            className="form-control text-end"
+            className={`form-control text-end${conTamanoInvalido ? ' is-invalid' : ''}`}
             value={campos.tamano}
             disabled={ocupado}
             onChange={(e) => alCambiar({ tamano: e.target.value })}
+            aria-invalid={conTamanoInvalido || undefined}
+            aria-describedby={conTamanoInvalido ? `${prefijo}-tamano-error` : undefined}
           />
+          {conTamanoInvalido && (
+            <div id={`${prefijo}-tamano-error`} className="invalid-feedback d-block" role="alert">
+              El tamaño no es válido.
+            </div>
+          )}
         </div>
         <SelectConAlta
           id={`${prefijo}-unidad-medida`}

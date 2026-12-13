@@ -70,6 +70,9 @@ integrate `origin/main` and regenerate.
   12961/12961 passed; `api/bajas` (test added afterwards) 30/30; `npx tsc -b` clean;
   `npx oxlint` exit 0, no warning in the new files; `RutasDeLaSpaTests` 45/45. Not visually
   checked (T7). Route: delegated writer.
+- T5-T6 review fixes: full `npx vitest run` 12981/12983, the 2 failures being 5 s timeouts
+  under load in the family >100 items tests (both files 125/125 alone); `npx tsc -b` and
+  `npx oxlint` exit 0.
 
 Follow-ups (info findings):
 

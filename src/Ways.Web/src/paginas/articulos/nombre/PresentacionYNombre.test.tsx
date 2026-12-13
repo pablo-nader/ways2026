@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ErrorApi } from '../../../api/cliente'
 import { PresentacionYNombre } from './PresentacionYNombre'
 import type { CamposDeNombre, CatalogosDeNombre } from './nombreDeArticulo'
 
@@ -70,13 +71,20 @@ const alCrear = {
 
 let actuales: CamposDeNombre
 
-function Anfitrion({ inicial }: { inicial: CamposDeNombre }) {
+function Anfitrion({
+  inicial,
+  presentaciones = catalogosIniciales.presentaciones,
+}: {
+  inicial: CamposDeNombre
+  presentaciones?: CatalogosDeNombre['presentaciones']
+}) {
   const [campos, setCampos] = useState(inicial)
   const [variantes, setVariantes] = useState<CatalogosDeNombre['variantes']>(catalogosIniciales.variantes)
   actuales = campos
   const catalogos: CatalogosDeNombre = {
     ...catalogosIniciales,
     ...alCrear,
+    presentaciones,
     variantes,
     alCrearVariante: (nueva) => setVariantes((previo) => [...previo, nueva]),
   }
@@ -177,5 +185,54 @@ describe('PresentacionYNombre', () => {
     expect(actuales.idArticuloBase).toBe(9)
     expect(apiPostMock).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['0', true],
+    ['1,2345', true],
+    ['1,5', false],
+    ['', false],
+  ])('el tamaño "%s" muestra error: %s', (tamano, conError) => {
+    montar({ ...vacio, tamano })
+
+    const campo = screen.getByLabelText('Tamaño')
+    expect(screen.queryByText('El tamaño no es válido.') !== null).toBe(conError)
+    expect(campo.getAttribute('aria-invalid') === 'true').toBe(conError)
+  })
+
+  it('el artículo base ocupa las tres columnas de la sección', () => {
+    montar()
+
+    expect(screen.getByLabelText('Artículo base').closest('.ws-ed-rejilla-3 > *')).toHaveClass('ws-ed-span-3')
+  })
+
+  it.each([
+    ['inactiva', { activo: false }, ''],
+    ['con otra abreviatura', {}, 'XX'],
+  ])('una presentación repetida pero %s no se elige sola: el servidor decide', async (_, cambio, abreviatura) => {
+    apiPostMock.mockRejectedValue(new ErrorApi(409, 'nombre_duplicado', 'Ya existe ese nombre.'))
+    render(<Anfitrion inicial={vacio} presentaciones={[{ ...catalogosIniciales.presentaciones[0], ...cambio }]} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva presentación' }))
+    const dialogo = screen.getByRole('dialog', { name: 'Nueva presentación' })
+    await userEvent.type(within(dialogo).getByLabelText('Nombre'), 'doypack')
+    if (abreviatura !== '') await userEvent.type(within(dialogo).getByLabelText('Abreviatura'), abreviatura)
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Crear' }))
+
+    expect(await within(dialogo).findByText('Ya existe ese nombre.')).toBeInTheDocument()
+    expect(actuales.idPresentacion).toBe('')
+  })
+
+  it('una presentación activa con la misma abreviatura se elige sin crear', async () => {
+    montar()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva presentación' }))
+    const dialogo = screen.getByRole('dialog', { name: 'Nueva presentación' })
+    await userEvent.type(within(dialogo).getByLabelText('Nombre'), 'Doypack')
+    await userEvent.type(within(dialogo).getByLabelText('Abreviatura'), 'dp')
+    await userEvent.click(within(dialogo).getByRole('button', { name: 'Crear' }))
+
+    expect(actuales.idPresentacion).toBe(4)
+    expect(apiPostMock).not.toHaveBeenCalled()
   })
 })

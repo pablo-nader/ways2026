@@ -98,13 +98,41 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
     clienteCategorias.listar(true).then(aplicar(setCategorias)).catch(() => aplicar(setCategorias)([]))
     clienteMarcas.listar(true).then(aplicar(setMarcas)).catch(() => aplicar(setMarcas)([]))
     clienteGrupos.listar(true).then(aplicar(setGrupos)).catch(() => aplicar(setGrupos)([]))
-    // Sin catch a vacío con efecto: un catálogo de las partes del nombre que no carga deja el select sin opciones, el id
-    // guardado viaja igual y la vista previa muestra el nombre guardado.
-    clienteDeArticulosBase.listar().then(aplicar(setBases)).catch(() => aplicar(setBases)([]))
-    clienteProductos.listar(true).then(aplicar(setProductos)).catch(() => aplicar(setProductos)([]))
-    clienteVariantes.listar(true).then(aplicar(setVariantes)).catch(() => aplicar(setVariantes)([]))
-    clientePresentaciones.listar(true).then(aplicar(setPresentaciones)).catch(() => aplicar(setPresentaciones)([]))
-    clienteUnidades.listar(true).then(aplicar(setUnidadesDeMedida)).catch(() => aplicar(setUnidadesDeMedida)([]))
+    clienteDeArticulosBase.listar()
+      .then(aplicar(setBases))
+      .catch(() => {
+        if (!vigente) return
+        setBases([])
+        agregarErrorCatalogoRequerido('No se pudieron cargar los artículos base.')
+      })
+    clienteProductos.listar(true)
+      .then(aplicar(setProductos))
+      .catch(() => {
+        if (!vigente) return
+        setProductos([])
+        agregarErrorCatalogoRequerido('No se pudieron cargar los productos.')
+      })
+    clienteVariantes.listar(true)
+      .then(aplicar(setVariantes))
+      .catch(() => {
+        if (!vigente) return
+        setVariantes([])
+        agregarErrorCatalogoRequerido('No se pudieron cargar las variantes.')
+      })
+    clientePresentaciones.listar(true)
+      .then(aplicar(setPresentaciones))
+      .catch(() => {
+        if (!vigente) return
+        setPresentaciones([])
+        agregarErrorCatalogoRequerido('No se pudieron cargar las presentaciones.')
+      })
+    clienteUnidades.listar(true)
+      .then(aplicar(setUnidadesDeMedida))
+      .catch(() => {
+        if (!vigente) return
+        setUnidadesDeMedida([])
+        agregarErrorCatalogoRequerido('No se pudieron cargar las unidades de medida.')
+      })
     // tamanio grande a propósito: es un selector de referencia, no un listado paginado. Si el
     // tenant tiene más proveedores que el clamp del servidor, avisamos que la lista quedó
     // truncada en vez de esconder el resto en silencio. Sin `incluirInactivos` acá: a diferencia

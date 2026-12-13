@@ -187,6 +187,7 @@ function mockearApi(escenario: Escenario = {}) {
       })
     }
     if (ruta === '/catalogos-fiscales/alicuotas-iva') return Promise.resolve([{ id: 5, nombre: 'IVA 21%', porcentaje: 21, codigoAfip: 5, activo: true }])
+    if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }

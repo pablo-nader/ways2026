@@ -324,6 +324,7 @@ function mockearApiGet(catalogos: CatalogosDeTest = {}) {
     // Familias (doc 10 §3): estos tests no usan familias, y sin familias el alta no ofrece el selector. Las
     // pruebas del selector, de la pertenencia y del alcance viven en `ArticulosFamilias.test.tsx`.
     if (ruta === '/familias') return Promise.resolve(catalogos.familias ?? [])
+    if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
     return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
   })
 }
@@ -816,6 +817,7 @@ describe('Articulos — avisos de catálogos: visibles también dentro del modal
       if (ruta === '/catalogos-fiscales/alicuotas-iva')
         return Promise.resolve([{ id: 1, nombre: 'IVA 21%', porcentaje: 21, codigoAfip: 5, activo: true }])
       if (ruta === '/empresas') return Promise.resolve([])
+      if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
       return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
     })
 
@@ -1432,6 +1434,7 @@ describe('Articulos — confirmación al cerrar con cambios sin guardar', () => 
       if (ruta === '/empresas')
         return Promise.resolve([empresaFixture({ id: 1 }), empresaFixture({ id: 2, razonSocial: 'Empresa Dos SA' })])
       if (ruta === '/catalogos/listas-precio') return Promise.resolve([])
+      if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
       return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
     })
 
@@ -2795,6 +2798,7 @@ describe('Articulos — el formulario nunca clasifica una referencia como colgan
       if (ruta === '/catalogos-fiscales/condiciones-fiscales') return Promise.resolve([condicionFiscalFixture()])
       if (ruta === '/empresas') return Promise.resolve([])
       if (ruta === '/catalogos/listas-precio') return Promise.resolve([])
+      if (/^\/(articulos-base|catalogos\/(productos|variantes|presentaciones|unidades-medida))/.test(ruta)) return Promise.resolve([])
       return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
     })
     apiPutMock.mockResolvedValue(articuloCompleto)
