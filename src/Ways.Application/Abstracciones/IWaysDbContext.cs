@@ -9,6 +9,7 @@ using Ways.Domain.Caja;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Clientes;
 using Ways.Domain.Combos;
+using Ways.Domain.Composicion;
 using Ways.Domain.Compras;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Dispositivos;
@@ -101,6 +102,9 @@ public interface IWaysDbContext
 
     DbSet<Combo> Combos { get; }
     DbSet<ComboComponente> CombosComponentes { get; }
+    DbSet<ArticuloComponente> ArticulosComponentes { get; }
+    DbSet<ItemComprobanteVentaConsumo> ItemsComprobanteVentaConsumos { get; }
+    DbSet<ItemRemitoConsumo> ItemsRemitoConsumos { get; }
 
     // stage-5-pos-ventas, Slice 4: ServicioDeVentas es el primer consumidor de Application de
     // estos 6 — Slice 3 solo adelantaba el modelo a la migración (design: Table Shapes A/B/C).

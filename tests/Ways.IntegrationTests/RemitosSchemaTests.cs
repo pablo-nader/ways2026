@@ -605,7 +605,11 @@ public class RemitosSchemaTests(WaysApiFixture fixture) : IClassFixture<WaysApiF
             indicesDeSoporteRemitos.OrderBy(n => n));
 
         var indicesItemsRemito = await ListarIndicesAsync(cruda, "items_remito");
-        var indicesDeSoporteItemsRemito = indicesItemsRemito.Where(n => n != "pk_items_remito").ToList();
+        // La AK (id_item, id_tenant) es posterior a la etapa: la sumó la FK de items_remito_consumos.
+        Assert.Contains("ak_items_remito_id_item_id_tenant", indicesItemsRemito);
+        var indicesDeSoporteItemsRemito = indicesItemsRemito
+            .Where(n => n is not ("pk_items_remito" or "ak_items_remito_id_item_id_tenant"))
+            .ToList();
         Assert.Equal(8, indicesDeSoporteItemsRemito.Count);
         Assert.Equal(
             new[]

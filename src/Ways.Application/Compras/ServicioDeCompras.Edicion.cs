@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
+using Ways.Application.Composicion;
 using Ways.Application.CuentaCorriente;
 using Ways.Application.Familias;
 using Ways.Application.Pagos;
@@ -405,6 +406,10 @@ public partial class ServicioDeCompras
         var diferenciasDeStock = CalculadorDeEdicionDeCompra.DiferenciasDeStock(libroDeStock, stockNuevo);
 
         await AsentarDiferenciasDeStockAsync(conexion, transaccionCruda, idTenant, id, idEmpleado, momento, diferenciasDeStock, ct);
+        // Un artículo que pasó a ser compuesto ya no mueve stock desde una compra (la anulación sí). Después de los
+        // movimientos, por el mismo motivo que en la confirmación.
+        await ConsultasDeComposicion.ExigirSinCompuestosAsync(
+            db, [.. diferenciasDeStock.Select(d => d.IdArticulo).Distinct()], ct);
 
         // 5.b Costos (E6-S4): después de stock y antes de los códigos y los proveedores, igual que la confirmación. Solo se
         // reescribe el costo de los artículos cuya línea lo actualiza y cuyo costo efectivo cambió respecto de la versión
@@ -418,6 +423,8 @@ public partial class ServicioDeCompras
             costos.Actualizados
                 .Where(a => a.CostoAnterior != Math.Round(a.Costo, 2, MidpointRounding.AwayFromZero))
                 .Select(a => a.IdArticulo));
+        idsConCostoCambiado.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+            db, idTenant, [.. costos.Actualizados.Select(a => a.IdArticulo)], momento, ct));
 
         // 6. Encabezado, líneas, alícuotas y percepciones: replace-set por EF (RemoveRange + AddRange, el mismo del
         // borrador). El SaveChanges traduce la unicidad del número del proveedor (23505 → compra_duplicada). La fecha de

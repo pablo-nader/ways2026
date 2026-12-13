@@ -41,6 +41,10 @@ public class ItemRemitoConfiguration : IEntityTypeConfiguration<ItemRemito>
 
         builder.HasKey(i => i.Id).HasName("pk_items_remito");
 
+        // Habilita la FK compuesta de fk_items_remito_consumos_item.
+        builder.HasAlternateKey(i => new { i.Id, i.IdTenant })
+            .HasName("ak_items_remito_id_item_id_tenant");
+
         builder.Property(i => i.Id)
             .HasColumnName("id_item")
             .UseIdentityByDefaultColumn();

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Ways.Application.Abstracciones;
 using Ways.Application.Auditoria;
+using Ways.Application.Composicion;
 using Ways.Application.CuentaCorriente;
 using Ways.Application.Exportacion;
 using Ways.Application.Familias;
@@ -408,6 +409,7 @@ public partial class ServicioDeCompras(
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
         var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
+        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         var esNotaDeCredito = await ValidarSegunElTipoAsync(tipo, solicitud, puntoVenta, momento, ct);
 
         // El asistente carga facturas de proveedor: no tiene dónde indicar la factura que una nota corrige ni sabe
@@ -435,6 +437,11 @@ public partial class ServicioDeCompras(
             await EjecutarAltaDeBorradorAsync(
                 idTenant, idEmpleado, solicitud, origen, numeroExterno, discriminaIva, lineas, calculada, codigosDeProveedor, momento, ct));
     }
+
+    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de compra.</summary>
+    private Task ExigirLineasSinCompuestosAsync(SolicitudDeCompra solicitud, CancellationToken ct) =>
+        ConsultasDeComposicion.ExigirSinCompuestosAsync(
+            db, [.. solicitud.Items.Where(i => i.IdArticulo is not null).Select(i => i.IdArticulo!.Value).Distinct()], ct);
 
     private async Task<CompraDetalle> EjecutarAltaDeBorradorAsync(
         int idTenant, int idEmpleado, SolicitudDeCompra solicitud, OrigenCompra origen, string? numeroExterno, bool discriminaIva,
@@ -515,6 +522,7 @@ public partial class ServicioDeCompras(
         var codigosDeProveedor = NormalizarCodigosDeProveedor(solicitud.Items);
 
         var (tipo, _, puntoVenta, _, porcentajePorAlicuota, margenes, redondeoDeSugerencia) = await ResolverContextoAsync(solicitud, ct);
+        await ExigirLineasSinCompuestosAsync(solicitud, ct);
         var esNotaDeCredito = await ValidarSegunElTipoAsync(tipo, solicitud, puntoVenta, momento, ct);
         var numeroExterno = NormalizarNumeroExterno(tipo, solicitud.NumeroExterno);
         var discriminaIva = ReglaDeDiscriminacionDeIva.Resolver(tipo.RegistraLibroIva, tipo.DiscriminaIva, solicitud.DiscriminaIva);
@@ -1032,6 +1040,10 @@ public partial class ServicioDeCompras(
                 ct);
 
             ExigirStockSuficienteParaLosAsientosQueSacan(asentados, esNotaDeCredito);
+
+            // Después de los movimientos: su FK ya tomó FOR KEY SHARE sobre cada artículo hasta el commit, así que una
+            // receta que se esté escribiendo (FOR UPDATE sobre el artículo) o ya comiteó y se ve, o espera.
+            await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, [.. items.Select(i => i.IdArticulo!.Value).Distinct()], ct);
         }
 
         // 4. costo_nominal — solo las líneas que CalculadorDeCompra.ActualizaElCosto admite (actualiza_costo,
@@ -1069,6 +1081,8 @@ public partial class ServicioDeCompras(
             var costosAnteriores = await LeerCostosNominalesAsync(
                 conexion, transaccionCruda, idTenant, [.. articulosConCosto.Select(a => a.IdArticulo)], ct);
             await ActualizarCostosNominalesAsync(conexion, transaccionCruda, idTenant, articulosConCosto, momento, ct);
+            idsConCostoCambiado.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                db, idTenant, [.. articulosConCosto.Select(a => a.IdArticulo)], momento, ct));
 
             idsConCostoCambiado.AddRange(
                 articulosConCosto
