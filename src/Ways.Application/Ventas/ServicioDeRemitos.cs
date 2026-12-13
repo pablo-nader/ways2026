@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Listados;
 using Ways.Application.Ofertas;
 using Ways.Application.Organizacion;
@@ -371,7 +372,8 @@ public class ServicioDeRemitos(
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
             await EjecutarEmisionAsync(
-                id, idTenant, idPuntoVenta, idEmpleado, numero, momento, items, articuloPorId, loteFinalPorItem, ct));
+                id, idTenant, idPuntoVenta, idEmpleado, numero, momento, items, articuloPorId, loteFinalPorItem,
+                puntoVenta.IdEmpresa, ct));
     }
 
     /// <summary>design decisión 10/task 5.4: FEFO fuera de la transacción, <c>hoy</c> UTC-naive —
@@ -471,7 +473,7 @@ public class ServicioDeRemitos(
     private async Task<RemitoDetalle> EjecutarEmisionAsync(
         int id, int idTenant, int idPuntoVenta, int idEmpleado, long numero, DateTimeOffset momento,
         IReadOnlyList<ItemRemito> items, IReadOnlyDictionary<int, Articulo> articuloPorId,
-        IReadOnlyDictionary<int, SaldoDeLote> loteFinalPorItem, CancellationToken ct)
+        IReadOnlyDictionary<int, SaldoDeLote> loteFinalPorItem, int idEmpresa, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
@@ -518,18 +520,42 @@ public class ServicioDeRemitos(
 
         if (itemsConLote.Count > 0)
         {
-            var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, idPuntoVenta, ct);
+            // Emitir no inserta los items, así que ninguna FK bloqueó los artículos antes de leer la receta.
+            await ConsumoDeCompuestos.BloquearArticulosAsync(
+                conexion, transaccionCruda, [.. items.Select(i => i.IdArticulo)], ct);
 
-            await EscritorDeStock.AsentarAsync(
-                conexion, transaccionCruda,
-                itemsConLote.Select(x => new AsientoDeStock(
-                    idTenant, idSucursal, idPuntoVenta, x.Item.IdArticulo, -x.Item.Cantidad, MotivoStock.Remito, idEmpleado,
+            var compuestos = await ConsumoDeCompuestos.ConsumirAsync(
+                servicioDeLotes, conexion, transaccionCruda, idTenant, idPuntoVenta,
+                [.. itemsConLote.Select((x, indice) => new LineaConArticulo(indice, x.Item.IdArticulo, x.Item.Cantidad))],
+                () => ResolverLotesHabilitadoAsync(idEmpresa, idPuntoVenta, ct), momento, ct);
+
+            if (compuestos.Consumos.Count > 0)
+            {
+                db.ItemsRemitoConsumos.AddRange(compuestos.Consumos.Select(c => new ItemRemitoConsumo
+                {
+                    IdTenant = idTenant,
+                    IdItemRemito = itemsConLote[c.Indice].Item.Id,
+                    IdArticulo = c.IdArticulo,
+                    IdLote = c.IdLote,
+                    Cantidad = c.Cantidad
+                }));
+                await db.SaveChangesAsync(ct);
+            }
+
+            var asientos = itemsConLote
+                .Select((x, indice) => (x.Item, x.IdLoteFinal, Indice: indice))
+                .Where(x => !compuestos.LineasCompuestas.Contains(x.Indice))
+                .Select(x => (x.Item.IdArticulo, IdLote: x.IdLoteFinal, Cantidad: -x.Item.Cantidad))
+                .Concat(compuestos.Sumados().Select(c => (c.IdArticulo, c.IdLote, Cantidad: -c.Cantidad)))
+                .Select(a => new AsientoDeStock(
+                    idTenant, compuestos.IdSucursal, idPuntoVenta, a.IdArticulo, a.Cantidad, MotivoStock.Remito, idEmpleado,
                     momento)
                 {
-                    IdLote = x.IdLoteFinal,
+                    IdLote = a.IdLote,
                     IdRemito = id
-                }),
-                ct);
+                });
+
+            await EscritorDeStock.AsentarAsync(conexion, transaccionCruda, asientos, ct);
         }
 
         await transaccion.CommitAsync(ct);
