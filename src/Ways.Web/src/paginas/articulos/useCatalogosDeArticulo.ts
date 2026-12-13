@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { clienteDeCatalogo, clienteDeCatalogosFiscales } from '../../api/catalogos'
+import { clienteDeArticulosBase } from '../../api/articulosBase'
 import { api } from '../../api/cliente'
 import { clienteDeOrganizacion } from '../../api/organizacion'
 import { clienteDePrecios } from '../../api/precios'
@@ -16,7 +17,16 @@ import type {
   MarcaAlta,
   MarcaListado,
   PaginaDe,
+  PresentacionAlta,
+  PresentacionListado,
+  ProductoAlta,
+  ProductoListado,
   ProveedorListado,
+  UnidadMedidaAlta,
+  UnidadMedidaListado,
+  VarianteAlta,
+  VarianteListado,
+  ArticuloBaseListado,
 } from '../../api/tipos'
 import { elegirAlicuotaPorDefecto, etiquetaDeProveedor, insertarOrdenadoPor, ordenarProveedoresPorEtiqueta } from './helpers'
 
@@ -32,6 +42,10 @@ const clienteAreas = clienteDeCatalogo<AreaListado, AreaAlta>('areas')
 const clienteCategorias = clienteDeCatalogo<CategoriaListado, CategoriaAlta>('categorias')
 const clienteMarcas = clienteDeCatalogo<MarcaListado, MarcaAlta>('marcas')
 const clienteGrupos = clienteDeCatalogo<GrupoListado, GrupoAlta>('grupos')
+const clienteProductos = clienteDeCatalogo<ProductoListado, ProductoAlta>('productos')
+const clienteVariantes = clienteDeCatalogo<VarianteListado, VarianteAlta>('variantes')
+const clientePresentaciones = clienteDeCatalogo<PresentacionListado, PresentacionAlta>('presentaciones')
+const clienteUnidades = clienteDeCatalogo<UnidadMedidaListado, UnidadMedidaAlta>('unidades-medida')
 
 /**
  * Los catálogos que el formulario de artículo necesita (áreas, categorías, marcas, grupos, proveedores,
@@ -45,6 +59,11 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
   const [categorias, setCategorias] = useState<CategoriaListado[]>([])
   const [marcas, setMarcas] = useState<MarcaListado[]>([])
   const [grupos, setGrupos] = useState<GrupoListado[]>([])
+  const [bases, setBases] = useState<ArticuloBaseListado[]>([])
+  const [productos, setProductos] = useState<ProductoListado[]>([])
+  const [variantes, setVariantes] = useState<VarianteListado[]>([])
+  const [presentaciones, setPresentaciones] = useState<PresentacionListado[]>([])
+  const [unidadesDeMedida, setUnidadesDeMedida] = useState<UnidadMedidaListado[]>([])
   const [proveedores, setProveedores] = useState<ProveedorListado[]>([])
   const [proveedoresTruncados, setProveedoresTruncados] = useState(false)
   const [alicuotasIva, setAlicuotasIva] = useState<AlicuotaIvaListado[]>([])
@@ -79,6 +98,13 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
     clienteCategorias.listar(true).then(aplicar(setCategorias)).catch(() => aplicar(setCategorias)([]))
     clienteMarcas.listar(true).then(aplicar(setMarcas)).catch(() => aplicar(setMarcas)([]))
     clienteGrupos.listar(true).then(aplicar(setGrupos)).catch(() => aplicar(setGrupos)([]))
+    // Sin catch a vacío con efecto: un catálogo de las partes del nombre que no carga deja el select sin opciones, el id
+    // guardado viaja igual y la vista previa muestra el nombre guardado.
+    clienteDeArticulosBase.listar().then(aplicar(setBases)).catch(() => aplicar(setBases)([]))
+    clienteProductos.listar(true).then(aplicar(setProductos)).catch(() => aplicar(setProductos)([]))
+    clienteVariantes.listar(true).then(aplicar(setVariantes)).catch(() => aplicar(setVariantes)([]))
+    clientePresentaciones.listar(true).then(aplicar(setPresentaciones)).catch(() => aplicar(setPresentaciones)([]))
+    clienteUnidades.listar(true).then(aplicar(setUnidadesDeMedida)).catch(() => aplicar(setUnidadesDeMedida)([]))
     // tamanio grande a propósito: es un selector de referencia, no un listado paginado. Si el
     // tenant tiene más proveedores que el clamp del servidor, avisamos que la lista quedó
     // truncada en vez de esconder el resto en silencio. Sin `incluirInactivos` acá: a diferencia
@@ -145,6 +171,28 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
     setMarcas((prev) => insertarOrdenadoPor(prev, nueva, (m) => m.nombre))
   }
 
+  function alCrearBase(nueva: ArticuloBaseListado) {
+    setBases((prev) =>
+      prev.some((b) => b.id === nueva.id) ? prev : insertarOrdenadoPor(prev, nueva, (b) => b.nombre),
+    )
+  }
+
+  function alCrearProducto(nuevo: ProductoListado) {
+    setProductos((prev) => insertarOrdenadoPor(prev, nuevo, (p) => p.nombre))
+  }
+
+  function alCrearVariante(nueva: VarianteListado) {
+    setVariantes((prev) => insertarOrdenadoPor(prev, nueva, (v) => v.nombre))
+  }
+
+  function alCrearPresentacion(nueva: PresentacionListado) {
+    setPresentaciones((prev) => insertarOrdenadoPor(prev, nueva, (p) => p.nombre))
+  }
+
+  function alCrearUnidadDeMedida(nueva: UnidadMedidaListado) {
+    setUnidadesDeMedida((prev) => insertarOrdenadoPor(prev, nueva, (u) => u.nombre))
+  }
+
   function alCrearGrupo(nuevo: GrupoListado) {
     setGrupos((prev) => insertarOrdenadoPor(prev, nuevo, (g) => g.nombre))
   }
@@ -170,6 +218,16 @@ export function useCatalogosDeArticulo({ dentroDeUnaCompra = false }: { dentroDe
     alicuotaPorDefecto,
     alCrearCategoria,
     alCrearMarca,
+    bases,
+    productos,
+    variantes,
+    presentaciones,
+    unidadesDeMedida,
+    alCrearBase,
+    alCrearProducto,
+    alCrearVariante,
+    alCrearPresentacion,
+    alCrearUnidadDeMedida,
     alCrearGrupo,
     alCrearProveedor,
   }

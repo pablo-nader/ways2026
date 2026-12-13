@@ -365,6 +365,17 @@
   color: var(--ws-ok);
 }
 
+.ws-ed-pildora-aviso {
+  background: var(--ws-warn-soft);
+  color: var(--ws-warn);
+}
+
+.ws-ed-nombre {
+  height: 44px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
 .ws-ed-pildora-info {
   background: var(--ws-info-soft);
   color: var(--ws-info);

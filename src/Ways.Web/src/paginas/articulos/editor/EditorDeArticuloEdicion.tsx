@@ -5,7 +5,7 @@ import { ErrorApi } from '../../../api/cliente'
 import { clienteDeFamilias } from '../../../api/familias'
 import { clienteDePrecios } from '../../../api/precios'
 import { puedeGestionarCatalogos } from '../../../api/tipos'
-import type { ArticuloListado, CategoriaListado, FamiliaDetalle, GrupoListado, MarcaListado, ProveedorListado } from '../../../api/tipos'
+import type { ArticuloListado, CategoriaListado, FamiliaDetalle, GrupoListado, ProveedorListado } from '../../../api/tipos'
 import { AuthContext } from '../../../auth/AuthContext'
 import { Cargando } from '../../../componentes/Cargando'
 import { ConfirmacionDeBaja } from '../../../componentes/ConfirmacionDeBaja'
@@ -15,7 +15,6 @@ import { Tabs } from '../../../componentes/Tabs'
 import { toast } from '../../../toasts/toasts'
 import { AltaRapidaCategoria } from '../AltaRapidaCategoria'
 import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
-import { AltaRapidaMarca } from '../AltaRapidaMarca'
 import { AltaRapidaProveedor } from '../AltaRapidaProveedor'
 import { etiquetaDeProveedor } from '../helpers'
 import { mapaDeNombres, type NombresDeCatalogo } from '../../familias/valoresCompartidos'
@@ -46,6 +45,7 @@ import { ResumenDeLaCabecera } from './ResumenDeLaCabecera'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaFamilia } from './PestanaFamilia'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
+import { nombreVigente } from '../nombre/nombreDeArticulo'
 import { PestanaOfertas } from './PestanaOfertas'
 import { PestanaPrecios } from './PestanaPrecios'
 import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
@@ -397,7 +397,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       return null
     }
 
-    setErrorDeGuardado(mensajeDeEdicionRechazada(e, enviado.formulario.nombre))
+    setErrorDeGuardado(mensajeDeEdicionRechazada(e, nombreVigente(enviado.formulario, catalogos)))
     return null
   }
 
@@ -628,7 +628,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                     alCambiar={(actualizar) => setEstado((previo) => (previo === null ? previo : actualizar(previo)))}
                     areas={catalogos.areas}
                     categorias={catalogos.categorias}
-                    marcas={catalogos.marcas}
+                    catalogos={catalogos}
                     grupos={catalogos.grupos}
                     proveedores={catalogos.proveedores}
                     proveedoresTruncados={catalogos.proveedoresTruncados}
@@ -802,16 +802,6 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           onCreado={(nueva: CategoriaListado) => {
             catalogos.alCrearCategoria(nueva)
             setEstado((previo) => (previo === null ? previo : { ...previo, formulario: { ...previo.formulario, idCategoria: nueva.id } }))
-            setPadron(null)
-          }}
-          onCancelar={() => setPadron(null)}
-        />
-      )}
-      {padron === 'marca' && (
-        <AltaRapidaMarca
-          onCreado={(nueva: MarcaListado) => {
-            catalogos.alCrearMarca(nueva)
-            setEstado((previo) => (previo === null ? previo : { ...previo, formulario: { ...previo.formulario, idMarca: nueva.id } }))
             setPadron(null)
           }}
           onCancelar={() => setPadron(null)}

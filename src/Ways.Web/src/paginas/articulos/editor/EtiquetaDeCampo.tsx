@@ -3,9 +3,9 @@ import type { ReactNode } from 'react'
 export const TITULO_DE_FAMILIA = 'De la familia'
 
 /** Eslabón azul junto a la etiqueta de un campo que el artículo toma de su familia. */
-export function IconoDeFamilia() {
+export function IconoDeFamilia({ titulo = TITULO_DE_FAMILIA }: { titulo?: string }) {
   return (
-    <span className="ws-ed-vinculo" title={TITULO_DE_FAMILIA}>
+    <span className="ws-ed-vinculo" title={titulo}>
       <svg
         aria-hidden="true"
         focusable="false"

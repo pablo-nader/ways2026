@@ -2,14 +2,13 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { subirImagenDeArticulo, copiaDeFalloDeTienda, validarImagenDeArticulo } from '../../../api/catalogoWeb'
 import { clienteDeArticulos } from '../../../api/articulos'
 import { ErrorApi } from '../../../api/cliente'
-import type { CategoriaListado, FamiliaDetalle, GrupoListado, MarcaListado, ProveedorListado } from '../../../api/tipos'
+import type { CategoriaListado, FamiliaDetalle, GrupoListado, ProveedorListado } from '../../../api/tipos'
 import { Modal } from '../../../componentes/Modal'
 import { idDePanel, idDePestana } from '../../../componentes/idsDeTabs'
 import { Tabs } from '../../../componentes/Tabs'
 import { toast } from '../../../toasts/toasts'
 import { AltaRapidaCategoria } from '../AltaRapidaCategoria'
 import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
-import { AltaRapidaMarca } from '../AltaRapidaMarca'
 import { AltaRapidaProveedor } from '../AltaRapidaProveedor'
 import {
   avisoDeValoresDistintos,
@@ -42,6 +41,7 @@ import {
 import { PasoDeFamilia } from './PasoDeFamilia'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
+import { nombreVigente } from '../nombre/nombreDeArticulo'
 import { PestanaPrecios } from './PestanaPrecios'
 import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
 import { useMultiploDeRedondeo } from './useMultiploDeRedondeo'
@@ -311,7 +311,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
       if (tokenRef.current !== token) return
 
       toast.exito(
-        mensajeDeAlta(enviado.formulario.nombre, creado.codigoInterno, familiaDelArticulo(creado.idFamilia ?? '', familias.detalle), nombreDeFamiliaNueva),
+        mensajeDeAlta(enviado.formulario.nombrePersonalizado ? enviado.formulario.nombre : creado.nombre, creado.codigoInterno, familiaDelArticulo(creado.idFamilia ?? '', familias.detalle), nombreDeFamiliaNueva),
       )
       if (cargarOtro) reiniciar()
       else onCreado()
@@ -342,7 +342,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
       return null
     }
 
-    setErrorDeGuardado(mensajeDeGuardadoRechazado(e, f.nombre, nombreDeFamiliaNueva))
+    setErrorDeGuardado(mensajeDeGuardadoRechazado(e, nombreVigente(f, catalogos), nombreDeFamiliaNueva))
     return null
   }
 
@@ -442,7 +442,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
                     alCambiar={setEstado}
                     areas={catalogos.areas}
                     categorias={catalogos.categorias}
-                    marcas={catalogos.marcas}
+                    catalogos={catalogos}
                     grupos={catalogos.grupos}
                     proveedores={catalogos.proveedores}
                     proveedoresTruncados={catalogos.proveedoresTruncados}
@@ -479,16 +479,6 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
           onCreado={(nueva: CategoriaListado) => {
             catalogos.alCrearCategoria(nueva)
             setEstado((previo) => ({ ...previo, formulario: { ...previo.formulario, idCategoria: nueva.id } }))
-            setPadron(null)
-          }}
-          onCancelar={() => setPadron(null)}
-        />
-      )}
-      {padron === 'marca' && (
-        <AltaRapidaMarca
-          onCreado={(nueva: MarcaListado) => {
-            catalogos.alCrearMarca(nueva)
-            setEstado((previo) => ({ ...previo, formulario: { ...previo.formulario, idMarca: nueva.id } }))
             setPadron(null)
           }}
           onCancelar={() => setPadron(null)}

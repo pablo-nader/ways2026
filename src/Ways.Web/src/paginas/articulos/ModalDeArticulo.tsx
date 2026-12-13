@@ -5,13 +5,13 @@ import type {
   EmpresaListado,
   GrupoListado,
   ListaPrecioListado,
-  MarcaListado,
   ProveedorListado,
 } from '../../api/tipos'
 import { Cargando } from '../../componentes/Cargando'
 import { Modal } from '../../componentes/Modal'
 import type { AccionesDeFamiliaDelFormulario, EstadoDeFamiliaDelFormulario, EstadoDeUnionAFamilia } from './familia'
 import { FormularioArticulo, type CodigoDeProveedorDelFormulario, type ErrorDeTecla, type Formulario } from './FormularioArticulo'
+import type { CatalogosDeNombre } from './nombre/nombreDeArticulo'
 
 export type PropsDeModalDeArticulo = {
   clave: number | 'nuevo'
@@ -36,7 +36,7 @@ export type PropsDeModalDeArticulo = {
   consejoDeReintento: string
   areas: AreaListado[]
   categorias: CategoriaListado[]
-  marcas: MarcaListado[]
+  catalogosDeNombre: CatalogosDeNombre
   grupos: GrupoListado[]
   proveedores: ProveedorListado[]
   proveedoresTruncados: boolean
@@ -60,7 +60,6 @@ export type PropsDeModalDeArticulo = {
   alDeEscribir: (enCurso: boolean) => void
   alCambiarTienda: () => void
   onCategoriaCreada: (categoria: CategoriaListado) => void
-  onMarcaCreada: (marca: MarcaListado) => void
   onGrupoCreada: (grupo: GrupoListado) => void
   onProveedorCreado: (proveedor: ProveedorListado) => void
 }
@@ -90,7 +89,7 @@ export function ModalDeArticulo({
   consejoDeReintento,
   areas,
   categorias,
-  marcas,
+  catalogosDeNombre,
   grupos,
   proveedores,
   proveedoresTruncados,
@@ -113,7 +112,6 @@ export function ModalDeArticulo({
   alDeEscribir,
   alCambiarTienda,
   onCategoriaCreada,
-  onMarcaCreada,
   onGrupoCreada,
   onProveedorCreado,
 }: PropsDeModalDeArticulo) {
@@ -151,7 +149,7 @@ export function ModalDeArticulo({
             valor={formulario}
             areas={areas}
             categorias={categorias}
-            marcas={marcas}
+            catalogosDeNombre={catalogosDeNombre}
             grupos={grupos}
             proveedores={proveedores}
             proveedoresTruncados={proveedoresTruncados}
@@ -176,7 +174,6 @@ export function ModalDeArticulo({
             alDeEscribir={alDeEscribir}
             alCambiarTienda={alCambiarTienda}
             onCategoriaCreada={onCategoriaCreada}
-            onMarcaCreada={onMarcaCreada}
             onGrupoCreada={onGrupoCreada}
             onProveedorCreado={onProveedorCreado}
           />

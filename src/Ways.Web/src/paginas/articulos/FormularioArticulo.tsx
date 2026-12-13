@@ -12,7 +12,6 @@ import type {
   EmpresaListado,
   GrupoListado,
   ListaPrecioListado,
-  MarcaListado,
   ProveedorListado,
   TeclaAtajo,
   UnidadVenta,
@@ -24,7 +23,6 @@ import { formatearImporte } from '../../formato/importes'
 import { mapaDeNombres, type NombresDeCatalogo } from '../familias/valoresCompartidos'
 import { AltaRapidaCategoria } from './AltaRapidaCategoria'
 import { AltaRapidaGrupo } from './AltaRapidaGrupo'
-import { AltaRapidaMarca } from './AltaRapidaMarca'
 import { AltaRapidaProveedor } from './AltaRapidaProveedor'
 import {
   bultoSinUnidades,
@@ -49,7 +47,9 @@ import { GestorDeOfertas } from './GestorDeOfertas'
 import { etiquetaDeProveedor, opcionesConValorActual } from './helpers'
 import { SeccionDeFamilia } from './SeccionDeFamilia'
 import { SeccionDeDisponibilidad } from './SeccionDeDisponibilidad'
-import { atributosDeCampoDecimal, parsearNumeroDecimal } from '../../formato/numeros'
+import { atributosDeCampoDecimal, parsearNumeroDecimal, formatearNumeroDecimal } from '../../formato/numeros'
+import { PresentacionYNombre } from './nombre/PresentacionYNombre'
+import { caracteristicasDelFormulario, nombreVigente, type CatalogosDeNombre } from './nombre/nombreDeArticulo'
 
 /** Una tecla de atajo que el servidor rechazó por estar ya tomada por otro artículo, con el texto para mostrar. */
 export type ErrorDeTecla = { tecla: TeclaAtajo; mensaje: string }
@@ -62,6 +62,14 @@ export type Formulario = {
   idArea: number | ''
   idCategoria: number | ''
   idMarca: number | ''
+  idArticuloBase: number | ''
+  idProducto: number | ''
+  idVariante: number | ''
+  idPresentacion: number | ''
+  tamano: string
+  idUnidadMedida: number | ''
+  /** `false`: el nombre es automático y `nombre` guarda el último guardado. */
+  nombrePersonalizado: boolean
   idGrupo: number | ''
   idProveedorHabitual: number | ''
   idAlicuotaIva: number | ''
@@ -125,6 +133,13 @@ export function formularioVacio(): Formulario {
     idArea: '',
     idCategoria: '',
     idMarca: '',
+    idArticuloBase: '',
+    idProducto: '',
+    idVariante: '',
+    idPresentacion: '',
+    tamano: '',
+    idUnidadMedida: '',
+    nombrePersonalizado: false,
     idGrupo: '',
     idProveedorHabitual: '',
     idAlicuotaIva: '',
@@ -173,6 +188,13 @@ export function aFormulario(a: ArticuloListado): Formulario {
     idArea: a.idArea,
     idCategoria: a.idCategoria ?? '',
     idMarca: a.idMarca ?? '',
+    idArticuloBase: a.idArticuloBase ?? '',
+    idProducto: a.idProducto ?? '',
+    idVariante: a.idVariante ?? '',
+    idPresentacion: a.idPresentacion ?? '',
+    tamano: a.tamano == null ? '' : formatearNumeroDecimal(a.tamano),
+    idUnidadMedida: a.idUnidadMedida ?? '',
+    nombrePersonalizado: a.nombrePersonalizado ?? true,
     idGrupo: a.idGrupo ?? '',
     idProveedorHabitual: a.idProveedorHabitual ?? '',
     idAlicuotaIva: a.idAlicuotaIva,
@@ -213,7 +235,8 @@ function numeroOpcional(valor: string): number | null {
 
 function camposComunes(f: Formulario) {
   return {
-    nombre: f.nombre.trim(),
+    nombre: f.nombrePersonalizado ? f.nombre.trim() : null,
+    caracteristicas: caracteristicasDelFormulario(f),
     descripcion: aVacioNulo(f.descripcion),
     idArea: f.idArea === '' ? 0 : f.idArea,
     idCategoria: f.idCategoria === '' ? null : f.idCategoria,
@@ -288,7 +311,7 @@ export function FormularioArticulo({
   valor,
   areas,
   categorias,
-  marcas,
+  catalogosDeNombre,
   grupos,
   proveedores,
   proveedoresTruncados,
@@ -313,14 +336,13 @@ export function FormularioArticulo({
   alDeEscribir,
   alCambiarTienda,
   onCategoriaCreada,
-  onMarcaCreada,
   onGrupoCreada,
   onProveedorCreado,
 }: {
   valor: Formulario
   areas: AreaListado[]
   categorias: CategoriaListado[]
-  marcas: MarcaListado[]
+  catalogosDeNombre: CatalogosDeNombre
   grupos: GrupoListado[]
   proveedores: ProveedorListado[]
   proveedoresTruncados: boolean
@@ -356,7 +378,6 @@ export function FormularioArticulo({
   /** La sección "Venta y tienda online" escribió algo que la grilla de artículos muestra (disponibilidad o imagen). */
   alCambiarTienda: () => void
   onCategoriaCreada: (categoria: CategoriaListado) => void
-  onMarcaCreada: (marca: MarcaListado) => void
   onGrupoCreada: (grupo: GrupoListado) => void
   onProveedorCreado: (proveedor: ProveedorListado) => void
 }) {
@@ -381,6 +402,7 @@ export function FormularioArticulo({
   /** Motivo del rechazo de la salida; se muestra dentro de su confirmación, que sigue abierta. */
   const [errorDeSalida, setErrorDeSalida] = useState('')
   const refNombre = useRef<HTMLInputElement>(null)
+  const nombre = nombreVigente(valor, catalogosDeNombre)
   const nombresDeCatalogo = useMemo<NombresDeCatalogo>(
     () => ({
       areas: mapaDeNombres(areas, (a) => a.nombre),
@@ -445,19 +467,18 @@ export function FormularioArticulo({
     setSalida(null)
   }
 
-  // Alta rápida de padrones (Categoría/Marca/Grupo/Proveedor habitual): un solo estado porque solo
+  // Alta rápida de padrones (Categoría/Grupo/Proveedor habitual): un solo estado porque solo
   // puede haber una abierta a la vez (cada "+" descarta cualquier otra). Los refs son el destino
   // de foco al abrir — enfocarlos ANTES de montar el modal hace que `Modal` los capture como el
   // foco previo y se lo devuelva solo al cerrar (éxito o cancelación), sin lógica extra.
-  const [padronRapidoAbierto, setPadronRapidoAbierto] = useState<'categoria' | 'marca' | 'grupo' | 'proveedor' | null>(
+  const [padronRapidoAbierto, setPadronRapidoAbierto] = useState<'categoria' | 'grupo' | 'proveedor' | null>(
     null,
   )
   const refSelectCategoria = useRef<HTMLSelectElement>(null)
-  const refSelectMarca = useRef<HTMLSelectElement>(null)
   const refSelectGrupo = useRef<HTMLSelectElement>(null)
   const refSelectProveedor = useRef<HTMLSelectElement>(null)
 
-  function abrirAltaRapida(padron: 'categoria' | 'marca' | 'grupo' | 'proveedor', select: HTMLSelectElement | null) {
+  function abrirAltaRapida(padron: 'categoria' | 'grupo' | 'proveedor', select: HTMLSelectElement | null) {
     select?.focus()
     setPadronRapidoAbierto(padron)
   }
@@ -503,7 +524,7 @@ export function FormularioArticulo({
         nombreFamiliaNueva={valor.nombreFamiliaNueva}
         idDelArticulo={valor.id}
         codigoInterno={valor.codigoInterno}
-        nombreDelArticulo={valor.nombre}
+        nombreDelArticulo={nombre}
         ocupado={ocupado}
         listasPrecio={listasPrecio}
         familia={familia}
@@ -533,6 +554,17 @@ export function FormularioArticulo({
             layout de columnas; border-0/p-0/m-0 neutralizan el estilo por defecto del fieldset. */}
         <fieldset disabled={bloqueado} className="row g-3 border-0 p-0 m-0">
           <div className="col-12">
+            <PresentacionYNombre
+              prefijo="art"
+              campos={valor}
+              catalogos={catalogosDeNombre}
+              alCambiar={(parche) => actualizarFormulario((previo) => ({ ...previo, ...parche }))}
+              ocupado={ocupado}
+              refNombre={refNombre}
+            />
+          </div>
+
+          <div className="col-12">
             <TituloDeSeccion>Identificación</TituloDeSeccion>
           </div>
 
@@ -548,21 +580,6 @@ export function FormularioArticulo({
               value={valor.codigoInterno}
               disabled={!esNuevo}
               onChange={(e) => onCambio({ ...valor, codigoInterno: e.target.value })}
-            />
-          </div>
-
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="art-nombre">
-              Nombre
-            </label>
-            <input
-              id="art-nombre"
-              ref={refNombre}
-              className="form-control"
-              maxLength={150}
-              value={valor.nombre}
-              onChange={(e) => onCambio({ ...valor, nombre: e.target.value })}
-              required
             />
           </div>
 
@@ -690,38 +707,6 @@ export function FormularioArticulo({
           </div>
 
           <div className="col-md-3">
-            <label className="form-label" htmlFor="art-marca">
-              Marca
-            </label>
-            <div className="input-group">
-              <select
-                id="art-marca"
-                ref={refSelectMarca}
-                className="form-select"
-                value={valor.idMarca}
-                onChange={(e) => onCambio({ ...valor, idMarca: e.target.value === '' ? '' : Number(e.target.value) })}
-              >
-                <option value="">Sin especificar</option>
-                {opcionesConValorActual(marcas, valor.idMarca).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.nombre}
-                    {!m.activo ? ' (inactiva)' : ''}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                aria-label="Nueva marca"
-                disabled={ocupado}
-                onClick={() => abrirAltaRapida('marca', refSelectMarca.current)}
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          <div className="col-md-3">
             <Etiqueta htmlFor="art-grupo" deFamilia={bloqueoDeFamilia}>
               Grupo
             </Etiqueta>
@@ -755,7 +740,7 @@ export function FormularioArticulo({
             </div>
           </div>
 
-          <div className="col-md-4">
+          <div className="col-md-3">
             <Etiqueta htmlFor="art-proveedor-habitual" deFamilia={bloqueoDeFamilia}>
               Proveedor habitual
             </Etiqueta>
@@ -1114,16 +1099,6 @@ export function FormularioArticulo({
               onCancelar={() => setPadronRapidoAbierto(null)}
             />
           )}
-          {padronRapidoAbierto === 'marca' && (
-            <AltaRapidaMarca
-              onCreado={(nueva) => {
-                onMarcaCreada(nueva)
-                actualizarFormulario((previo) => ({ ...previo, idMarca: nueva.id }))
-                setPadronRapidoAbierto(null)
-              }}
-              onCancelar={() => setPadronRapidoAbierto(null)}
-            />
-          )}
           {padronRapidoAbierto === 'grupo' && (
             <AltaRapidaGrupo
               onCreado={(nuevo) => {
@@ -1187,7 +1162,7 @@ export function FormularioArticulo({
           />
           <GestorDeOfertas
             idArticulo={valor.id}
-            nombreArticulo={valor.nombre}
+            nombreArticulo={nombre}
             familia={familiaDelArticulo(valor.idFamilia, familia.detalle)}
             bloqueadoPorPadre={bloqueado}
             alDeEscribir={alDeEscribir}

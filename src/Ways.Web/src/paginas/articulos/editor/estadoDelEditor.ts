@@ -22,6 +22,7 @@ import {
   valoresDeFamiliaAFormulario,
 } from '../familia'
 import { aAlta, formularioVacio, type Formulario } from '../FormularioArticulo'
+import { sinNombreAutomatico, tamanoInvalido, tieneNombre } from '../nombre/nombreDeArticulo'
 import { bultoSinUnidades, costoNominalDelFormulario } from '../costoNominal'
 import { advertenciaDeCodigoBarra } from '../validacionCodigoBarra'
 
@@ -144,6 +145,13 @@ const CLAVES_GENERAL = [
   'idArea',
   'idCategoria',
   'idMarca',
+  'idArticuloBase',
+  'idProducto',
+  'idVariante',
+  'idPresentacion',
+  'tamano',
+  'idUnidadMedida',
+  'nombrePersonalizado',
   'idGrupo',
   'idProveedorHabitual',
   'unidadVenta',
@@ -193,8 +201,8 @@ function preciosCargados(precios: Record<number, number | null>): [number, numbe
 /** Las pestañas cuyo contenido difiere de `base` (el alta tal como quedó al elegir la familia): lleva el punto naranja. */
 export function pestanasConCambios(actual: EstadoDelEditor, base: EstadoDelEditor): ReadonlySet<PestanaDelEditor> {
   const sucias = new Set<PestanaDelEditor>()
-  const a = actual.formulario
-  const b = base.formulario
+  const a = sinNombreAutomatico(actual.formulario)
+  const b = sinNombreAutomatico(base.formulario)
 
   if (
     !iguales(a, b, CLAVES_GENERAL) ||
@@ -222,6 +230,7 @@ export function pestanasConCambios(actual: EstadoDelEditor, base: EstadoDelEdito
 
 export type MotivoDeBloqueo =
   | 'nombre'
+  | 'tamano'
   | 'area'
   | 'alicuota'
   | 'bulto'
@@ -251,7 +260,8 @@ export function motivosDeBloqueo(estado: EstadoDelEditor, entorno: EntornoDeVali
   const f = estado.formulario
 
   if (entorno.catalogosFallidos) motivos.push('catalogos')
-  if (f.nombre.trim() === '') motivos.push('nombre')
+  if (!tieneNombre(f)) motivos.push('nombre')
+  if (tamanoInvalido(f.tamano)) motivos.push('tamano')
   if (f.idArea === '') motivos.push('area')
   if (f.idAlicuotaIva === '') motivos.push('alicuota')
   if (bultoSinUnidades(f.costoListaPor, parsearNumeroDecimal(f.unidadesPorBulto))) motivos.push('bulto')

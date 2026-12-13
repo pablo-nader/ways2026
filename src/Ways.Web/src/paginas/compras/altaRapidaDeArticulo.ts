@@ -125,6 +125,7 @@ export function aAltaRapida(
   const base = aAlta({
     ...formularioVacio(),
     nombre: f.nombre,
+    nombrePersonalizado: true,
     idArea: efectivos.idArea,
     idCategoria: f.idCategoria,
     idMarca: f.idMarca,

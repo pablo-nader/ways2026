@@ -40,7 +40,7 @@ const LISTAS = [
 ]
 
 function conNombre(estado: EstadoDelEditor, nombre = 'Coca'): EstadoDelEditor {
-  return { ...estado, formulario: { ...estado.formulario, nombre } }
+  return { ...estado, formulario: { ...estado.formulario, nombre, nombrePersonalizado: true } }
 }
 
 const referencia: ValoresCompartidosDeLaFamilia = {
