@@ -58,6 +58,10 @@ public static class CatalogosEndpoints
     {
         app.MapearCatalogo<Area, AreaListado, AreaAlta, ServicioDeAreas>("areas");
         app.MapearCatalogo<Marca, MarcaListado, MarcaAlta, ServicioDeMarcas>("marcas");
+        app.MapearCatalogo<Producto, ProductoListado, ProductoAlta, ServicioDeProductos>("productos");
+        app.MapearCatalogo<Variante, VarianteListado, VarianteAlta, ServicioDeVariantes>("variantes");
+        app.MapearCatalogo<Presentacion, PresentacionListado, PresentacionAlta, ServicioDePresentaciones>("presentaciones");
+        app.MapearCatalogo<UnidadMedida, UnidadMedidaListado, UnidadMedidaAlta, ServicioDeUnidadesDeMedida>("unidades-medida");
         app.MapearCatalogo<Grupo, GrupoListado, GrupoAlta, ServicioDeGrupos>("grupos");
         app.MapearCatalogo<MedioPago, MedioPagoListado, MedioPagoAlta, ServicioDeMediosPago>("medios-pago");
 

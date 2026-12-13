@@ -51,6 +51,11 @@ public interface IWaysDbContext
     DbSet<Area> Areas { get; }
     DbSet<Categoria> Categorias { get; }
     DbSet<Marca> Marcas { get; }
+    DbSet<Producto> Productos { get; }
+    DbSet<Variante> Variantes { get; }
+    DbSet<Presentacion> Presentaciones { get; }
+    DbSet<UnidadMedida> UnidadesMedida { get; }
+    DbSet<ArticuloBase> ArticulosBase { get; }
     DbSet<Grupo> Grupos { get; }
     DbSet<MedioPago> MediosPago { get; }
     DbSet<CondicionFiscal> CondicionesFiscales { get; }

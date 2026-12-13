@@ -33,7 +33,8 @@ public class InventarioDeDependientesTests
         typeof(Tenant), typeof(Empresa), typeof(Sucursal), typeof(PuntoVenta), typeof(Usuario),
         typeof(Area), typeof(Categoria), typeof(Marca), typeof(Grupo), typeof(MedioPago),
         typeof(ListaPrecio), typeof(Proveedor), typeof(Familia),
-        typeof(Personal)
+        typeof(Personal), typeof(Producto), typeof(Variante), typeof(Presentacion), typeof(UnidadMedida),
+        typeof(ArticuloBase)
     ];
 
     private static WaysDbContext CrearContexto()
@@ -56,9 +57,9 @@ public class InventarioDeDependientesTests
     // ---------------------------------------------------------------------------------------
 
     /// <summary>
-    /// N1, primera mitad: <c>Construir</c> no tira para ninguna de las catorce anclas (las cuatro de
-    /// organización, más las siete de fix/bajas-catalogos-guarda-de-uso: los 6 catálogos de
-    /// tenant y proveedores, más la familia que usa su disolución). Las tres imposibilidades mecánicas (tipo sin tabla mapeada, tipo
+    /// N1, primera mitad: <c>Construir</c> no tira para ninguna de las anclas (las de organización,
+    /// los catálogos de tenant y proveedores, la familia que usa su disolución, el personal, los
+    /// catálogos que nombran artículos y el artículo base). Las tres imposibilidades mecánicas (tipo sin tabla mapeada, tipo
     /// <c>Marcado</c> sin <c>created_at</c> resoluble, clave principal no legible desde el ancla)
     /// tiran <see cref="InvalidOperationException"/> NOMBRANDO el tipo y la FK, y esta prueba es
     /// quien las ejecuta en CI — para que sean fallas de build y nunca un 500 sobre un intento de
@@ -79,7 +80,12 @@ public class InventarioDeDependientesTests
     [InlineData(typeof(Proveedor))]
     [InlineData(typeof(Familia))]
     [InlineData(typeof(Personal))]
-    public void N1_ConstruirNoTiraParaNingunaDeLasCatorceAnclas(Type ancla)
+    [InlineData(typeof(Producto))]
+    [InlineData(typeof(Variante))]
+    [InlineData(typeof(Presentacion))]
+    [InlineData(typeof(UnidadMedida))]
+    [InlineData(typeof(ArticuloBase))]
+    public void N1_ConstruirNoTiraParaNingunaDeLasAnclas(Type ancla)
     {
         using var db = CrearContexto();
 
@@ -114,6 +120,11 @@ public class InventarioDeDependientesTests
     [InlineData(typeof(Proveedor))]
     [InlineData(typeof(Familia))]
     [InlineData(typeof(Personal))]
+    [InlineData(typeof(Producto))]
+    [InlineData(typeof(Variante))]
+    [InlineData(typeof(Presentacion))]
+    [InlineData(typeof(UnidadMedida))]
+    [InlineData(typeof(ArticuloBase))]
     public void N1_NingunaFkSeCaeEnSilencioYLosCarveOutsNoEjecutan(Type ancla)
     {
         using var db = CrearContexto();
@@ -180,6 +191,11 @@ public class InventarioDeDependientesTests
     [InlineData(typeof(Proveedor))]
     [InlineData(typeof(Familia))]
     [InlineData(typeof(Personal))]
+    [InlineData(typeof(Producto))]
+    [InlineData(typeof(Variante))]
+    [InlineData(typeof(Presentacion))]
+    [InlineData(typeof(UnidadMedida))]
+    [InlineData(typeof(ArticuloBase))]
     public void N2_UsaAnclaEquivaleAEntidadBaseConColumnaCreatedAt(Type ancla)
     {
         using var db = CrearContexto();

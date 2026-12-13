@@ -106,4 +106,21 @@ public class Articulo : EntidadTenant
     /// <see cref="UnidadVenta.Importe"/> y es única por tenant entre los artículos vivos. Es un campo propio del
     /// artículo: no lo comparte la familia.</summary>
     public TeclaAtajo? TeclaAtajo { get; set; }
+
+    /// <summary>Artículo base (<see cref="ArticuloBase"/>), o <c>null</c>. Con base, <see cref="IdProducto"/>,
+    /// <see cref="IdMarca"/> e <see cref="IdVariante"/> son copias de los de la base que solo escribe el servidor.</summary>
+    public int? IdArticuloBase { get; set; }
+
+    public int? IdProducto { get; set; }
+    public int? IdVariante { get; set; }
+    public int? IdPresentacion { get; set; }
+
+    /// <summary>Cuánto trae, en la unidad de <see cref="IdUnidadMedida"/>. Mayor que cero cuando está cargado.</summary>
+    public decimal? Tamano { get; set; }
+
+    public int? IdUnidadMedida { get; set; }
+
+    /// <summary><c>true</c> (default) ⇒ el nombre lo escribió una persona y nada lo cambia solo. <c>false</c> ⇒ lo compone
+    /// el servidor (<see cref="NombreDeArticulo"/>) y se recompone cuando cambia alguna de sus partes.</summary>
+    public bool NombrePersonalizado { get; set; } = true;
 }

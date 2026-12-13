@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Ways.Application.Abstracciones;
 using Ways.Application.Articulos;
+using Ways.Application.ArticulosBase;
 using Ways.Application.Auditoria;
 using Ways.Application.Bajas;
 using Ways.Application.Caja;
@@ -68,6 +69,11 @@ public static class DependencyInjection
 
         services.AddScoped<ServicioDeAreas>();
         services.AddScoped<ServicioDeMarcas>();
+        services.AddScoped<ServicioDeProductos>();
+        services.AddScoped<ServicioDeVariantes>();
+        services.AddScoped<ServicioDePresentaciones>();
+        services.AddScoped<ServicioDeUnidadesDeMedida>();
+        services.AddScoped<ServicioDeArticulosBase>();
         services.AddScoped<ServicioDeGrupos>();
         services.AddScoped<ServicioDeMediosPago>();
         services.AddScoped<ServicioDeCategorias>();

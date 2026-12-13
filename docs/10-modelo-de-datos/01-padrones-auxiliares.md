@@ -230,6 +230,9 @@ marcas      (id_marca, nombre, activo)                              -- [catálog
 grupos      (id_grupo, nombre, margen numeric(5,2) NULL, activo)    -- [catálogo]
 ```
 
+Los catálogos que componen el nombre de un artículo (`productos`, `variantes`, `presentaciones`,
+`unidades_medida`) están en §3, "Artículos base, presentaciones y nombre automático".
+
 Cuatro clasificadores, cuatro propósitos — no se pisan:
 
 | Padrón | Para qué existe |

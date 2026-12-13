@@ -24,7 +24,11 @@ public class CatalogosDeTenantRlsTests(WaysApiFixture fixture) : IClassFixture<W
         { "marcas", "id_marca" },
         { "grupos", "id_grupo" },
         { "medios_pago", "id_medio_pago" },
-        { "parametros", "id_parametro" }
+        { "parametros", "id_parametro" },
+        { "productos", "id_producto" },
+        { "variantes", "id_variante" },
+        { "presentaciones", "id_presentacion" },
+        { "unidades_medida", "id_unidad_medida" }
     };
 
     private async Task<(int IdTenantA, int IdFila, int IdTenantB)> SembrarFilaDeTenantAAsync(string tabla, string nombre)
@@ -106,6 +110,37 @@ public class CatalogosDeTenantRlsTests(WaysApiFixture fixture) : IClassFixture<W
                 idFila = parametro.Id;
                 break;
 
+            case "productos":
+                var producto = new Producto { IdTenant = tenantA.Id, Nombre = nombre, CreatedAt = ahora, UpdatedAt = ahora };
+                db.Productos.Add(producto);
+                await db.SaveChangesAsync();
+                idFila = producto.Id;
+                break;
+
+            case "variantes":
+                var variante = new Variante { IdTenant = tenantA.Id, Nombre = nombre, CreatedAt = ahora, UpdatedAt = ahora };
+                db.Variantes.Add(variante);
+                await db.SaveChangesAsync();
+                idFila = variante.Id;
+                break;
+
+            case "presentaciones":
+                var presentacion = new Presentacion { IdTenant = tenantA.Id, Nombre = nombre, CreatedAt = ahora, UpdatedAt = ahora };
+                db.Presentaciones.Add(presentacion);
+                await db.SaveChangesAsync();
+                idFila = presentacion.Id;
+                break;
+
+            case "unidades_medida":
+                var unidad = new UnidadMedida
+                {
+                    IdTenant = tenantA.Id, Nombre = nombre, Abreviatura = "u", CreatedAt = ahora, UpdatedAt = ahora
+                };
+                db.UnidadesMedida.Add(unidad);
+                await db.SaveChangesAsync();
+                idFila = unidad.Id;
+                break;
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(tabla), tabla, "Tabla no cubierta por este helper.");
         }
@@ -172,7 +207,7 @@ public class CatalogosDeTenantRlsTests(WaysApiFixture fixture) : IClassFixture<W
             "areas" or "categorias" =>
                 $"INSERT INTO {tabla} (id_tenant, nombre, orden, created_at, updated_at) " +
                 "VALUES ($1, 'intrusa', 1, now(), now())",
-            "marcas" or "grupos" =>
+            "marcas" or "grupos" or "productos" or "variantes" or "presentaciones" =>
                 $"INSERT INTO {tabla} (id_tenant, nombre, created_at, updated_at) " +
                 "VALUES ($1, 'intrusa', now(), now())",
             "medios_pago" =>
@@ -182,6 +217,9 @@ public class CatalogosDeTenantRlsTests(WaysApiFixture fixture) : IClassFixture<W
             "parametros" =>
                 "INSERT INTO parametros (id_tenant, id_empresa, clave, valor, created_at, updated_at) " +
                 "VALUES ($1, 999999, 'tolerancia_pago', '\"1\"', now(), now())",
+            "unidades_medida" =>
+                "INSERT INTO unidades_medida (id_tenant, nombre, abreviatura, created_at, updated_at) " +
+                "VALUES ($1, 'intrusa', 'u', now(), now())",
             _ => throw new ArgumentOutOfRangeException(nameof(tabla), tabla, "Tabla no cubierta por este helper.")
         };
 

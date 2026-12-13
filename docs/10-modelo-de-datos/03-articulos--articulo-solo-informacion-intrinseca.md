@@ -110,5 +110,8 @@ familias (                    -- [tenant-wide: id_tenant, SIN id_empresa]
 -- queda con id_familia NULL, y toda familia existente con permite_desglosar_costo = false.
 ```
 
+Las columnas del artículo base y del nombre automático están en "Artículos base, presentaciones y nombre
+automático" ([03-articulos--articulos-base-y-nombres.md](03-articulos--articulos-base-y-nombres.md)).
+
 El artículo **no tiene precio de venta**: el precio vive en las listas. Se acabaron
 `precio`, `precioEmp`, `precioOferta` y `precioCant` como columnas.

@@ -970,8 +970,8 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
 
     /// <summary>"Solo este" cambia la pertenencia y por eso pide el lock EXCLUSIVO: con un compartido ajeno
     /// sostenido (stand-in de una escritura de precios de otra familia), queda esperando —observado pidiendo
-    /// <c>ExclusiveLock</c>— hasta que el otro lo libera. Espera ANTES de tomar ningún otro lock ni escribir:
-    /// la membresía es la primera sentencia de la transacción.</summary>
+    /// <c>ExclusiveLock</c>— hasta que el otro lo libera. Espera ANTES de tomar ningún otro lock —salvo el
+    /// compartido de nombres, que toda edición toma primero— ni escribir.</summary>
     [Fact]
     public async Task SoloEstePideElLockExclusivoYEsperaAUnCompartidoAjeno()
     {
@@ -995,7 +995,7 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
 
         Assert.Equal("ExclusiveLock", esperando.Modo);
         Assert.False(escritura.IsCompleted);
-        Assert.Empty(await CandadosConcedidosAsync(poll, esperando.Pid));
+        Assert.Empty(ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperando.Pid), e.IdTenant));
         Assert.Equal(0, await TransactionIdsConcedidosAsync(poll, esperando.Pid));
 
         await transaccion.CommitAsync();
@@ -1069,7 +1069,7 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
             "La edición nunca se observó esperando el lock de membresía: la prueba no está probando la carrera.");
 
         Assert.Equal("ShareLock", esperando.Modo);
-        Assert.Empty(await CandadosConcedidosAsync(poll, esperando.Pid));
+        Assert.Empty(ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperando.Pid), e.IdTenant));
         Assert.Equal(0, await TransactionIdsConcedidosAsync(poll, esperando.Pid));
 
         await transaccion.CommitAsync();
@@ -1084,7 +1084,7 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
 
     /// <summary>Orden de locks, paso (2) después de la membresía: un tercero sostiene <c>FOR UPDATE</c> sobre
     /// la fila del miembro de id más alto. La edición con alcance <c>Familia</c> espera ESA fila, con el lock
-    /// de membresía ya tomado —en modo compartido, el único lock advisory que tiene— y todavía sin los
+    /// de membresía ya tomado —en modo compartido, el único lock advisory que tiene además del de nombres— y todavía sin los
     /// chequeos de catálogo: un <c>FOR UPDATE NOWAIT</c> sobre el área que el pedido referencia sale bien, o
     /// sea que la edición no le tomó todavía el <c>FOR KEY SHARE</c>.</summary>
     [Fact]
@@ -1109,7 +1109,8 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
             () => EsperandoUnaFilaAsync(poll),
             "La edición nunca se observó esperando la fila de un miembro.");
 
-        var unico = Assert.Single(await CandadosConcedidosAsync(poll, esperandoLaFila.Valor));
+        var unico = Assert.Single(
+            ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperandoLaFila.Valor), e.IdTenant));
         var (alto, bajo) = PartesDeLaClave(LockDeMembresiaDeFamilias.ClaveDe(e.IdTenant));
         Assert.Equal(1, unico.ObjSubId);
         Assert.Equal((alto, bajo), (unico.ClassId, unico.ObjId));
@@ -1198,7 +1199,7 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
     /// <summary>El artículo sin familia conserva su lock de siempre —<c>FOR UPDATE</c> sobre la fila propia— y
     /// lo toma DESPUÉS de la membresía: un <c>FOR KEY SHARE</c> ajeno sobre su fila lo hace esperar (el
     /// <c>FOR NO KEY UPDATE</c> de los miembros no esperaría), con el lock de membresía compartido como único
-    /// lock advisory concedido.</summary>
+    /// lock advisory concedido además del de nombres.</summary>
     [Fact]
     public async Task UnArticuloSinFamiliaSigueBloqueandoSuFilaConForUpdateDespuesDeLaMembresia()
     {
@@ -1219,7 +1220,8 @@ public class ArticulosDeFamiliaTests(WaysApiFixture fixture) : IClassFixture<Way
             () => EsperandoUnaFilaAsync(poll),
             "La edición del artículo sin familia nunca se observó esperando su fila: el FOR UPDATE no está.");
 
-        var unico = Assert.Single(await CandadosConcedidosAsync(poll, esperandoLaFila.Valor));
+        var unico = Assert.Single(
+            ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperandoLaFila.Valor), e.IdTenant));
         var (alto, bajo) = PartesDeLaClave(LockDeMembresiaDeFamilias.ClaveDe(e.IdTenant));
         Assert.Equal((alto, bajo), (unico.ClassId, unico.ObjId));
         Assert.Equal("ShareLock", unico.Modo);

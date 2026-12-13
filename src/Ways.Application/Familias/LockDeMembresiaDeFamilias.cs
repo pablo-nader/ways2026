@@ -48,7 +48,8 @@ namespace Ways.Application.Familias;
 /// compartido a exclusivo, y dos transacciones que lo intentaran a la vez se bloquearían entre sí.
 /// La pertenencia que se lee DESPUÉS de tomar este lock es estable hasta el commit.</para>
 ///
-/// <para>Tiene que ser la PRIMERA sentencia de la transacción. Recibe la conexión y la transacción
+/// <para>Tiene que ser la PRIMERA sentencia de la transacción; la única excepción es que el alta y la edición de artículos
+/// toman antes <c>LockDeNombresDeArticulos</c>, que nadie pide con este lock ya tomado. Recibe la conexión y la transacción
 /// del llamador (misma forma que <c>EscriturasDeTesoreria.TomarLockDeEmpresaAsync</c>) para que los
 /// servicios con SQL crudo puedan usarlo sin pasar por <c>IWaysDbContext</c>.</para>
 /// </summary>
