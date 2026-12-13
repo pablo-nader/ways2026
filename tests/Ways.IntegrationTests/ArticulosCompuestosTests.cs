@@ -318,20 +318,30 @@ public class ArticulosCompuestosTests(WaysApiFixture fixture) : IClassFixture<Wa
     }
 
     /// <summary>La edición recalcula el nominal cuando cambia un dato del cálculo (acá la alícuota y el bulto); en un
-    /// compuesto ese cálculo da <c>null</c> y el recálculo desde la receta lo repone.</summary>
-    [Fact]
-    public async Task EditarUnCompuestoConservaSuCostoCalculado()
+    /// compuesto ese cálculo da <c>null</c> y el recálculo desde la receta lo repone. La respuesta tiene que traer el costo
+    /// que quedó guardado, no el <c>null</c> intermedio.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditarUnCompuestoConservaYDevuelveSuCostoCalculado(bool guardadoCompleto)
     {
-        using var e = await apoyo.PrepararAsync(nameof(EditarUnCompuestoConservaSuCostoCalculado));
+        using var e = await apoyo.PrepararAsync($"compuesto-respuesta-{guardadoCompleto}");
         var a = await SimpleAsync(e, "a");
         var compuesto = await SinCostoCargadoAsync(e, "compuesto", costoNominal: 145m);
         await SembrarRecetaAsync(e, compuesto, (a, 3m));
+        var edicion = EdicionIgualA(await apoyo.LeerAsync(compuesto)) with
+        {
+            Nombre = "Otro nombre", IdAlicuotaIva = e.Alicuotas[1], CostoListaIncluyeIva = false
+        };
 
-        var respuesta = await EditarAsync(
-            e, compuesto, x => x with { Nombre = "Otro nombre", IdAlicuotaIva = e.Alicuotas[1], UnidadesPorBulto = 12m });
+        var respuesta = guardadoCompleto
+            ? await e.Admin.PutAsJsonAsync(
+                $"/api/articulos/{compuesto}/guardado", new GuardadoDeEdicionDeArticulo(edicion), OpcionesJson)
+            : await PutArticuloAsync(e.Admin, compuesto, edicion);
 
         await ExigirAsync(respuesta, HttpStatusCode.OK);
         Assert.Equal(145m, await CostoAsync(compuesto));
+        Assert.Equal(145m, (await respuesta.Content.ReadFromJsonAsync<ArticuloListado>(OpcionesJson))!.CostoNominal);
     }
 
     // =================================================================================================

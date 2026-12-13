@@ -208,8 +208,10 @@ public partial class ServicioDeArticulos
 
                 await EscribirCodigosAsync(id, planDeBarra, barraVivos, planDeProveedor, proveedorVivos, ahora, ct);
                 await db.SaveChangesAsync(ct);
-                activados.Escritos.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
-                    db, idTenant, activados.Escritos, ahora, ct));
+                var recalculados = await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                    db, idTenant, activados.Escritos, ahora, ct);
+                activados.Escritos.AddRange(recalculados);
+                await RefrescarSiSeRecalculoAsync(decision.Bloqueados.Editado, recalculados, ct);
                 await transaccion.CommitAsync(ct);
 
                 return activados;

@@ -647,8 +647,10 @@ public partial class ServicioDeArticulos(
             momentoDeLaEdicion = aplicada.Momento;
 
             await db.SaveChangesAsync(ct);
-            idsEscritos.AddRange(await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
-                db, idTenant, idsEscritos, momentoDeLaEdicion, ct));
+            var recalculados = await RecalculadorDeCostoDeCompuestos.RecalcularCompuestosAsync(
+                db, idTenant, idsEscritos, momentoDeLaEdicion, ct);
+            idsEscritos.AddRange(recalculados);
+            await RefrescarSiSeRecalculoAsync(articulo, recalculados, ct);
             await transaccion.CommitAsync(ct);
         });
 
@@ -656,6 +658,16 @@ public partial class ServicioDeArticulos(
 
         return Proyectar(articulo!, edicion.IdsEmpresasDelDetalle)
             with { TieneImagen = await db.ImagenesArticulo.AnyAsync(i => i.IdArticulo == id, ct) };
+    }
+
+    /// <summary>El recálculo de compuestos escribe por SQL, así que la instancia rastreada del editado queda vieja y es la
+    /// que se proyecta en la respuesta. Solo se relee cuando el editado es un compuesto cuyo costo cambió.</summary>
+    private async Task RefrescarSiSeRecalculoAsync(Articulo editado, IReadOnlyList<int> recalculados, CancellationToken ct)
+    {
+        if (recalculados.Contains(editado.Id))
+        {
+            await db.ChangeTracker.Entries<Articulo>().Single(e => e.Entity == editado).ReloadAsync(ct);
+        }
     }
 
     /// <summary>Lo que la edición validó y normalizó antes de abrir la transacción.</summary>
