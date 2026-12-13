@@ -289,12 +289,12 @@ public class ArticulosAltaConFamiliaNuevaTests(WaysApiFixture fixture) : IClassF
     // Locks y carrera
     // =================================================================================================
 
-    /// <summary>El alta con familia nueva pide el lock de membresía EXCLUSIVO como primera sentencia: con uno compartido
-    /// ajeno sostenido queda esperando, sin haber tomado ningún otro lock ni haber escrito nada.</summary>
+    /// <summary>El alta con familia nueva pide el lock de membresía EXCLUSIVO apenas tomado el compartido de nombres: con uno
+    /// compartido ajeno sostenido queda esperando, sin ningún otro lock ni haber escrito nada.</summary>
     [Fact]
-    public async Task UnAltaConFamiliaNuevaPideElLockExclusivoAntesDeTomarNingunOtroLock()
+    public async Task UnAltaConFamiliaNuevaPideElLockExclusivoConSoloElLockDeNombresTomado()
     {
-        using var e = await apoyo.PrepararAsync(nameof(UnAltaConFamiliaNuevaPideElLockExclusivoAntesDeTomarNingunOtroLock));
+        using var e = await apoyo.PrepararAsync(nameof(UnAltaConFamiliaNuevaPideElLockExclusivoConSoloElLockDeNombresTomado));
 
         var (poll, sostenedor, transaccion) = await apoyo.AbrirSostenedorAsync(e.IdTenant);
         await using var _poll = poll;
@@ -311,7 +311,7 @@ public class ArticulosAltaConFamiliaNuevaTests(WaysApiFixture fixture) : IClassF
 
         Assert.Equal("ExclusiveLock", esperando.Modo);
         Assert.False(alta.IsCompleted);
-        Assert.Empty(await CandadosConcedidosAsync(poll, esperando.Pid));
+        Assert.Empty(ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperando.Pid), e.IdTenant));
         Assert.Equal(0, await TransactionIdsConcedidosAsync(poll, esperando.Pid));
 
         await transaccion.CommitAsync();

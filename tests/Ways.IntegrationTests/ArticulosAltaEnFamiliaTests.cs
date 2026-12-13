@@ -673,13 +673,13 @@ public class ArticulosAltaEnFamiliaTests(WaysApiFixture fixture) : IClassFixture
 
     /// <summary>Entrar a una familia cambia la pertenencia y por eso pide el lock EXCLUSIVO: con un compartido
     /// ajeno sostenido (stand-in de una escritura de precios de la familia en curso) queda esperando —observado
-    /// pidiendo <c>ExclusiveLock</c>— ANTES de tomar ningún otro lock: ni uno advisory, ni un lock de fila de
-    /// los chequeos de catálogo (que le habrían asignado una transacción). Cuando el otro lo libera, el alta
+    /// pidiendo <c>ExclusiveLock</c>— ANTES de tomar ningún otro lock salvo el compartido de nombres: ni otro
+    /// advisory, ni un lock de fila de los chequeos de catálogo (que le habrían asignado una transacción). Cuando el otro lo libera, el alta
     /// termina.</summary>
     [Fact]
-    public async Task UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoAntesDeTomarNingunOtroLock()
+    public async Task UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoConSoloElLockDeNombresTomado()
     {
-        using var e = await apoyo.PrepararAsync(nameof(UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoAntesDeTomarNingunOtroLock));
+        using var e = await apoyo.PrepararAsync(nameof(UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoConSoloElLockDeNombresTomado));
         var f = await SembrarFamiliaConPreciosAsync(e);
 
         var (poll, sostenedor, transaccion) = await apoyo.AbrirSostenedorAsync(e.IdTenant);
@@ -698,7 +698,7 @@ public class ArticulosAltaEnFamiliaTests(WaysApiFixture fixture) : IClassFixture
 
         Assert.Equal("ExclusiveLock", esperando.Modo);
         Assert.False(alta.IsCompleted);
-        Assert.Empty(await CandadosConcedidosAsync(poll, esperando.Pid));
+        Assert.Empty(ApoyoDeNombresDeArticulos.SinElLockDeNombres(await CandadosConcedidosAsync(poll, esperando.Pid), e.IdTenant));
         Assert.Equal(0, await TransactionIdsConcedidosAsync(poll, esperando.Pid));
 
         await transaccion.CommitAsync();
@@ -876,7 +876,7 @@ public class ArticulosAltaEnFamiliaTests(WaysApiFixture fixture) : IClassFixture
     /// dos son miembros y cada una copió el estado de precios completo de la familia. No distingue si se
     /// serializaron o corrieron una después de la otra: ningún punto de encuentro fuerza que se solapen. Que el alta
     /// pide el lock de membresía en modo exclusivo —lo que hace que dos altas no convivan— lo prueba
-    /// <see cref="UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoAntesDeTomarNingunOtroLock"/>.</summary>
+    /// <see cref="UnAltaConFamiliaPideElLockExclusivoYEsperaAUnCompartidoAjenoConSoloElLockDeNombresTomado"/>.</summary>
     [Fact]
     public async Task DosAltasSimultaneasEnLaMismaFamiliaEntranLasDosConElEstadoDePreciosCompleto()
     {

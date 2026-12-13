@@ -87,6 +87,17 @@ internal static class ApoyoDeNombresDeArticulos
     public static async Task<ArticuloListado> ArticuloAsync(HttpClient c, int id) =>
         await LeerAsync<ArticuloListado>(await c.GetAsync($"/api/articulos/{id}"));
 
+    /// <summary>Exige que entre <paramref name="concedidos"/> esté, una sola vez y en modo compartido, el lock de
+    /// nombres del tenant —el que toda alta y edición de artículos toma primero— y devuelve los demás.</summary>
+    public static List<ApoyoDeFamilias.Candado> SinElLockDeNombres(List<ApoyoDeFamilias.Candado> concedidos, int idTenant)
+    {
+        var clave = LockDeNombresDeArticulos.ClaveDe(idTenant);
+        var deNombres = Assert.Single(concedidos, c => (c.ClassId, c.ObjId) == (clave >> 32, clave & 0xFFFFFFFFL));
+        Assert.Equal("ShareLock", deNombres.Modo);
+
+        return [.. concedidos.Where(c => c != deNombres)];
+    }
+
     /// <summary>Espera a que alguien quede encolado en el lock de nombres del tenant.</summary>
     public static async Task<bool> EsperarPedidoDelLockDeNombresAsync(NpgsqlConnection conexion, int idTenant)
     {
