@@ -1206,8 +1206,9 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
     /// <see cref="Calculada"/>, en el mismo orden.</summary>
     private sealed record LineasResueltas(IReadOnlyList<LineaDeOrden> Lineas, OrdenCalculada Calculada);
 
-    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de orden de compra. Se llama
-    /// después de insertar las líneas, cuya FK bloqueó las filas de sus artículos.</summary>
+    /// <summary>Un artículo compuesto no tiene documentos de stock: no entra en una línea de orden de compra. Este es el
+    /// chequeo que decide: se llama después de insertar las líneas, cuya FK bloqueó las filas de sus artículos. El de
+    /// <see cref="ResolverLineasAsync"/>, sin lock, existe para que un rechazo no consuma números de la serie.</summary>
     private Task ExigirLineasSinCompuestosAsync(LineasResueltas lineas, CancellationToken ct) =>
         ConsultasDeComposicion.ExigirSinCompuestosAsync(
             db, [.. lineas.Lineas.Where(l => l.IdArticulo is not null).Select(l => l.IdArticulo!.Value).Distinct()], ct);
@@ -1233,6 +1234,8 @@ public partial class ServicioDeOrdenesDeCompra(IWaysDbContext db, IRelojDelSiste
         {
             throw new ErrorDominio("referencia_invalida", $"No existe el artículo {faltantes[0]}.", 400);
         }
+
+        await ConsultasDeComposicion.ExigirSinCompuestosAsync(db, idsArticulo, ct);
 
         var idsAlicuota = items
             .Select(i => i.IdAlicuotaIva

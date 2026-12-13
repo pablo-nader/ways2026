@@ -170,6 +170,41 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.Equal(admitido ? UnidadVenta.Peso : UnidadVenta.Unidad, (await LeerAsync(compuesto)).UnidadVenta);
     }
 
+    /// <summary>El rechazo es anterior a la numeración: la orden siguiente toma el número 1.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnaOrdenRechazadaPorUnCompuestoNoConsumeNumeros(bool recurrente)
+    {
+        using var local = await apoyo.PrepararAsync($"orden-sin-numero-{recurrente}");
+        var a = await apoyo.ArticuloAsync(local, "a");
+        var compuesto = await apoyo.ArticuloAsync(local, "compuesto");
+        await RecetaAsync(local, compuesto, (a, 1m));
+
+        await ExigirRechazoAsync(
+            recurrente
+                ? await local.Admin.PostAsJsonAsync("/api/ordenes-compra/recurrentes", Lote(local, compuesto))
+                : await local.Admin.PostAsJsonAsync("/api/ordenes-compra", Orden(local, compuesto)),
+            HttpStatusCode.Conflict, "articulo_compuesto_sin_stock");
+
+        var siguiente = await local.Admin.PostAsJsonAsync("/api/ordenes-compra", Orden(local, a));
+        await ExigirAsync(siguiente, HttpStatusCode.Created);
+        var numero = JsonDocument.Parse(await siguiente.Content.ReadAsStringAsync()).RootElement.GetProperty("numero");
+        Assert.Equal(1L, numero.GetInt64());
+    }
+
+    private static SolicitudDeOrdenDeCompra Orden(Local local, int idArticulo) =>
+        new(local.E.Proveedores[0], local.E.IdPuntoVenta, null, null, [new LineaDeOrdenSolicitada(idArticulo, "Línea", 1m, 100m)]);
+
+    private static SolicitudDeLoteRecurrente Lote(Local local, int idArticulo)
+    {
+        var desde = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
+
+        return new SolicitudDeLoteRecurrente(
+            local.E.Proveedores[0], local.E.IdPuntoVenta, desde, desde.AddDays(13), [1, 2, 3, 4, 5, 6, 7], null,
+            [new LineaDeOrdenSolicitada(idArticulo, "Línea", 1m, 100m)], Guid.NewGuid().ToString());
+    }
+
     [Fact]
     public async Task ElVendedorVeLaRecetaSinCostosYNoLaEscribe()
     {
@@ -407,6 +442,7 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
     [InlineData("compra-edicion")]
     [InlineData("orden-alta")]
     [InlineData("orden-edicion")]
+    [InlineData("orden-recurrente")]
     public async Task QuienIbaAMoverStockEsperaYRechazaElArticuloQueSeVolvioCompuesto(string escritor)
     {
         using var local = await apoyo.PrepararAsync($"escritor-{escritor}");
@@ -496,6 +532,7 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
             "compra-alta" => () => local.Admin.PostAsJsonAsync("/api/compras", compra),
             "compra-edicion" => () => local.Admin.PutAsJsonAsync($"/api/compras/{idDocumento}", compra),
             "orden-alta" => () => local.Admin.PostAsJsonAsync("/api/ordenes-compra", orden),
+            "orden-recurrente" => () => local.Admin.PostAsJsonAsync("/api/ordenes-compra/recurrentes", Lote(local, destino)),
             _ => () => local.Admin.PutAsJsonAsync($"/api/ordenes-compra/{idDocumento}", orden)
         };
 
