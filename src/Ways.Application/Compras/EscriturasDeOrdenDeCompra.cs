@@ -244,8 +244,7 @@ public static class EscriturasDeOrdenDeCompra
         }
     }
 
-    /// <summary>Guard del camino de confirmación: una orden anulada no recibe, y una sola recepción termina la orden — con
-    /// otro estado que no sea pendiente ya hubo una. Toma el MISMO statement 1 (<see cref="BloquearYLeerAsync"/>) y rechaza
+    /// <summary>Guard del camino de confirmación: una orden anulada no recibe. Toma el MISMO statement 1 (<see cref="BloquearYLeerAsync"/>) y rechaza
     /// ANTES de que <see cref="ProyectarEstadoAsync"/> corra, así quien confirma no interpreta el estado devuelto.</summary>
     public static async Task<EstadoOrdenCompra> BloquearYExigirRecibibleAsync(
         DbConnection conexion, DbTransaction? transaccion, int idTenant, int idOrdenCompra, CancellationToken ct)
@@ -255,18 +254,12 @@ public static class EscriturasDeOrdenDeCompra
         return estado;
     }
 
-    /// <summary>Rechazo de ligar o confirmar una recepción contra una orden que ya no puede recibirla.</summary>
+    /// <summary>Rechazo de ligar o confirmar una recepción contra una orden anulada.</summary>
     internal static void ExigirRecibible(EstadoOrdenCompra estado)
     {
-        if (estado == EstadoOrdenCompra.Anulada)
-        {
-            throw new ErrorDominio("orden_compra_anulada", "La orden de compra ligada está anulada.", 409);
-        }
-
         if (!ProyectorDeEstadoDeOrden.AdmiteNuevaRecepcion(estado))
         {
-            throw new ErrorDominio(
-                "orden_compra_ya_recibida", "La orden de compra ya tiene una recepción: una sola recepción la termina.", 409);
+            throw new ErrorDominio("orden_compra_anulada", "La orden de compra ligada está anulada.", 409);
         }
     }
 

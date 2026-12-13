@@ -236,14 +236,14 @@ public sealed record CompraLigadaAOrden(
     EstadoCompra Estado,
     decimal? Total);
 
-/// <summary>Cuerpo de <c>POST /api/ordenes-compra/{id}/vincular-compra</c>: la compra ya cargada que pasa a ser la recepción de la
-/// orden. Es el único campo y lo usa <c>ServicioDeCompras.VincularCompraAsync</c>.</summary>
-public sealed record SolicitudDeVinculacionDeCompra(int IdCompra);
+/// <summary>Cuerpo de <c>POST /api/ordenes-compra/{id}/vincular-compras</c>: las compras ya cargadas que se ligan a la orden,
+/// todas o ninguna. Es el único campo y lo usa <c>ServicioDeCompras.VincularComprasAsync</c>.</summary>
+public sealed record SolicitudDeVinculacionDeCompras(IReadOnlyList<int> IdsCompra);
 
-/// <summary>Resultado de vincular una compra a una orden: la orden y la compra ligadas y el estado que la orden quedó
-/// después de ligar (<c>pendiente</c> si la compra era un borrador, que todavía no recibe nada; el proyectado por la compra
-/// si ya estaba confirmada).</summary>
-public sealed record CompraVinculadaAOrden(int IdOrdenCompra, int IdCompra, EstadoOrdenCompra EstadoDeLaOrden);
+/// <summary>Resultado de vincular compras a una orden: la orden, las compras ligadas (ids ascendentes, sin repetir) y el estado
+/// que la orden quedó después de ligar (el vigente si todas eran borradores, que todavía no reciben nada; el proyectado por
+/// las confirmadas si alguna lo estaba).</summary>
+public sealed record ComprasVinculadasAOrden(int IdOrdenCompra, IReadOnlyList<int> IdsCompra, EstadoOrdenCompra EstadoDeLaOrden);
 
 /// <summary>Una compra que se puede ligar a la orden, de <c>GET /api/ordenes-compra/{id}/compras-vinculables</c>: del mismo
 /// proveedor y punto de venta que la orden, sin orden ligada, ni anulada ni nota de crédito. <see cref="Total"/> es

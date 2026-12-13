@@ -10,32 +10,34 @@ using Ways.Domain.Compras;
 namespace Ways.Application.Compras;
 
 /// <summary>
-/// Ligar una orden de compra a una compra que ya se cargó por separado (<c>POST /api/ordenes-compra/{id}/vincular-compra</c>).
+/// Ligar una orden de compra a compras que ya se cargaron por separado (<c>POST /api/ordenes-compra/{id}/vincular-compras</c>).
 /// Es la contraparte, desde la orden, de lo que ya hace el editor de la compra: escribe el mismo
 /// <c>comprobantes_compra.id_orden_compra</c> y reusa <see cref="ExigirOrdenLigableAsync"/> y la proyección de
 /// <see cref="EscriturasDeOrdenDeCompra"/>.
 ///
-/// <para><b>Orden de locks</b>, el mismo prefijo que <c>EjecutarEdicionConfirmadaAsync</c>: encabezado de la compra
-/// <c>FOR UPDATE</c> → orden de compra <c>FOR UPDATE</c>. No toma el lock de membresía de familias, los lotes, el stock ni los
-/// proveedores: ligar no mueve stock ni cuenta corriente ni cambia ningún costo, y el lock de membresía existe para el
-/// reparto de costos a las familias.</para>
+/// <para><b>Orden de locks</b>, el mismo prefijo que <c>EjecutarEdicionConfirmadaAsync</c>: encabezados de las compras
+/// <c>FOR UPDATE</c>, ascendentes por id → orden de compra <c>FOR UPDATE</c>. No toma el lock de membresía de familias, los
+/// lotes, el stock ni los proveedores: ligar no mueve stock ni cuenta corriente ni cambia ningún costo, y el lock de membresía
+/// existe para el reparto de costos a las familias.</para>
 /// </summary>
 public partial class ServicioDeCompras
 {
-    /// <summary>Liga la compra a la orden. Forma (b) de <c>ef-retry-safe-writes</c>: una sola transacción sin reintento, porque
-    /// repetir la ligadura tras un commit ambiguo respondería 409 <c>compra_ya_vinculada</c> a una ligadura que sí tuvo éxito;
-    /// ese residual lo cubre el 503 <c>resultado_incierto</c> central de <c>ManejadorDeErrores</c>.
+    /// <summary>Liga las compras a la orden, todas o ninguna. Forma (b) de <c>ef-retry-safe-writes</c>: una sola transacción sin
+    /// reintento, porque repetir la ligadura tras un commit ambiguo respondería 409 <c>compra_ya_vinculada</c> a una ligadura
+    /// que sí tuvo éxito; ese residual lo cubre el 503 <c>resultado_incierto</c> central de <c>ManejadorDeErrores</c>.
     ///
-    /// <para>Los rechazos, en este orden: 404 si la orden o la compra no existen para el tenant (antes de cualquier otra
-    /// regla), 409 <c>compra_anulada</c>, 400 <c>nota_de_credito_sin_orden_de_compra</c>, 409 <c>compra_ya_vinculada</c> (con
-    /// cualquier orden, también esta) y las reglas de <see cref="ExigirOrdenLigableAsync"/> con la orden como una recepción
-    /// nueva: 409 <c>orden_compra_anulada</c>, 409 <c>orden_compra_ya_recibida</c> si no está pendiente, 400
-    /// <c>proveedor_no_coincide_con_la_orden</c> y <c>punto_de_venta_no_coincide_con_la_orden</c>.</para>
+    /// <para>Los rechazos, en este orden: 404 si la orden no existe para el tenant, 400 <c>compras_requeridas</c> si la lista
+    /// viene vacía, 404 si alguna compra no existe (antes de cualquier otra regla) y, por cada compra en id ascendente, 409
+    /// <c>compra_anulada</c>, 400 <c>nota_de_credito_sin_orden_de_compra</c>, 409 <c>compra_ya_vinculada</c> (con cualquier
+    /// orden, también esta) y las reglas de <see cref="ExigirOrdenLigableAsync"/>: 409 <c>orden_compra_anulada</c>, 400
+    /// <c>proveedor_no_coincide_con_la_orden</c> y <c>punto_de_venta_no_coincide_con_la_orden</c>. Los ids repetidos cuentan
+    /// una vez. Una orden de cualquier estado salvo anulada admite otra compra: el estado sale de la suma de todas las confirmadas.</para>
     ///
-    /// <para>Un borrador solo guarda la ligadura: no recibe nada hasta confirmarse, y su confirmación proyecta la orden. Una
-    /// confirmada ya recibió, así que la orden se vuelve a proyectar y la ligadura queda auditada como <c>compra.edicion</c>.
-    /// No se propaga ningún costo a las órdenes de lote: ligar no cambia el costo de ningún artículo.</para></summary>
-    public async Task<CompraVinculadaAOrden> VincularCompraAsync(int idOrdenCompra, int idCompra, CancellationToken ct = default)
+    /// <para>Un borrador solo guarda la ligadura: no recibe nada hasta confirmarse, y su confirmación proyecta la orden. Las
+    /// confirmadas ya recibieron, así que la orden se proyecta una vez con todas y cada ligadura queda auditada como
+    /// <c>compra.edicion</c>. No se propaga ningún costo a las órdenes de lote: ligar no cambia el costo de ningún artículo.</para></summary>
+    public async Task<ComprasVinculadasAOrden> VincularComprasAsync(
+        int idOrdenCompra, IReadOnlyList<int>? idsCompra, CancellationToken ct = default)
     {
         var idTenant = ExigirTenantDeLaSesion();
         var momento = reloj.Ahora;
@@ -47,97 +49,139 @@ public partial class ServicioDeCompras
             throw ErrorDominio.NoEncontrado($"No existe la orden de compra {idOrdenCompra}.");
         }
 
-        if (!await db.ComprobantesCompra.AsNoTracking().AnyAsync(c => c.Id == idCompra, ct))
+        if (idsCompra is not { Count: > 0 })
         {
-            throw ErrorDominio.NoEncontrado($"No existe la compra {idCompra}.");
+            throw new ErrorDominio("compras_requeridas", "Indicá al menos una compra para vincular.", 400);
+        }
+
+        var ids = idsCompra.Distinct().Order().ToList();
+        var existentes = await db.ComprobantesCompra.AsNoTracking().Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct);
+        var faltantes = ids.Except(existentes).ToList();
+        if (faltantes.Count > 0)
+        {
+            throw ErrorDominio.NoEncontrado($"No existe la compra {faltantes[0]}.");
         }
 
         var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
         return await estrategia.ExecuteAsync(async () =>
-            await EjecutarVinculacionAsync(idOrdenCompra, idCompra, idTenant, momento, ct));
+            await EjecutarVinculacionAsync(idOrdenCompra, ids, idTenant, momento, ct));
     }
 
-    private async Task<CompraVinculadaAOrden> EjecutarVinculacionAsync(
-        int idOrdenCompra, int idCompra, int idTenant, DateTimeOffset momento, CancellationToken ct)
+    private async Task<ComprasVinculadasAOrden> EjecutarVinculacionAsync(
+        int idOrdenCompra, IReadOnlyList<int> ids, int idTenant, DateTimeOffset momento, CancellationToken ct)
     {
         await using var transaccion = await db.Database.BeginTransactionAsync(ct);
 
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        // 1. Encabezado FOR UPDATE: la ÚNICA lectura de la compra, nacida bajo el lock. Una compra que otro anuló, descartó o
-        // ligó entre el despacho y este lock se ve acá tal como quedó.
-        var compra = await BloquearYLeerCompraAsync(conexion, transaccionCruda, idCompra, idTenant, ct)
-            ?? throw ErrorDominio.NoEncontrado($"No existe la compra {idCompra}.");
-
-        if (compra.Estado == EstadoCompra.Anulada)
+        // 1. Encabezados FOR UPDATE, ascendentes por id: la ÚNICA lectura de cada compra, nacida bajo el lock. Una compra que
+        // otro anuló, descartó o ligó entre el despacho y este lock se ve acá tal como quedó.
+        var compras = new List<(int Id, CompraBloqueadaParaVincular Datos)>();
+        foreach (var id in ids)
         {
-            throw new ErrorDominio("compra_anulada", "La compra está anulada: no puede ligarse a una orden de compra.", 409);
+            var datos = await BloquearYLeerCompraAsync(conexion, transaccionCruda, id, idTenant, ct)
+                ?? throw ErrorDominio.NoEncontrado($"No existe la compra {id}.");
+            compras.Add((id, datos));
         }
 
-        ReglaDeNotaDeCredito.ExigirCoherenciaConElTipo(compra.SignoDelTipo, null, idOrdenCompra, []);
-
-        if (compra.IdOrdenCompra is not null)
-        {
-            throw new ErrorDominio(
-                "compra_ya_vinculada", "La compra ya está ligada a una orden de compra: no se puede cambiar desde la orden.", 409);
-        }
-
-        // 2. La orden, DESPUÉS del encabezado (el mismo orden de la edición): lock exclusivo y, bajo él, las reglas de la
-        // ligadura. La compra pasa a ser una recepción nueva de la orden, que por eso tiene que estar pendiente.
+        // 2. La orden, DESPUÉS de los encabezados (el mismo orden de la edición): lock exclusivo y, bajo él, las reglas de
+        // cada ligadura.
         var estadoDeLaOrden = await EscriturasDeOrdenDeCompra.BloquearAsync(conexion, transaccionCruda, idTenant, idOrdenCompra, ct);
-        await ExigirOrdenLigableAsync(
-            idOrdenCompra, idTenant, compra.IdProveedor, compra.IdPuntoVenta, ct, esRecepcionNueva: true);
+        foreach (var (id, compra) in compras)
+        {
+            await ExigirCompraLigableAsync(idOrdenCompra, id, compra, idTenant, ct);
+        }
 
-        // 3. La ligadura. El predicado id_orden_compra IS NULL repite bajo el lock lo que el paso 1 ya vio: 0 filas es un
+        // 3. La ligadura. El predicado id_orden_compra IS NULL repite bajo el lock lo que el paso 1 ya vio: filas de menos es un
         // invariante roto, no un rechazo.
         await using (var comando = conexion.CreateCommand())
         {
             comando.Transaction = transaccionCruda;
             comando.CommandText =
                 "UPDATE comprobantes_compra SET id_orden_compra = $3, updated_at = $4 " +
-                "WHERE id_comprobante_compra = $1 AND id_tenant = $2 AND id_orden_compra IS NULL";
-            ParametrosDeComando.Agregar(comando, idCompra);
+                "WHERE id_comprobante_compra = ANY($1) AND id_tenant = $2 AND id_orden_compra IS NULL";
+            ParametrosDeComando.Agregar(comando, ids.ToArray());
             ParametrosDeComando.Agregar(comando, idTenant);
             ParametrosDeComando.Agregar(comando, idOrdenCompra);
             ParametrosDeComando.Agregar(comando, momento);
 
-            if (await comando.ExecuteNonQueryAsync(ct) != 1)
+            if (await comando.ExecuteNonQueryAsync(ct) != ids.Count)
             {
                 throw new InvalidOperationException(
-                    $"La ligadura de la compra {idCompra} a la orden {idOrdenCompra} no afectó ninguna fila bajo el lock ya tomado.");
+                    $"La ligadura de las compras a la orden {idOrdenCompra} no afectó todas las filas bajo el lock ya tomado.");
             }
         }
 
-        if (compra.Estado == EstadoCompra.Confirmada)
+        var confirmadas = compras.Where(c => c.Datos.Estado == EstadoCompra.Confirmada).ToList();
+        if (confirmadas.Count > 0)
         {
-            // 4. Re-proyección con las líneas ya confirmadas de la compra, y 5. el rastro: mismo evento y mismo payload que la
-            // edición de una confirmada, sin diferencias de stock ni de cuenta (ligar no asienta ninguna).
+            // 4. Una sola re-proyección con las líneas ya confirmadas de todas, y 5. el rastro de cada una: mismo evento y
+            // mismo payload que la edición de una confirmada, sin diferencias de stock ni de cuenta (ligar no asienta ninguna).
             estadoDeLaOrden = await EscriturasDeOrdenDeCompra.ProyectarEstadoAsync(
                 conexion, transaccionCruda, idTenant, idOrdenCompra, momento, ct);
 
-            var lineas = await db.ItemsComprobanteCompra
-                .AsNoTracking()
-                .Where(i => i.IdComprobanteCompra == idCompra)
-                .OrderBy(i => i.Orden)
-                .Select(i => new LineaAuditadaDeCompra(i.IdArticulo, i.Cantidad, i.Total))
-                .ToListAsync(ct);
+            foreach (var (id, compra) in confirmadas)
+            {
+                var lineas = await db.ItemsComprobanteCompra
+                    .AsNoTracking()
+                    .Where(i => i.IdComprobanteCompra == id)
+                    .OrderBy(i => i.Orden)
+                    .Select(i => new LineaAuditadaDeCompra(i.IdArticulo, i.Cantidad, i.Total))
+                    .ToListAsync(ct);
 
-            var anterior = new ResumenDeCompraEditada(
-                compra.IdProveedor, compra.IdPuntoVenta, compra.NumeroExterno, null, compra.Total, lineas);
-            var nuevo = anterior with { IdOrdenCompra = idOrdenCompra };
-            var (valorAnterior, valorNuevo) = PayloadDeAuditoria.EdicionDeCompra(anterior, nuevo, [], []);
+                var anterior = new ResumenDeCompraEditada(
+                    compra.IdProveedor, compra.IdPuntoVenta, compra.NumeroExterno, null, compra.Total, lineas);
+                var nuevo = anterior with { IdOrdenCompra = idOrdenCompra };
+                var (valorAnterior, valorNuevo) = PayloadDeAuditoria.EdicionDeCompra(anterior, nuevo, [], []);
 
-            await new ServicioDeAuditoria(db, reloj, contexto).RegistrarAsync(
-                conexion, transaccionCruda,
-                new RegistroDeAuditoria(
-                    idTenant, compra.IdPuntoVenta, AccionAuditada.CompraEdicion, idCompra, valorAnterior, valorNuevo),
-                ct);
+                await new ServicioDeAuditoria(db, reloj, contexto).RegistrarAsync(
+                    conexion, transaccionCruda,
+                    new RegistroDeAuditoria(
+                        idTenant, compra.IdPuntoVenta, AccionAuditada.CompraEdicion, id, valorAnterior, valorNuevo),
+                    ct);
+            }
         }
 
         await transaccion.CommitAsync(ct);
 
-        return new CompraVinculadaAOrden(idOrdenCompra, idCompra, estadoDeLaOrden);
+        return new ComprasVinculadasAOrden(idOrdenCompra, ids, estadoDeLaOrden);
+    }
+
+    /// <summary>Las reglas de ligar UNA compra, ya bloqueada, a la orden ya bloqueada. Cada mensaje nombra la compra: con varias
+    /// en el pedido, el rechazo tiene que decir cuál es.</summary>
+    private async Task ExigirCompraLigableAsync(
+        int idOrdenCompra, int idCompra, CompraBloqueadaParaVincular compra, int idTenant, CancellationToken ct)
+    {
+        var etiqueta = compra.NumeroExterno is { Length: > 0 } numero ? $"{numero} (#{idCompra})" : $"#{idCompra}";
+
+        if (compra.Estado == EstadoCompra.Anulada)
+        {
+            throw new ErrorDominio(
+                "compra_anulada", $"La compra {etiqueta} está anulada: no puede ligarse a una orden de compra.", 409);
+        }
+
+        if (ReglaDeNotaDeCredito.EsNotaDeCredito(compra.SignoDelTipo))
+        {
+            throw new ErrorDominio(
+                "nota_de_credito_sin_orden_de_compra", $"La compra {etiqueta} es una nota de crédito: no puede ligarse a una orden de compra.", 400);
+        }
+
+        if (compra.IdOrdenCompra is not null)
+        {
+            throw new ErrorDominio(
+                "compra_ya_vinculada",
+                $"La compra {etiqueta} ya está ligada a una orden de compra: no se puede cambiar desde la orden.", 409);
+        }
+
+        try
+        {
+            await ExigirOrdenLigableAsync(idOrdenCompra, idTenant, compra.IdProveedor, compra.IdPuntoVenta, ct);
+        }
+        catch (ErrorDominio e) when (e.Codigo is "proveedor_no_coincide_con_la_orden" or "punto_de_venta_no_coincide_con_la_orden")
+        {
+            throw new ErrorDominio(e.Codigo, $"{e.Message} Compra {etiqueta}.", e.EstadoHttp, e);
+        }
     }
 
     /// <summary><c>SELECT … FOR UPDATE OF c</c> del encabezado de la compra, en cualquier estado, con el signo de su tipo
@@ -176,7 +220,7 @@ public partial class ServicioDeCompras
             lector.GetDecimal(6));
     }
 
-    /// <summary>Lo que <see cref="VincularCompraAsync"/> necesita del encabezado, leído bajo su lock.</summary>
+    /// <summary>Lo que <see cref="VincularComprasAsync"/> necesita del encabezado, leído bajo su lock.</summary>
     private readonly record struct CompraBloqueadaParaVincular(
         EstadoCompra Estado, short SignoDelTipo, int IdProveedor, int IdPuntoVenta, int? IdOrdenCompra, string? NumeroExterno,
         decimal Total);

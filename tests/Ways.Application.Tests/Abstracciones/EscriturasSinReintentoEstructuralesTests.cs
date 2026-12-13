@@ -239,7 +239,7 @@ public class EscriturasSinReintentoEstructuralesTests
 
         // Ligar una compra ya cargada a una orden de compra: escribe id_orden_compra, re-proyecta la orden y audita sin clave de
         // idempotencia; un reintento tras un commit ambiguo respondería 409 compra_ya_vinculada a una ligadura que sí tuvo éxito.
-        { "Ways.Application/Compras/ServicioDeCompras.Vinculacion.cs", "VincularCompraAsync" },
+        { "Ways.Application/Compras/ServicioDeCompras.Vinculacion.cs", "VincularComprasAsync" },
 
         // Cambio de medios de una venta: da de baja e inserta cobros, mueve el acumulado de facturación, recalcula el arqueo
         // y escribe ajustes de cuenta y auditoría sin clave de idempotencia; un reintento tras un commit ambiguo los repetiría

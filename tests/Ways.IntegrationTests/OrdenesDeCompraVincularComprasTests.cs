@@ -20,11 +20,11 @@ using Ways.Infrastructure.Persistencia;
 namespace Ways.IntegrationTests;
 
 /// <summary>
-/// Ligar una orden de compra a una compra ya cargada: <c>POST /api/ordenes-compra/{id}/vincular-compra</c> y la lectura
-/// <c>GET /api/ordenes-compra/{id}/compras-vinculables</c>. Cada rechazo deja la compra sin ligar y la orden como estaba.
+/// Ligar una orden de compra a varias compras ya cargadas: <c>POST /api/ordenes-compra/{id}/vincular-compras</c> y la lectura
+/// <c>GET /api/ordenes-compra/{id}/compras-vinculables</c>. Cada rechazo deja todas las compras sin ligar y la orden como estaba.
 /// </summary>
 [Collection("Ways.IntegrationTests secuencial")]
-public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClassFixture<WaysApiFixture>
+public class OrdenesDeCompraVincularComprasTests(WaysApiFixture fixture) : IClassFixture<WaysApiFixture>
 {
     private const string PasswordRoot = "root";
     private const string MailRoot = "test@test.com";
@@ -207,8 +207,26 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
         await db.OrdenesCompra.Where(o => o.Id == idOrden).ExecuteUpdateAsync(x => x.SetProperty(o => o.Estado, estado));
     }
 
-    private static Task<HttpResponseMessage> VincularAsync(HttpClient cliente, int idOrden, int idCompra) =>
-        cliente.PostAsJsonAsync($"/api/ordenes-compra/{idOrden}/vincular-compra", new SolicitudDeVinculacionDeCompra(idCompra));
+    private static Task<HttpResponseMessage> VincularAsync(HttpClient cliente, int idOrden, params int[] idsCompra) =>
+        cliente.PostAsJsonAsync($"/api/ordenes-compra/{idOrden}/vincular-compras", new SolicitudDeVinculacionDeCompras(idsCompra));
+
+    private static async Task<ComprasVinculadasAOrden> ResultadoAsync(HttpResponseMessage respuesta) =>
+        JsonSerializer.Deserialize<ComprasVinculadasAOrden>(await CuerpoAsync(respuesta, HttpStatusCode.OK), OpcionesJson)!;
+
+    private async Task<int> AuditoriasDeLigaduraAsync(Contexto ctx, params int[] idsCompra)
+    {
+        await using var db = Db(ctx);
+        return await db.Auditoria.CountAsync(a => a.Accion == "compra.edicion" && idsCompra.Contains(a.IdEntidad));
+    }
+
+    private async Task MarcarRecibidaAMano(Contexto ctx, int idOrden)
+    {
+        await using var db = Db(ctx);
+        await db.OrdenesCompra.Where(o => o.Id == idOrden).ExecuteUpdateAsync(x => x
+            .SetProperty(o => o.Estado, EstadoOrdenCompra.Recibida)
+            .SetProperty(o => o.FechaRecibidaManual, DateTimeOffset.UtcNow)
+            .SetProperty(o => o.IdUsuarioRecibioManual, ctx.IdEmpleadoAdmin));
+    }
 
     private async Task<int?> OrdenLigadaAsync(Contexto ctx, int idCompra)
     {
@@ -248,8 +266,9 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
 
         var respuesta = await VincularAsync(ctx.Admin, orden.Id, borrador.Id);
 
-        var resultado = JsonSerializer.Deserialize<CompraVinculadaAOrden>(await CuerpoAsync(respuesta, HttpStatusCode.OK), OpcionesJson)!;
-        Assert.Equal(new CompraVinculadaAOrden(orden.Id, borrador.Id, EstadoOrdenCompra.Pendiente), resultado);
+        var resultado = await ResultadoAsync(respuesta);
+        Assert.Equal((orden.Id, EstadoOrdenCompra.Pendiente), (resultado.IdOrdenCompra, resultado.EstadoDeLaOrden));
+        Assert.Equal([borrador.Id], resultado.IdsCompra);
         Assert.Equal(orden.Id, await OrdenLigadaAsync(ctx, borrador.Id));
         Assert.Equal(EstadoOrdenCompra.Pendiente, await EstadoDeOrdenAsync(ctx, orden.Id));
         Assert.Equal([borrador.Id], (await LigadasAsync(ctx.Admin, orden.Id)).Select(c => c.Id));
@@ -272,8 +291,9 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
 
         var respuesta = await VincularAsync(ctx.Admin, orden.Id, confirmada.Id);
 
-        var resultado = JsonSerializer.Deserialize<CompraVinculadaAOrden>(await CuerpoAsync(respuesta, HttpStatusCode.OK), OpcionesJson)!;
-        Assert.Equal(new CompraVinculadaAOrden(orden.Id, confirmada.Id, estadoEsperado), resultado);
+        var resultado = await ResultadoAsync(respuesta);
+        Assert.Equal((orden.Id, estadoEsperado), (resultado.IdOrdenCompra, resultado.EstadoDeLaOrden));
+        Assert.Equal([confirmada.Id], resultado.IdsCompra);
         Assert.Equal(estadoEsperado, await EstadoDeOrdenAsync(ctx, orden.Id));
         var ligada = Assert.Single(await LigadasAsync(ctx.Admin, orden.Id));
         Assert.Equal((confirmada.Id, EstadoCompra.Confirmada, confirmada.Total), (ligada.Id, ligada.Estado, ligada.Total));
@@ -375,8 +395,7 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
         Assert.Null(await OrdenLigadaAsync(ctx, idNota));
     }
 
-    /// <summary>Una compra con orden ligada (cualquiera, también esta) no se re-liga desde la orden, y ese rechazo gana sobre el
-    /// de una orden que ya no admite recepciones.</summary>
+    /// <summary>Una compra con orden ligada (cualquiera, también esta) no se re-liga desde la orden.</summary>
     [Fact]
     public async Task UnaCompraYaLigadaNoSeVuelveALigarNiALaMismaOrdenNiAOtra()
     {
@@ -403,28 +422,228 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
         var idOrdenAnulada = await SembrarOrdenAnuladaAsync(ctx);
         var borrador = await CrearBorradorAsync(ctx, Compra(ctx));
 
+        var confirmada = await CrearConfirmadaAsync(ctx, Compra(ctx));
+
         Assert.Equal("orden_compra_anulada", await CodigoAsync(await VincularAsync(ctx.Admin, idOrdenAnulada, borrador.Id), HttpStatusCode.Conflict));
+        Assert.Equal(
+            "orden_compra_anulada",
+            await CodigoAsync(await VincularAsync(ctx.Admin, idOrdenAnulada, borrador.Id, confirmada.Id), HttpStatusCode.Conflict));
         Assert.Null(await OrdenLigadaAsync(ctx, borrador.Id));
+        Assert.Null(await OrdenLigadaAsync(ctx, confirmada.Id));
+        Assert.Equal(0, await AuditoriasDeLigaduraAsync(ctx, confirmada.Id));
     }
 
-    /// <summary>Una sola recepción termina la orden: con otro estado que no sea pendiente no se liga otra compra, ni borrador ni
-    /// confirmada.</summary>
+    /// <summary>Una orden parcial o recibida admite más compras: un borrador se liga sin tocar el estado de la orden.</summary>
     [Theory]
-    [InlineData(EstadoOrdenCompra.Parcial, false)]
-    [InlineData(EstadoOrdenCompra.Recibida, false)]
-    [InlineData(EstadoOrdenCompra.Parcial, true)]
-    [InlineData(EstadoOrdenCompra.Recibida, true)]
-    public async Task UnaOrdenQueYaTuvoSuRecepcionNoRecibeOtraCompra(EstadoOrdenCompra estadoDeLaOrden, bool confirmada)
+    [InlineData(EstadoOrdenCompra.Parcial)]
+    [InlineData(EstadoOrdenCompra.Recibida)]
+    public async Task UnaOrdenQueYaTuvoRecepcionesAdmiteOtroBorrador(EstadoOrdenCompra estadoDeLaOrden)
     {
-        var ctx = await PrepararAsync(nameof(UnaOrdenQueYaTuvoSuRecepcionNoRecibeOtraCompra) + estadoDeLaOrden + confirmada);
+        var ctx = await PrepararAsync(nameof(UnaOrdenQueYaTuvoRecepcionesAdmiteOtroBorrador) + estadoDeLaOrden);
         var orden = await CrearOrdenAsync(ctx);
         await PonerEstadoDeOrdenAsync(ctx, orden.Id, estadoDeLaOrden);
-        var compra = confirmada ? await CrearConfirmadaAsync(ctx, Compra(ctx)) : await CrearBorradorAsync(ctx, Compra(ctx));
+        var borrador = await CrearBorradorAsync(ctx, Compra(ctx));
 
-        Assert.Equal("orden_compra_ya_recibida", await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id, compra.Id), HttpStatusCode.Conflict));
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, borrador.Id));
 
-        Assert.Null(await OrdenLigadaAsync(ctx, compra.Id));
+        Assert.Equal(estadoDeLaOrden, resultado.EstadoDeLaOrden);
+        Assert.Equal(orden.Id, await OrdenLigadaAsync(ctx, borrador.Id));
         Assert.Equal(estadoDeLaOrden, await EstadoDeOrdenAsync(ctx, orden.Id));
+    }
+
+    /// <summary>Dos confirmadas que juntas cubren lo pedido, ligadas en un solo pedido: una proyección con las dos las deja
+    /// recibida, el resultado trae los ids ascendentes (aunque lleguen al revés) y cada una queda auditada una vez.</summary>
+    [Fact]
+    public async Task DosConfirmadasQueJuntasCubrenLaOrdenLaDejanRecibida()
+    {
+        var ctx = await PrepararAsync(nameof(DosConfirmadasQueJuntasCubrenLaOrdenLaDejanRecibida));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var a = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 6m));
+        var b = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
+
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, b.Id, a.Id));
+
+        Assert.Equal(EstadoOrdenCompra.Recibida, resultado.EstadoDeLaOrden);
+        Assert.Equal([a.Id, b.Id], resultado.IdsCompra);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, a.Id));
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, b.Id));
+    }
+
+    /// <summary>Una parte de lo pedido deja la orden parcial; ligar después una tercera compra que completa lo que falta la deja
+    /// recibida: el estado sale siempre de la suma de todas las confirmadas ligadas.</summary>
+    [Fact]
+    public async Task UnaParteDejaLaOrdenParcialYUnaTerceraCompraLaCompleta()
+    {
+        var ctx = await PrepararAsync(nameof(UnaParteDejaLaOrdenParcialYUnaTerceraCompraLaCompleta));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var a = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 3m));
+        var b = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 3m));
+        var c = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
+
+        var primera = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, a.Id, b.Id));
+        Assert.Equal(EstadoOrdenCompra.Parcial, primera.EstadoDeLaOrden);
+
+        var segunda = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, c.Id));
+        Assert.Equal(EstadoOrdenCompra.Recibida, segunda.EstadoDeLaOrden);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.Equal([a.Id, b.Id, c.Id], (await LigadasAsync(ctx.Admin, orden.Id)).Select(x => x.Id).Order());
+    }
+
+    /// <summary>Dos borradores ligados a la vez no reciben nada: la orden sigue pendiente y cada uno se confirma después, aun
+    /// cuando el primero ya cubrió todo lo pedido.</summary>
+    [Fact]
+    public async Task DosBorradoresLigadosSeConfirmanAmbosAunqueElPrimeroYaCubraLaOrden()
+    {
+        var ctx = await PrepararAsync(nameof(DosBorradoresLigadosSeConfirmanAmbosAunqueElPrimeroYaCubraLaOrden));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var a = await CrearBorradorAsync(ctx, Compra(ctx, unidades: 10m));
+        var b = await CrearBorradorAsync(ctx, Compra(ctx, unidades: 10m));
+
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, a.Id, b.Id));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, resultado.EstadoDeLaOrden);
+        Assert.Equal(0, await AuditoriasDeLigaduraAsync(ctx, a.Id, b.Id));
+
+        await CuerpoAsync(await ctx.Admin.PostAsync($"/api/compras/{a.Id}/confirmar", null), HttpStatusCode.OK);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+
+        await CuerpoAsync(await ctx.Admin.PostAsync($"/api/compras/{b.Id}/confirmar", null), HttpStatusCode.OK);
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+    }
+
+    /// <summary>Una orden ya recibida por sus compras admite otra confirmada y sigue recibida.</summary>
+    [Fact]
+    public async Task UnaOrdenRecibidaPorSusComprasAdmiteOtraConfirmada()
+    {
+        var ctx = await PrepararAsync(nameof(UnaOrdenRecibidaPorSusComprasAdmiteOtraConfirmada));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 10m, idOrdenCompra: orden.Id));
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+        var otra = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 2m));
+
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, otra.Id));
+
+        Assert.Equal(EstadoOrdenCompra.Recibida, resultado.EstadoDeLaOrden);
+        Assert.Equal(orden.Id, await OrdenLigadaAsync(ctx, otra.Id));
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, otra.Id));
+    }
+
+    /// <summary>La marca manual de recibida pesa sobre el libro: una orden marcada a mano admite la factura que nunca pudo
+    /// ligar y sigue recibida.</summary>
+    [Fact]
+    public async Task UnaOrdenMarcadaRecibidaAManoAdmiteSuFacturaYSigueRecibida()
+    {
+        var ctx = await PrepararAsync(nameof(UnaOrdenMarcadaRecibidaAManoAdmiteSuFacturaYSigueRecibida));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        await MarcarRecibidaAMano(ctx, orden.Id);
+        var confirmada = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
+
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, confirmada.Id));
+
+        Assert.Equal(EstadoOrdenCompra.Recibida, resultado.EstadoDeLaOrden);
+        Assert.Equal(orden.Id, await OrdenLigadaAsync(ctx, confirmada.Id));
+        await using var db = Db(ctx);
+        Assert.NotNull((await db.OrdenesCompra.AsNoTracking().SingleAsync(o => o.Id == orden.Id)).FechaRecibidaManual);
+    }
+
+    // ====================================================================================================
+    // Ligar varias: lista, atomicidad y mensajes
+    // ====================================================================================================
+
+    [Fact]
+    public async Task UnaListaVaciaOSinCamposEs400ComprasRequeridasYElNoExisteDeLaOrdenGana()
+    {
+        var ctx = await PrepararAsync(nameof(UnaListaVaciaOSinCamposEs400ComprasRequeridasYElNoExisteDeLaOrdenGana));
+        var orden = await CrearOrdenAsync(ctx);
+
+        Assert.Equal("compras_requeridas", await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id), HttpStatusCode.BadRequest));
+        Assert.Equal(
+            "compras_requeridas",
+            await CodigoAsync(
+                await ctx.Admin.PostAsJsonAsync($"/api/ordenes-compra/{orden.Id}/vincular-compras", new { }), HttpStatusCode.BadRequest));
+        await CuerpoAsync(await VincularAsync(ctx.Admin, 987654), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task LosIdsRepetidosCuentanUnaVez()
+    {
+        var ctx = await PrepararAsync(nameof(LosIdsRepetidosCuentanUnaVez));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var confirmada = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 10m));
+
+        var resultado = await ResultadoAsync(await VincularAsync(ctx.Admin, orden.Id, confirmada.Id, confirmada.Id));
+
+        Assert.Equal([confirmada.Id], resultado.IdsCompra);
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, confirmada.Id));
+    }
+
+    /// <summary>Todas o ninguna: con una compra buena (confirmada) y otra que no se puede ligar, no queda ligada ni auditada
+    /// ninguna y la orden no se proyecta. Cada regla se prueba con la mala delante o detrás de la buena.</summary>
+    [Fact]
+    public async Task UnaCompraQueNoSePuedeLigarDejaTodasSinLigarNiAuditar()
+    {
+        var ctx = await PrepararAsync(nameof(UnaCompraQueNoSePuedeLigarDejaTodasSinLigarNiAuditar));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var otraOrden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var buena = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 10m));
+        var buena2 = await CrearBorradorAsync(ctx, Compra(ctx, unidades: 1m));
+        var anulada = await CrearAnuladaAsync(ctx, Compra(ctx));
+        var yaLigada = await CrearBorradorAsync(ctx, Compra(ctx, idOrdenCompra: otraOrden.Id));
+        var deOtroProveedor = await CrearBorradorAsync(ctx, Compra(ctx, idProveedor: ctx.IdProveedor2));
+        var nota = await SembrarNotaDeCreditoAsync(ctx);
+
+        Assert.Equal("compra_anulada", await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, anulada.Id), HttpStatusCode.Conflict));
+        Assert.Equal("compra_ya_vinculada", await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id, yaLigada.Id, buena.Id), HttpStatusCode.Conflict));
+        Assert.Equal(
+            "proveedor_no_coincide_con_la_orden",
+            await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, buena2.Id, deOtroProveedor.Id), HttpStatusCode.BadRequest));
+        Assert.Equal(
+            "nota_de_credito_sin_orden_de_compra",
+            await CodigoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, nota), HttpStatusCode.BadRequest));
+        await CuerpoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, 987654), HttpStatusCode.NotFound);
+
+        Assert.Null(await OrdenLigadaAsync(ctx, buena.Id));
+        Assert.Null(await OrdenLigadaAsync(ctx, buena2.Id));
+        Assert.Equal(otraOrden.Id, await OrdenLigadaAsync(ctx, yaLigada.Id));
+        Assert.Equal(EstadoOrdenCompra.Pendiente, await EstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.Equal(0, await AuditoriasDeLigaduraAsync(ctx, buena.Id, buena2.Id));
+    }
+
+    /// <summary>Con varias compras en el pedido, el rechazo nombra la que lo causó (número externo y id).</summary>
+    [Fact]
+    public async Task ElRechazoNombraLaCompraQueLoCausa()
+    {
+        var ctx = await PrepararAsync(nameof(ElRechazoNombraLaCompraQueLoCausa));
+        var orden = await CrearOrdenAsync(ctx);
+        var buena = await CrearBorradorAsync(ctx, Compra(ctx));
+        var anulada = await CrearAnuladaAsync(ctx, Compra(ctx));
+        var deOtroProveedor = await CrearBorradorAsync(ctx, Compra(ctx, idProveedor: ctx.IdProveedor2));
+
+        var porAnulada = await CuerpoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, anulada.Id), HttpStatusCode.Conflict);
+        var porProveedor = await CuerpoAsync(await VincularAsync(ctx.Admin, orden.Id, buena.Id, deOtroProveedor.Id), HttpStatusCode.BadRequest);
+
+        Assert.Contains($"{anulada.NumeroExterno} (#{anulada.Id})", porAnulada);
+        Assert.DoesNotContain(buena.NumeroExterno!, porAnulada);
+        Assert.Contains($"{deOtroProveedor.NumeroExterno} (#{deOtroProveedor.Id})", porProveedor);
+    }
+
+    /// <summary>Dos pedidos concurrentes con compras distintas de la misma orden: el lock de la orden los serializa, los dos
+    /// ganan y la proyección del segundo ve las dos.</summary>
+    [Fact]
+    public async Task DosLigadurasConcurrentesDeComprasDistintasGananYLaOrdenVeAmbas()
+    {
+        var ctx = await PrepararAsync(nameof(DosLigadurasConcurrentesDeComprasDistintasGananYLaOrdenVeAmbas));
+        var orden = await CrearOrdenAsync(ctx, unidades: 10m);
+        var a = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 6m));
+        var b = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
+
+        var respuestas = await Task.WhenAll(VincularAsync(ctx.Admin, orden.Id, a.Id), VincularAsync(ctx.Admin, orden.Id, b.Id));
+
+        Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(EstadoOrdenCompra.Recibida, await EstadoDeOrdenAsync(ctx, orden.Id));
+        Assert.Equal(2, (await LigadasAsync(ctx.Admin, orden.Id)).Count);
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, a.Id));
+        Assert.Equal(1, await AuditoriasDeLigaduraAsync(ctx, b.Id));
     }
 
     [Fact]
@@ -523,25 +742,6 @@ public class OrdenesDeCompraVincularCompraTests(WaysApiFixture fixture) : IClass
 
         Assert.Equal("compra_ya_vinculada", await CodigoAsync(await tareaPerdedora, HttpStatusCode.Conflict));
         Assert.Equal(ordenGanadora.Id, await OrdenLigadaAsync(ctx, borrador.Id));
-    }
-
-    /// <summary>Dos confirmadas se ligan a la vez a la misma orden pendiente: el lock de la orden las serializa y solo la primera
-    /// la recibe; la otra ve la orden ya recibida.</summary>
-    [Fact]
-    public async Task DosConfirmadasLigadasALaVezALaMismaOrdenDanUn200YUn409()
-    {
-        var ctx = await PrepararAsync(nameof(DosConfirmadasLigadasALaVezALaMismaOrdenDanUn200YUn409));
-        var orden = await CrearOrdenAsync(ctx);
-        var a = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
-        var b = await CrearConfirmadaAsync(ctx, Compra(ctx, unidades: 4m));
-
-        var respuestas = await Task.WhenAll(VincularAsync(ctx.Admin, orden.Id, a.Id), VincularAsync(ctx.Admin, orden.Id, b.Id));
-
-        Assert.Equal(1, respuestas.Count(r => r.StatusCode == HttpStatusCode.OK));
-        var perdedora = Assert.Single(respuestas, r => r.StatusCode == HttpStatusCode.Conflict);
-        Assert.Equal("orden_compra_ya_recibida", await CodigoAsync(perdedora, HttpStatusCode.Conflict));
-        Assert.Equal(EstadoOrdenCompra.Parcial, await EstadoDeOrdenAsync(ctx, orden.Id));
-        Assert.Single(await LigadasAsync(ctx.Admin, orden.Id));
     }
 
     // ====================================================================================================
