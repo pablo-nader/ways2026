@@ -307,6 +307,7 @@ app.MapearCuentaDePersonal();
 app.MapearCargaSemanalDeHoras();
 app.MapearArticulos();
 app.MapearArticulosBase();
+app.MapearComposicion();
 // Familias de artículos (doc 10 §3): gestión, solo admin.
 app.MapearFamilias();
 app.MapearOfertas();

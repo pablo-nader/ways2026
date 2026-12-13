@@ -6,8 +6,8 @@ Un artículo compuesto tiene una receta: venderlo descuenta stock de sus compone
 sándwich = 1 pan + 0,100 kg de jamón + 0,100 kg de queso, más el concepto de costo "film". Es compuesto el artículo que
 tiene filas en `articulos_componentes`; `articulos` no suma columnas.
 
-> **Estado:** implementados el esquema, las reglas de dominio, el costo calculado y las guardas. Todavía ningún endpoint
-> escribe una receta, y ni la venta ni el remito consumen componentes.
+> **Estado:** implementados el esquema, las reglas, el costo calculado, las guardas, los endpoints de la receta y el
+> consumo en ventas y remitos. Falta la pantalla.
 
 ```sql
 articulos_componentes (       -- [catálogo] hijo de articulos, sin auditoría ni baja lógica (PK propia)
@@ -48,8 +48,8 @@ CHECK (cantidad >= 0);
 UNIQUE (id_item_remito, id_articulo);            -- ux_items_remito_consumos_articulo
 ```
 
-El remito guarda su propia foto porque es él quien mueve el stock: facturarlo crea las líneas de venta sin volver a
-moverlo. La FK a `items_remito` suma `ak_items_remito_id_item_id_tenant`.
+El remito guarda su propia foto porque es él quien mueve el stock: la factura de remitos (`TXR`) no tiene líneas
+propias ni vuelve a moverlo, y no admite devolución. La FK a `items_remito` suma `ak_items_remito_id_item_id_tenant`.
 
 Reglas que el esquema no expresa y que viven en `ReglaDeComposicion`:
 
@@ -57,22 +57,38 @@ Reglas que el esquema no expresa y que viven en `ReglaDeComposicion`:
 - Sin anidar, en ninguna de las dos direcciones: un compuesto no es componente, y un artículo que ya es componente no
   pasa a ser compuesto. El esquema lo admite a propósito, para habilitarlo más adelante.
 - El componente es un producto con stock, no se vende por importe, y su cantidad sigue su unidad de venta (entera para
-  `Unidad`, hasta 3 decimales para `Peso`).
+  `Unidad`, hasta 3 decimales para `Peso`). Un compuesto que se vende por peso solo lleva componentes por peso
+  (`400 componente_no_es_por_peso`).
 - El compuesto no se vende por importe ni controla lotes, y no integra una familia (`409 articulo_compuesto_en_familia`).
 
 **Costo.** El costo del compuesto es la suma de cantidad por costo unitario de sus renglones, a 2 decimales, y se persiste
 en `articulos.costo_nominal`, que es de donde ya leen todos. Si algún componente no tiene costo queda `NULL`. El
 compuesto tiene `costo_lista` `NULL`, sin descuento ni impuesto interno, y no admite costo cargado
-(`409 costo_de_compuesto_calculado`). Lo recalcula `RecalculadorDeCostoDeCompuestos` dentro de la transacción de cada
+(`409 costo_de_compuesto_calculado`). Un costo que no entra en `numeric(14,2)` se rechaza al guardar la receta
+(`400 costo_de_compuesto_fuera_de_rango`); si lo provoca el cambio de un componente, el compuesto queda sin costo y
+la otra escritura sigue. Lo recalcula `RecalculadorDeCostoDeCompuestos` dentro de la transacción de cada
 escritor del costo de un componente (edición de artículos, agrupación en familias, confirmación y edición de compras);
 `EscritoresDeCostoDeCompuestosEstructuralesTests` exige que un escritor nuevo lo llame.
 
 **Locks.** El recalculador bloquea las filas de los compuestos (`FOR NO KEY UPDATE`, ascendentes) y lee los costos en un
-statement posterior. La escritura de una receta tiene que bloquear primero las filas de los componentes (`FOR SHARE`,
-ascendentes) y después la del compuesto (`FOR UPDATE`, que espera a los documentos de stock en curso).
+statement posterior. La escritura de una receta (`ServicioDeComposicion`) toma, en este orden, el lock de recetas del
+tenant (advisory, clave `"COMP" << 32 | id_tenant`), las filas de los componentes (`FOR SHARE`, ascendentes) y la del
+compuesto (`FOR UPDATE`), y valida leyendo después. Quien consume o rechaza un compuesto lee la receta en un statement
+posterior a tener la fila del artículo (`FOR KEY SHARE`, explícito o por la FK del item insertado).
+
+**Endpoints** (`/api/articulos/{id}/composicion`): `GET` (receta, costos solo para quien los ve, stock y "alcanza para"
+de la sucursal de `idPuntoVenta`), `PUT` (reemplaza la receta; sin componentes ni conceptos la quita) y
+`GET /candidatos` (búsqueda de componentes). Volverse compuesto borra mínimo y reposición del artículo. Dejar de serlo
+deja el último costo calculado como costo de lista, por unidad y con IVA.
+
+**Consumo.** La venta (en línea, sincronizada desde la caja o de un presupuesto) y la emisión del remito descuentan los
+componentes según la receta vigente, sumados por artículo y lote, y guardan lo consumido por línea. Cada componente que
+controla lote sale de un lote FEFO por documento. La anulación revierte los movimientos; la devolución repone
+proporcionalmente a partir de lo consumido por el item de origen, nunca de la receta vigente.
 
 **Sin stock propio.** Un compuesto no entra en compras, órdenes de compra, ajustes, decomisos, transferencias, conteos,
-mínimos ni lotes (`409 articulo_compuesto_sin_stock`). La anulación de un documento anterior a la receta sí se permite.
+mínimos ni lotes (`409 articulo_compuesto_sin_stock`). La anulación y la devolución de un documento anterior a la
+receta sí se permiten y reponen el propio artículo; para limpiarlo se admite un conteo en cero.
 
 **Componente en uso.** Mientras figure en una receta, un artículo no se da de baja, no cambia su unidad de venta ni deja
 de ser producto (`409 articulo_en_uso`); desactivarlo sí. La baja de un compuesto borra su receta.

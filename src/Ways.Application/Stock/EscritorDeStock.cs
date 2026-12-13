@@ -283,6 +283,21 @@ public static class EscritorDeStock
         return await EscalarDecimalAsync(comando, "El upsert no-op de stock_lotes no devolvió ninguna fila.", ct);
     }
 
+    /// <summary>Borra los umbrales de reposición del artículo en todas las sucursales, sin tocar cantidades: lo pide quien
+    /// lo convierte en compuesto, que ya no tiene stock propio que reponer.</summary>
+    public static async Task LimpiarUmbralesAsync(
+        DbConnection conexion, DbTransaction? transaccion, int idTenant, int idArticulo, CancellationToken ct)
+    {
+        await using var comando = conexion.CreateCommand();
+        comando.Transaction = transaccion;
+        comando.CommandText =
+            "UPDATE stock SET minimo = NULL, reposicion = NULL " +
+            "WHERE id_tenant = $1 AND id_articulo = $2 AND (minimo IS NOT NULL OR reposicion IS NOT NULL)";
+        ParametrosDeComando.Agregar(comando, idTenant);
+        ParametrosDeComando.Agregar(comando, idArticulo);
+        await comando.ExecuteNonQueryAsync(ct);
+    }
+
     /// <summary>La suma de los saldos de lote de un artículo en una sucursal, con cada fila bloqueada en orden
     /// ascendente de lote. Postgres no admite <c>FOR UPDATE</c> junto a una agregación: la subconsulta bloquea y la
     /// exterior suma.</summary>

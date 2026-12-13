@@ -9,6 +9,7 @@ using Ways.Application.CatalogoOnline;
 using Ways.Application.Catalogos;
 using Ways.Application.Clientes;
 using Ways.Application.Combos;
+using Ways.Application.Composicion;
 using Ways.Application.Compras;
 using Ways.Application.CuentaCorriente;
 using Ways.Application.Dispositivos;
@@ -126,6 +127,7 @@ public static class DependencyInjection
 
         services.AddScoped<ServicioDeFaltantes>();
 
+        services.AddScoped<ServicioDeComposicion>();
         services.AddScoped<ServicioDeStock>();
         services.AddScoped<ServicioDeLotes>();
 
