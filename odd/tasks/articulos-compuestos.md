@@ -201,3 +201,6 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 - T4 mutation evidence (each red, then reverted): branch-only stock, concepts-only value, sort by own stock, concepts
   not last in descending order, filter by own stock, export of own stock; web: composite branch, accessible name, muted
   colour, tooltip text, "—" for no number.
+- T4 commit `f0ac720e`. Verified: `dotnet build` 0 errors; Domain 3156/3156; Application 2020/2020; integration
+  `Composicion|Articulo` 1111/1111; `tsc -b` clean; oxlint exit 0; vitest 438 files, 13105 tests passed. Not compared
+  visually in the running app.
