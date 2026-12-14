@@ -350,7 +350,7 @@ public record SugerenciaDePrecio(
 /// <see cref="IdFamilia"/> y <see cref="Familia"/> viajan juntos y son <c>null</c> sin familia o con una familia dada de
 /// baja (mismo criterio que el proveedor). <see cref="Stock"/> es la suma de la cantidad de todas las sucursales (0 sin filas).
 /// <see cref="EsCompuesto"/> dice si el artículo tiene receta; en ese caso la grilla muestra, filtra y ordena por
-/// <see cref="AlcanzaPara"/> (sobre el stock total de sus componentes; <c>null</c> si la receta solo tiene conceptos) en
+/// <see cref="AlcanzaPara"/> (cuántos se arman en cada sucursal con su stock, sumados; <c>null</c> si la receta solo tiene conceptos) en
 /// lugar de <see cref="Stock"/>.</summary>
 public record ArticuloGrillaFila(
     int Id,

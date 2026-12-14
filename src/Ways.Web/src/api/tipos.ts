@@ -1101,7 +1101,7 @@ export type FilaDeGrillaDeArticulos = {
   /** Stock total sumado entre sucursales; 0 sin filas de stock. */
   stock: number
   esCompuesto?: boolean
-  /** Solo en un compuesto: cuántos se arman con el stock total de sus componentes; `null` si la receta solo tiene conceptos. */
+  /** Solo en un compuesto: cuántos se arman en cada sucursal con su stock, sumados; `null` si la receta solo tiene conceptos. */
   alcanzaPara?: number | null
 }
 
