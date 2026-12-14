@@ -19,6 +19,34 @@ public static class ConsultasDeComposicion
     public static Task<bool> EsCompuestoAsync(IWaysDbContext db, int idArticulo, CancellationToken ct) =>
         db.ArticulosComponentes.AnyAsync(c => c.IdArticulo == idArticulo, ct);
 
+    /// <summary>Cada compuesto con lo que "Alcanza para" sobre el stock total de todas las sucursales, el alcance de la
+    /// grilla de artículos; <c>null</c> si su receta solo tiene conceptos, como en la ficha. Son dos consultas, sin
+    /// importar cuántos compuestos haya.</summary>
+    public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaConStockTotalAsync(IWaysDbContext db, CancellationToken ct)
+    {
+        var renglones = await db.ArticulosComponentes
+            .Select(c => new { c.IdArticulo, c.IdComponente, c.Cantidad })
+            .ToListAsync(ct);
+        var ids = renglones.Where(r => r.IdComponente is not null).Select(r => r.IdComponente!.Value).Distinct().ToList();
+        var stock = await db.Stock
+            .Where(s => ids.Contains(s.IdArticulo))
+            .GroupBy(s => s.IdArticulo)
+            .Select(g => new { IdArticulo = g.Key, Cantidad = g.Sum(s => s.Cantidad) })
+            .ToDictionaryAsync(s => s.IdArticulo, s => s.Cantidad, ct);
+
+        return renglones.GroupBy(r => r.IdArticulo).ToDictionary(
+            receta => receta.Key,
+            receta =>
+            {
+                var componentes = receta
+                    .Where(r => r.IdComponente is not null)
+                    .Select(r => (r.Cantidad, stock.GetValueOrDefault(r.IdComponente!.Value)))
+                    .ToList();
+
+                return componentes.Count == 0 ? (long?)null : ReglaDeComposicion.AlcanzaPara(componentes);
+            });
+    }
+
     /// <summary>Los de <paramref name="idsArticulo"/> que son compuestos, ascendentes.</summary>
     public static async Task<IReadOnlyList<int>> CompuestosEntreAsync(
         IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct) =>

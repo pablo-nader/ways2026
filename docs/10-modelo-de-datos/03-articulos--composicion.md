@@ -88,6 +88,11 @@ componentes según la receta vigente, sumados por artículo y lote, y guardan lo
 controla lote sale de un lote FEFO por documento. La anulación revierte los movimientos; la devolución repone
 proporcionalmente a partir de lo consumido por el item de origen, nunca de la receta vigente.
 
+**En la grilla de artículos.** La columna Stock de un compuesto muestra "~N": la misma regla de "alcanza para" de la
+ficha (`ReglaDeComposicion.AlcanzaPara`), aplicada sobre el stock total de cada componente en todas las sucursales, que
+es el alcance de la columna. El orden y el filtro de stock, y la exportación a Excel, usan ese número. Con receta solo de
+conceptos no hay número ("—") y queda fuera de los filtros de stock.
+
 **Sin stock propio.** Un compuesto no entra en compras, órdenes de compra, ajustes, decomisos, transferencias, conteos,
 mínimos ni lotes (`409 articulo_compuesto_sin_stock`). Las órdenes de compra lo rechazan antes de numerar, para no
 consumir números de la serie, y vuelven a mirarlo con las filas de los artículos tomadas. La anulación y la devolución

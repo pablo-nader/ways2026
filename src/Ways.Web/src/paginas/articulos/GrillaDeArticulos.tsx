@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   clienteDeArticulos,
   esColumnaOrdenableDeArticulos,
@@ -23,6 +23,7 @@ import { formatearImporte } from '../../formato/importes'
 import { etiquetaDeProveedor } from './helpers'
 import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { pluralizar } from '../../formato/pluralizar'
+import { ConGlobo } from '../tesoreria/ConGlobo'
 import '../../estilos/grilla-articulos.css'
 
 const DEMORA_DEBOUNCE_MS = 300
@@ -60,6 +61,42 @@ function formatearCantidad(valor: number): string {
   const [parteEntera, decimales] = Math.abs(valor).toFixed(Number.isInteger(valor) ? 0 : 3).split('.')
   const miles = parteEntera.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
   return `${valor < 0 ? '-' : ''}${miles}${decimales ? `,${decimales}` : ''}`
+}
+
+/** El stock de un compuesto: cuántos se arman, con "Alcanza para N" en el globo y como nombre accesible. */
+function AlcanzaDeCompuesto({ alcanza }: { alcanza: number }) {
+  const id = useId()
+  const cantidad = formatearCantidad(alcanza)
+  const texto = `Alcanza para ${cantidad}`
+  return (
+    <ConGlobo id={id} globo={texto}>
+      {/* Sin aria-describedby: el nombre accesible ya es el texto del globo. */}
+      {() => (
+        <button type="button" className="ws-grilla-articulos__alcanza">
+          <span aria-hidden="true">~{cantidad}</span>
+          <span className="visually-hidden">{texto}</span>
+        </button>
+      )}
+    </ConGlobo>
+  )
+}
+
+function CeldaDeStock({ fila }: { fila: FilaDeGrillaDeArticulos }) {
+  if (fila.esCompuesto) {
+    return (
+      <td className="text-end text-nowrap text-body-secondary" style={ESTILO_NUMERICO}>
+        {typeof fila.alcanzaPara === 'number' ? <AlcanzaDeCompuesto alcanza={fila.alcanzaPara} /> : '—'}
+      </td>
+    )
+  }
+  return (
+    <td
+      className={`text-end text-nowrap${fila.stock < 0 ? ' text-danger fw-semibold' : fila.stock === 0 ? ' text-body-secondary' : ''}`}
+      style={ESTILO_NUMERICO}
+    >
+      {formatearCantidad(fila.stock)}
+    </td>
+  )
 }
 
 /** Modo de selección de la grilla: columna de casillas al principio y sin la columna de acciones (Editar/Baja). */
@@ -460,12 +497,7 @@ export function GrillaDeArticulos({
                     <td className="text-end text-nowrap fw-semibold" style={ESTILO_NUMERICO}>
                       {formatearPrecio(a.precio)}
                     </td>
-                    <td
-                      className={`text-end text-nowrap${a.stock < 0 ? ' text-danger fw-semibold' : a.stock === 0 ? ' text-body-secondary' : ''}`}
-                      style={ESTILO_NUMERICO}
-                    >
-                      {formatearCantidad(a.stock)}
-                    </td>
+                    <CeldaDeStock fila={a} />
                     <td className="text-nowrap">
                       <span className={`badge ${a.activo ? 'text-bg-success' : 'text-bg-secondary'}`}>
                         {a.activo ? 'Activo' : 'Inactivo'}

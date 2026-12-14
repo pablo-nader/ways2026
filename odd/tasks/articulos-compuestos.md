@@ -74,6 +74,10 @@ snapshot is never hand-resolved.
   concurrent sales).
 - [ ] T3 (PR3, delegated: writer): Composición tab, read-only cost in Precios y costo, "Compuesto"
   pill and "Alcanza para", visual comparison against the prototype.
+- [x] T4 (delegated: one agent, owner request 2026-12-13): the article grid's Stock column shows "~N" for a composite, N
+  being "Alcanza para" over the column's scope (all branches), with the same Domain rule as the sheet; stock sort and
+  filter use N, resolved on the server without a per-row query; muted text and a "Alcanza para N" tooltip (`ConGlobo`).
+  A recipe of concepts only shows "—", as the sheet does. Other views that show a composite's stock are listed, not changed.
 
 ## Acceptance
 
@@ -189,3 +193,11 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   Mutation evidence (each red, then reverted): 22 web mutations over the clauses above and the
   composite exclusion of the new candidates endpoint. The visual comparison against the prototype
   is still pending, so T3 stays open.
+- T4 (2026-12-13), route delegated direct. `ConsultasDeComposicion.AlcanzaConStockTotalAsync` (two queries per grid
+  request, whatever the number of composites) feeds `ReglaDeComposicion.AlcanzaPara` with each component's total; the
+  grid query looks the value up in SQL (`array_position`) for filter and sort. The row adds `esCompuesto` and
+  `alcanzaPara`; `stock` is unchanged. The grid's Excel export shows N too, because it shares the filter and order.
+  N is taken over totals, so components spread over different branches count together.
+- T4 mutation evidence (each red, then reverted): branch-only stock, concepts-only value, sort by own stock, concepts
+  not last in descending order, filter by own stock, export of own stock; web: composite branch, accessible name, muted
+  colour, tooltip text, "—" for no number.
