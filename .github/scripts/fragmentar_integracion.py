@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import statistics
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -10,6 +11,10 @@ from pathlib import Path
 MAXIMO_NOMBRES_IMPRESOS = 20
 ESPACIO_TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 CARACTERES_ESPECIALES_DEL_FILTRO = r"\()&|=!~"
+# La duración de los tests no incluye el arranque de cada clase, que en las que usan
+# WaysApiFixture levanta un PostgreSQL propio (5 a 7 s en los trx de CI). Se suma a todas
+# por igual como aproximación: las pocas sin fixture quedan algo sobrestimadas.
+SEGUNDOS_DE_FIXTURE_POR_CLASE = 6.0
 
 
 class ErrorDeFragmentacion(Exception):
@@ -181,7 +186,7 @@ def duracion_en_segundos(texto: str) -> float:
 
 
 def medir(carpetas: list[Path]) -> dict[str, float]:
-    pesos: dict[str, float] = {}
+    corridas: dict[str, list[float]] = {}
     for carpeta in carpetas:
         for trx in sorted(carpeta.rglob("*.trx")):
             raiz = ET.parse(trx).getroot()
@@ -189,10 +194,16 @@ def medir(carpetas: list[Path]) -> dict[str, float]:
                 prueba.get("id"): prueba.find(f"{ESPACIO_TRX}TestMethod").get("className")
                 for prueba in raiz.iter(f"{ESPACIO_TRX}UnitTest")
             }
+            del_trx: dict[str, float] = {}
             for resultado in raiz.iter(f"{ESPACIO_TRX}UnitTestResult"):
                 clase = clase_por_test[resultado.get("testId")]
-                pesos[clase] = pesos.get(clase, 0.0) + duracion_en_segundos(resultado.get("duration"))
-    return {clase: round(segundos, 1) for clase, segundos in sorted(pesos.items())}
+                del_trx[clase] = del_trx.get(clase, 0.0) + duracion_en_segundos(resultado.get("duration"))
+            for clase, segundos in del_trx.items():
+                corridas.setdefault(clase, []).append(segundos)
+    return {
+        clase: round(statistics.median(segundos) + SEGUNDOS_DE_FIXTURE_POR_CLASE, 1)
+        for clase, segundos in sorted(corridas.items())
+    }
 
 
 def comando_medir(args: argparse.Namespace) -> int:
@@ -236,7 +247,7 @@ def crear_parser() -> argparse.ArgumentParser:
     plan.add_argument("--pesos", help="JSON clase -> segundos medidos; sin él se reparte por orden.")
     plan.set_defaults(ejecutar=comando_plan)
 
-    medida = subcomandos.add_parser("medir", help="Genera el JSON de pesos desde los trx de una corrida.")
+    medida = subcomandos.add_parser("medir", help="Genera el JSON de pesos desde los trx de una o más corridas.")
     medida.add_argument("directorios", nargs="+")
     medida.add_argument("--salida", required=True)
     medida.set_defaults(ejecutar=comando_medir)

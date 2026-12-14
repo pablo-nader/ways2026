@@ -141,7 +141,25 @@ class ReparteConPesosTests(unittest.TestCase):
                 '</TestDefinitions></TestRun>',
                 encoding="utf-8",
             )
-            self.assertEqual({"A.B": 90.5}, frag.medir([Path(tmp)]))
+            self.assertEqual({"A.B": 90.5 + frag.SEGUNDOS_DE_FIXTURE_POR_CLASE}, frag.medir([Path(tmp)]))
+
+    def test_medir_toma_la_mediana_de_varias_corridas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            corridas = []
+            for indice, duracion in enumerate(["00:00:10", "00:00:50", "00:00:20"]):
+                carpeta = Path(tmp) / str(indice)
+                carpeta.mkdir()
+                (carpeta / "r.trx").write_text(
+                    '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+                    '<TestDefinitions><UnitTest id="1"><TestMethod className="A.B" name="Uno" /></UnitTest></TestDefinitions>'
+                    f'<Results><UnitTestResult testId="1" duration="{duracion}" /></Results>'
+                    '</TestRun>',
+                    encoding="utf-8",
+                )
+                corridas.append(carpeta)
+            self.assertEqual(
+                {"A.B": 20 + frag.SEGUNDOS_DE_FIXTURE_POR_CLASE}, frag.medir(corridas)
+            )
 
 
 class FiltroTests(unittest.TestCase):
