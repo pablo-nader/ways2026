@@ -194,7 +194,6 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   Mutation evidence (each red, then reverted): 22 web mutations over the clauses above and the
   composite exclusion of the new candidates endpoint. The visual comparison against the prototype
   is still pending, so T3 stays open.
-<<<<<<< HEAD
 - T4 (2026-12-13), route delegated direct. `ConsultasDeComposicion.AlcanzaConStockTotalAsync` (two queries per grid
   request, whatever the number of composites) fed `ReglaDeComposicion.AlcanzaPara` with each component's total; the
   grid query looks the value up in SQL (`array_position`) for filter and sort. The row adds `esCompuesto` and
@@ -223,5 +222,3 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 - Per-branch fix mutation evidence (each red, then reverted): maximum instead of sum, negative clamp removed, missing
   component skipped, first branch only (Domain tests), and stock summed across branches before the rule (7 grid tests:
   value, sort, filter, in-memory path and export).
-=======
->>>>>>> 69a1f02c651cd2b016899e0bbcfa9ccd6a57e9e1
