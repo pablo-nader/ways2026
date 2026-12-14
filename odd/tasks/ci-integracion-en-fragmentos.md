@@ -31,11 +31,16 @@ y bloqueaban `main`. El PR #386 sube el tope a 75 como parche; la suite sigue cr
 - [x] T1 — Script de reparto y verificación con sus tests (`.github/scripts/`). Ruta: delegada (2+ archivos).
 - [x] T2 — `ci.yml`: matriz de fragmentos + agregador `backend-integration`. Ruta: delegada, mismo writer.
 - [x] T3 — Medir los fragmentos en CI y confirmar `timeout-minutes`. Ruta: inline (una línea). Medido el 2026-10-19 con N=3: el fragmento 2 de #464 pasó sus 1.741 tests en 37 m 48 s y el job murió al tocar los 40; el fragmento 3 de #466 fue cancelado a los 40 m 21 s sin ningún test fallido. Resultado: N=4 y tope de 60 minutos.
+- [ ] T4 — Fragmentos por debajo de unos 35 minutos (2026-12-14). Ruta: inline (cambio de pocas líneas sobre evidencia ya medida).
+  - Medición sobre 12 corridas (48 trx): suite más grande (431 clases, 5.821 métodos; 128 min sumando duraciones de tests contra 98 en los pesos), 41 clases sin peso, y 5–7 s por clase de arranque de fixture que los pesos no contaban (399 clases con `IClassFixture<WaysApiFixture>`, en serie). El runner varía hasta 1,36× sobre el mismo contenido. Sin tests colgados (el más largo, 50 s).
+  - Cambio: `medir` toma la mediana entre corridas y suma 6 s por clase; pesos regenerados; N=8.
+  - Simulación (no medición): con N=8 el peor fragmento queda en unos 32 min con el peor runner observado; con N=7, 36.
+  - Falta: tiempos del CI del PR.
 
 ## Criterios de aceptación
 - El check `backend-integration` sigue existiendo y queda rojo si un fragmento falla, se cancela o se saltea.
 - Unión de fragmentos = suite completa, sin clases repetidas, verificado en cada corrida.
-- Cada fragmento tarda alrededor de `1/N` de la suite entera (N=4 desde el 2026-10-19).
+- Cada fragmento tarda alrededor de `1/N` de la suite entera (N=8 desde el 2026-12-14).
 
 ## Verificación
 - RED observado antes de implementar (`ModuleNotFoundError`); después, `python -m unittest` 30 en verde.
