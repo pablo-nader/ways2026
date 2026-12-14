@@ -203,4 +203,35 @@ public class ReglaDeComposicionTests
 
         Assert.Equal(("costo_de_compuesto_calculado", 409), (error.Codigo, error.EstadoHttp));
     }
+
+    [Fact]
+    public void AlcanzaSumandoSucursalesNoJuntaComponentesDeSucursalesDistintas() =>
+        Assert.Equal(0, ReglaDeComposicion.AlcanzaSumandoSucursales(
+            [(1, 1m), (2, 1m)],
+            [new Dictionary<int, decimal> { [1] = 40m }, new Dictionary<int, decimal> { [2] = 20m }]));
+
+    [Fact]
+    public void AlcanzaSumandoSucursalesSumaLoQueArmaCadaUna() =>
+        Assert.Equal(3, ReglaDeComposicion.AlcanzaSumandoSucursales(
+            [(1, 1m), (2, 2m)],
+            [
+                new Dictionary<int, decimal> { [1] = 1m, [2] = 3m },
+                new Dictionary<int, decimal> { [1] = 2m, [2] = 4m }
+            ]));
+
+    [Fact]
+    public void AlcanzaSumandoSucursalesRedondeaEnCadaUna() =>
+        Assert.Equal(2, ReglaDeComposicion.AlcanzaSumandoSucursales(
+            [(1, 1m)],
+            [new Dictionary<int, decimal> { [1] = 1.5m }, new Dictionary<int, decimal> { [1] = 1.5m }]));
+
+    [Fact]
+    public void AlcanzaSumandoSucursalesNoRestaPorElStockNegativoDeUna() =>
+        Assert.Equal(6, ReglaDeComposicion.AlcanzaSumandoSucursales(
+            [(1, 1m)],
+            [new Dictionary<int, decimal> { [1] = -5m }, new Dictionary<int, decimal> { [1] = 6m }]));
+
+    [Fact]
+    public void AlcanzaSumandoSucursalesSinSucursalesEsCero() =>
+        Assert.Equal(0, ReglaDeComposicion.AlcanzaSumandoSucursales([(1, 1m)], []));
 }

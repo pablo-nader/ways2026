@@ -13,7 +13,8 @@ using static Ways.IntegrationTests.ApoyoDeCompuestos;
 
 namespace Ways.IntegrationTests;
 
-/// <summary>El stock de un compuesto en la grilla de artículos: cuántos se arman con el stock total de sus componentes.</summary>
+/// <summary>El stock de un compuesto en la grilla de artículos: cuántos se arman en cada sucursal con su stock,
+/// sumados.</summary>
 public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixture<WaysApiFixture>
 {
     private readonly ApoyoDeCompuestos apoyo = new(fixture);
@@ -49,8 +50,9 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Stock mostrado: N1 = -1, C0 = 0, N2 = 2, C3 = 3, N4 = 4, N9 = 9. <c>pan</c> suma 3 entre dos sucursales (1 en la del
-    /// punto de venta) y <c>feta</c> 7, así que C3 (1 pan + 2 fetas) arma 3; C0 usa un componente en negativo.</summary>
+    /// <summary>Stock mostrado: N1 = -1, C0 = 0, CR = 0, N2 = 2, C3 = 3, N4 = 4, CN = 6, N9 = 9. C3 (1 pan + 2 fetas) arma 1
+    /// en la sucursal del punto de venta y 2 en la otra. C0 usa un componente en negativo. CR tiene 40 <c>miga</c> solo en
+    /// la primera y 20 <c>jamon</c> solo en la otra. CN usa <c>queso</c>: -5 en la primera y 6 en la otra.</summary>
     private async Task<(Local Local, Dictionary<string, int> Ids)> SembrarAsync(string nombre)
     {
         var local = await apoyo.PrepararAsync(nombre);
@@ -63,23 +65,33 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
             ["N4"] = await apoyo.ArticuloAsync(local, "N4", stock: 4m),
             ["N9"] = await apoyo.ArticuloAsync(local, "N9", stock: 9m),
             ["pan"] = await apoyo.ArticuloAsync(local, "pan", stock: 1m),
-            ["feta"] = await apoyo.ArticuloAsync(local, "feta", stock: 7m),
+            ["feta"] = await apoyo.ArticuloAsync(local, "feta", stock: 3m),
             ["C3"] = await apoyo.ArticuloAsync(local, "C3"),
             ["C0"] = await apoyo.ArticuloAsync(local, "C0"),
+            ["miga"] = await apoyo.ArticuloAsync(local, "miga", stock: 40m),
+            ["jamon"] = await apoyo.ArticuloAsync(local, "jamon"),
+            ["CR"] = await apoyo.ArticuloAsync(local, "CR"),
+            ["queso"] = await apoyo.ArticuloAsync(local, "queso", stock: -5m),
+            ["CN"] = await apoyo.ArticuloAsync(local, "CN"),
         };
         await StockEnAsync(local, otra, ids["pan"], 2m);
+        await StockEnAsync(local, otra, ids["feta"], 4m);
+        await StockEnAsync(local, otra, ids["jamon"], 20m);
+        await StockEnAsync(local, otra, ids["queso"], 6m);
 
         await RecetaAsync(local, ids["C3"], (ids["pan"], 1m), (ids["feta"], 2m));
         await RecetaAsync(local, ids["C0"], (ids["N1"], 1m), (ids["pan"], 1m));
+        await RecetaAsync(local, ids["CR"], (ids["miga"], 1m), (ids["jamon"], 1m));
+        await RecetaAsync(local, ids["CN"], (ids["queso"], 1m));
 
         return (local, ids);
     }
 
     private static string[] SinComponentes(PaginaDeArticulosGrilla pagina) =>
-        [.. pagina.Items.Select(f => f.Nombre).Where(n => n is not ("pan" or "feta"))];
+        [.. pagina.Items.Select(f => f.Nombre).Where(n => n is not ("pan" or "feta" or "miga" or "jamon" or "queso"))];
 
     [Fact]
-    public async Task UnCompuestoTraeCuantosSeArmanConElStockTotalDeSusComponentes()
+    public async Task UnCompuestoTraeLaSumaDeLoQueSeArmaEnCadaSucursal()
     {
         var (local, ids) = await SembrarAsync("GrillaCompuestoCalculo");
         using var _ = local;
@@ -90,6 +102,8 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(3L, filas["C3"].AlcanzaPara);
         Assert.Equal(0m, filas["C3"].Stock);
         Assert.Equal(0L, filas["C0"].AlcanzaPara);
+        Assert.Equal(0L, filas["CR"].AlcanzaPara);
+        Assert.Equal(6L, filas["CN"].AlcanzaPara);
         Assert.False(filas["pan"].EsCompuesto);
         Assert.Null(filas["pan"].AlcanzaPara);
         Assert.Equal(3m, filas["pan"].Stock);
@@ -100,16 +114,17 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
     }
 
     [Theory]
-    [InlineData("ascendente", "N1,C0,N2,C3,N4,N9")]
-    [InlineData("descendente", "N9,N4,C3,N2,C0,N1")]
+    [InlineData("ascendente", "N1,C0,CR,N2,C3,N4,CN,N9")]
+    [InlineData("descendente", "N9,CN,N4,C3,N2,C0,CR,N1")]
     public async Task OrdenarPorStockUsaCuantosSeArmanEnLosCompuestos(string direccion, string esperado)
     {
         var (local, ids) = await SembrarAsync($"GrillaCompuestoOrden{direccion}");
         using var _ = local;
-        // Las páginas son de dos para que el orden tenga que resolverse antes de paginar; pan y feta se descartan del recorrido.
+        // Las páginas son de dos para que el orden tenga que resolverse antes de paginar; los componentes por los que no se
+        // pregunta se descartan del recorrido.
         var nombres = new List<string>();
 
-        for (var pagina = 1; pagina <= 4; pagina++)
+        for (var pagina = 1; pagina <= 7; pagina++)
         {
             var respuesta = await local.Admin.GetAsync(
                 $"/api/articulos/grilla?orden=stock&direccion={direccion}&tamanio=2&pagina={pagina}");
@@ -122,8 +137,8 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
     }
 
     [Theory]
-    [InlineData("con", "C3,N2,N4,N9")]
-    [InlineData("sin", "C0")]
+    [InlineData("con", "C3,CN,N2,N4,N9")]
+    [InlineData("sin", "C0,CR")]
     [InlineData("negativo", "N1")]
     public async Task ElFiltroDeStockUsaCuantosSeArmanEnLosCompuestos(string filtro, string esperado)
     {
@@ -139,9 +154,9 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
     /// <summary>Los filtros y el orden por precio se resuelven en memoria. Todos los precios son iguales, así que el orden
     /// por precio desempata por id.</summary>
     [Theory]
-    [InlineData("&orden=precio", "N1,N2,N4,N9,C3,C0")]
-    [InlineData("&precioDesde=1", "C0,C3,N1,N2,N4,N9")]
-    [InlineData("&orden=precio&stock=con", "N2,N4,N9,C3")]
+    [InlineData("&orden=precio", "N1,N2,N4,N9,C3,C0,CR,CN")]
+    [InlineData("&precioDesde=1", "C0,C3,CN,CR,N1,N2,N4,N9")]
+    [InlineData("&orden=precio&stock=con", "N2,N4,N9,C3,CN")]
     public async Task ElCaminoEnMemoriaTraeCuantosSeArmanEnLosCompuestos(string consulta, string esperado)
     {
         var (local, _) = await SembrarAsync("GrillaCompuestoPrecio");
@@ -175,7 +190,13 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
 
         Assert.Equal(3m, stock["C3"].GetValue<decimal>());
         Assert.Equal(0m, stock["C0"].GetValue<decimal>());
+        Assert.Equal(0m, stock["CR"].GetValue<decimal>());
+        Assert.Equal(6m, stock["CN"].GetValue<decimal>());
         Assert.Equal(3m, stock["pan"].GetValue<decimal>());
+
+        var sinStock = await local.Admin.GetAsync("/api/articulos/grilla/export?stock=sin&formato=xlsx");
+        await ExigirAsync(sinStock, HttpStatusCode.OK);
+        Assert.Equal(["C0", "CR"], (await CeldasDeStockAsync(sinStock)).Keys.Order(StringComparer.Ordinal));
     }
 
     private static async Task<Dictionary<string, IXLCell>> CeldasDeStockAsync(HttpResponseMessage respuesta)
@@ -187,6 +208,21 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
         return hoja.RowsUsed()
             .Where(f => f.RowNumber() > encabezado.RowNumber())
             .ToDictionary(f => f.Cell(2).GetString(), f => f.Cell(columnaStock));
+    }
+
+    [Fact]
+    public async Task ConUnaSolaSucursalLaGrillaCoincideConLaFicha()
+    {
+        using var local = await apoyo.PrepararAsync("GrillaCompuestoUnaSucursal");
+        var pan = await apoyo.ArticuloAsync(local, "pan", stock: 5m);
+        var feta = await apoyo.ArticuloAsync(local, "feta", stock: 7m);
+        var compuesto = await apoyo.ArticuloAsync(local, "compuesto");
+        await RecetaAsync(local, compuesto, (pan, 1m), (feta, 2m));
+
+        var fila = (await GrillaAsync(local)).Items.Single(f => f.Id == compuesto);
+
+        Assert.Equal(3L, fila.AlcanzaPara);
+        Assert.Equal(3L, (await ComposicionAsync(local.Admin, compuesto, local.E.IdPuntoVenta)).AlcanzaPara);
     }
 
     /// <summary>La API exige al menos un componente, así que la receta de solo conceptos se siembra sobre la base.</summary>

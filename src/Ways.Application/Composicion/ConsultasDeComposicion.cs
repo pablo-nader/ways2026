@@ -19,11 +19,13 @@ public static class ConsultasDeComposicion
     public static Task<bool> EsCompuestoAsync(IWaysDbContext db, int idArticulo, CancellationToken ct) =>
         db.ArticulosComponentes.AnyAsync(c => c.IdArticulo == idArticulo, ct);
 
-    /// <summary>Cada compuesto con lo que "Alcanza para" sobre el stock total de todas las sucursales, el alcance de la
-    /// grilla de artículos; <c>null</c> si su receta solo tiene conceptos, como en la ficha. Con
+    /// <summary>Cada compuesto con lo que "Alcanza para" en todas las sucursales, el alcance de la grilla de artículos: se
+    /// calcula en cada sucursal con su propio stock y se suma; <c>null</c> si su receta solo tiene conceptos, como en la
+    /// ficha. Cuenta las mismas filas de <c>stock</c> que la columna de los demás artículos, sin mirar la baja de la
+    /// sucursal: la baja rechaza una sucursal con stock y la fusión traslada sus saldos. Con
     /// <paramref name="idsArticulo"/> responde solo por los compuestos de esa lista; en <c>null</c>, por todos. Son a lo sumo
     /// dos consultas, sin importar cuántos compuestos haya.</summary>
-    public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaConStockTotalAsync(
+    public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaEnTodasLasSucursalesAsync(
         IWaysDbContext db, IReadOnlyList<int>? idsArticulo, CancellationToken ct)
     {
         if (idsArticulo is { Count: 0 })
@@ -41,11 +43,14 @@ public static class ConsultasDeComposicion
             .Select(c => new { c.IdArticulo, c.IdComponente, c.Cantidad })
             .ToListAsync(ct);
         var ids = renglones.Where(r => r.IdComponente is not null).Select(r => r.IdComponente!.Value).Distinct().ToList();
-        var stock = await db.Stock
+        var saldos = await db.Stock
             .Where(s => ids.Contains(s.IdArticulo))
-            .GroupBy(s => s.IdArticulo)
-            .Select(g => new { IdArticulo = g.Key, Cantidad = g.Sum(s => s.Cantidad) })
-            .ToDictionaryAsync(s => s.IdArticulo, s => s.Cantidad, ct);
+            .Select(s => new { s.IdSucursal, s.IdArticulo, s.Cantidad })
+            .ToListAsync(ct);
+        var stockPorSucursal = saldos
+            .GroupBy(s => s.IdSucursal)
+            .Select(g => g.ToDictionary(s => s.IdArticulo, s => s.Cantidad))
+            .ToList();
 
         return renglones.GroupBy(r => r.IdArticulo).ToDictionary(
             receta => receta.Key,
@@ -53,10 +58,12 @@ public static class ConsultasDeComposicion
             {
                 var componentes = receta
                     .Where(r => r.IdComponente is not null)
-                    .Select(r => (r.Cantidad, stock.GetValueOrDefault(r.IdComponente!.Value)))
+                    .Select(r => (r.IdComponente!.Value, r.Cantidad))
                     .ToList();
 
-                return componentes.Count == 0 ? (long?)null : ReglaDeComposicion.AlcanzaPara(componentes);
+                return componentes.Count == 0
+                    ? (long?)null
+                    : ReglaDeComposicion.AlcanzaSumandoSucursales(componentes, stockPorSucursal);
             });
     }
 

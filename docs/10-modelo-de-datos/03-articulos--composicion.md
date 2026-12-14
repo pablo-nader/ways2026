@@ -89,8 +89,9 @@ controla lote sale de un lote FEFO por documento. La anulación revierte los mov
 proporcionalmente a partir de lo consumido por el item de origen, nunca de la receta vigente.
 
 **En la grilla de artículos.** La columna Stock de un compuesto muestra "~N": la misma regla de "alcanza para" de la
-ficha (`ReglaDeComposicion.AlcanzaPara`), aplicada sobre el stock total de cada componente en todas las sucursales, que
-es el alcance de la columna. El orden y el filtro de stock, y la exportación a Excel, usan ese número. Con receta solo de
+ficha (`ReglaDeComposicion.AlcanzaPara`), aplicada en cada sucursal con el stock de esa sucursal y sumada sobre todas,
+que es el alcance de la columna (`ReglaDeComposicion.AlcanzaSumandoSucursales`). Una sucursal a la que le falta un
+componente, o que lo tiene en negativo, aporta cero. El orden y el filtro de stock, y la exportación a Excel, usan ese número. Con receta solo de
 conceptos no hay número ("—") y queda fuera de los filtros de stock.
 
 **Sin stock propio.** Un compuesto no entra en compras, órdenes de compra, ajustes, decomisos, transferencias, conteos,

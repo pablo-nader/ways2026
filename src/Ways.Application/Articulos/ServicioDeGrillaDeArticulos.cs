@@ -275,13 +275,13 @@ public class ServicioDeGrillaDeArticulos(
     private async Task<IReadOnlyDictionary<int, long?>?> AlcanzaDeTodosSiDecideLaConsultaAsync(
         FiltrosDeGrilla filtros, OrdenDeGrillaDeArticulos? orden, CancellationToken ct) =>
         filtros.Stock is not null || orden is { Columna: ColumnaDeOrdenDeGrilla.Stock }
-            ? await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, null, ct)
+            ? await ConsultasDeComposicion.AlcanzaEnTodasLasSucursalesAsync(db, null, ct)
             : null;
 
     private async Task<IReadOnlyDictionary<int, long?>> AlcanzaDeAsync(
         IReadOnlyDictionary<int, long?>? alcanzaDeTodos, IEnumerable<FilaCandidata> filas, CancellationToken ct) =>
         alcanzaDeTodos
-            ?? await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, filas.Select(f => f.Id).ToList(), ct);
+            ?? await ConsultasDeComposicion.AlcanzaEnTodasLasSucursalesAsync(db, filas.Select(f => f.Id).ToList(), ct);
 
     private async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?>> ResolverPreciosAsync(
         IReadOnlyList<FilaCandidata> candidatos, ListaDefault? listaDefault, CancellationToken ct)
