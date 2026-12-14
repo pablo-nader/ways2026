@@ -1560,6 +1560,49 @@ describe('OrdenDeCompra — acciones de la barra', () => {
     expect(screen.getByLabelText('Observaciones')).toBeEnabled()
   })
 
+  function abrirConDosCompras() {
+    abrir(conCompras('Pendiente'))
+    const base = apiGetMock.getMockImplementation()!
+    const compras = [88, 89].map((id) => ({ id, numeroExterno: `A-${id}`, fechaComprobante: '2026-09-02', fechaRecepcion: null, estado: 'Borrador', total: 100 }))
+    apiGetMock.mockImplementation((ruta: string) => (ruta === '/ordenes-compra/30/compras' ? Promise.resolve(compras) : base(ruta)))
+  }
+
+  it('desvincular dos seguidas deja el formulario inerte hasta la última relectura', async () => {
+    const usuario = userEvent.setup()
+    abrirConDosCompras()
+    apiPostMock.mockResolvedValue({})
+    await usuario.click(await screen.findByRole('button', { name: 'Ver compras' }))
+    await screen.findByRole('button', { name: 'Desvincular compra A-88' })
+    const relecturas: ((d: OrdenDeCompraDetalle) => void)[] = []
+    const base = apiGetMock.getMockImplementation()!
+    apiGetMock.mockImplementation((ruta: string) => (ruta === '/ordenes-compra/30' ? new Promise((r) => relecturas.push(r)) : base(ruta)))
+
+    for (const id of [88, 89]) {
+      await usuario.click(screen.getByRole('button', { name: `Desvincular compra A-${id}` }))
+      await usuario.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Desvincular' }))
+      await waitFor(() => expect(screen.queryByText(`A-${id}`)).not.toBeInTheDocument())
+    }
+    await usuario.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cerrar' }))
+    expect(relecturas).toHaveLength(2)
+
+    await act(async () => relecturas[0](detalleFixture()))
+    expect(screen.getByLabelText('Observaciones')).toBeDisabled()
+    await act(async () => relecturas[1](detalleFixture()))
+    expect(screen.getByLabelText('Observaciones')).toBeEnabled()
+  })
+
+  it('con cambios sin guardar no se puede desvincular', async () => {
+    const usuario = userEvent.setup()
+    abrirConDosCompras()
+    await waitFor(() => expect(screen.getByLabelText('Observaciones')).toHaveValue('Entrega por la mañana'))
+    await usuario.type(screen.getByLabelText('Observaciones'), '!')
+    await usuario.click(screen.getByRole('button', { name: 'Ver compras' }))
+
+    const boton = await screen.findByRole('button', { name: 'Desvincular compra A-88' })
+    expect(boton).toBeDisabled()
+    expect(boton).toHaveAttribute('title', 'Guardá los cambios primero')
+  })
+
   it('con cambios sin guardar, recepción, vincular y anular quedan inertes con su motivo y Ver compras sigue disponible', async () => {
     const usuario = userEvent.setup()
     abrir(conCompras('Pendiente'))

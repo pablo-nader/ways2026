@@ -22,6 +22,7 @@ import {
 } from './lineaDeCompra'
 import type {
   AlcanceDeEdicionDeOrden,
+  CompraDesvinculadaDeOrden,
   CompraLigadaAOrden,
   CompraVinculableAOrden,
   EstadoOc,
@@ -121,6 +122,8 @@ export const clienteDeOrdenesDeCompra = {
   comprasVinculables: (id: number) => api.get<CompraVinculableAOrden[]>(`/ordenes-compra/${id}/compras-vinculables`),
   vincularCompras: (id: number, idsCompra: number[]) =>
     api.post<OrdenVinculadaACompras>(`/ordenes-compra/${id}/vincular-compras`, { idsCompra }),
+  desvincularCompra: (id: number, idCompra: number) =>
+    api.post<CompraDesvinculadaDeOrden>(`/ordenes-compra/${id}/desvincular-compra`, { idCompra }),
   faltantes: (id: number) => api.get<PrecargaDeOrdenFaltante>(`/ordenes-compra/${id}/faltantes`),
 }
 

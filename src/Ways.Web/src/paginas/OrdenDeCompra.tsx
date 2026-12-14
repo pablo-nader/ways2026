@@ -302,7 +302,8 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
   const [errorDeAccion, setErrorDeAccion] = useState('')
   const [verCompras, setVerCompras] = useState(false)
   const [vinculando, setVinculando] = useState(false)
-  const [releyendo, setReleyendo] = useState(false)
+  // Un contador y no un booleano: dos cambios seguidos superponen relecturas, y la primera en llegar no puede liberar la pantalla.
+  const [relecturas, setRelecturas] = useState(0)
   const [eligiendoAlcance, setEligiendoAlcance] = useState(false)
   const [propagacion, setPropagacion] = useState<PropagacionDeLote | null>(null)
   const volverRef = useRef<HTMLAnchorElement>(null)
@@ -323,14 +324,14 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
     alRechazar: () => void cargarDetalle(),
   })
 
-  const ocupado = guardando || pidiendoFaltantes || anulando || releyendo
+  const ocupado = guardando || pidiendoFaltantes || anulando || relecturas > 0
   // Con el diálogo de vincular abierto la pantalla de atrás tampoco responde.
   const inerte = ocupado || vinculando
 
   // La relectura rehidrata el formulario: queda inerte hasta que llega, o pisaría lo que se escriba mientras tanto.
   function releerTrasVincular() {
-    setReleyendo(true)
-    void cargarDetalle().finally(() => setReleyendo(false))
+    setRelecturas((n) => n + 1)
+    void cargarDetalle().finally(() => setRelecturas((n) => n - 1))
   }
 
   function alVincularCompras(resultado: OrdenVinculadaACompras) {
@@ -768,7 +769,15 @@ function PantallaOrdenDeCompra({ idOrden, precarga }: PropsPantalla) {
         />
       )}
       {verCompras && detalle && (
-        <ModalDeComprasDeLaOrden idOrden={detalle.id} numero={numeroDeLaOrden} veCostos={veCostos} onCerrar={() => setVerCompras(false)} />
+        <ModalDeComprasDeLaOrden
+          idOrden={detalle.id}
+          numero={numeroDeLaOrden}
+          veCostos={veCostos}
+          puedeEscribir={puedeEscribir}
+          motivoDeBloqueo={conCambios ? 'Guardá los cambios primero' : null}
+          onCambio={releerTrasVincular}
+          onCerrar={() => setVerCompras(false)}
+        />
       )}
     </div>
   )

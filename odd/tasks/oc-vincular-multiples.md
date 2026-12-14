@@ -32,7 +32,7 @@ confirming, so the second invoice could never be tied to the order. The order pa
 - [x] T3 Visual check in the running app
 - [x] T4 judgment-day, PR
 
-Out of scope: unlinking a compra from the order.
+Out of scope of the first PR: unlinking a compra from the order (T5).
 
 ## Delivery
 
@@ -52,3 +52,14 @@ register, link, re-order and view; annulling from the order page -> Anulada.
 
 T4: both judges clean of severe findings. One WARNING fixed: the form stays inert while the order is re-read after linking (test, mutation
 killed). Accepted as is: the comment in the already applied migration describes the rule of its time.
+
+## Follow-up: unlink a compra (second PR)
+
+- [x] T5 `POST /api/ordenes-compra/{id}/desvincular-compra` and a "Desvincular" button in "Ver compras" and on the compra page.
+  Same locks as linking (compra header, then order). Stock, supplier account, payments and costs do not change; a confirmed compra
+  re-projects the order and leaves a `compra.edicion` audit row. Annulled compras keep their order. Unsaved edits block the button.
+
+Evidence: link/unlink and authorization integration 44 green; order and compra page suites green. Killed mutations: link to this order,
+unsaved-edits gate (both pages), overlapping re-reads. Checked in the running app: 300k + 150k `Recibida` -> `Parcial` from the order ->
+`Pendiente` from the compra. Both judges raised one WARNING (compra page stale after a rejected unlink): fixed with a test.
+Accepted as is: saving a draft opened before it was unlinked writes its old order again, as any concurrent draft edit does.

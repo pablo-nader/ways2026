@@ -158,6 +158,18 @@ public static class OrdenesDeCompraEndpoints
             "compras_requeridas, nota_de_credito_sin_orden_de_compra, proveedor_no_coincide_con_la_orden o " +
             "punto_de_venta_no_coincide_con_la_orden.");
 
+        grupo.MapPost("/{id:int}/desvincular-compra", async (
+            ServicioDeCompras servicioDeCompras, int id, SolicitudDeDesvinculacionDeCompra solicitud, CancellationToken ct) =>
+        {
+            var desvinculada = await servicioDeCompras.DesvincularCompraAsync(id, solicitud.IdCompra, ct);
+            return Results.Ok(desvinculada);
+        })
+        .RequireAuthorization(Politicas.GestionDeCatalogo)
+        .WithSummary(
+            "Suelta de la orden una compra ligada (borrador o confirmada), sin cambiar su stock, su cuenta ni sus pagos. Devuelve " +
+            "idOrdenCompra, idCompra y el estado en que quedó la orden. 404 si la orden o la compra no existen; 409 " +
+            "compra_no_vinculada (no está ligada a esta orden) o compra_anulada.");
+
         return app;
     }
 
