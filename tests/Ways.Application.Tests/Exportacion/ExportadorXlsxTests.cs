@@ -55,6 +55,20 @@ public class ExportadorXlsxTests
     }
 
     [Fact]
+    public void ElTextoDeclaradoEnUnaColumnaNumericaSeEscribeComoTexto()
+    {
+        IReadOnlyList<IReadOnlyList<Celda>> filas =
+            [[Celda.Texto("2026-08"), Celda.TextoEnColumnaNumerica("~3"), Celda.Fecha(new DateOnly(2026, 8, 12))]];
+        var tabla = new TablaExportable("Hoja", ContextoDePrueba, Columnas, filas);
+
+        using var libro = GenerarYReabrir(tabla);
+        var celda = libro.Worksheets.First().Cell(7, 2);
+
+        Assert.True(celda.Value.IsText);
+        Assert.Equal("~3", celda.Value.GetText());
+    }
+
+    [Fact]
     public void LaFechaQuedaComoFechaNuncaComoTexto()
     {
         IReadOnlyList<IReadOnlyList<Celda>> filas =

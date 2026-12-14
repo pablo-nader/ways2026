@@ -611,3 +611,38 @@ describe('ConteoDeInventario — cantidad contada según la unidad de venta', ()
     expect(screen.getByRole('button', { name: 'Contar' })).toBeEnabled()
   })
 })
+
+describe('ConteoDeInventario — búsqueda de artículos contables', () => {
+  const busquedas = () =>
+    apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((ruta) => ruta.startsWith('/articulos'))
+
+  it('pide solo lo contable en la sucursal elegida y vuelve a buscar al cambiarla', async () => {
+    const norte = sucursalFixture({ id: 8, nombre: 'Sucursal Norte' })
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/puntos-venta') {
+        return Promise.resolve([puntoVentaFixture(), puntoVentaFixture({ id: 2, idSucursal: 8 })])
+      }
+      if (ruta === '/sucursales') return Promise.resolve([sucursalFixture(), norte])
+      if (ruta.startsWith('/articulos')) {
+        const nombre = ruta.includes('idPuntoVenta=1') ? 'De la central' : ruta.includes('idPuntoVenta=2') ? 'De la norte' : 'Sin sucursal'
+        return Promise.resolve({ items: [articuloFixture({ nombre })], total: 1, pagina: 1, tamanio: 25 })
+      }
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    const usuario = userEvent.setup()
+    renderConteo()
+    await screen.findByRole('option', { name: /Sucursal Norte/ })
+
+    await usuario.type(screen.getByPlaceholderText('Buscar artículo…'), 'sand')
+    await screen.findByText('ART-10 — Sin sucursal')
+    expect(busquedas().at(-1)).toBe('/articulos?busqueda=sand&soloContables=true')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '7')
+    await screen.findByText('ART-10 — De la central')
+    expect(busquedas().at(-1)).toBe('/articulos?busqueda=sand&soloContables=true&idPuntoVenta=1')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '8')
+    await screen.findByText('ART-10 — De la norte')
+    expect(screen.queryByText('ART-10 — De la central')).not.toBeInTheDocument()
+  })
+})

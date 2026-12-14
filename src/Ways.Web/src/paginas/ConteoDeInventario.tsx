@@ -24,10 +24,12 @@ import { TituloDeSeccion } from '../componentes/TituloDeSeccion'
 type PropsSelectorDeArticulo = {
   descripcion: string
   disabled: boolean
+  /** El de la caja de referencia de la sucursal elegida: decide qué compuestos tienen saldo para contar. */
+  idPuntoVenta: number | null
   onElegir: (articulo: ArticuloListado) => void
 }
 
-function SelectorDeArticulo({ descripcion, disabled, onElegir }: PropsSelectorDeArticulo) {
+function SelectorDeArticulo({ descripcion, disabled, idPuntoVenta, onElegir }: PropsSelectorDeArticulo) {
   const [termino, setTermino] = useState('')
   const [resultados, setResultados] = useState<ArticuloListado[]>([])
   const [buscando, setBuscando] = useState(false)
@@ -45,7 +47,7 @@ function SelectorDeArticulo({ descripcion, disabled, onElegir }: PropsSelectorDe
 
     const temporizador = setTimeout(() => {
       clienteDeArticulos
-        .listar(termino, false)
+        .listar(termino, false, undefined, { soloContables: { idPuntoVenta } })
         .then((pagina) => {
           if (!vigente || generacionRef.current !== miGeneracion) return
           setResultados(pagina.items)
@@ -64,7 +66,7 @@ function SelectorDeArticulo({ descripcion, disabled, onElegir }: PropsSelectorDe
       vigente = false
       clearTimeout(temporizador)
     }
-  }, [termino])
+  }, [termino, idPuntoVenta])
 
   return (
     <div className="position-relative">
@@ -410,6 +412,7 @@ export function ConteoDeInventario() {
               Artículo
             </label>
             <SelectorDeArticulo
+              idPuntoVenta={idPuntoVenta === '' ? null : idPuntoVenta}
               descripcion={descripcionArticulo}
               disabled={contando || !referenciaOk}
               onElegir={(a) => {

@@ -102,7 +102,17 @@ const puntoVentaNorte: PuntoVentaListado = {
 }
 
 function filaFixture(sobrescribir: Partial<FilaExistencia> = {}): FilaExistencia {
-  return { idArticulo: 100, nombre: 'Yerba mate 1kg', cantidad: 42.5, minimo: null, reposicion: null, estado: 'SinMinimo', ...sobrescribir }
+  return {
+    idArticulo: 100,
+    nombre: 'Yerba mate 1kg',
+    cantidad: 42.5,
+    minimo: null,
+    reposicion: null,
+    estado: 'SinMinimo',
+    esCompuesto: false,
+    alcanzaPara: null,
+    ...sobrescribir,
+  }
 }
 
 function existenciasFixture(filas: FilaExistencia[] = [filaFixture()], idPuntoVenta = 10): ExistenciasRespuesta {
@@ -945,5 +955,75 @@ describe('Existencias — gate de escritura (judgment-day round A, FINDING 2)', 
     await screen.findByText('Yerba mate 1kg')
     expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument()
     expect(screen.getByLabelText('Buscar artículo para agregar')).toBeInTheDocument()
+  })
+})
+
+describe('Existencias — artículos compuestos', () => {
+  const filas = [
+    filaFixture({ idArticulo: 1, nombre: 'Arroz', cantidad: 5 }),
+    filaFixture({ idArticulo: 2, nombre: 'Sándwich', cantidad: -1, esCompuesto: true, alcanzaPara: 30 }),
+    filaFixture({ idArticulo: 3, nombre: 'Armado', cantidad: 0, esCompuesto: true, alcanzaPara: null }),
+    filaFixture({ idArticulo: 4, nombre: 'Fideos', cantidad: 10 }),
+  ]
+
+  function mockearCompuestos() {
+    mockearRutasBase((ruta) => {
+      if (ruta.startsWith('/reportes/stock/existencias?')) return Promise.resolve(existenciasFixture(filas))
+      if (ruta.startsWith('/reportes/stock/rotacion?')) {
+        return Promise.resolve(
+          rotacionFixture([{ idArticulo: 2, articulo: 'Sándwich', consumoEnVentana: 1, consumoDiarioPromedio: 1, minimoSugerido: 8 }]),
+        )
+      }
+      if (ruta.startsWith('/articulos')) {
+        return Promise.resolve({ items: [articuloFixture({ id: 2, nombre: 'Sándwich' })], total: 1, pagina: 1, tamanio: 25 })
+      }
+      return undefined
+    })
+  }
+
+  const filaDe = (nombre: string) => screen.getByText(nombre).closest('tr') as HTMLElement
+
+  it('muestra cuántos se arman en lugar del saldo, sin Sugerido ni edición de mínimos', async () => {
+    mockearCompuestos()
+    renderExistencias()
+    await screen.findByText('Sándwich')
+
+    const compuesto = within(filaDe('Sándwich')).getAllByRole('cell')
+    expect(within(compuesto[2]).getByRole('button', { name: 'Alcanza para 30' })).toHaveTextContent('~30')
+    expect(compuesto[2]).not.toHaveTextContent('-1')
+    expect(compuesto[6]).toHaveTextContent('—')
+    expect(within(filaDe('Sándwich')).queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument()
+
+    expect(within(filaDe('Armado')).getAllByRole('cell')[2]).toHaveTextContent(/^—$/)
+    expect(within(filaDe('Armado')).queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument()
+
+    expect(within(filaDe('Arroz')).getAllByRole('cell')[2]).toHaveTextContent(/^5$/)
+    expect(within(filaDe('Arroz')).getByRole('button', { name: 'Editar' })).toBeInTheDocument()
+  })
+
+  it('ordena por Cantidad con el número que muestra cada fila, con las vacías al final', async () => {
+    mockearCompuestos()
+    const usuario = userEvent.setup()
+    renderExistencias()
+    await screen.findByText('Sándwich')
+    const nombres = () => screen.getAllByRole('row').slice(1).map((f) => within(f).getAllByRole('cell')[1].textContent)
+
+    await usuario.click(screen.getByRole('button', { name: /^Cantidad/ }))
+    expect(nombres()).toEqual(['Arroz', 'Fideos', 'Sándwich', 'Armado'])
+    await usuario.click(screen.getByRole('button', { name: /^Cantidad/ }))
+    expect(nombres()).toEqual(['Sándwich', 'Fideos', 'Arroz', 'Armado'])
+  })
+
+  it('elegir en el buscador un compuesto que ya está en la grilla no abre su edición', async () => {
+    mockearCompuestos()
+    const usuario = userEvent.setup()
+    renderExistencias()
+    await screen.findByText('Arroz')
+
+    await usuario.type(screen.getByLabelText('Buscar artículo para agregar'), 'sand')
+    await usuario.click(await screen.findByText('ART-50 — Sándwich'))
+
+    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Mínimo de Sándwich')).not.toBeInTheDocument()
   })
 })

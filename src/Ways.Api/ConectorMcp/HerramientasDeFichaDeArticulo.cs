@@ -33,7 +33,8 @@ public sealed class HerramientasDeFichaDeArticulo
         "clasificación actual del artículo (un dato sin asignar o dado de baja figura como '(sin …)'); el precio " +
         "vigente hoy en cada lista de precios activa (el que rige en este momento, nunca uno vencido ni uno " +
         "programado a futuro; en las listas derivadas es el de su lista base con el porcentaje de la lista, igual " +
-        "que en el POS); el stock de cada sucursal que tiene saldo registrado, que es el que comparten las cajas de esa sucursal (el mínimo, solo para Supervisor y Admin); y las ventas " +
+        "que en el POS); el stock de cada sucursal que tiene saldo registrado, que es el que comparten las cajas de esa sucursal (el mínimo, solo para Supervisor y Admin); en un artículo compuesto, que no tiene stock propio, en lugar de eso muestra " +
+        "cuántos se pueden armar en cada sucursal con el stock de sus componentes (una estimación, sin mínimo; no la hay si la receta solo tiene conceptos); y las ventas " +
         "de los últimos 30 días contando hoy (con el 'hoy' y la zona horaria de cada empresa), en unidades e " +
         "importe, igual que el reporte de ventas por artículo de la web. Las ventas son solo para Supervisor y " +
         "Admin; el Vendedor ve una línea que lo avisa. El costo nominal del artículo y las últimas compras son " +
@@ -84,7 +85,11 @@ public sealed class HerramientasDeFichaDeArticulo
                 p.Precio is { } precio ? HerramientasDeVentas.Dinero(precio) : "sin precio"
             }).ToList());
 
-        if (f.EsProducto)
+        if (f.Compuesto is { } compuesto)
+        {
+            AgregarCompuesto(lineas, compuesto);
+        }
+        else if (f.EsProducto)
         {
             HerramientasDeVentas.AgregarTabla(
                 lineas, "Stock por sucursal (solo las que tienen saldo registrado)",
@@ -120,6 +125,24 @@ public sealed class HerramientasDeFichaDeArticulo
         }
 
         return string.Join(Environment.NewLine, lineas);
+    }
+
+    private static void AgregarCompuesto(List<string> lineas, CompuestoDeFicha compuesto)
+    {
+        lineas.Add(string.Empty);
+        if (compuesto.PorSucursal is not { } porSucursal)
+        {
+            lineas.Add(
+                "Stock: es un artículo compuesto, no tiene stock propio. Su receta solo tiene conceptos, así que no hay " +
+                "estimación de cuántos se pueden armar.");
+            return;
+        }
+
+        lineas.Add("Stock: es un artículo compuesto, no tiene stock propio.");
+        HerramientasDeVentas.AgregarTabla(
+            lineas, "Cuántos se pueden armar (estimación con el stock de los componentes, no es stock propio)",
+            ["sucursal", "alcanza para"],
+            porSucursal.Select(s => new[] { s.Sucursal, HerramientasDeVentas.Cantidad(s.AlcanzaPara) }).ToList());
     }
 
     private static void AgregarCostos(List<string> lineas, CostosDeFicha costos)

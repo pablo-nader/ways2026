@@ -2336,6 +2336,9 @@ export type FilaExistencia = {
   minimo: number | null
   reposicion: number | null
   estado: EstadoDeReposicion
+  esCompuesto: boolean
+  /** Solo en un compuesto: cuántos se arman en la sucursal del reporte; `null` si su receta solo tiene conceptos. */
+  alcanzaPara: number | null
 }
 
 /** Respuesta de `GET /api/reportes/stock/existencias` — espejo de `Existencias`. */

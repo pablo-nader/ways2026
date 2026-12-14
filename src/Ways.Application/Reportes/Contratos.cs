@@ -205,10 +205,15 @@ public sealed record Comisiones(
 /// cref="Estado"/> se deriva vía <see cref="ReglaDeReposicion.Clasificar"/> sobre
 /// <see cref="Cantidad"/>/<see cref="Minimo"/> — nunca una segunda definición del borde
 /// <c>bajo</c>/<c>sin_minimo</c>/<c>ok</c> (design decisión 2, spec reportes-de-gestion: "Existencias
-/// Report Joins Stock To Artículos Under The Same Gate").</summary>
+/// Report Joins Stock To Artículos Under The Same Gate").
+///
+/// En un compuesto (<see cref="EsCompuesto"/>) <see cref="Cantidad"/> es el saldo que le haya quedado en la fila, no lo
+/// disponible: <see cref="AlcanzaPara"/> es cuántos se arman con el stock de sus componentes en la sucursal del reporte
+/// (<c>null</c> si la receta solo tiene conceptos), y no lleva mínimo ni reposición.</summary>
 public sealed record FilaExistencia(
     int IdArticulo, string Nombre, decimal Cantidad,
-    decimal? Minimo, decimal? Reposicion, EstadoDeReposicion Estado);
+    decimal? Minimo, decimal? Reposicion, EstadoDeReposicion Estado,
+    bool EsCompuesto = false, long? AlcanzaPara = null);
 
 /// <summary>Respuesta de <c>GET /api/reportes/stock/existencias</c>. Sin <c>desde</c>/<c>hasta</c>
 /// ni <c>ZonaHoraria</c> (a diferencia del resto de los reportes de esta etapa): el stock no tiene

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Exportacion;
 using Ways.Application.Parametros;
 using Ways.Domain.Catalogos;
@@ -114,10 +115,18 @@ public class ServicioDeReportesDeStock(IWaysDbContext db, ServicioDeParametros p
         // stage-13-stock-inteligente, Slice 2 (design decisión 2): existencias clasifica TODA fila
         // stockeada vía ReglaDeReposicion.Clasificar — el mismo borde que reposición (slice 4) y el
         // write path (slice 1) ya usan, nunca una segunda definición del boundary bajo/sin_minimo/ok.
+        var alcanza = await ConsultasDeComposicion.AlcanzaPorSucursalAsync(
+            db, crudas.Select(x => x.Id).ToList(), [alcance.IdSucursal], ct);
+
+        // Un compuesto no tiene stock propio: su fila no muestra mínimos y lo que informa es cuántos se arman.
         var filas = crudas
-            .Select(x => new FilaExistencia(
-                x.Id, x.Nombre, x.Cantidad, x.Minimo, x.Reposicion,
-                ReglaDeReposicion.Clasificar(x.Cantidad, x.Minimo)))
+            .Select(x => alcanza.TryGetValue(x.Id, out var porSucursal)
+                ? new FilaExistencia(
+                    x.Id, x.Nombre, x.Cantidad, null, null, ReglaDeReposicion.Clasificar(x.Cantidad, null),
+                    EsCompuesto: true, AlcanzaPara: porSucursal?[alcance.IdSucursal])
+                : new FilaExistencia(
+                    x.Id, x.Nombre, x.Cantidad, x.Minimo, x.Reposicion,
+                    ReglaDeReposicion.Clasificar(x.Cantidad, x.Minimo)))
             .ToList();
 
         return new Existencias(alcance.IdSucursal, alcance.NombreSucursal, filas);

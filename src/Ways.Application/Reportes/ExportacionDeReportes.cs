@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ways.Application.Exportacion;
 using Ways.Domain.Reportes;
 
@@ -358,7 +359,8 @@ public static class ExportacionDeReportes
     /// orden de columnas que el JSON — <c>minimo</c>/<c>reposicion</c> nulos quedan como celda
     /// vacía (nunca <c>0</c>, <c>Celda.Cantidad</c> ya acepta <c>decimal?</c>), <c>Estado</c> se
     /// escribe como texto del nombre de miembro del enum (mismo criterio que <c>Vencimientos</c>
-    /// con <see cref="FilaDeVencimiento.Estado"/>).</summary>
+    /// con <see cref="FilaDeVencimiento.Estado"/>). La cantidad de un compuesto es el TEXTO "~N" (vacía si su receta solo
+    /// tiene conceptos): es una estimación, y como texto una suma de la columna no la cuenta.</summary>
     public static TablaExportable De(Existencias respuesta, ContextoDeExportacion ctx) =>
         new(
             "Existencias", ctx, ColumnasExistencias,
@@ -367,7 +369,10 @@ public static class ExportacionDeReportes
                 [
                     Celda.Entero(f.IdArticulo),
                     Celda.Texto(f.Nombre),
-                    Celda.Cantidad(f.Cantidad),
+                    !f.EsCompuesto ? Celda.Cantidad(f.Cantidad)
+                        : f.AlcanzaPara is { } alcanza
+                            ? Celda.TextoEnColumnaNumerica(string.Create(CultureInfo.InvariantCulture, $"~{alcanza}"))
+                            : Celda.Cantidad(null),
                     Celda.Cantidad(f.Minimo),
                     Celda.Cantidad(f.Reposicion),
                     Celda.Texto(f.Estado.ToString())

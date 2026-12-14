@@ -130,13 +130,24 @@ export const clienteDeArticulos = {
   /** `idProveedor` solo viaja cuando está definido: con él, el servidor prioriza los artículos
    * cuyo código de ese proveedor coincide con `busqueda` y completa `codigoProveedor`. `soloVendibles` lo piden
    * los buscadores que arman un documento de venta (POS, presupuestos, remitos): deja afuera los artículos dados
-   * de baja y los de uso interno. Compras, stock y el resto de las pantallas no lo mandan. */
-  listar: (busqueda: string, incluirEliminados: boolean, idProveedor?: number, opciones?: { soloVendibles?: boolean }) => {
+   * de baja y los de uso interno. `soloContables` lo pide el conteo de inventario: deja afuera los compuestos sin saldo
+   * en la sucursal de ese punto de venta. */
+  listar: (
+    busqueda: string,
+    incluirEliminados: boolean,
+    idProveedor?: number,
+    opciones?: { soloVendibles?: boolean; soloContables?: { idPuntoVenta: number | null } },
+  ) => {
     const parametros = new URLSearchParams()
     if (busqueda) parametros.set('busqueda', busqueda)
     if (incluirEliminados) parametros.set('incluirEliminados', 'true')
     if (idProveedor !== undefined) parametros.set('idProveedor', String(idProveedor))
     if (opciones?.soloVendibles) parametros.set('soloVendibles', 'true')
+    if (opciones?.soloContables) {
+      parametros.set('soloContables', 'true')
+      const { idPuntoVenta } = opciones.soloContables
+      if (idPuntoVenta !== null) parametros.set('idPuntoVenta', String(idPuntoVenta))
+    }
     const cadena = parametros.toString()
     return api.get<PaginaDe<ArticuloListado>>(`/articulos${cadena ? `?${cadena}` : ''}`)
   },

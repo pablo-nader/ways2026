@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
+using Ways.Application.Composicion;
 using Ways.Application.Precios;
 using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
@@ -14,6 +15,12 @@ public sealed record SolicitudDeFichaDeArticulo(string Articulo, string? Empresa
 public sealed record PrecioDeListaDeFicha(string Lista, bool EsDerivada, decimal? Precio);
 
 public sealed record StockDeFicha(string Sucursal, decimal Cantidad, decimal? Minimo);
+
+public sealed record AlcanzaDeSucursalDeFicha(string Sucursal, long AlcanzaPara);
+
+/// <param name="PorSucursal">Cuántos se arman en cada sucursal viva del alcance con el stock de sus componentes; nulo si la
+/// receta solo tiene conceptos.</param>
+public sealed record CompuestoDeFicha(IReadOnlyList<AlcanzaDeSucursalDeFicha>? PorSucursal);
 
 public sealed record VentasDeFicha(DateOnly Desde, DateOnly Hasta, IReadOnlyList<string> Zonas, decimal Cantidad, decimal Importe);
 
@@ -36,7 +43,7 @@ public sealed record ResumenDeArticulo(IReadOnlyList<StockPorSucursal> Stock, Ul
 public sealed record FichaDeArticulo(
     int Id, string Codigo, string Nombre, bool Activo, bool EsProducto, string UnidadDeVenta, string Area, string Grupo,
     string Categoria, string Marca, string Proveedor, string Alcance, IReadOnlyList<PrecioDeListaDeFicha> Precios,
-    IReadOnlyList<StockDeFicha> Stock, VentasDeFicha? Ventas, CostosDeFicha? Costos);
+    IReadOnlyList<StockDeFicha> Stock, VentasDeFicha? Ventas, CostosDeFicha? Costos, CompuestoDeFicha? Compuesto = null);
 
 /// <summary>
 /// Ficha de un artículo para el conector MCP: precios vigentes por lista, stock por sucursal, ventas de los
@@ -71,7 +78,8 @@ public class ServicioDeFichaDeArticulo(
 
         var cabecera = await LeerCabeceraAsync(articulo.Id, ct);
         var listas = await LeerPreciosAsync(articulo.Id, idEmpresa, ct);
-        var stock = await LeerStockAsync(articulo.Id, idEmpresa, solicitud.VerVentas, ct);
+        var compuesto = await LeerCompuestoAsync(articulo.Id, idEmpresa, ct);
+        var stock = compuesto is null ? await LeerStockAsync(articulo.Id, idEmpresa, solicitud.VerVentas, ct) : [];
 
         VentasDeFicha? ventas = null;
         if (solicitud.VerVentas)
@@ -93,7 +101,7 @@ public class ServicioDeFichaDeArticulo(
             cabecera.Id, cabecera.Codigo, cabecera.Nombre, cabecera.Activo, cabecera.EsProducto,
             cabecera.UnidadDeVenta, cabecera.Area, cabecera.Grupo, cabecera.Categoria, cabecera.Marca, cabecera.Proveedor,
             empresa is null ? "todas las empresas del tenant" : $"empresa {empresa.Nombre}",
-            listas, stock, ventas, costos);
+            listas, stock, ventas, costos, compuesto);
     }
 
     private sealed record Cabecera(
@@ -187,6 +195,46 @@ public class ServicioDeFichaDeArticulo(
     private async Task<IReadOnlyList<StockDeFicha>> LeerStockAsync(int idArticulo, int? idEmpresa, bool verMinimo, CancellationToken ct) =>
         [.. (await LeerFilasDeStockAsync(idArticulo, idEmpresa, ct)).Select(f => new StockDeFicha(f.Sucursal, f.Cantidad, verMinimo ? f.Minimo : null))];
 
+    /// <summary><c>null</c> si el artículo no es compuesto. Las sucursales son las vivas del alcance, tengan o no stock de
+    /// los componentes.</summary>
+    private async Task<CompuestoDeFicha?> LeerCompuestoAsync(int idArticulo, int? idEmpresa, CancellationToken ct)
+    {
+        if (!await ConsultasDeComposicion.EsCompuestoAsync(db, idArticulo, ct))
+        {
+            return null;
+        }
+
+        var sucursales = await db.Sucursales.AsNoTracking()
+            .Where(s => idEmpresa == null || s.IdEmpresa == idEmpresa)
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.Nombre, s.IdEmpresa })
+            .ToListAsync(ct);
+        var alcanza = (await ConsultasDeComposicion.AlcanzaPorSucursalAsync(
+            db, [idArticulo], [.. sucursales.Select(s => s.Id)], ct))[idArticulo];
+        if (alcanza is null)
+        {
+            return new CompuestoDeFicha(null);
+        }
+
+        var nombresDeEmpresa = await NombresDeEmpresaSiHayVariasAsync(sucursales.Select(s => (int?)s.IdEmpresa), ct);
+
+        return new CompuestoDeFicha(
+            [.. sucursales.Select(s => new AlcanzaDeSucursalDeFicha(
+                ConEmpresa(s.Nombre, s.IdEmpresa, nombresDeEmpresa), alcanza[s.Id]))]);
+    }
+
+    /// <summary>Los nombres de las empresas solo cuando las sucursales listadas son de más de una; si no, <c>null</c>.</summary>
+    private async Task<Dictionary<int, string>?> NombresDeEmpresaSiHayVariasAsync(IEnumerable<int?> idsEmpresa, CancellationToken ct) =>
+        idsEmpresa.Where(id => id is not null).Distinct().Count() <= 1
+            ? null
+            : await db.Empresas.AsNoTracking().Select(e => new { e.Id, Nombre = e.NombreFantasia ?? e.RazonSocial })
+                .ToDictionaryAsync(e => e.Id, e => e.Nombre, ct);
+
+    private static string ConEmpresa(string sucursal, int? idEmpresa, Dictionary<int, string>? nombresDeEmpresa) =>
+        nombresDeEmpresa is not null && idEmpresa is { } empresa
+            ? $"{sucursal} ({nombresDeEmpresa.GetValueOrDefault(empresa) ?? $"empresa id {empresa}"})"
+            : sucursal;
+
     private sealed record FilaDeStock(int IdSucursal, string Sucursal, decimal Cantidad, decimal? Minimo);
 
     private async Task<IReadOnlyList<FilaDeStock>> LeerFilasDeStockAsync(int idArticulo, int? idEmpresa, CancellationToken ct)
@@ -207,24 +255,13 @@ public class ServicioDeFichaDeArticulo(
                 s.Minimo
             }).ToListAsync(ct);
 
-        var variasEmpresas = filas.Where(f => f.IdEmpresa is not null).Select(f => f.IdEmpresa).Distinct().Count() > 1;
-        var nombresDeEmpresa = variasEmpresas
-            ? await db.Empresas.AsNoTracking().Select(e => new { e.Id, Nombre = e.NombreFantasia ?? e.RazonSocial })
-                .ToDictionaryAsync(e => e.Id, e => e.Nombre, ct)
-            : [];
+        var nombresDeEmpresa = await NombresDeEmpresaSiHayVariasAsync(filas.Select(f => f.IdEmpresa), ct);
 
         return
         [
-            .. filas.Select(f =>
-            {
-                var nombre = f.Nombre ?? $"(sucursal id {f.IdSucursal})";
-                if (variasEmpresas && f.IdEmpresa is { } empresa)
-                {
-                    nombre = $"{nombre} ({nombresDeEmpresa.GetValueOrDefault(empresa) ?? $"empresa id {empresa}"})";
-                }
-
-                return new FilaDeStock(f.IdSucursal, nombre, f.Cantidad, f.Minimo);
-            })
+            .. filas.Select(f => new FilaDeStock(
+                f.IdSucursal, ConEmpresa(f.Nombre ?? $"(sucursal id {f.IdSucursal})", f.IdEmpresa, nombresDeEmpresa),
+                f.Cantidad, f.Minimo))
         ];
     }
 

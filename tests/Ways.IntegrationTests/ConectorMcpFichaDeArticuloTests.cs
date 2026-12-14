@@ -7,6 +7,7 @@ using Ways.Application.Reportes;
 using Ways.Application.Stock;
 using Ways.Domain.Articulos;
 using Ways.Domain.Catalogos;
+using Ways.Domain.Composicion;
 using Ways.Domain.Compras;
 using Ways.Domain.Usuarios;
 using Ways.Domain.Ventas;
@@ -247,6 +248,88 @@ public partial class ConectorMcpFichaDeArticuloTests(WaysApiFixture fixture) : I
         {
             Assert.DoesNotContain(prohibido, resultado.Texto);
         }
+    }
+
+    private async Task<int> SembrarCompuestoAsync(
+        Escenario e, string nombre, string codigo, params (int Componente, decimal Cantidad)[] componentes)
+    {
+        var area = await _apoyo.SembrarAreaAsync(e.Tenant, $"Área de {nombre}");
+        var id = await _apoyo.SembrarArticuloAsync(e.Tenant, nombre, codigo, area);
+        await using var db = fixture.CrearContextoDeAplicacion(DeTenant(e.Tenant));
+        db.ArticulosComponentes.AddRange(componentes.Select(c => new ArticuloComponente
+        {
+            IdTenant = e.Tenant.IdTenant, IdArticulo = id, IdComponente = c.Componente, Cantidad = c.Cantidad
+        }));
+        if (componentes.Length == 0)
+        {
+            db.ArticulosComponentes.Add(new ArticuloComponente
+            {
+                IdTenant = e.Tenant.IdTenant, IdArticulo = id, Concepto = "Armado", CostoUnitario = 1m, Cantidad = 1m
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    private static string[] SeccionDeStock(string texto) =>
+        [.. Lineas(texto).SkipWhile(l => !l.StartsWith("Stock:", StringComparison.Ordinal))
+            .TakeWhile(l => !l.StartsWith("Ventas", StringComparison.Ordinal))];
+
+    /// <summary>Cláusulas bajo prueba: el compuesto reemplaza la tabla de stock por lo que se arma en cada sucursal viva
+    /// (con cero incluido, sin la dada de baja y sin su saldo propio) y, con empresa, solo en las de esa empresa.</summary>
+    [Fact]
+    public async Task UnCompuestoMuestraCuantosSeArmanEnCadaSucursalEnLugarDelStock()
+    {
+        var e = await SembrarEscenarioAsync(nameof(UnCompuestoMuestraCuantosSeArmanEnCadaSucursalEnLugarDelStock));
+        var promo = await SembrarCompuestoAsync(e, "Promo colas", "PROMO", (e.IdCola, 2m), (e.IdPepsi, 1m));
+        await _apoyo.SembrarStockAsync(e.Tenant, promo, e.Tenant.IdPuntoVenta, 77m, 5m);
+
+        var admin = await LlamarComoAsync(e.Admin, new { articulo = "PROMO" });
+        var vendedor = await LlamarComoAsync(e.Vendedor, new { articulo = "PROMO" });
+
+        Assert.False(admin.EsError, admin.Texto);
+        string[] esperado =
+        [
+            "Stock: es un artículo compuesto, no tiene stock propio.",
+            "",
+            "Cuántos se pueden armar (estimación con el stock de los componentes, no es stock propio):",
+            "sucursal | alcanza para",
+            "Local 1 | 6",
+            "Depósito | 0",
+            ""
+        ];
+        Assert.Equal(esperado, SeccionDeStock(admin.Texto));
+        Assert.Equal(esperado, SeccionDeStock(vendedor.Texto));
+
+        var otra = await _apoyo.SembrarEmpresaAsync(e.Tenant, "Otra SA");
+        await _apoyo.SembrarPuntoVentaAsync(e.Tenant, "Anexo", otra);
+
+        var deLaEmpresa = await LlamarComoAsync(e.Admin, new { articulo = "PROMO", empresa = "Otra SA" });
+        var deTodas = await LlamarComoAsync(e.Admin, new { articulo = "PROMO" });
+
+        Assert.False(deLaEmpresa.EsError, deLaEmpresa.Texto);
+        Assert.Equal(["sucursal | alcanza para", "Anexo | 0", ""], SeccionDeStock(deLaEmpresa.Texto).Skip(3));
+        Assert.Contains("Anexo (Otra SA) | 0", SeccionDeStock(deTodas.Texto));
+        Assert.Contains(SeccionDeStock(deTodas.Texto), l => l.StartsWith("Local 1 (", StringComparison.Ordinal) && l.EndsWith("| 6", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnCompuestoDeSoloConceptosDiceQueNoTieneEstimacion()
+    {
+        var e = await SembrarEscenarioAsync(nameof(UnCompuestoDeSoloConceptosDiceQueNoTieneEstimacion));
+        await SembrarCompuestoAsync(e, "Servicio armado", "SOLOCONCEPTOS");
+
+        var resultado = await LlamarComoAsync(e.Admin, new { articulo = "SOLOCONCEPTOS" });
+
+        Assert.False(resultado.EsError, resultado.Texto);
+        Assert.Equal(
+            [
+                "Stock: es un artículo compuesto, no tiene stock propio. Su receta solo tiene conceptos, así que no hay " +
+                "estimación de cuántos se pueden armar.",
+                ""
+            ],
+            SeccionDeStock(resultado.Texto));
     }
 
     [Fact]

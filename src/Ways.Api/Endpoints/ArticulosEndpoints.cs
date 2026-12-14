@@ -39,15 +39,20 @@ public static class ArticulosEndpoints
             bool? soloVendibles,
             // Anula soloVendibles: la búsqueda de una devolución también ve el artículo de uso interno.
             bool? incluirNoVendibles,
+            // Búsqueda del conteo de inventario: deja afuera los compuestos sin saldo en la sucursal de idPuntoVenta.
+            bool? soloContables,
+            int? idPuntoVenta,
             CancellationToken ct) =>
             servicio.ListarAsync(
                 busqueda, idEmpresa, incluirEliminados ?? false, pagina ?? 1, tamanio ?? 25,
                 idArea, idCategoria, idMarca, idProveedor,
-                (soloVendibles ?? false) && !(incluirNoVendibles ?? false), ct))
+                (soloVendibles ?? false) && !(incluirNoVendibles ?? false), soloContables ?? false, idPuntoVenta, ct))
         .WithSummary(
             "Lista artículos con búsqueda, filtros de disponibilidad/área/categoría/marca y paginado. Con soloVendibles "
             + "deja afuera los artículos dados de baja y los no disponibles a la venta (la búsqueda de la caja), salvo que se pida "
-            + "incluirNoVendibles=true (devoluciones).");
+            + "incluirNoVendibles=true (devoluciones). Con soloContables deja afuera los artículos compuestos sin saldo en la "
+            + "sucursal de idPuntoVenta (sin idPuntoVenta, todos los compuestos): la búsqueda del conteo de inventario. "
+            + "idPuntoVenta sin soloContables es 400.");
 
         // stage-5-pos-ventas (Slice 2, task 2.9, design: API Surface): resolución de escaneo
         // del POS — segmento literal, no colisiona con "/{id:int}" de abajo. Hereda

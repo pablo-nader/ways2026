@@ -792,7 +792,8 @@ public class ServicioDeStock(
         ExigirExactamenteUnaFormaDeConteo(solicitud.Contada, solicitud.Lotes);
         var observaciones = ExigirObservaciones(solicitud.Observaciones);
 
-        // Un conteo en cero es la única forma de vaciar el stock que una reversa le puede dejar a un compuesto.
+        // Un conteo en cero es la única forma de vaciar el stock que una reversa le puede dejar a un compuesto; que haya
+        // saldo que vaciar se exige bajo el lock, en EjecutarConteoAsync.
         var articulo = await ResolverArticuloAsync(solicitud.IdArticulo, ct, admiteCompuesto: solicitud.Contada == 0m);
         var puntoVenta = await ResolverPuntoVentaAsync(solicitud.IdPuntoVenta, ct);
 
@@ -832,13 +833,16 @@ public class ServicioDeStock(
         var conexion = await ObtenerConexionAbiertaAsync(ct);
         var transaccionCruda = db.Database.CurrentTransaction?.GetDbTransaction();
 
-        if (contada != 0m)
-        {
-            await ConsultasDeComposicion.BloquearYExigirSinCompuestosAsync(db, [idArticulo], ct);
-        }
-
+        var esCompuesto = (await ConsultasDeComposicion.BloquearYLeerCompuestosAsync(db, [idArticulo], ct)).Count > 0;
         var idSucursal = await EscritorDeStock.ResolverSucursalAsync(conexion, transaccionCruda, idPuntoVenta, ct);
         var actual = await EscritorDeStock.BloquearYCrearSiFaltaAsync(conexion, transaccionCruda, idTenant, idSucursal, idArticulo, ct);
+
+        // Un compuesto solo admite vaciar el saldo que le haya quedado. El rechazo deshace también la fila recién creada.
+        if (esCompuesto && (contada != 0m || actual == 0m))
+        {
+            throw ConsultasDeComposicion.SinStockPropio(idArticulo);
+        }
+
         var delta = contada - actual;
 
         if (delta == 0m)

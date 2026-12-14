@@ -62,6 +62,28 @@ public class TablaExportableTests
         Assert.Contains("Moneda", excepcion.Message);
     }
 
+    [Theory]
+    [InlineData(TipoDeColumna.Entero)]
+    [InlineData(TipoDeColumna.Decimal)]
+    [InlineData(TipoDeColumna.Moneda)]
+    [InlineData(TipoDeColumna.Cantidad)]
+    public void ElTextoDeclaradoParaUnaColumnaNumericaSeAcepta(TipoDeColumna tipo)
+    {
+        var tabla = new TablaExportable(
+            "Hoja", ContextoDePrueba, [new ColumnaExportable("Valor", tipo)],
+            [[Celda.TextoEnColumnaNumerica("~3")]]);
+
+        Assert.Equal("~3", tabla.Filas[0][0].Valor);
+    }
+
+    [Theory]
+    [InlineData(TipoDeColumna.Fecha)]
+    [InlineData(TipoDeColumna.FechaHora)]
+    public void ElTextoDeclaradoParaUnaColumnaNumericaNoValeEnUnaDeFecha(TipoDeColumna tipo) =>
+        Assert.Throws<ArgumentException>(() => new TablaExportable(
+            "Hoja", ContextoDePrueba, [new ColumnaExportable("Valor", tipo)],
+            [[Celda.TextoEnColumnaNumerica("~3")]]));
+
     [Fact]
     public void UnaFilaConTiposCorrectosNoLanzaYPreservaElOrden()
     {
