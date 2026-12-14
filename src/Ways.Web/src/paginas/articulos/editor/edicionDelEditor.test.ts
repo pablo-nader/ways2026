@@ -510,7 +510,7 @@ describe('filasDeMiembros y stockDelArticulo', () => {
 
 describe('pestanasOfrecidas', () => {
   it('con permisos de catálogo son las cinco, en orden', () => {
-    expect(pestanasOfrecidas(true).map((p) => p.etiqueta)).toEqual(['General', 'Precios', 'Códigos', 'Ofertas', 'Familia'])
+    expect(pestanasOfrecidas(true).map((p) => p.etiqueta)).toEqual(['General', 'Precios y costo', 'Códigos', 'Ofertas y combos', 'Familia'])
   })
 
   it('sin permisos de catálogo no hay Ofertas', () => {

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { subirImagenDeArticulo, copiaDeFalloDeTienda, validarImagenDeArticulo } from '../../../api/catalogoWeb'
+import { subirImagenDeArticulo, quitarImagenDeArticulo, copiaDeFalloDeTienda, validarImagenDeArticulo } from '../../../api/catalogoWeb'
 import { clienteDeArticulos } from '../../../api/articulos'
 import { ErrorApi } from '../../../api/cliente'
-import type { CategoriaListado, FamiliaDetalle, GrupoListado, ProveedorListado } from '../../../api/tipos'
+import { clienteDeComposicion } from '../../../api/composicion'
+import type { ArticuloListado, CategoriaListado, FamiliaDetalle, GrupoListado, ProveedorListado } from '../../../api/tipos'
 import { Modal } from '../../../componentes/Modal'
 import { idDePanel, idDePestana } from '../../../componentes/idsDeTabs'
 import { Tabs } from '../../../componentes/Tabs'
+import { useIdDePuntoVentaDeSesion } from '../../../puntoVenta/useIdDePuntoVentaDeSesion'
 import { toast } from '../../../toasts/toasts'
 import { AltaRapidaCategoria } from '../AltaRapidaCategoria'
 import { AltaRapidaGrupo } from '../AltaRapidaGrupo'
@@ -35,9 +37,11 @@ import {
   motivosDeBloqueo,
   PESTANAS_DEL_EDITOR,
   pestanasConCambios,
+  sinCostoCargado,
   type EstadoDelEditor,
   type PestanaDelEditor,
 } from './estadoDelEditor'
+import { construirGuardadoDeEdicion } from './edicionDelEditor'
 import { PasoDeFamilia } from './PasoDeFamilia'
 import { PestanaCodigos } from './PestanaCodigos'
 import { PestanaGeneral, type PadronDeAltaRapida } from './PestanaGeneral'
@@ -45,6 +49,9 @@ import { nombreVigente } from '../nombre/nombreDeArticulo'
 import { PestanaPrecios } from './PestanaPrecios'
 import { calcularSugerenciaDePrecio } from './sugerenciaDePrecio'
 import { useMultiploDeRedondeo } from './useMultiploDeRedondeo'
+import { alcanzaTotal, costoTotal, motivoDeComposicionNoAdmitida, motivoDeRecetaNoGuardable } from '../composicion/modeloDeComposicion'
+import { useComposicion } from '../composicion/useComposicion'
+import { PestanaComposicion } from './PestanaComposicion'
 import '../../../estilos/editor-articulo.css'
 
 export type CatalogosDeArticulo = ReturnType<typeof useCatalogosDeArticulo>
@@ -107,7 +114,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
   const familias = useFamiliasDelFormulario()
 
   const [paso, setPaso] = useState<'familia' | 'formulario'>('familia')
-  const [pestana, setPestana] = useState<PestanaDelEditor>('general')
+  const [pestana, setPestana] = useState<PestanaDelEditor | 'composicion'>('general')
   const [estado, setEstado] = useState<EstadoDelEditor>(() => estadoInicial(defaults))
   /** El alta tal como quedó al elegir la familia: contra ella se decide qué pestañas tienen cambios. */
   const [base, setBase] = useState<EstadoDelEditor>(estado)
@@ -118,6 +125,12 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
   const [errorDeTecla, setErrorDeTecla] = useState<ErrorDeTecla | null>(null)
   const [errorDeImagen, setErrorDeImagen] = useState('')
   const [padron, setPadron] = useState<PadronDeAltaRapida | null>(null)
+  /** El artículo ya se creó como compuesto y quedó pendiente su receta: reintentar no vuelve a crearlo. `enviado` es lo último
+   * que el servidor confirmó de sus datos. */
+  const [creado, setCreado] = useState<{ articulo: ArticuloListado; enviado: EstadoDelEditor } | null>(null)
+  const idPuntoVenta = useIdDePuntoVentaDeSesion()
+  const composicion = useComposicion({ idArticulo: null, idPuntoVenta })
+  const compuesto = composicion.borrador.compuesto
   const eligiendoRef = useRef(false)
   const guardandoRef = useRef(false)
   const tokenRef = useRef(0)
@@ -139,19 +152,30 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
 
   const formulario = estado.formulario
   const contexto = contextoDeBloqueo(formulario, familias.detalle)
-  const sucias = pestanasConCambios(estado, base)
+  const sucias = pestanasConCambios(estado, creado?.enviado ?? base)
   const motivos = motivosDeBloqueo(estado, {
+    sinCostoPropio: compuesto,
     familias: familias.opciones,
     contexto,
     catalogosFallidos: catalogos.erroresCatalogosRequeridos.length > 0,
   })
-  const puedeGuardar = sucias.size > 0 && motivos.length === 0 && !guardando && !eligiendo
+  const articuloDeLaReceta = {
+    unidadVenta: formulario.unidadVenta,
+    controlaLote: formulario.controlaLote,
+    enFamilia: formulario.idFamilia !== '' || formulario.nombreFamiliaNueva !== '',
+  }
+  const motivoDeReceta = motivoDeRecetaNoGuardable(composicion.borrador, articuloDeLaReceta)
+  // El alta mandó el costo vacío: apagado el interruptor, el tipeado todavía falta escribirlo.
+  const costoPendiente = creado !== null && !compuesto && formulario.costoLista.trim() !== ''
+  const puedeGuardar =
+    (creado !== null || sucias.size > 0 || composicion.sucia) && motivos.length === 0 && motivoDeReceta === null && !guardando && !eligiendo
 
-  const sinGuardar = sucias.size > 0
+  const sinGuardar = sucias.size > 0 || composicion.sucia || costoPendiente
   const ocupado = guardando || eligiendo
-  const pestanasSinGuardar = PESTANAS_DEL_EDITOR.filter((p) => sucias.has(p.clave))
-    .map((p) => p.etiqueta)
-    .join(', ')
+  const pestanasSinGuardar = PESTANAS_DEL_EDITOR.flatMap((p) => [
+    ...(sucias.has(p.clave) || (p.clave === 'precios' && costoPendiente) ? [p.etiqueta] : []),
+    ...(p.clave === 'general' && composicion.sucia ? ['Composición'] : []),
+  ]).join(', ')
   useEffect(() => {
     onSituacion({ sinGuardar, ocupado, pestanasSinGuardar })
   }, [sinGuardar, ocupado, pestanasSinGuardar, onSituacion])
@@ -169,7 +193,9 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
 
   const margenDelGrupo = catalogos.grupos.find((g) => g.id === formulario.idGrupo)?.margen ?? null
   const margenDelProveedor = catalogos.proveedores.find((p) => p.id === formulario.idProveedorHabitual)?.margen ?? null
-  const costoNominal = costoNominalDelEditor(formulario, catalogos.alicuotasIva, familias.detalle)
+  const costoNominal = compuesto
+    ? costoTotal(composicion.borrador.filas)
+    : costoNominalDelEditor(formulario, catalogos.alicuotasIva, familias.detalle)
   const multiplo = useMultiploDeRedondeo(catalogos.empresas[0]?.id ?? null)
   const sugerencia =
     multiplo === null ? null : calcularSugerenciaDePrecio({ costoNominal, margenDelGrupo, margenDelProveedor, multiplo })
@@ -281,6 +307,8 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
     setErrorDeTecla(null)
     setErrorDeImagen('')
     setMotivoDeFamilia('')
+    setCreado(null)
+    composicion.reiniciar()
   }
 
   async function subirLaImagen(idArticulo: number, archivo: File) {
@@ -288,6 +316,19 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
       await subirImagenDeArticulo(idArticulo, archivo)
     } catch (e) {
       toast.error(`El artículo se creó, pero la imagen no. ${copiaDeFalloDeTienda(e, 'No se pudo subir la imagen.')}`)
+    }
+  }
+
+  /** La imagen elegida después del alta; `null` quita la que se había subido. */
+  async function cambiarLaImagen(idArticulo: number, archivo: File | null) {
+    if (archivo !== null) {
+      await subirLaImagen(idArticulo, archivo)
+      return
+    }
+    try {
+      await quitarImagenDeArticulo(idArticulo)
+    } catch (e) {
+      toast.error(`El artículo se creó, pero la imagen no se quitó. ${copiaDeFalloDeTienda(e, 'No se pudo quitar la imagen.')}`)
     }
   }
 
@@ -303,16 +344,47 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
     let seguimiento: (() => void) | null = null
 
     try {
-      const creado = await clienteDeArticulos.guardarAlta(construirGuardadoDeAlta(enviado, catalogos.listasPrecio))
-      onGuardado()
-      // La familia tiene un miembro más (o nació con este artículo): las que se ofrecen se vuelven a leer.
-      if (creado.idFamilia !== null) void familias.recargarOpciones()
-      if (enviado.imagen !== null) await subirLaImagen(creado.id, enviado.imagen)
+      let articulo: ArticuloListado
+      if (creado === null) {
+        const pedido = construirGuardadoDeAlta(enviado, catalogos.listasPrecio)
+        if (compuesto) pedido.datos = sinCostoCargado(pedido.datos)
+        articulo = await clienteDeArticulos.guardarAlta(pedido)
+        onGuardado()
+        // La familia tiene un miembro más (o nació con este artículo): las que se ofrecen se vuelven a leer.
+        if (articulo.idFamilia !== null) void familias.recargarOpciones()
+        if (enviado.imagen !== null) await subirLaImagen(articulo.id, enviado.imagen)
+      } else {
+        articulo = creado.articulo
+        // Sin receta, el artículo se escribe siempre: se creó sin costo y hay que mandarle el que se haya cargado.
+        if (!compuesto || sucias.size > 0) {
+          const pedido = construirGuardadoDeEdicion(enviado, creado.enviado, catalogos.listasPrecio, creado.enviado.precios)
+          if (compuesto) pedido.datos = sinCostoCargado(pedido.datos)
+          articulo = await clienteDeArticulos.guardarEdicion(articulo.id, pedido)
+          onGuardado()
+          if (enviado.imagen !== creado.enviado.imagen) await cambiarLaImagen(articulo.id, enviado.imagen)
+          if (tokenRef.current !== token) return
+          setCreado({ articulo, enviado })
+        }
+      }
+      if (composicion.sucia) {
+        if (!(await composicion.guardar(articulo.id))) {
+          if (tokenRef.current !== token) return
+          setCreado({ articulo, enviado })
+          setPestana('composicion')
+          toast.error('El artículo se creó, pero la composición no.')
+          return
+        }
+        onGuardado()
+      }
       if (tokenRef.current !== token) return
 
-      toast.exito(
-        mensajeDeAlta(enviado.formulario.nombrePersonalizado ? enviado.formulario.nombre : creado.nombre, creado.codigoInterno, familiaDelArticulo(creado.idFamilia ?? '', familias.detalle), nombreDeFamiliaNueva),
-      )
+      if (creado !== null && !compuesto && enviado.formulario.costoLista.trim() === '') {
+        toast.advertencia(`El artículo ${articulo.codigoInterno} quedó creado sin composición y sin costo.`)
+      } else {
+        toast.exito(
+          mensajeDeAlta(enviado.formulario.nombrePersonalizado ? enviado.formulario.nombre : articulo.nombre, articulo.codigoInterno, familiaDelArticulo(articulo.idFamilia ?? '', familias.detalle), nombreDeFamiliaNueva),
+        )
+      }
       if (cargarOtro) reiniciar()
       else onCreado()
     } catch (e) {
@@ -354,7 +426,13 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
         ? `${formulario.nombreFamiliaNueva} (nueva)`
         : ''
 
-  const pestanas = PESTANAS_DEL_EDITOR.map((p) => ({ ...p, conCambios: sucias.has(p.clave) }))
+  const pestanas = PESTANAS_DEL_EDITOR.flatMap((p) => {
+    const propia = { ...p, conCambios: sucias.has(p.clave) || (p.clave === 'precios' && costoPendiente) }
+    if (p.clave !== 'general') return [propia]
+    const cuenta = compuesto ? composicion.borrador.filas.length : undefined
+    return [propia, { clave: 'composicion', etiqueta: 'Composición', conCambios: composicion.sucia, cuenta }]
+  })
+  const alcanza = compuesto ? alcanzaTotal(composicion.borrador.filas) : null
 
   return (
     <>
@@ -367,16 +445,18 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
         ocupado={ocupado}
         focoDeReserva={focoDeReserva}
         onCerrar={onCerrar}
+        subtitulo={paso === 'formulario' && alcanza !== null ? <div className="ws-ed-datos">Alcanza para {alcanza}</div> : undefined}
         juntoAlTitulo={
           paso === 'formulario' ? (
             <>
+              {compuesto && <span className="ws-ed-pildora ws-ed-pildora-info">Compuesto</span>}
               {nombreDeLaFamilia !== '' && (
                 <span className="ws-ed-chip-familia">
                   <IconoDeEnlace />
                   {nombreDeLaFamilia}
                 </span>
               )}
-              <button type="button" className="btn btn-link btn-sm p-0" disabled={guardando} onClick={() => setPaso('familia')}>
+              <button type="button" className="btn btn-link btn-sm p-0" disabled={guardando || creado !== null} onClick={() => setPaso('familia')}>
                 Cambiar familia
               </button>
             </>
@@ -415,7 +495,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
         ) : (
           <>
             <div className="ws-ed-cabecera">
-              <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDelEditor)} etiqueta="Secciones del artículo" idBase="ed" />
+              <Tabs pestanas={pestanas} activa={pestana} onCambiar={(clave) => setPestana(clave as PestanaDelEditor | 'composicion')} etiqueta="Secciones del artículo" idBase="ed" />
             </div>
 
             {catalogos.erroresCatalogosRequeridos.length > 0 && (
@@ -434,7 +514,14 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
               </div>
             )}
 
-            <fieldset className="ws-ed-contenido" disabled={guardando}>
+            {motivoDeReceta !== null && pestana !== 'composicion' && (
+              <div className="alert alert-danger" role="alert">
+                Composición: {motivoDeReceta}
+              </div>
+            )}
+
+            {/* Con la receta pendiente solo se edita la receta; apagado el interruptor, el artículo vuelve a ser editable. */}
+            <fieldset className="ws-ed-contenido" disabled={guardando || (creado !== null && compuesto && pestana !== 'composicion')}>
               <div role="tabpanel" id={idDePanel('ed', pestana)} aria-labelledby={idDePestana('ed', pestana)}>
                 {pestana === 'general' && (
                   <PestanaGeneral
@@ -452,6 +539,17 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
                     errorDeImagen={errorDeImagen}
                     onElegirImagen={elegirImagen}
                     onAlta={setPadron}
+                    // Ya creado, el código no se cambia.
+                    edicion={creado === null ? undefined : { urlDeLaImagen: null }}
+                  />
+                )}
+                {pestana === 'composicion' && (
+                  <PestanaComposicion
+                    composicion={composicion}
+                    buscarCandidatos={(texto) => clienteDeComposicion.candidatosDeAlta(formulario.unidadVenta, texto, idPuntoVenta)}
+                    puedeActivar={motivoDeComposicionNoAdmitida(articuloDeLaReceta) === null}
+                    motivo={motivoDeReceta}
+                    bloqueado={guardando}
                   />
                 )}
                 {pestana === 'precios' && (
@@ -464,6 +562,7 @@ export function EditorDeArticuloNuevo({ catalogos, focoDeReserva, onCerrar, onCr
                     desglosa={contexto.desglosa}
                     costoNominal={costoNominal}
                     sugerencia={sugerencia}
+                    compuesto={compuesto}
                   />
                 )}
                 {pestana === 'codigos' && <PestanaCodigos estado={estado} alCambiar={setEstado} proveedores={catalogos.proveedores} />}

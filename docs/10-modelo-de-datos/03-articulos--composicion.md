@@ -7,7 +7,7 @@ sándwich = 1 pan + 0,100 kg de jamón + 0,100 kg de queso, más el concepto de 
 tiene filas en `articulos_componentes`; `articulos` no suma columnas.
 
 > **Estado:** implementados el esquema, las reglas, el costo calculado, las guardas, los endpoints de la receta y el
-> consumo en ventas y remitos. Falta la pantalla.
+> consumo en ventas y remitos, y la pestaña Composición del editor de artículos.
 
 ```sql
 articulos_componentes (       -- [catálogo] hijo de articulos, sin auditoría ni baja lógica (PK propia)
@@ -79,7 +79,8 @@ posterior a tener la fila del artículo (`FOR KEY SHARE`, explícito o por la FK
 **Endpoints** (`/api/articulos/{id}/composicion`): `GET` (receta, costos solo para quien los ve, stock y "alcanza para"
 de la sucursal de `idPuntoVenta`), `PUT` (reemplaza la receta; una lista ausente vale como
 vacía y con las dos vacías la quita; un cuerpo sin ninguna de las dos responde `400 solicitud_invalida`) y
-`GET /candidatos` (búsqueda de componentes). Volverse compuesto borra mínimo y reposición del artículo. Dejar de serlo
+`GET /candidatos` (búsqueda de componentes). El alta usa `GET /api/articulos/composicion/candidatos?unidadVenta=`, con el
+mismo filtrado y la misma autorización, porque el artículo todavía no tiene id. Volverse compuesto borra mínimo y reposición del artículo. Dejar de serlo
 deja el último costo calculado como costo de lista, por unidad y con IVA.
 
 **Consumo.** La venta (en línea, sincronizada desde la caja o de un presupuesto) y la emisión del remito descuentan los

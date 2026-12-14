@@ -165,3 +165,27 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   and the issued-only filter of previous returns.
 - Not covered: the fallback to the unidentified lot when the consumed lot was deleted. No path in
   the application deletes a lot.
+- T3 web screens (2026-12-13), route delegated direct (one writer). Composition tab, component
+  search, computed cost in Precios, "Compuesto" pill, "Alcanza para" and the two-request save of
+  both editors. T3 stays open until the visual comparison against the prototype.
+- Differs from the prototype: the tabs keep their names "Precios" and "Ofertas"; "Final" keeps
+  the "$" of the current field. The new-article editor builds its candidates from the article
+  search plus one recipe and one stock read each, because `/composicion/candidatos` needs an
+  existing article.
+- T3 verified in `src/Ways.Web`: `tsc -b` clean; oxlint exit 0 (warnings only in untouched
+  files); vitest 439 files, 13031 tests passed.
+- T3 mutation evidence (each red, then reverted): cost stripping on edit and on create, recipe
+  removed before the article, no second article on retry, superseded search response, row order
+  kept while typing, empty lists when the switch is off.
+- Web review fixes (2026-12-13), route delegated direct (one fix agent). Concept keys live with
+  the draft; both editors evaluate eligibility against the current form and show why Guardar is
+  blocked; removing a recipe always writes the recipe first and sends the article with the cost
+  read back from the server; a composite changing its recipe and moving to weight also writes the
+  recipe first; after a rejected recipe on a new article, turning the switch off unlocks the form
+  and saves the typed cost; leftover per-pack cost does not block a composite; component search of
+  a new article uses `GET /api/articulos/composicion/candidatos`.
+- Review fixes verified: `tsc -b` clean; oxlint exit 0; vitest 438 files, 13067 tests passed; `dotnet build` 0
+  errors; Application 2020/2020; integration `Composicion` + `SuperficieDeAutorizacion` 85/85.
+  Mutation evidence (each red, then reverted): 22 web mutations over the clauses above and the
+  composite exclusion of the new candidates endpoint. The visual comparison against the prototype
+  is still pending, so T3 stays open.

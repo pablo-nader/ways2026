@@ -306,12 +306,12 @@ describe('Editor de alta — paso de la familia', () => {
     expect(tarjeta).toHaveTextContent('$ 1.200,00')
   })
 
-  it('"Sin familia" abre las tres pestañas sin chip de familia', async () => {
+  it('"Sin familia" abre las cuatro pestañas sin chip de familia', async () => {
     await abrirAlta()
     await sinFamilia()
 
     const pestanas = within(dialogo()).getAllByRole('tab')
-    expect(pestanas.map((p) => p.textContent)).toEqual(['General', 'Precios', 'Códigos'])
+    expect(pestanas.map((p) => p.textContent)).toEqual(['General', 'Composición', 'Precios y costo', 'Códigos'])
     expect(within(dialogo()).getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
     expect(within(dialogo()).queryByTitle('De la familia')).not.toBeInTheDocument()
     expect(within(dialogo()).getByRole('button', { name: 'Cambiar familia' })).toBeInTheDocument()
