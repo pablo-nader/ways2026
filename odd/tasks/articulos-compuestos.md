@@ -204,3 +204,10 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 - T4 commit `f0ac720e`. Verified: `dotnet build` 0 errors; Domain 3156/3156; Application 2020/2020; integration
   `Composicion|Articulo` 1111/1111; `tsc -b` clean; oxlint exit 0; vitest 438 files, 13105 tests passed. Not compared
   visually in the running app.
+- T4 review fixes (2026-12-13), route delegated direct (one fix agent). This supersedes "two queries per grid request"
+  above: without a stock filter or stock sort, "Alcanza para" is computed only for the composites among the returned
+  rows (page or export); with either, still over every composite. The no-number group is ordered by id membership.
+- Review fix mutation evidence (each red, then reverted): full computation on every request and on each of the three
+  return paths, empty result on each path, stock filter or stock sort dropped from the full-computation condition,
+  recipe id filter removed, one query per composite, no-number group not ordered last, export cell falling back to own
+  stock. The offer filter has no composite case of its own; it shares the in-memory path with the price cases.
