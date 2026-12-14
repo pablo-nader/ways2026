@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CandidatoAComponente } from '../../../api/composicion'
 import { BotonIcono, Icono } from '../../../componentes/BotonIcono'
 import { Cargando } from '../../../componentes/Cargando'
@@ -30,6 +30,8 @@ type Props = {
   buscarCandidatos: (texto: string) => Promise<CandidatoAComponente[]>
   /** `false`: el artículo no puede pasar a ser compuesto (apagarlo siempre se puede). */
   puedeActivar?: boolean
+  /** Por qué la receta no se puede guardar; `null` si nada lo impide. */
+  motivo?: string | null
   /** Quien no administra el catálogo solo mira la receta. */
   soloLectura?: boolean
   /** Hay una escritura en curso. */
@@ -49,11 +51,10 @@ function texto(valor: number | null): string {
   return valor === null ? '—' : String(valor)
 }
 
-export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar = true, soloLectura = false, bloqueado }: Props) {
+export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar = true, motivo = null, soloLectura = false, bloqueado }: Props) {
   const { borrador, editar } = composicion
   const { filas } = borrador
   const [orden, setOrden] = useState<EstadoDeOrden>(null)
-  const conceptosCreados = useRef(0)
 
   // El orden se recalcula al elegirlo o al agregar o quitar renglones, no al tipear: la fila que se edita no salta.
   const renglones = filas.map((f) => f.clave).join('|')
@@ -65,6 +66,8 @@ export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar
   const ordenadas = claves.flatMap((clave) => filas.find((f) => f.clave === clave) ?? [])
   const agregados = new Set(filas.flatMap((f) => (f.tipo === 'componente' ? [f.idArticulo] : [])))
   const alcanza = alcanzaTotal(filas)
+  // El número de cada concepto es el de su orden de carga, así no cambia al ordenar la tabla.
+  const numeroDeConcepto = new Map(filas.filter((f) => f.tipo === 'concepto').map((f, indice) => [f.clave, indice + 1]))
 
   if (composicion.carga === 'cargando') return <Cargando texto="Cargando composición…" />
 
@@ -95,8 +98,7 @@ export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar
   }
 
   function agregarConcepto() {
-    conceptosCreados.current += 1
-    const fila = filaDeConceptoNuevo(`concepto-nuevo-${conceptosCreados.current}`)
+    const fila = filaDeConceptoNuevo(composicion.nuevaClaveDeConcepto())
     setOrden(null)
     editar((previo) => ({ ...previo, filas: [...previo.filas, fila] }))
   }
@@ -106,6 +108,11 @@ export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar
       {composicion.errorDeGuardado && (
         <div className="alert alert-danger mb-0" role="alert">
           {composicion.errorDeGuardado}
+        </div>
+      )}
+      {motivo !== null && (
+        <div className="alert alert-danger mb-0" role="alert">
+          {motivo}
         </div>
       )}
 
@@ -166,7 +173,7 @@ export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar
               </thead>
               <tbody>
                 {ordenadas.map((fila) => {
-                  const nombre = fila.nombre.trim() || 'concepto'
+                  const nombre = fila.nombre.trim() || `concepto ${numeroDeConcepto.get(fila.clave)}`
                   const alcanzaDeEsta = alcanzaDeFila(fila)
                   return (
                     <tr key={fila.clave}>
@@ -176,7 +183,8 @@ export function PestanaComposicion({ composicion, buscarCandidatos, puedeActivar
                         ) : (
                           <input
                             className={`form-control form-control-sm ws-comp-nombre${nombreDeConceptoValido(fila.nombre) ? '' : ' is-invalid'}`}
-                            aria-label="Concepto"
+                            aria-label={`Concepto ${numeroDeConcepto.get(fila.clave)}`}
+                            aria-invalid={!nombreDeConceptoValido(fila.nombre) || undefined}
                             placeholder="Concepto"
                             maxLength={LARGO_MAXIMO_DE_CONCEPTO}
                             value={fila.nombre}

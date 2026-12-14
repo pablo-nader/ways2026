@@ -61,4 +61,9 @@ export const clienteDeComposicion = {
     api.get<CandidatoAComponente[]>(
       conQuery(`/articulos/${idArticulo}/composicion/candidatos`, { busqueda: busqueda.trim(), idPuntoVenta }),
     ),
+  /** Los candidatos de un artículo que todavía no existe: lo que depende de él es la unidad en que se va a vender. */
+  candidatosDeAlta: (unidadVenta: UnidadVenta, busqueda: string, idPuntoVenta: number | null) =>
+    api.get<CandidatoAComponente[]>(
+      conQuery('/articulos/composicion/candidatos', { unidadVenta, busqueda: busqueda.trim(), idPuntoVenta }),
+    ),
 }

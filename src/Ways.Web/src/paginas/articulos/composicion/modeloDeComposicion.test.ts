@@ -5,13 +5,14 @@ import {
   alcanzaTotal,
   borradorDesde,
   cantidadDeFila,
-  composicionInvalida,
   costoDeFila,
   costoTotal,
   costoUnitarioDeFila,
   filaDeCandidato,
   filaDeConceptoNuevo,
   formatearCantidad,
+  motivoDeComposicionNoAdmitida,
+  motivoDeRecetaNoGuardable,
   solicitudDeComposicion,
   type FilaDeComponente,
   type FilaDeConcepto,
@@ -42,6 +43,8 @@ const RECETA = [
   componente({ clave: 'componente-3', idArticulo: 3, nombre: 'Mayonesa', cantidad: '2', costoUnitario: 95, stock: 140 }),
   concepto(),
 ]
+
+const ARTICULO = { unidadVenta: 'Unidad' as const, controlaLote: false, enFamilia: false }
 
 describe('cantidades y costos de la receta', () => {
   it('por unidad solo admite enteros y por peso hasta tres decimales, siempre mayor a cero', () => {
@@ -109,13 +112,35 @@ describe('el pedido y la validación', () => {
   })
 
   it('un compuesto necesita un componente y todos los datos', () => {
-    expect(composicionInvalida({ compuesto: false, filas: [] })).toBe(false)
-    expect(composicionInvalida({ compuesto: true, filas: [] })).toBe(true)
-    expect(composicionInvalida({ compuesto: true, filas: [concepto()] })).toBe(true)
-    expect(composicionInvalida({ compuesto: true, filas: RECETA })).toBe(false)
-    expect(composicionInvalida({ compuesto: true, filas: [componente(), concepto({ nombre: '  ' })] })).toBe(true)
-    expect(composicionInvalida({ compuesto: true, filas: [componente(), concepto({ costoUnitario: '' })] })).toBe(true)
-    expect(composicionInvalida({ compuesto: true, filas: [componente({ cantidad: '' })] })).toBe(true)
+    const motivo = (filas: Parameters<typeof motivoDeRecetaNoGuardable>[0]['filas']) =>
+      motivoDeRecetaNoGuardable({ compuesto: true, filas }, ARTICULO)
+
+    expect(motivoDeRecetaNoGuardable({ compuesto: false, filas: [] }, { ...ARTICULO, controlaLote: true })).toBeNull()
+    expect(motivo(RECETA)).toBeNull()
+    expect(motivo([])).toBe('Falta un artículo componente.')
+    expect(motivo([concepto()])).toBe('Falta un artículo componente.')
+    expect(motivo([componente({ cantidad: '' })])).toBe('Hay una cantidad vacía o inválida.')
+    expect(motivo([componente(), concepto({ nombre: '  ' })])).toBe('Hay un concepto sin nombre.')
+    expect(motivo([componente(), concepto({ costoUnitario: '' })])).toBe('Hay un concepto con el costo vacío o inválido.')
+  })
+
+  it.each([
+    [{ enFamilia: true }, 'Un artículo de una familia no puede ser compuesto.'],
+    [{ unidadVenta: 'Importe' as const }, 'Un artículo compuesto no puede venderse por importe.'],
+    [{ controlaLote: true }, 'Un artículo compuesto no controla lotes.'],
+  ])('el artículo %o no admite ser compuesto', (cambio, mensaje) => {
+    expect(motivoDeComposicionNoAdmitida({ ...ARTICULO, ...cambio })).toBe(mensaje)
+    expect(motivoDeRecetaNoGuardable({ compuesto: true, filas: RECETA }, { ...ARTICULO, ...cambio })).toBe(mensaje)
+  })
+
+  it('vendido por peso solo admite componentes por peso', () => {
+    const porPeso = { ...ARTICULO, unidadVenta: 'Peso' as const }
+
+    expect(motivoDeComposicionNoAdmitida(porPeso)).toBeNull()
+    expect(motivoDeRecetaNoGuardable({ compuesto: true, filas: RECETA }, porPeso)).toBe(
+      'Un artículo compuesto que se vende por peso solo admite componentes por peso.',
+    )
+    expect(motivoDeRecetaNoGuardable({ compuesto: true, filas: [RECETA[1], concepto()] }, porPeso)).toBeNull()
   })
 
   it('una cantidad por peso se muestra con tres decimales y por unidad sin ellos', () => {

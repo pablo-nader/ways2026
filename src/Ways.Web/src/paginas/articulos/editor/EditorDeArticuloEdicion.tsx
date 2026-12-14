@@ -26,6 +26,8 @@ import { aFormulario, type ErrorDeTecla } from '../FormularioArticulo'
 import { rechazoDeTeclaTomada } from '../teclaAtajo'
 import {
   cambiosQueAfectanALaFamilia,
+  conCostoGuardadoPorUnidad,
+  conCostosConfirmados,
   construirGuardadoDeEdicion,
   estadoDeEdicion,
   filasDeMiembros,
@@ -40,8 +42,8 @@ import {
   type PreciosVigentes,
 } from './edicionDelEditor'
 import type { CatalogosDeArticulo, SituacionDelEditor } from './EditorDeArticuloNuevo'
-import { costoNominalDelFormulario } from '../costoNominal'
-import type { EstadoDelEditor } from './estadoDelEditor'
+import { bultoSinUnidades, costoNominalDelFormulario } from '../costoNominal'
+import { sinCostoCargado, type EstadoDelEditor } from './estadoDelEditor'
 import { ModalDeUnionAFamilia } from './ModalDeUnionAFamilia'
 import { ResumenDeLaCabecera } from './ResumenDeLaCabecera'
 import { PestanaCodigos } from './PestanaCodigos'
@@ -57,12 +59,15 @@ import { useOfertasYCombos } from './useOfertasYCombos'
 import { useResumenDelArticulo } from './useResumenDelArticulo'
 import { useUnionAFamilia } from './useUnionAFamilia'
 import { combosDelArticulo } from './ofertasYCombos'
-import { alcanzaTotal, composicionInvalida, costoTotal } from '../composicion/modeloDeComposicion'
+import { alcanzaTotal, costoTotal, motivoDeComposicionNoAdmitida, motivoDeRecetaNoGuardable } from '../composicion/modeloDeComposicion'
 import { useComposicion } from '../composicion/useComposicion'
 import { PestanaComposicion } from './PestanaComposicion'
+import { parsearNumeroDecimal } from '../../../formato/numeros'
 import '../../../estilos/editor-articulo.css'
 
 const MENSAJE_ID_INVALIDO = 'No se especificó un artículo válido.'
+const MENSAJE_SIN_RELECTURA = 'No se pudieron actualizar los datos del artículo.'
+const MENSAJE_RECETA_SIN_RELECTURA = 'La composición se guardó, pero no se pudieron actualizar los datos del artículo.'
 
 type Props = {
   /** `null`: el id de la URL no es un número; no hay nada que abrir. */
@@ -135,6 +140,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
   const [membresiaSinRelectura, setMembresiaSinRelectura] = useState(false)
   const ocupadoRef = useRef(false)
   const tokenRef = useRef(0)
+  /** La receta se escribió y el costo que quedó todavía no se leyó: antes de mandar el artículo hay que leerlo. */
+  const costoSinConfirmarRef = useRef(false)
   const todaLaFamiliaRef = useRef<HTMLButtonElement>(null)
 
   const listas = catalogos.listasPrecio
@@ -224,7 +231,7 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
         setMembresiaSinRelectura(true)
         return
       }
-      setErrorDeGuardado('No se pudieron actualizar los datos del artículo.')
+      setErrorDeGuardado(opciones.aviso ?? MENSAJE_SIN_RELECTURA)
     }
   }
 
@@ -248,12 +255,18 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           familias: [],
           contexto: { deFamilia: false, familiaLista: true, desglosa },
           catalogosFallidos: catalogos.erroresCatalogosRequeridos.length > 0,
+          sinCostoPropio: compuesto || (composicion.persistidoCompuesto && estado.formulario.costoLista === base?.formulario.costoLista),
         })
   const sinGuardar = sucias.size > 0 || composicion.sucia
-  const recetaInvalida = !soloLecturaDeReceta && composicionInvalida(composicion.borrador)
+  const articuloDeLaReceta = {
+    unidadVenta: estado?.formulario.unidadVenta ?? 'Unidad',
+    controlaLote: estado?.formulario.controlaLote ?? false,
+    enFamilia: idDeLaFamilia !== null,
+  }
+  const motivoDeReceta = soloLecturaDeReceta ? null : motivoDeRecetaNoGuardable(composicion.borrador, articuloDeLaReceta)
   const escribiendo = guardando || saliendo || uniendo
   const ocupado = escribiendo || submodalAbierto
-  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && !recetaInvalida && !ocupado && !membresiaSinRelectura
+  const puedeGuardar = cargado && sinGuardar && motivos.length === 0 && motivoDeReceta === null && !ocupado && !membresiaSinRelectura
 
   const puedeUnirse = cargado && idDeLaFamilia === null && pestana === 'familia'
   const recargarLista = union.recargarLista
@@ -342,16 +355,18 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
     if (ocupadoRef.current || idArticulo === null || estado === null || base === null || detalle === null) return
     ocupadoRef.current = true
     const token = (tokenRef.current += 1)
-    const enviado = estado
+    let enviado = estado
+    let baseEnviada = base
     setGuardando(true)
     setErrorDeGuardado('')
     setErrorDeTecla(null)
     let seguimiento: (() => void) | null = null
-    const guardaArticulo = sucias.size > 0
     const guardaReceta = composicion.sucia && !soloLecturaDeReceta
-    // Quitar la receta deja el costo calculado como costo de lista: si además se cargó un costo, la receta se quita primero
-    // para que el servidor lo admita.
-    const recetaPrimero = guardaReceta && !compuesto && enviado.formulario.costoLista.trim() !== ''
+    const persistidoCompuesto = composicion.persistidoCompuesto
+    // Quitar la receta va siempre antes del artículo: recién sin receta el servidor admite lotes, venta por importe o un costo.
+    // Un compuesto que pasa a peso también: sus componentes nuevos tienen que estar guardados cuando se cambie la unidad.
+    const pasaAPeso = enviado.formulario.unidadVenta === 'Peso' && base.formulario.unidadVenta !== 'Peso'
+    const recetaPrimero = guardaReceta && (!compuesto || (persistidoCompuesto && pasaAPeso))
 
     try {
       if (recetaPrimero) {
@@ -362,15 +377,37 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
           }
           return
         }
+        costoSinConfirmarRef.current = true
         onGuardado()
       }
 
       let actualizado = detalle
+      if (costoSinConfirmarRef.current) {
+        const leido = await clienteDeArticulos.obtener(idArticulo).catch(() => null)
+        if (tokenRef.current !== token) return
+        if (leido === null) {
+          setPregunta(null)
+          setErrorDeGuardado(recetaPrimero ? MENSAJE_RECETA_SIN_RELECTURA : MENSAJE_SIN_RELECTURA)
+          return
+        }
+        costoSinConfirmarRef.current = false
+        const confirmado = conCostosConfirmados(enviado, baseEnviada, leido)
+        enviado = confirmado.estado
+        baseEnviada = confirmado.base
+        actualizado = leido
+        setDetalle(leido)
+        setEstado(enviado)
+        setBase(baseEnviada)
+      }
+
+      const guardaArticulo = pestanasConCambiosDeEdicion(enviado, baseEnviada, listas, vigentes).size > 0
       if (guardaArticulo) {
-        const pedido = construirGuardadoDeEdicion(enviado, base, listas, vigentes, opciones)
-        // El costo de un compuesto es el de su receta: no viaja uno cargado.
-        if (composicion.persistidoCompuesto && compuesto) {
-          pedido.datos = { ...pedido.datos, costoLista: null, descuentoProveedor: 0, impuestoInterno: 0 }
+        const pedido = construirGuardadoDeEdicion(enviado, baseEnviada, listas, vigentes, opciones)
+        const f = enviado.formulario
+        if (compuesto && persistidoCompuesto) {
+          pedido.datos = sinCostoCargado(pedido.datos)
+        } else if (compuesto && bultoSinUnidades(f.costoListaPor, parsearNumeroDecimal(f.unidadesPorBulto))) {
+          pedido.datos = conCostoGuardadoPorUnidad(pedido.datos, baseEnviada)
         }
         actualizado = await clienteDeArticulos.guardarEdicion(idArticulo, pedido)
         onGuardado()
@@ -395,28 +432,41 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
       }
 
       let recetaFallida = false
+      let sinRelectura = false
       if (guardaReceta && !recetaPrimero) {
-        if (await composicion.guardar(idArticulo)) onGuardado()
-        else recetaFallida = true
-      }
-      // La receta cambia el costo del artículo: se vuelve a leer.
-      if (guardaReceta && !recetaFallida) {
-        actualizado = await clienteDeArticulos.obtener(idArticulo).catch(() => actualizado)
+        if (await composicion.guardar(idArticulo)) {
+          costoSinConfirmarRef.current = true
+          onGuardado()
+          // La receta cambia el costo del artículo: se vuelve a leer.
+          const leido = await clienteDeArticulos.obtener(idArticulo).catch(() => null)
+          if (leido === null) sinRelectura = true
+          else {
+            costoSinConfirmarRef.current = false
+            actualizado = leido
+          }
+        } else recetaFallida = true
       }
       if (tokenRef.current !== token) return
 
       setPregunta(null)
       setReemplazo(null)
-      if (recetaFallida) {
+      setImagenVersion(Date.now())
+      if (sinRelectura) {
+        // Sin escritura del artículo no hay nada confirmado con qué rehacer el formulario.
+        if (!guardaArticulo) {
+          setErrorDeGuardado(MENSAJE_RECETA_SIN_RELECTURA)
+          return
+        }
+      } else if (recetaFallida) {
         setPestana('composicion')
         if (guardaArticulo) toast.error('El artículo se guardó, pero la composición no.')
       } else {
         toast.exito('Artículo guardado.')
       }
-      setImagenVersion(Date.now())
       if (guardaArticulo || !recetaFallida) {
         const releido = { ...actualizado, tieneImagen }
-        seguimiento = () => void cargar({ detalleYaLeido: releido })
+        const aviso = sinRelectura ? MENSAJE_RECETA_SIN_RELECTURA : undefined
+        seguimiento = () => void cargar({ detalleYaLeido: releido, aviso })
       }
     } catch (e) {
       if (tokenRef.current === token) seguimiento = tratarRechazo(e, enviado, opciones.alcance)
@@ -689,6 +739,12 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
               </div>
             )}
 
+            {motivoDeReceta !== null && pestana !== 'composicion' && (
+              <div className="alert alert-danger" role="alert">
+                Composición: {motivoDeReceta}
+              </div>
+            )}
+
             <fieldset className="ws-ed-contenido" disabled={escribiendo}>
               <div role="tabpanel" id={idDePanel('ed', pestana)} aria-labelledby={idDePestana('ed', pestana)}>
                 {pestana === 'general' && (
@@ -715,6 +771,8 @@ export function EditorDeArticuloEdicion({ idArticulo, catalogos, focoDeReserva, 
                   <PestanaComposicion
                     composicion={composicion}
                     buscarCandidatos={(texto) => clienteDeComposicion.candidatos(detalle.id, texto, idPuntoVenta)}
+                    puedeActivar={motivoDeComposicionNoAdmitida(articuloDeLaReceta) === null}
+                    motivo={motivoDeReceta}
                     soloLectura={soloLecturaDeReceta}
                     bloqueado={escribiendo}
                   />

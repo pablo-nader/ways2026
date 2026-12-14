@@ -8,6 +8,7 @@ import type {
   CodigoBarraListado,
   CodigoProveedorListado,
   ArticuloListado,
+  EdicionArticulo,
   FilaDeGrillaDeArticulos,
   GuardadoDeEdicionDeArticulo,
   ListaPrecioListado,
@@ -21,7 +22,8 @@ import { ErrorApi } from '../../../api/cliente'
 import { isoATexto } from '../../../formato/fechas'
 import { formatearImporte } from '../../../formato/importes'
 import { camposCompartidosModificados } from '../familia'
-import { aEdicion, aFormulario } from '../FormularioArticulo'
+import { aEdicion, aFormulario, type Formulario } from '../FormularioArticulo'
+import { parsearNumeroDecimal } from '../../../formato/numeros'
 import {
   codigosDeBarraLlenos,
   codigosDeProveedorLlenos,
@@ -65,6 +67,71 @@ export function estadoDeEdicion(
     programados: {},
     cancelarProgramados: [],
     quitarImagen: false,
+  }
+}
+
+const CAMPOS_DE_COSTO_DEL_SERVIDOR = ['costoNominal', 'costoGuardado', 'costosOcultos'] as const
+
+/**
+ * El estado y la base de la edición con el costo que el servidor tiene ahora (`leido`). Sirve cuando una escritura de la receta
+ * lo cambió por su cuenta: lo tipeado se conserva y lo que no se tocó toma el del servidor, para que un guardado posterior no
+ * mande un costo vacío sobre el que quedó. Con un costo de lista tipeado vale la carga entera del usuario.
+ */
+export function conCostosConfirmados(
+  estado: EstadoDelEditor,
+  base: EstadoDelEditor,
+  leido: ArticuloListado,
+): { estado: EstadoDelEditor; base: EstadoDelEditor } {
+  const servidor = aFormulario(leido)
+  const delServidor = Object.fromEntries(CAMPOS_DE_COSTO_DEL_SERVIDOR.map((c) => [c, servidor[c]])) as Pick<
+    Formulario,
+    (typeof CAMPOS_DE_COSTO_DEL_SERVIDOR)[number]
+  >
+  const actual = estado.formulario
+  const anterior = base.formulario
+  const elegir = (campo: 'descuentoProveedor' | 'impuestoInterno') =>
+    actual[campo] === anterior[campo] ? servidor[campo] : actual[campo]
+  const cargaDeCosto = {
+    costoLista: servidor.costoLista,
+    costoListaPor: servidor.costoListaPor,
+    costoListaIncluyeIva: servidor.costoListaIncluyeIva,
+  }
+  const sinTipear = actual.costoLista === anterior.costoLista
+
+  return {
+    estado: {
+      ...estado,
+      formulario: {
+        ...actual,
+        ...delServidor,
+        ...(sinTipear
+          ? { ...cargaDeCosto, descuentoProveedor: elegir('descuentoProveedor'), impuestoInterno: elegir('impuestoInterno') }
+          : {}),
+      },
+    },
+    base: {
+      ...base,
+      formulario: {
+        ...anterior,
+        ...delServidor,
+        ...cargaDeCosto,
+        descuentoProveedor: servidor.descuentoProveedor,
+        impuestoInterno: servidor.impuestoInterno,
+      },
+    },
+  }
+}
+
+/** Los datos de una conversión a compuesto cuando lo cargado es por bulto sin unidades y el servidor lo rechazaría: viaja el
+ * costo guardado por unidad, que la receta reemplaza y que queda igual si la receta no llega a guardarse. */
+export function conCostoGuardadoPorUnidad(datos: EdicionArticulo, base: EstadoDelEditor): EdicionArticulo {
+  return {
+    ...datos,
+    costoLista: parsearNumeroDecimal(base.formulario.costoNominal),
+    costoListaPor: 'Unidad',
+    costoListaIncluyeIva: true,
+    descuentoProveedor: 0,
+    impuestoInterno: 0,
   }
 }
 

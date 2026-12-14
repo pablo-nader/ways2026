@@ -6,6 +6,7 @@
 import { ErrorApi } from '../../../api/cliente'
 import type {
   AlicuotaIvaListado,
+  CostoListaPor,
   FamiliaDetalle,
   FamiliaListado,
   GuardadoDeAltaDeArticulo,
@@ -247,6 +248,8 @@ export type EntornoDeValidacion = {
   contexto: ContextoDeBloqueo
   /** Alguno de los catálogos que el alta exige no cargó. */
   catalogosFallidos: boolean
+  /** El costo no sale del formulario (lo calcula la receta): lo que solo sirve para cargarlo no bloquea. */
+  sinCostoPropio?: boolean
 }
 
 function hayRepetidos(valores: readonly string[]): boolean {
@@ -264,7 +267,7 @@ export function motivosDeBloqueo(estado: EstadoDelEditor, entorno: EntornoDeVali
   if (tamanoInvalido(f.tamano)) motivos.push('tamano')
   if (f.idArea === '') motivos.push('area')
   if (f.idAlicuotaIva === '') motivos.push('alicuota')
-  if (bultoSinUnidades(f.costoListaPor, parsearNumeroDecimal(f.unidadesPorBulto))) motivos.push('bulto')
+  if (entorno.sinCostoPropio !== true && bultoSinUnidades(f.costoListaPor, parsearNumeroDecimal(f.unidadesPorBulto))) motivos.push('bulto')
   if (!f.disponibleParaTodas && f.idsEmpresas.length === 0) motivos.push('empresas')
   if (!entorno.contexto.familiaLista) motivos.push('familia')
   if (f.idFamilia === '' && f.nombreFamiliaNueva !== '' && validarNombreDeFamilia(f.nombreFamiliaNueva, entorno.familias) !== '') {
@@ -281,6 +284,26 @@ export function motivosDeBloqueo(estado: EstadoDelEditor, entorno: EntornoDeVali
   }
 
   return motivos
+}
+
+type DatosConCosto = {
+  costoLista?: number | null
+  costoListaPor?: CostoListaPor | null
+  descuentoProveedor?: number | null
+  impuestoInterno?: number | null
+  unidadesPorBulto?: number | null
+}
+
+/** El costo de un compuesto es el de su receta: no viaja uno cargado, ni una base por bulto que el servidor rechazaría. */
+export function sinCostoCargado<T extends DatosConCosto>(datos: T): T {
+  const porBultoSinUnidades = datos.costoListaPor === 'Bulto' && bultoSinUnidades('Bulto', datos.unidadesPorBulto ?? null)
+  return {
+    ...datos,
+    costoLista: null,
+    descuentoProveedor: 0,
+    impuestoInterno: 0,
+    ...(porBultoSinUnidades ? { costoListaPor: 'Unidad' as const } : {}),
+  }
 }
 
 /** El pedido de `POST /api/articulos/guardado`. Las filas vacías que el editor deja al final para el próximo código no viajan,

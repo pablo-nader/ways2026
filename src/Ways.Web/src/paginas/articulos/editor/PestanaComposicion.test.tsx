@@ -157,7 +157,7 @@ describe('PestanaComposicion — tabla', () => {
     await abrir()
     await userEvent.click(screen.getByRole('button', { name: 'Agregar concepto' }))
 
-    const nuevo = screen.getAllByRole('textbox', { name: 'Concepto' }).at(-1)!
+    const nuevo = screen.getByRole('textbox', { name: 'Concepto 2' })
     await userEvent.type(nuevo, 'Bolsa')
     await userEvent.type(screen.getByRole('textbox', { name: 'Costo unitario de Bolsa' }), '5,5')
     expect(within(total()).getAllByRole('cell')[3]).toHaveTextContent('$ 1.800,50')
@@ -165,6 +165,22 @@ describe('PestanaComposicion — tabla', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quitar Jamón cocido' }))
     expect(nombres()).toEqual(['Pebete', 'Mayonesa sobre', 'Film', 'Bolsa'])
     expect(within(total()).getAllByRole('cell')[5]).toHaveTextContent('38')
+  })
+
+  it('cada concepto tiene sus propias etiquetas y marca como inválido lo que falta', async () => {
+    await abrir()
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar concepto' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar concepto' }))
+
+    const segundo = screen.getByRole('textbox', { name: 'Concepto 2' })
+    expect(segundo).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Concepto 1' })).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByRole('textbox', { name: 'Costo unitario de concepto 2' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Costo unitario de concepto 3' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Quitar concepto 3' })).toBeInTheDocument()
+
+    await userEvent.type(segundo, 'Bolsa')
+    expect(segundo).not.toHaveAttribute('aria-invalid')
   })
 
   it('con los costos ocultos muestra guiones en los importes', async () => {
@@ -242,6 +258,30 @@ describe('PestanaComposicion — buscador de componentes', () => {
     expect(screen.getByRole('textbox', { name: 'Cantidad de Servilleta' })).toHaveValue('1')
     expect(buscador()).toHaveValue('')
     await waitFor(() => expect(screen.getByRole('option', { name: /Servilleta/ })).toHaveTextContent('Ya agregado'))
+  })
+
+  it('las flechas traen a la vista la opción activa', async () => {
+    const desplazadas: string[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      desplazadas.push(this.textContent ?? '')
+    }
+    try {
+      await abrir()
+      await userEvent.click(buscador())
+      await screen.findAllByRole('option')
+      desplazadas.length = 0
+
+      await userEvent.keyboard('{ArrowDown}')
+      expect(desplazadas).toHaveLength(1)
+      expect(desplazadas[0]).toContain('Servilleta')
+
+      await userEvent.keyboard('{ArrowUp}')
+      expect(desplazadas).toHaveLength(2)
+      expect(desplazadas[1]).toContain('Tomate')
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
   })
 
   it('manda lo tipeado, avisa sin resultados y Escape cierra la lista', async () => {

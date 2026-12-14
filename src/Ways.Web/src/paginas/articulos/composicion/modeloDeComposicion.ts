@@ -163,14 +163,35 @@ export function nombreDeConceptoValido(nombre: string): boolean {
   return limpio !== '' && limpio.length <= LARGO_MAXIMO_DE_CONCEPTO
 }
 
-/** Lo que impide guardar un compuesto: sin artículos componentes o con algún dato que el servidor rechazaría. */
-export function composicionInvalida(borrador: BorradorDeComposicion): boolean {
-  if (!borrador.compuesto) return false
-  if (!borrador.filas.some((f) => f.tipo === 'componente')) return true
+/** Lo que del artículo decide si puede ser compuesto, tal como está en el formulario. */
+export type ArticuloDeLaReceta = { unidadVenta: UnidadVenta; controlaLote: boolean; enFamilia: boolean }
 
-  return borrador.filas.some(
-    (f) => cantidadDeFila(f) === null || (f.tipo === 'concepto' && (!nombreDeConceptoValido(f.nombre) || costoUnitarioDeFila(f) === null)),
-  )
+/** Por qué el artículo no admite ser compuesto; `null` si lo admite. */
+export function motivoDeComposicionNoAdmitida({ unidadVenta, controlaLote, enFamilia }: ArticuloDeLaReceta): string | null {
+  if (enFamilia) return 'Un artículo de una familia no puede ser compuesto.'
+  if (unidadVenta === 'Importe') return 'Un artículo compuesto no puede venderse por importe.'
+  if (controlaLote) return 'Un artículo compuesto no controla lotes.'
+  return null
+}
+
+/** Lo que impide guardar un compuesto porque el servidor lo rechazaría; `null` si nada lo impide o no es compuesto. */
+export function motivoDeRecetaNoGuardable(borrador: BorradorDeComposicion, articulo: ArticuloDeLaReceta): string | null {
+  if (!borrador.compuesto) return null
+
+  const noAdmitida = motivoDeComposicionNoAdmitida(articulo)
+  if (noAdmitida !== null) return noAdmitida
+
+  const { filas } = borrador
+  if (!filas.some((f) => f.tipo === 'componente')) return 'Falta un artículo componente.'
+  if (articulo.unidadVenta === 'Peso' && filas.some((f) => f.tipo === 'componente' && f.unidadVenta !== 'Peso')) {
+    return 'Un artículo compuesto que se vende por peso solo admite componentes por peso.'
+  }
+  if (filas.some((f) => cantidadDeFila(f) === null)) return 'Hay una cantidad vacía o inválida.'
+  if (filas.some((f) => f.tipo === 'concepto' && !nombreDeConceptoValido(f.nombre))) return 'Hay un concepto sin nombre.'
+  if (filas.some((f) => f.tipo === 'concepto' && costoUnitarioDeFila(f) === null)) {
+    return 'Hay un concepto con el costo vacío o inválido.'
+  }
+  return null
 }
 
 export const COLUMNAS_DE_LA_RECETA: ColumnasOrdenables<FilaDeReceta> = {

@@ -57,6 +57,12 @@ export function BuscadorDeComponentes({ buscar, agregados, alAgregar, bloqueado 
   const activo = libres[Math.min(posicion, libres.length - 1)] ?? null
   const desplegado = visible && vigente !== null
   const idDeOpcion = (c: CandidatoAComponente) => `${idLista}-${c.idArticulo}`
+  const idActivo = desplegado && activo !== null ? idDeOpcion(activo) : null
+
+  useEffect(() => {
+    // jsdom no implementa scrollIntoView.
+    if (idActivo !== null) document.getElementById(idActivo)?.scrollIntoView?.({ block: 'nearest' })
+  }, [idActivo])
 
   function agregar(candidato: CandidatoAComponente) {
     if (agregados.has(candidato.idArticulo)) return
@@ -93,7 +99,7 @@ export function BuscadorDeComponentes({ buscar, agregados, alAgregar, bloqueado 
         aria-autocomplete="list"
         aria-expanded={desplegado}
         aria-controls={desplegado ? idLista : undefined}
-        aria-activedescendant={desplegado && activo !== null ? idDeOpcion(activo) : undefined}
+        aria-activedescendant={idActivo ?? undefined}
         autoComplete="off"
         value={texto}
         onChange={(e) => {

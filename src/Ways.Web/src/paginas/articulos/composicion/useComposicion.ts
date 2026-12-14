@@ -18,6 +18,8 @@ export function useComposicion({ idArticulo, idPuntoVenta }: { idArticulo: numbe
   const [errorDeGuardado, setErrorDeGuardado] = useState('')
   const [intento, setIntento] = useState(0)
   const generacionRef = useRef(0)
+  // Vive con el borrador y no con la pestaña, que se desmonta al cambiar de sección.
+  const conceptosCreadosRef = useRef(0)
 
   useEffect(() => {
     if (idArticulo === null) return
@@ -46,6 +48,11 @@ export function useComposicion({ idArticulo, idPuntoVenta }: { idArticulo: numbe
   function editar(actualizar: (previo: BorradorDeComposicion) => BorradorDeComposicion) {
     setErrorDeGuardado('')
     setBorrador(actualizar)
+  }
+
+  function nuevaClaveDeConcepto(): string {
+    conceptosCreadosRef.current += 1
+    return `concepto-nuevo-${conceptosCreadosRef.current}`
   }
 
   /** `true` si el servidor la guardó; si no, su mensaje queda en `errorDeGuardado` y el borrador intacto. La reentrancia la
@@ -81,6 +88,7 @@ export function useComposicion({ idArticulo, idPuntoVenta }: { idArticulo: numbe
   return {
     borrador,
     editar,
+    nuevaClaveDeConcepto,
     carga,
     errorDeCarga,
     errorDeGuardado,
