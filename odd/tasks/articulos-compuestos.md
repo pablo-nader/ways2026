@@ -157,6 +157,19 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
 - Stock views: the Excel quantity of a composite is the text "~N" through
   `Celda.TextoEnColumnaNumerica`, the only cell `TablaExportable` accepts with a type other than
   its numeric column.
+- Existencias lists composites without stock (2026-12-14), route delegated direct (one writer). The report only showed
+  articles with a `stock` row in the branch, so most composites were missing. It now adds every composite without a row
+  that is live and available in the branch's company (`DisponibleEnEmpresa`), in one extra query, ordered by article id
+  with the rest; no row is created. A composite with a row is listed as before. Excel shares the method, so it has the
+  same rows and the row cap counts them.
+- Existencias evidence: RED 5 of 21 (`ComposicionStockVistasTests` + `ExistenciasExportTests`) before the change.
+  Mutations, each red then reverted: company availability removed; the "is composite" condition removed; the no-row condition removed; the branch
+  dropped from the no-row condition; global filters ignored (killed by the deleted composite). Tenant isolation of the
+  new query has no mutation of its own: RLS also enforces it.
+- Existencias verified: `dotnet build --no-incremental` 0 errors; Domain 3160/3160; Application 2029/2029; integration
+  `Composicion|Compuesto|Existencias|Reposicion|LecturasDeStock|Export|SuperficieDeAutorizacion` 336/336; `tsc -b` clean;
+  oxlint exit 0. Vitest 13119/13123: the 4 failures are 5 s timeouts under load in `CompraEditor`,
+  `CompraEditorCabecera`, `Familia` and `ModalDeNuevaFamilia`; those files passed when rerun on their own.
 - T2 commits: `4764edbf` (domain rules), `6584f16f` (consumption), `639b8999` (stock and
   purchase writers), `df233156` (service, endpoints, tests, docs) and the test-only commits after
   it.

@@ -12,6 +12,7 @@ using Ways.Application.Reportes;
 using Ways.Application.Usuarios;
 using Ways.Domain.Articulos;
 using Ways.Domain.Catalogos;
+using Ways.Domain.Composicion;
 using Ways.Domain.Organizacion;
 using Ways.Domain.Stock;
 using Ways.Domain.Usuarios;
@@ -318,6 +319,35 @@ public class ExistenciasExportTests(WaysApiFixture fixture) : IClassFixture<Ways
         Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
         Assert.NotEqual(ContentTypeXlsx, respuesta.Content.Headers.ContentType?.MediaType);
 
+        var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("exportacion_demasiado_grande", problema.GetProperty("codigo").GetString());
+        Assert.Contains("tiene 4 filas", problema.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task LosCompuestosSinFilaDeStockCuentanParaElTopeDeLaExportacion()
+    {
+        using var factoryBajo = fixture.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+                services.Configure<OpcionesDeExportacion>(o => o.TopeDeFilas = 3)));
+
+        var ctx = await PrepararAsync(nameof(LosCompuestosSinFilaDeStockCuentanParaElTopeDeLaExportacion), factoryBajo);
+
+        for (var i = 0; i < 2; i++)
+        {
+            await SembrarStockAsync(ctx, await SembrarArticuloAsync(ctx, $"articulo-tope-comun-{i}"), 1m);
+            var idCompuesto = await SembrarArticuloAsync(ctx, $"articulo-tope-compuesto-{i}");
+            await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ctx.IdTenant));
+            db.ArticulosComponentes.Add(new ArticuloComponente
+            {
+                IdTenant = ctx.IdTenant, IdArticulo = idCompuesto, Concepto = "film", CostoUnitario = 1m, Cantidad = 1m
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var respuesta = await LlamarExportAsync(ctx.Admin, ctx.IdPuntoVenta);
+
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
         var problema = await respuesta.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("exportacion_demasiado_grande", problema.GetProperty("codigo").GetString());
         Assert.Contains("tiene 4 filas", problema.GetProperty("title").GetString());
