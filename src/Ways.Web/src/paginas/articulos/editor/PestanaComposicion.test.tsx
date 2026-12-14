@@ -270,6 +270,8 @@ describe('PestanaComposicion — buscador de componentes', () => {
       await abrir()
       await userEvent.click(buscador())
       await screen.findAllByRole('option')
+      // El scroll de la opción inicial sale de un efecto que puede correr después de que la lista ya está en pantalla.
+      await waitFor(() => expect(desplazadas).not.toHaveLength(0))
       desplazadas.length = 0
 
       await userEvent.keyboard('{ArrowDown}')
