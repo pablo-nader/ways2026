@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
+using Ways.Application.Articulos;
 using Ways.Application.Composicion;
 using Ways.Application.Exportacion;
 using Ways.Application.Parametros;
@@ -26,6 +27,7 @@ namespace Ways.Application.Reportes;
 /// (<c>WaysDbContext.AplicarFiltroDeTenantEnStock</c>) — ambos activos sobre este join. Trade-off
 /// deliberado: el stock de un artículo eliminado queda oculto del reporte (cubierto por
 /// <c>ExistenciasTests.UnArticuloEliminadoNuncaApareceEnLasExistencias</c>).
+/// Las existencias suman además los compuestos sin fila de <c>stock</c> en la sucursal que estén disponibles en su empresa.
 ///
 /// stage-12-lotes-vencimientos, Slice 13 (design decisión 15/16/17, spec lotes-y-vencimientos:
 /// "Vencimientos Report Resolves 'Hoy' In The Punto De Venta's Own Zona Horaria, With An Export
@@ -109,11 +111,20 @@ public class ServicioDeReportesDeStock(IWaysDbContext db, ServicioDeParametros p
             .Join(
                 db.Articulos, s => s.IdArticulo, a => a.Id,
                 (s, a) => new { a.Id, a.Nombre, s.Cantidad, s.Minimo, s.Reposicion })
-            .OrderBy(x => x.Id)
             .ToListAsync(ct);
 
+        // Un compuesto no suele tener fila de stock y se lista igual, sin crearla. Sin fila, nada dice que sea de esta
+        // empresa: lo decide la disponibilidad del artículo.
+        var compuestosSinFila = await db.Articulos
+            .DisponibleEnEmpresa(db, alcance.IdEmpresa)
+            .Where(a => db.ArticulosComponentes.Any(c => c.IdArticulo == a.Id)
+                && !db.Stock.Any(s => s.IdArticulo == a.Id && s.IdSucursal == alcance.IdSucursal))
+            .Select(a => new { a.Id, a.Nombre, Cantidad = 0m, Minimo = (decimal?)null, Reposicion = (decimal?)null })
+            .ToListAsync(ct);
+        crudas = [.. crudas.Concat(compuestosSinFila).OrderBy(x => x.Id)];
+
         // stage-13-stock-inteligente, Slice 2 (design decisión 2): existencias clasifica TODA fila
-        // stockeada vía ReglaDeReposicion.Clasificar — el mismo borde que reposición (slice 4) y el
+        // vía ReglaDeReposicion.Clasificar — el mismo borde que reposición (slice 4) y el
         // write path (slice 1) ya usan, nunca una segunda definición del boundary bajo/sin_minimo/ok.
         var alcanza = await ConsultasDeComposicion.AlcanzaPorSucursalAsync(
             db, crudas.Select(x => x.Id).ToList(), [alcance.IdSucursal], ct);

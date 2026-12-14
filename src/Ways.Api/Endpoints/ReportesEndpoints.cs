@@ -457,7 +457,8 @@ public static class ReportesEndpoints
             await servicio.ObtenerExistenciasAsync(await servicio.ResolverAlcanceAsync(idPuntoVenta, idSucursal, ct), ct))
         .WithSummary(
             "Existencias de una sucursal (idSucursal, o idPuntoVenta que se resuelve a la suya): stock ⋈ " +
-            "articulos, sin idArticulo requerido — a diferencia de GET /api/stock, que exige el par completo.");
+            "articulos, sin idArticulo requerido — a diferencia de GET /api/stock, que exige el par completo. Suma los " +
+            "compuestos sin fila de stock disponibles en la empresa de la sucursal.");
 
         // Sibling declarado inmediatamente después de su ruta fuente — hereda LecturaDeReportes
         // por co-locación. AGREGADO (design decisión 6): la guarda corre sobre

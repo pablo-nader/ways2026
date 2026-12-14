@@ -62,7 +62,7 @@ function SelectorDeArticuloParaAlta({ disabled, onElegir }: PropsSelectorDeArtic
 
     const temporizador = setTimeout(() => {
       clienteDeArticulos
-        // Sin punto de venta quedan afuera todos los compuestos: no llevan mínimo, y los que tienen fila ya están listados.
+        // Sin punto de venta quedan afuera todos los compuestos: no llevan mínimo y el reporte ya los lista.
         .listar(termino, false, undefined, { soloContables: { idPuntoVenta: null } })
         .then((pagina) => {
           if (!vigente || generacionRef.current !== miGeneracion) return

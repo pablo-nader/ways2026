@@ -4,6 +4,7 @@ using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Stock;
+using Ways.Domain.Articulos;
 using Ways.Domain.Composicion;
 using Ways.Domain.Organizacion;
 using Ways.Domain.Stock;
@@ -125,8 +126,11 @@ public class ComposicionStockVistasTests(WaysApiFixture fixture) : IClassFixture
         var filas = await ExistenciasAsync(x.Local, x.Local.IdSucursal);
 
         Assert.Equal(
-            ["armado", "conSaldo", "conceptos", "enNegativo", "feta", "negativo", "pan"],
+            ["armado", "conSaldo", "conceptos", "enNegativo", "feta", "negativo", "pan", "sinFila", "soloEnLaOtra"],
             filas.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal((true, (long?)3L, null, null, "SinMinimo"), Compuesta(filas["sinFila"]));
+        Assert.Equal((true, (long?)3L, null, null, "SinMinimo"), Compuesta(filas["soloEnLaOtra"]));
+        Assert.Equal(0m, filas["soloEnLaOtra"].GetProperty("cantidad").GetDecimal());
         Assert.Equal((true, (long?)3L, null, null, "SinMinimo"), Compuesta(filas["armado"]));
         Assert.Equal((true, (long?)3L, null, null, "SinMinimo"), Compuesta(filas["conSaldo"]));
         Assert.Equal((true, (long?)0L, null, null, "SinMinimo"), Compuesta(filas["enNegativo"]));
@@ -155,8 +159,112 @@ public class ComposicionStockVistasTests(WaysApiFixture fixture) : IClassFixture
         Assert.Equal((XLDataType.Text, "~3"), (cantidades["armado"].DataType, cantidades["armado"].GetString()));
         Assert.Equal((XLDataType.Text, "~3"), (cantidades["conSaldo"].DataType, cantidades["conSaldo"].GetString()));
         Assert.Equal((XLDataType.Text, "~0"), (cantidades["enNegativo"].DataType, cantidades["enNegativo"].GetString()));
+        Assert.Equal((XLDataType.Text, "~3"), (cantidades["sinFila"].DataType, cantidades["sinFila"].GetString()));
+        Assert.Equal((XLDataType.Text, "~3"), (cantidades["soloEnLaOtra"].DataType, cantidades["soloEnLaOtra"].GetString()));
         Assert.True(cantidades["conceptos"].IsEmpty());
+
+        var json = await ExistenciasAsync(x.Local, x.Local.IdSucursal);
+        Assert.Equal(
+            json.Values.Select(f => (f.GetProperty("idArticulo").GetInt32(), f.GetProperty("nombre").GetString()!)),
+            hoja.RowsUsed().Where(f => f.RowNumber() > 6).Select(f => (f.Cell(1).GetValue<int>(), f.Cell(2).GetString())));
         Assert.Equal((XLDataType.Number, 5m), (cantidades["pan"].DataType, cantidades["pan"].GetValue<decimal>()));
+    }
+
+    private static async Task<List<(string Nombre, int Id)>> FilasEnOrdenAsync(Local local)
+    {
+        var respuesta = await local.Admin.GetAsync($"/api/reportes/stock/existencias?idSucursal={local.IdSucursal}");
+        await ExigirAsync(respuesta, HttpStatusCode.OK);
+
+        return [.. JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync()).RootElement.GetProperty("filas")
+            .EnumerateArray().Select(f => (f.GetProperty("nombre").GetString()!, f.GetProperty("idArticulo").GetInt32()))];
+    }
+
+    [Fact]
+    public async Task UnCompuestoDadoDeAltaQueNuncaTuvoStockFiguraConSuEstimadoEnOrdenDeArticulo()
+    {
+        using var local = await apoyo.PrepararAsync("ExistenciasAltaDeCompuesto");
+        var vacio = await apoyo.ArticuloAsync(local, "vacio", stock: 0m);
+        var alta = await ApoyoDeNombresDeArticulos.CrearArticuloAsync(
+            local.Admin, ApoyoDeNombresDeArticulos.Alta(local.E, "agotado"));
+        await RecetaAsync(local, alta.Id, (vacio, 1m));
+        var pan = await apoyo.ArticuloAsync(local, "pan", stock: 5m);
+        var armado = await apoyo.ArticuloAsync(local, "armado");
+        await RecetaAsync(local, armado, (pan, 2m));
+        var conceptos = await CompuestoDeConceptosAsync(local, "conceptos");
+        await apoyo.ArticuloAsync(local, "comunSinFila");
+
+        var filas = await ExistenciasAsync(local, local.IdSucursal);
+
+        Assert.Equal((true, (long?)0L, null, null, "SinMinimo"), Compuesta(filas["agotado"]));
+        Assert.Equal((true, (long?)2L, null, null, "SinMinimo"), Compuesta(filas["armado"]));
+        Assert.Equal((true, (long?)null, null, null, "SinMinimo"), Compuesta(filas["conceptos"]));
+        Assert.Equal(
+            [("vacio", vacio), ("agotado", alta.Id), ("pan", pan), ("armado", armado), ("conceptos", conceptos)],
+            await FilasEnOrdenAsync(local));
+        Assert.Equal((0, 0), await EscriturasAsync(local, alta.Id));
+        Assert.Equal((0, 0), await EscriturasAsync(local, armado));
+    }
+
+    /// <summary>Cláusulas bajo prueba sobre los compuestos sin fila de stock: la disponibilidad en la empresa de la
+    /// sucursal y la baja lógica del artículo. Los inactivos figuran, como los demás artículos.</summary>
+    [Fact]
+    public async Task LosCompuestosSinFilaDeStockRespetanEmpresaBajaYTenant()
+    {
+        using var local = await apoyo.PrepararAsync("ExistenciasAlcanceDeCompuestos");
+        using var ajeno = await apoyo.PrepararAsync("ExistenciasCompuestoAjeno");
+        await CompuestoDeConceptosAsync(ajeno, "deOtroTenant");
+        var propia = await CompuestoDeConceptosAsync(local, "deEstaEmpresa");
+        var deOtra = await CompuestoDeConceptosAsync(local, "deOtraEmpresa");
+        var dadoDeBaja = await CompuestoDeConceptosAsync(local, "dadoDeBaja");
+        var inactivo = await CompuestoDeConceptosAsync(local, "inactivo");
+
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            var otraEmpresa = new Empresa
+            {
+                IdTenant = local.E.IdTenant, RazonSocial = "Segunda SA", CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.Empresas.Add(otraEmpresa);
+            await db.SaveChangesAsync();
+
+            foreach (var (id, idEmpresa) in new[] { (propia, local.E.IdEmpresa), (deOtra, otraEmpresa.Id) })
+            {
+                (await db.Articulos.SingleAsync(a => a.Id == id)).DisponibleParaTodas = false;
+                db.ArticulosEmpresas.Add(new ArticuloEmpresa
+                {
+                    IdTenant = local.E.IdTenant, IdArticulo = id, IdEmpresa = idEmpresa
+                });
+            }
+
+            (await db.Articulos.SingleAsync(a => a.Id == dadoDeBaja)).DeletedAt = ahora;
+            (await db.Articulos.SingleAsync(a => a.Id == inactivo)).Activo = false;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([("deEstaEmpresa", propia), ("inactivo", inactivo)], await FilasEnOrdenAsync(local));
+    }
+
+    [Fact]
+    public async Task LaReposicionYSuResumenNoTraenUnCompuestoSinFilaDeStock()
+    {
+        using var local = await apoyo.PrepararAsync("ReposicionSinCompuestos");
+        var pan = await apoyo.ArticuloAsync(local, "pan");
+        await StockEnAsync(local, local.IdSucursal, pan, 1m, minimo: 5m);
+        var armado = await apoyo.ArticuloAsync(local, "armado");
+        await RecetaAsync(local, armado, (pan, 1m));
+
+        var reposicion = await local.Admin.GetAsync($"/api/reportes/stock/reposicion?idSucursal={local.IdSucursal}");
+        await ExigirAsync(reposicion, HttpStatusCode.OK);
+        var resumen = await local.Admin.GetAsync($"/api/reportes/stock/reposicion/resumen?idSucursal={local.IdSucursal}");
+        await ExigirAsync(resumen, HttpStatusCode.OK);
+
+        Assert.Equal(
+            [pan],
+            JsonDocument.Parse(await reposicion.Content.ReadAsStringAsync()).RootElement.GetProperty("filas")
+                .EnumerateArray().Select(f => f.GetProperty("idArticulo").GetInt32()));
+        Assert.Equal(
+            1, JsonDocument.Parse(await resumen.Content.ReadAsStringAsync()).RootElement.GetProperty("bajoMinimo").GetInt32());
     }
 
     private static async Task<(string[] Nombres, int Total)> BuscarAsync(Local local, string query)

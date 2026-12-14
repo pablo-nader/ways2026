@@ -95,7 +95,11 @@ componente, o que lo tiene en negativo, aporta cero. El orden y el filtro de sto
 conceptos no hay número ("—") y queda fuera de los filtros de stock.
 
 **En existencias, conteo y conector MCP.** La fila de existencias de un compuesto muestra "~N" de la sucursal del
-reporte, sin mínimo, reposición ni sugerido; en el Excel su cantidad es el texto "~N" (vacía con receta solo de conceptos). La búsqueda del conteo de inventario
+reporte, sin mínimo, reposición ni sugerido; en el Excel su cantidad es el texto "~N" (vacía con receta solo de conceptos).
+Existencias lista también los compuestos sin fila de `stock` en la sucursal (cantidad 0, sin crear la fila), siempre que
+estén vivos y disponibles en la empresa de la sucursal (`disponible_para_todas` o `articulos_empresas`); los inactivos
+figuran, como los demás artículos. Un compuesto con fila figura como cualquier fila de stock. Reposición, rotación y
+valoración no cambian. La búsqueda del conteo de inventario
 (`GET /articulos?soloContables=true&idPuntoVenta=`) solo trae los compuestos con saldo en la sucursal (el de `stock`, el mismo que exige el conteo); el alta de
 existencias usa la misma búsqueda sin punto de venta, que deja afuera todos los compuestos.
 `articulo_info` muestra, en lugar de la tabla de stock, cuántos se arman en cada sucursal viva del alcance.
