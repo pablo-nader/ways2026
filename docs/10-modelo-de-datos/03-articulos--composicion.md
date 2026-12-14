@@ -90,14 +90,21 @@ proporcionalmente a partir de lo consumido por el item de origen, nunca de la re
 
 **En la grilla de artículos.** La columna Stock de un compuesto muestra "~N": la misma regla de "alcanza para" de la
 ficha (`ReglaDeComposicion.AlcanzaPara`), aplicada en cada sucursal con el stock de esa sucursal y sumada sobre todas,
-que es el alcance de la columna (`ReglaDeComposicion.AlcanzaSumandoSucursales`). Una sucursal a la que le falta un
+que es el alcance de la columna (`ConsultasDeComposicion.AlcanzaPorSucursalAsync`). Una sucursal a la que le falta un
 componente, o que lo tiene en negativo, aporta cero. El orden y el filtro de stock, y la exportación a Excel, usan ese número. Con receta solo de
 conceptos no hay número ("—") y queda fuera de los filtros de stock.
+
+**En existencias, conteo y conector MCP.** La fila de existencias de un compuesto muestra "~N" de la sucursal del
+reporte, sin mínimo, reposición ni sugerido; en el Excel su cantidad es el texto "~N" (vacía con receta solo de conceptos). La búsqueda del conteo de inventario
+(`GET /articulos?soloContables=true&idPuntoVenta=`) solo trae los compuestos con saldo en la sucursal (el de `stock`, el mismo que exige el conteo); el alta de
+existencias usa la misma búsqueda sin punto de venta, que deja afuera todos los compuestos.
+`articulo_info` muestra, en lugar de la tabla de stock, cuántos se arman en cada sucursal viva del alcance.
 
 **Sin stock propio.** Un compuesto no entra en compras, órdenes de compra, ajustes, decomisos, transferencias, conteos,
 mínimos ni lotes (`409 articulo_compuesto_sin_stock`). Las órdenes de compra lo rechazan antes de numerar, para no
 consumir números de la serie, y vuelven a mirarlo con las filas de los artículos tomadas. La anulación y la devolución
-de un documento anterior a la receta sí se permiten y reponen el propio artículo; para limpiarlo se admite un conteo en cero.
+de un documento anterior a la receta sí se permiten y reponen el propio artículo; para limpiarlo se admite un conteo en cero,
+solo cuando hay un saldo distinto de cero que vaciar.
 
 **Componente en uso.** Mientras figure en una receta, un artículo no se da de baja, no cambia su unidad de venta ni deja
 de ser producto (`409 articulo_en_uso`); desactivarlo sí. La baja de un compuesto borra su receta.

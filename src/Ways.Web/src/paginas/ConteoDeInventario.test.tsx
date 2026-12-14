@@ -611,3 +611,83 @@ describe('ConteoDeInventario — cantidad contada según la unidad de venta', ()
     expect(screen.getByRole('button', { name: 'Contar' })).toBeEnabled()
   })
 })
+
+describe('ConteoDeInventario — búsqueda de artículos contables', () => {
+  const busquedas = () =>
+    apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((ruta) => ruta.startsWith('/articulos'))
+
+  it('pide solo lo contable en la sucursal elegida y vuelve a buscar al cambiarla', async () => {
+    const norte = sucursalFixture({ id: 8, nombre: 'Sucursal Norte' })
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/puntos-venta') {
+        return Promise.resolve([puntoVentaFixture(), puntoVentaFixture({ id: 2, idSucursal: 8 })])
+      }
+      if (ruta === '/sucursales') return Promise.resolve([sucursalFixture(), norte])
+      if (ruta.startsWith('/articulos')) {
+        const nombre = ruta.includes('idPuntoVenta=1') ? 'De la central' : ruta.includes('idPuntoVenta=2') ? 'De la norte' : 'Sin sucursal'
+        return Promise.resolve({ items: [articuloFixture({ nombre })], total: 1, pagina: 1, tamanio: 25 })
+      }
+      return Promise.reject(new Error(`ruta no mockeada en el test: ${ruta}`))
+    })
+    const usuario = userEvent.setup()
+    renderConteo()
+    await screen.findByRole('option', { name: /Sucursal Norte/ })
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
+
+    await usuario.type(screen.getByPlaceholderText('Buscar artículo…'), 'sand')
+    await screen.findByText('ART-10 — Sin sucursal')
+    expect(busquedas().at(-1)).toBe('/articulos?busqueda=sand&soloContables=true')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '7')
+    await screen.findByText('ART-10 — De la central')
+    expect(busquedas().at(-1)).toBe('/articulos?busqueda=sand&soloContables=true&idPuntoVenta=1')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '8')
+    await screen.findByText('ART-10 — De la norte')
+    expect(screen.queryByText('ART-10 — De la central')).not.toBeInTheDocument()
+  })
+
+  it('al cambiar de sucursal se suelta el artículo elegido', async () => {
+    mockearBase({ idPuntoVenta: 1, idArticulo: 10, cantidad: 40 }, undefined)
+    const base = apiGetMock.getMockImplementation() as (ruta: string) => Promise<unknown>
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/puntos-venta') {
+        return Promise.resolve([puntoVentaFixture(), puntoVentaFixture({ id: 2, idSucursal: 8 })])
+      }
+      if (ruta === '/sucursales') {
+        return Promise.resolve([sucursalFixture(), sucursalFixture({ id: 8, nombre: 'Sucursal Norte' })])
+      }
+      return base(ruta)
+    })
+    const usuario = userEvent.setup()
+    renderConteo()
+    await screen.findByRole('option', { name: /Sucursal Norte/ })
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
+    await elegirSucursalYArticulo(usuario)
+    await screen.findByText('40')
+    await usuario.type(screen.getByLabelText('Cantidad contada'), '3')
+    await usuario.type(screen.getByLabelText('Observaciones'), 'Recuento')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '8')
+
+    expect(screen.queryByText('Elegido: Fideos 500g')).not.toBeInTheDocument()
+    expect(screen.queryByText('40')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Cantidad contada')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Contar' })).toBeDisabled()
+  })
+
+  it('elegir la sucursal después del artículo no lo suelta', async () => {
+    mockearBase({ idPuntoVenta: 1, idArticulo: 10, cantidad: 40 }, undefined)
+    const usuario = userEvent.setup()
+    renderConteo()
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
+    await usuario.type(screen.getByPlaceholderText('Buscar artículo…'), 'fideos')
+    await usuario.click(await screen.findByText('ART-10 — Fideos 500g'))
+    await usuario.type(screen.getByLabelText('Cantidad contada'), '3')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '7')
+
+    expect(screen.getByText('Elegido: Fideos 500g')).toBeInTheDocument()
+    expect(screen.getByLabelText('Cantidad contada')).toHaveValue('3')
+  })
+})

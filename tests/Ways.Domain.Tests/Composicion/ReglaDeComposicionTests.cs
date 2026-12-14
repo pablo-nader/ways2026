@@ -204,34 +204,16 @@ public class ReglaDeComposicionTests
         Assert.Equal(("costo_de_compuesto_calculado", 409), (error.Codigo, error.EstadoHttp));
     }
 
-    [Fact]
-    public void AlcanzaSumandoSucursalesNoJuntaComponentesDeSucursalesDistintas() =>
-        Assert.Equal(0, ReglaDeComposicion.AlcanzaSumandoSucursales(
-            [(1, 1m), (2, 1m)],
-            [new Dictionary<int, decimal> { [1] = 40m }, new Dictionary<int, decimal> { [2] = 20m }]));
+    [Theory]
+    [InlineData(5, 7, 3)]
+    [InlineData(1.5, 7, 1)]
+    [InlineData(5, -5, 0)]
+    public void AlcanzaConStockArmaSoloConLosSaldosDadosEnEnteros(decimal pan, decimal feta, long esperado) =>
+        Assert.Equal(esperado, ReglaDeComposicion.AlcanzaConStock(
+            [(1, 1m), (2, 2m)], new Dictionary<int, decimal> { [1] = pan, [2] = feta }));
 
     [Fact]
-    public void AlcanzaSumandoSucursalesSumaLoQueArmaCadaUna() =>
-        Assert.Equal(3, ReglaDeComposicion.AlcanzaSumandoSucursales(
-            [(1, 1m), (2, 2m)],
-            [
-                new Dictionary<int, decimal> { [1] = 1m, [2] = 3m },
-                new Dictionary<int, decimal> { [1] = 2m, [2] = 4m }
-            ]));
-
-    [Fact]
-    public void AlcanzaSumandoSucursalesRedondeaEnCadaUna() =>
-        Assert.Equal(2, ReglaDeComposicion.AlcanzaSumandoSucursales(
-            [(1, 1m)],
-            [new Dictionary<int, decimal> { [1] = 1.5m }, new Dictionary<int, decimal> { [1] = 1.5m }]));
-
-    [Fact]
-    public void AlcanzaSumandoSucursalesNoRestaPorElStockNegativoDeUna() =>
-        Assert.Equal(6, ReglaDeComposicion.AlcanzaSumandoSucursales(
-            [(1, 1m)],
-            [new Dictionary<int, decimal> { [1] = -5m }, new Dictionary<int, decimal> { [1] = 6m }]));
-
-    [Fact]
-    public void AlcanzaSumandoSucursalesSinSucursalesEsCero() =>
-        Assert.Equal(0, ReglaDeComposicion.AlcanzaSumandoSucursales([(1, 1m)], []));
+    public void AlcanzaConStockCuentaCeroElComponenteSinSaldo() =>
+        Assert.Equal(0, ReglaDeComposicion.AlcanzaConStock(
+            [(1, 1m), (2, 1m)], new Dictionary<int, decimal> { [1] = 40m }));
 }

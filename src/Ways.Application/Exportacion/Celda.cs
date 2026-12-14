@@ -24,7 +24,15 @@ public enum TipoDeColumna
 /// </summary>
 public readonly record struct Celda(TipoDeColumna Tipo, object? Valor)
 {
+    /// <summary><c>true</c> solo en las celdas de <see cref="TextoEnColumnaNumerica"/>.</summary>
+    public bool VaEnColumnaNumerica { get; private init; }
+
     public static Celda Texto(string? v) => new(TipoDeColumna.Texto, v);
+
+    /// <summary>Texto puesto a propósito en una columna numérica, para un valor que no debe entrar en sus sumas (una
+    /// estimación como "~3"). Es la única celda que <see cref="TablaExportable"/> admite con un tipo distinto al de su
+    /// columna.</summary>
+    public static Celda TextoEnColumnaNumerica(string v) => new(TipoDeColumna.Texto, v) { VaEnColumnaNumerica = true };
 
     public static Celda Entero(int? v) => new(TipoDeColumna.Entero, v);
 

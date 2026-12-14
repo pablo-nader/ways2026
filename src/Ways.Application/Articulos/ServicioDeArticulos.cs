@@ -93,6 +93,8 @@ public partial class ServicioDeArticulos(
     /// (<see cref="Articulo.Activo"/>) y los que no están disponibles a la venta
     /// (<see cref="Articulo.DisponibleVenta"/>): es el filtro de la búsqueda que usa la caja. Los listados de compras y
     /// del back-office no lo mandan y los ven a todos.</param>
+    /// <param name="soloContables"><c>true</c> aplica <see cref="ConsultasDeComposicion.SinCompuestosSinSaldo"/> con la
+    /// sucursal de <paramref name="idPuntoVenta"/>: es el filtro de las búsquedas del conteo de inventario y del alta de existencias.</param>
     public async Task<PaginaDe<ArticuloListado>> ListarAsync(
         string? busqueda = null,
         int? idEmpresa = null,
@@ -104,8 +106,15 @@ public partial class ServicioDeArticulos(
         int? idMarca = null,
         int? idProveedor = null,
         bool soloVendibles = false,
+        bool soloContables = false,
+        int? idPuntoVenta = null,
         CancellationToken ct = default)
     {
+        if (!soloContables && idPuntoVenta is not null)
+        {
+            throw new ErrorDominio("punto_de_venta_sin_uso", "idPuntoVenta solo se usa con soloContables.", 400);
+        }
+
         pagina = Math.Max(pagina, 1);
         tamanio = Math.Clamp(tamanio, 1, TamanioMaximoDePagina);
 
@@ -114,6 +123,15 @@ public partial class ServicioDeArticulos(
         if (soloVendibles)
         {
             query = query.Where(a => a.Activo && a.DisponibleVenta);
+        }
+
+        if (soloContables)
+        {
+            var idSucursal = idPuntoVenta is not { } idCaja
+                ? (int?)null
+                : await db.PuntosVenta.Where(pv => pv.Id == idCaja).Select(pv => (int?)pv.IdSucursal).FirstOrDefaultAsync(ct)
+                    ?? throw ErrorDominio.NoEncontrado($"No existe el punto de venta {idCaja}.");
+            query = query.SinCompuestosSinSaldo(db, idSucursal);
         }
 
         if (incluirEliminados)

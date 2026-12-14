@@ -7,6 +7,7 @@ import { aSolicitudDeMinimos, clienteDeStock, reposicionMenorQueMinimo, umbralTe
 import { ROL } from '../api/tipos'
 import type { ArticuloListado, EstadoDeReposicion, Existencias as ExistenciasRespuesta, FilaExistencia, PuntoVentaListado } from '../api/tipos'
 import { useAuth } from '../auth/useAuth'
+import { AlcanzaDeCompuesto } from '../componentes/AlcanzaDeCompuesto'
 import { BotonDeDescarga } from '../componentes/BotonDeDescarga'
 import { toast } from '../toasts/toasts'
 import { Box } from '../componentes/Box'
@@ -61,7 +62,8 @@ function SelectorDeArticuloParaAlta({ disabled, onElegir }: PropsSelectorDeArtic
 
     const temporizador = setTimeout(() => {
       clienteDeArticulos
-        .listar(termino, false)
+        // Sin punto de venta quedan afuera todos los compuestos: no llevan mínimo, y los que tienen fila ya están listados.
+        .listar(termino, false, undefined, { soloContables: { idPuntoVenta: null } })
         .then((pagina) => {
           if (!vigente || generacionRef.current !== miGeneracion) return
           setResultados(pagina.items)
@@ -150,11 +152,11 @@ export function Existencias() {
     () => ({
       articulo: { valor: (f) => f.idArticulo },
       nombre: { valor: (f) => f.nombre },
-      cantidad: { valor: (f) => f.cantidad },
+      cantidad: { valor: (f) => (f.esCompuesto ? f.alcanzaPara : f.cantidad) },
       minimo: { valor: (f) => f.minimo },
       reposicion: { valor: (f) => f.reposicion },
       estado: { valor: (f) => ETIQUETA_ESTADO[f.estado] },
-      sugerido: { valor: (f) => mapaSugeridos.get(f.idArticulo) },
+      sugerido: { valor: (f) => (f.esCompuesto ? null : mapaSugeridos.get(f.idArticulo)) },
     }),
     [mapaSugeridos],
   )
@@ -345,7 +347,8 @@ export function Existencias() {
     if (guardandoRef.current !== null) return
     const existente = existencias?.filas.find((f) => f.idArticulo === articulo.id)
     if (existente) {
-      abrirFila(existente)
+      // La receta puede haberse quitado después de cargar el reporte: la fila sigue siendo de compuesto.
+      if (!existente.esCompuesto) abrirFila(existente)
       return
     }
     const nuevaFila: FilaExistencia = {
@@ -355,6 +358,8 @@ export function Existencias() {
       minimo: null,
       reposicion: null,
       estado: 'SinMinimo',
+      esCompuesto: false,
+      alcanzaPara: null,
     }
     setExistencias((prev) => (prev === null ? prev : { ...prev, filas: [...prev.filas, nuevaFila] }))
     filaLocalSinGuardarRef.current = nuevaFila.idArticulo
@@ -457,7 +462,13 @@ export function Existencias() {
                           <tr>
                             <td>{fila.idArticulo}</td>
                             <td>{fila.nombre}</td>
-                            <td className="text-end">{formatearCantidad(fila.cantidad)}</td>
+                            {fila.esCompuesto ? (
+                              <td className="text-end text-body-secondary">
+                                {fila.alcanzaPara === null ? '—' : <AlcanzaDeCompuesto alcanza={fila.alcanzaPara} />}
+                              </td>
+                            ) : (
+                              <td className="text-end">{formatearCantidad(fila.cantidad)}</td>
+                            )}
                             <td className="text-end" style={{ minWidth: 110 }}>
                               {enEdicion ? (
                                 <input
@@ -493,9 +504,12 @@ export function Existencias() {
                               )}
                             </td>
                             <td>{ETIQUETA_ESTADO[fila.estado]}</td>
-                            <td className="text-end">{formatearUmbral(mapaSugeridos.get(fila.idArticulo) ?? null)}</td>
+                            <td className="text-end">
+                              {formatearUmbral(fila.esCompuesto ? null : (mapaSugeridos.get(fila.idArticulo) ?? null))}
+                            </td>
                             <td className="text-end" style={{ minWidth: 170 }}>
                               {puedeEscribir &&
+                                !fila.esCompuesto &&
                                 (enEdicion ? (
                                   <>
                                     <button

@@ -9,18 +9,3 @@
   padding-left: 0.5rem;
   background-position: right 0.5rem center;
 }
-
-/* "~N" de un compuesto: es un botón solo para recibir foco y mostrar su globo. */
-.ws-grilla-articulos__alcanza {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--bs-secondary-color);
-  font: inherit;
-  cursor: default;
-}
-
-.ws-grilla-articulos__alcanza:focus-visible {
-  outline: 2px solid var(--bs-primary);
-  outline-offset: 2px;
-}

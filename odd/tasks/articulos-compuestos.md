@@ -147,7 +147,16 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   overflowing cost rejects the recipe (and leaves the cost NULL when a component change causes
   it); the cost-only purchase edit skips composites.
 - Open: existencias, the article grid stock filter and the article sheet show a composite as
-  zero stock.
+  zero stock. Resolved later: the grid in T4; existencias, inventory count and the MCP sheet in
+  the stock-views work below. The article editor header (`/articulos/{id}/resumen`) is unchanged.
+- Stock views (2026-12-14), route delegated direct (one writer). Existencias shows "~N" for the
+  report branch (no minimum, replenishment or suggestion), the count search drops composites
+  without a `stock` balance (`soloContables`; a lot balance alone does not list them) and the
+  existencias add box drops them all, a branch change clears the count selection, a zero count of a composite needs a balance to clear, and
+  `articulo_info` lists how many can be made per branch.
+- Stock views: the Excel quantity of a composite is the text "~N" through
+  `Celda.TextoEnColumnaNumerica`, the only cell `TablaExportable` accepts with a type other than
+  its numeric column.
 - T2 commits: `4764edbf` (domain rules), `6584f16f` (consumption), `639b8999` (stock and
   purchase writers), `df233156` (service, endpoints, tests, docs) and the test-only commits after
   it.
@@ -213,7 +222,8 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   recipe id filter removed, one query per composite, no-number group not ordered last, export cell falling back to own
   stock. The offer filter has no composite case of its own; it shares the in-memory path with the price cases.
 - T4 per-branch fix (2026-12-13), route delegated direct (one fix agent). N is now `AlcanzaPara` in each branch with
-  that branch's stock, summed (`ReglaDeComposicion.AlcanzaSumandoSucursales`), read by
+  that branch's stock, summed (`ReglaDeComposicion.AlcanzaSumandoSucursales`, since replaced by
+  `ConsultasDeComposicion.AlcanzaPorSucursalAsync`), read by
   `ConsultasDeComposicion.AlcanzaEnTodasLasSucursalesAsync`, still two queries. A branch lacking a component, or holding
   it in negative, adds zero. The column reads the same `stock` rows as for the other articles, with no filter on deleted
   branches: a branch with stock cannot be deleted and a merge moves its balances.

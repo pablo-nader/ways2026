@@ -19,18 +19,26 @@ public static class ConsultasDeComposicion
     public static Task<bool> EsCompuestoAsync(IWaysDbContext db, int idArticulo, CancellationToken ct) =>
         db.ArticulosComponentes.AnyAsync(c => c.IdArticulo == idArticulo, ct);
 
-    /// <summary>Cada compuesto con lo que "Alcanza para" en todas las sucursales, el alcance de la grilla de artículos: se
-    /// calcula en cada sucursal con su propio stock y se suma; <c>null</c> si su receta solo tiene conceptos, como en la
-    /// ficha. Cuenta las mismas filas de <c>stock</c> que la columna de los demás artículos, sin mirar la baja de la
-    /// sucursal: la baja rechaza una sucursal con stock y la fusión traslada sus saldos. Con
-    /// <paramref name="idsArticulo"/> responde solo por los compuestos de esa lista; en <c>null</c>, por todos. Son a lo sumo
-    /// dos consultas, sin importar cuántos compuestos haya.</summary>
+    /// <summary>Cada compuesto con lo que "Alcanza para" en todas las sucursales, el alcance de la grilla de artículos: la
+    /// suma de <see cref="AlcanzaPorSucursalAsync"/>; <c>null</c> si su receta solo tiene conceptos, como en la ficha.
+    /// Cuenta las mismas filas de <c>stock</c> que la columna de los demás artículos, sin mirar la baja de la sucursal: la
+    /// baja rechaza una sucursal con stock y la fusión traslada sus saldos.</summary>
     public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaEnTodasLasSucursalesAsync(
-        IWaysDbContext db, IReadOnlyList<int>? idsArticulo, CancellationToken ct)
+        IWaysDbContext db, IReadOnlyList<int>? idsArticulo, CancellationToken ct) =>
+        (await AlcanzaPorSucursalAsync(db, idsArticulo, null, ct))
+            .ToDictionary(receta => receta.Key, receta => receta.Value?.Values.Sum());
+
+    /// <summary>Cada compuesto con lo que "Alcanza para" en cada sucursal con su propio stock; <c>null</c> si su receta solo
+    /// tiene conceptos. Con <paramref name="idsArticulo"/> responde solo por los compuestos de esa lista; en <c>null</c>, por
+    /// todos. Con <paramref name="idsSucursal"/> cada compuesto trae una entrada por cada sucursal pedida; en <c>null</c>,
+    /// por cada sucursal con stock de algún componente. Son a lo sumo dos consultas, sin importar cuántos compuestos o
+    /// sucursales haya.</summary>
+    public static async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<int, long>?>> AlcanzaPorSucursalAsync(
+        IWaysDbContext db, IReadOnlyList<int>? idsArticulo, IReadOnlyList<int>? idsSucursal, CancellationToken ct)
     {
         if (idsArticulo is { Count: 0 })
         {
-            return new Dictionary<int, long?>();
+            return new Dictionary<int, IReadOnlyDictionary<int, long>?>();
         }
 
         var recetas = db.ArticulosComponentes.AsQueryable();
@@ -42,15 +50,27 @@ public static class ConsultasDeComposicion
         var renglones = await recetas
             .Select(c => new { c.IdArticulo, c.IdComponente, c.Cantidad })
             .ToListAsync(ct);
+        if (renglones.Count == 0)
+        {
+            return new Dictionary<int, IReadOnlyDictionary<int, long>?>();
+        }
+
         var ids = renglones.Where(r => r.IdComponente is not null).Select(r => r.IdComponente!.Value).Distinct().ToList();
-        var saldos = await db.Stock
-            .Where(s => ids.Contains(s.IdArticulo))
+
+        var filas = db.Stock.Where(s => ids.Contains(s.IdArticulo));
+        if (idsSucursal is not null)
+        {
+            filas = filas.Where(s => idsSucursal.Contains(s.IdSucursal));
+        }
+
+        var saldos = await filas
             .Select(s => new { s.IdSucursal, s.IdArticulo, s.Cantidad })
             .ToListAsync(ct);
         var stockPorSucursal = saldos
             .GroupBy(s => s.IdSucursal)
-            .Select(g => g.ToDictionary(s => s.IdArticulo, s => s.Cantidad))
-            .ToList();
+            .ToDictionary(g => g.Key, g => g.ToDictionary(s => s.IdArticulo, s => s.Cantidad));
+        var sucursales = idsSucursal ?? [.. stockPorSucursal.Keys];
+        var sinSaldos = new Dictionary<int, decimal>();
 
         return renglones.GroupBy(r => r.IdArticulo).ToDictionary(
             receta => receta.Key,
@@ -62,10 +82,22 @@ public static class ConsultasDeComposicion
                     .ToList();
 
                 return componentes.Count == 0
-                    ? (long?)null
-                    : ReglaDeComposicion.AlcanzaSumandoSucursales(componentes, stockPorSucursal);
+                    ? null
+                    : (IReadOnlyDictionary<int, long>?)sucursales.ToDictionary(
+                        id => id,
+                        id => ReglaDeComposicion.AlcanzaConStock(
+                            componentes, stockPorSucursal.GetValueOrDefault(id) ?? sinSaldos));
             });
     }
+
+    /// <summary>Lo que se puede contar en <paramref name="idSucursal"/>: todo menos los compuestos sin saldo en esa
+    /// sucursal. Un compuesto con saldo queda porque contarlo en cero es la única forma de vaciarlo; sin sucursal quedan
+    /// todos los compuestos afuera. Mira el saldo de <c>stock</c>, el mismo que exige el conteo.</summary>
+    public static IQueryable<Articulo> SinCompuestosSinSaldo(
+        this IQueryable<Articulo> articulos, IWaysDbContext db, int? idSucursal) =>
+        articulos.Where(a =>
+            !db.ArticulosComponentes.Any(c => c.IdArticulo == a.Id) ||
+            db.Stock.Any(s => s.IdArticulo == a.Id && s.IdSucursal == idSucursal && s.Cantidad != 0m));
 
     /// <summary>Los de <paramref name="idsArticulo"/> que son compuestos, ascendentes.</summary>
     public static async Task<IReadOnlyList<int>> CompuestosEntreAsync(
@@ -100,12 +132,14 @@ public static class ConsultasDeComposicion
         IWaysDbContext db, IReadOnlyList<int> idsArticulo, CancellationToken ct) =>
         Rechazar(await CompuestosEntreAsync(db, idsArticulo, ct));
 
+    public static ErrorDominio SinStockPropio(int idArticulo) =>
+        ErrorDominio.Conflicto(CodigoSinStock, $"El artículo {idArticulo} es compuesto: no tiene stock propio.");
+
     private static void Rechazar(IReadOnlyList<int> compuestos)
     {
         if (compuestos.Count > 0)
         {
-            throw ErrorDominio.Conflicto(
-                CodigoSinStock, $"El artículo {compuestos[0]} es compuesto: no tiene stock propio.");
+            throw SinStockPropio(compuestos[0]);
         }
     }
 
