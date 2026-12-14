@@ -764,7 +764,7 @@ describe('el buscador dentro del editor', () => {
 })
 
 describe('sugerencia de precio de un compuesto', () => {
-  const sugerencia = (d: HTMLElement) => d.querySelector('.ws-ed-sugerencia')!.textContent
+  const sugerencia = (d: HTMLElement) => d.querySelector('.ws-ed-sugerencia')?.textContent
 
   it.each([
     ['del grupo', { idGrupo: 4 }, '50 % del grupo', '$ 550,00', '$ 547,50'],
@@ -776,7 +776,7 @@ describe('sugerencia de precio de un compuesto', () => {
 
     await irA(d, /Precios/)
 
-    expect(sugerencia(d)).toBe(`Sugerido${sugerido}Exacto${exacto}Margen${margen}RedondeoHacia arriba, a $ 10Usar en Minorista`)
+    await waitFor(() => expect(sugerencia(d)).toBe(`Sugerido${sugerido}Exacto${exacto}Margen${margen}RedondeoHacia arriba, a $ 10Usar en Minorista`))
   })
 
   it.each([
@@ -794,6 +794,6 @@ describe('sugerencia de precio de un compuesto', () => {
 
     await irA(d, /Precios/)
 
-    expect(sugerencia(d)).toBe(`Sugerido${sugerido}Exacto${exacto}Margen${margen}RedondeoHacia arriba, a $ 10Usar en Minorista`)
+    await waitFor(() => expect(sugerencia(d)).toBe(`Sugerido${sugerido}Exacto${exacto}Margen${margen}RedondeoHacia arriba, a $ 10Usar en Minorista`))
   })
 })
