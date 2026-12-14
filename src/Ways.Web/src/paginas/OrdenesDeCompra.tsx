@@ -566,6 +566,8 @@ export function OrdenesDeCompra() {
           idOrden={verCompras.id}
           numero={etiquetaDeOrden(verCompras)}
           veCostos={veCostos}
+          puedeEscribir={puedeEscribir}
+          onCambio={() => void cargar()}
           onCerrar={() => setVerCompras(null)}
         />
       )}

@@ -245,6 +245,12 @@ public sealed record SolicitudDeVinculacionDeCompras(IReadOnlyList<int> IdsCompr
 /// las confirmadas si alguna lo estaba).</summary>
 public sealed record ComprasVinculadasAOrden(int IdOrdenCompra, IReadOnlyList<int> IdsCompra, EstadoOrdenCompra EstadoDeLaOrden);
 
+/// <summary>Cuerpo de <c>POST /api/ordenes-compra/{id}/desvincular-compra</c>: la compra ligada que se suelta de la orden.</summary>
+public sealed record SolicitudDeDesvinculacionDeCompra(int IdCompra);
+
+/// <summary>Resultado de soltar una compra: la orden, la compra y el estado en que quedó la orden sin ella.</summary>
+public sealed record CompraDesvinculadaDeOrden(int IdOrdenCompra, int IdCompra, EstadoOrdenCompra EstadoDeLaOrden);
+
 /// <summary>Una compra que se puede ligar a la orden, de <c>GET /api/ordenes-compra/{id}/compras-vinculables</c>: del mismo
 /// proveedor y punto de venta que la orden, sin orden ligada, ni anulada ni nota de crédito. <see cref="Total"/> es
 /// <c>null</c> para quien no ve costos.</summary>

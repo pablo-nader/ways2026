@@ -97,6 +97,7 @@ import { BloqueDeImpuestos, BloqueDeTotales, ImpuestosYTotales } from './compras
 import { fechaDeCalendarioATexto } from './compras/reglasDePagosDeCompra'
 import { accionesDeCabeceraDeCompra, textoDePagosDeLaAnulacion } from './compras/reglasDeAccionesDeCompra'
 import { ModalDeAnulacionDeCompra } from './compras/ModalDeAnulacionDeCompra'
+import { ConfirmacionDeDesvincular } from './ordenesDeCompra/ConfirmacionDeDesvincular'
 import {
   hayCambiosSinGuardar,
   huellaDeFormulario,
@@ -875,7 +876,10 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
   const recargandoRef = useRef(false)
   const [errorRecarga, setErrorRecarga] = useState('')
 
-  // Las puertas de "descartar cambios" y de "cambiar el proveedor" dejan inerte el resto de la
+  const [disparadorDeDesvincular, setDisparadorDeDesvincular] = useState<HTMLElement | null>(null)
+  const desvinculacionRechazadaRef = useRef(false)
+
+  // Las puertas de "descartar cambios", "cambiar el proveedor" y "desvincular de la orden" dejan inerte el resto de la
   // pantalla mientras están abiertas.
   const ocupado =
     guardando ||
@@ -886,6 +890,7 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
     vinculandoPago ||
     descartarBorradorAbierto ||
     descartarAbierto ||
+    disparadorDeDesvincular !== null ||
     proveedorPendiente !== null
 
   /** Cambiar cómo se leen los precios (si el comprobante discrimina IVA, si vienen con IVA incluido) no cambia lo que cuestan:
@@ -1176,14 +1181,20 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
    */
   async function cancelarEdicion() {
     if (recargandoRef.current || idCompra === null) return
-    recargandoRef.current = true
-    setRecargando(true)
     setError('')
     setAdvertencia('')
-    setErrorRecarga('')
     setIntentoFallido(null)
     setEditando(false)
     setCompra((prev) => (prev === null ? prev : { ...prev }))
+    await recargarCompra()
+  }
+
+  /** Vuelve a leer la compra con la pantalla inerte: la respuesta rehidrata el formulario. */
+  async function recargarCompra() {
+    if (recargandoRef.current || idCompra === null) return
+    recargandoRef.current = true
+    setRecargando(true)
+    setErrorRecarga('')
     const miGeneracion = (generacionRef.current += 1)
 
     try {
@@ -1452,7 +1463,43 @@ function PantallaCompraEditor({ idCompra, idOrdenCompra, idDesdePago }: PropsPan
         {!esNota && encabezado.idOrdenCompra !== null && (
           <div className="small text-muted mb-2">
             Vinculada a OC <Link to={`/ordenes-compra/${encabezado.idOrdenCompra}`}>#{encabezado.idOrdenCompra}</Link>
+            {puedeEscribir && !editando && compra !== null && compra.idOrdenCompra !== null && compra.estado !== 'Anulada' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-link py-0"
+                disabled={accionesBloqueadas || hayCambios}
+                title={hayCambios ? 'Guardá los cambios primero' : undefined}
+                onClick={(e) => setDisparadorDeDesvincular(e.currentTarget)}
+              >
+                Desvincular
+              </button>
+            )}
           </div>
+        )}
+        {disparadorDeDesvincular !== null && compra !== null && compra.idOrdenCompra !== null && (
+          <ConfirmacionDeDesvincular
+            idOrden={compra.idOrdenCompra}
+            idCompra={compra.id}
+            etiquetaDeCompra={compra.numeroExterno ?? `#${compra.id}`}
+            disparador={disparadorDeDesvincular}
+            regreso={contenedorRef}
+            onDesvinculada={() => {
+              // El formulario se rehidrata desde la compra: no hay nada sin guardar que pisar, el botón lo exige.
+              generacionRef.current += 1
+              setCompra((prev) => (prev === null ? prev : { ...prev, idOrdenCompra: null }))
+              setDisparadorDeDesvincular(null)
+              toast.exito('Compra desvinculada')
+            }}
+            onRechazada={() => {
+              desvinculacionRechazadaRef.current = true
+            }}
+            onCancelar={() => {
+              setDisparadorDeDesvincular(null)
+              // Se relee al cerrar y no antes: el motivo del rechazo se lee con el diálogo abierto.
+              if (desvinculacionRechazadaRef.current) void recargarCompra()
+              desvinculacionRechazadaRef.current = false
+            }}
+          />
         )}
         {idDesdePago !== null && !pagoVinculado && (
           <div className="alert alert-info py-1 px-2 small">

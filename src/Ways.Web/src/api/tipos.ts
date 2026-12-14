@@ -4140,6 +4140,13 @@ export type OrdenVinculadaACompras = {
   estadoDeLaOrden: 'pendiente' | 'parcial' | 'recibida'
 }
 
+/** Respuesta de `POST /api/ordenes-compra/{id}/desvincular-compra`: la compra soltada y el estado en que quedó la orden. */
+export type CompraDesvinculadaDeOrden = {
+  idOrdenCompra: number
+  idCompra: number
+  estadoDeLaOrden: EstadoOc
+}
+
 /** Una línea de `GET /api/ordenes-compra/{id}/faltantes`: cantidad ya en unidades y costo sin IVA. `idArticulo` nulo es una línea por concepto. */
 export type LineaDeOrdenFaltante = {
   idArticulo: number | null

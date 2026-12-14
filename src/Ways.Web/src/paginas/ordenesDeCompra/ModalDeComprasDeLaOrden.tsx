@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { clienteDeOrdenesDeCompra } from '../../api/ordenesDeCompra'
 import { ErrorApi } from '../../api/cliente'
 import { etiquetaDeEstadoCompra } from '../../api/compras'
 import type { CompraLigadaAOrden } from '../../api/tipos'
-import { EnlaceIcono } from '../../componentes/BotonIcono'
+import { BotonIcono, EnlaceIcono } from '../../componentes/BotonIcono'
 import { Cargando } from '../../componentes/Cargando'
 import { EncabezadoOrdenable, useOrdenamiento, type ColumnasOrdenables } from '../../componentes/grilla'
 import { Modal } from '../../componentes/Modal'
+import { toast } from '../../toasts/toasts'
 import { formatearImporte } from '../../formato/importes'
 import { fechaDeCalendarioATexto } from '../compras/reglasDePagosDeCompra'
+import { ConfirmacionDeDesvincular } from './ConfirmacionDeDesvincular'
 
 type Props = {
   idOrden: number
@@ -16,6 +18,11 @@ type Props = {
   numero: string
   /** El rol ve importes: si no, la columna de total no se muestra. */
   veCostos: boolean
+  puedeEscribir: boolean
+  /** Por qué no se puede desvincular ahora; `null` cuando se puede. */
+  motivoDeBloqueo?: string | null
+  /** Las compras de la orden cambiaron: la pantalla de atrás relee lo suyo. */
+  onCambio: () => void
   onCerrar: () => void
 }
 
@@ -32,13 +39,15 @@ const COLUMNAS: ColumnasOrdenables<CompraLigadaAOrden> = {
   total: { valor: (c) => c.total },
 }
 
-/** Compras ligadas a una orden, en solo lectura: número (con enlace a la compra en una pestaña nueva), fecha, estado y total. */
-export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }: Props) {
+/** Compras ligadas a una orden: número, fecha, estado y total, con el enlace a cada compra en una pestaña nueva y, para quien escribe, desvincularla. */
+export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, puedeEscribir, motivoDeBloqueo = null, onCambio, onCerrar }: Props) {
   const [compras, setCompras] = useState<CompraLigadaAOrden[] | null>(null)
   const [error, setError] = useState('')
+  const [aDesvincular, setADesvincular] = useState<{ compra: CompraLigadaAOrden; disparador: HTMLElement } | null>(null)
   const tokenRef = useRef(0)
+  const cerrarRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
     const token = (tokenRef.current += 1)
     clienteDeOrdenesDeCompra
       .compras(idOrden)
@@ -48,10 +57,23 @@ export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }:
       .catch((e) => {
         if (tokenRef.current === token) setError(e instanceof ErrorApi ? e.message : 'No se pudieron cargar las compras de la orden.')
       })
+  }, [idOrden])
+
+  useEffect(() => {
+    cargar()
     return () => {
       tokenRef.current += 1
     }
-  }, [idOrden])
+  }, [cargar])
+
+  function alDesvincular(idCompra: number) {
+    setADesvincular(null)
+    // Una relectura en vuelo, pedida antes de esta escritura, traería la compra de vuelta.
+    tokenRef.current += 1
+    setCompras((prev) => prev?.filter((c) => c.id !== idCompra) ?? null)
+    toast.exito('Compra desvinculada')
+    onCambio()
+  }
 
   const { filas, orden, alternar } = useOrdenamiento(compras ?? SIN_COMPRAS, COLUMNAS)
   const columnas = veCostos ? 5 : 4
@@ -63,7 +85,7 @@ export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }:
       tamano="lg"
       onCerrar={onCerrar}
       pie={
-        <button type="button" className="btn btn-outline-secondary" onClick={onCerrar}>
+        <button type="button" ref={cerrarRef} className="btn btn-outline-secondary" onClick={onCerrar}>
           Cerrar
         </button>
       }
@@ -107,7 +129,7 @@ export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }:
                     <td>{fechaDeCalendarioATexto(c.fechaComprobante)}</td>
                     <td>{etiquetaDeEstadoCompra(c.estado)}</td>
                     {veCostos && <td className="text-end text-nowrap">{formatearImporte(c.total, { simbolo: true })}</td>}
-                    <td className="text-end">
+                    <td className="text-end text-nowrap">
                       <EnlaceIcono
                         icono="detalle"
                         etiqueta={`Ver compra ${etiqueta} en una pestaña nueva`}
@@ -116,6 +138,15 @@ export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }:
                         target="_blank"
                         rel="noopener noreferrer"
                       />
+                      {puedeEscribir && c.estado !== 'Anulada' && (
+                        <BotonIcono
+                          icono="desaplicar"
+                          etiqueta={`Desvincular compra ${etiqueta}`}
+                          title={motivoDeBloqueo ?? 'Desvincular'}
+                          disabled={motivoDeBloqueo !== null}
+                          onClick={(e) => setADesvincular({ compra: c, disparador: e.currentTarget })}
+                        />
+                      )}
                     </td>
                   </tr>
                 )
@@ -130,6 +161,21 @@ export function ModalDeComprasDeLaOrden({ idOrden, numero, veCostos, onCerrar }:
             </tbody>
           </table>
         </div>
+      )}
+      {aDesvincular && (
+        <ConfirmacionDeDesvincular
+          idOrden={idOrden}
+          idCompra={aDesvincular.compra.id}
+          etiquetaDeCompra={etiquetaDeCompra(aDesvincular.compra)}
+          disparador={aDesvincular.disparador}
+          regreso={cerrarRef}
+          onDesvinculada={() => alDesvincular(aDesvincular.compra.id)}
+          onRechazada={() => {
+            cargar()
+            onCambio()
+          }}
+          onCancelar={() => setADesvincular(null)}
+        />
       )}
     </Modal>
   )

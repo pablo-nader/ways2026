@@ -286,8 +286,10 @@ según margen del grupo/proveedor. `anulada` revierte con contramovimientos.
 > esquema. Se escribe de tres maneras: al crear o guardar el borrador, al editar una compra confirmada (que re-proyecta la
 > orden) y, sobre una compra ya cargada que no tiene orden, desde la orden (`POST /api/ordenes-compra/{id}/vincular-compras`,
 > varias a la vez y todas o ninguna: borrador o confirmada, no anulada ni nota de crédito, mismo proveedor y punto de venta,
-> y la orden en cualquier estado salvo `anulada`). Desde la orden la ligadura no se cambia ni se quita: una compra con
-> orden responde `409 compra_ya_vinculada`. `NULL` sigue
+> y la orden en cualquier estado salvo `anulada`). Vincular no cambia una ligadura existente: una compra con orden responde
+> `409 compra_ya_vinculada`. Se quita con `POST /api/ordenes-compra/{id}/desvincular-compra` (borrador o confirmada, la orden en
+> cualquier estado): vuelve a `NULL`, la orden se re-proyecta si la compra estaba confirmada, y el stock, la cuenta del
+> proveedor y los pagos no cambian. `NULL` sigue
 > siendo el 100% del tráfico anterior a esta etapa, un estado permanentemente legítimo: no toda
 > compra viene de una orden.
 >
