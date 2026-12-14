@@ -103,7 +103,8 @@ public static class ArticulosEndpoints
                 + "conOfertaVigente=true deja solo los artículos con oferta vigente para idPuntoVenta e idListaPrecio "
                 + "(obligatorios con ese filtro, y rechazados sin él): la misma definición que la hoja de etiquetas. "
                 + "idFamilia o sinFamilia (excluyentes) filtran por familia; stock (con, sin, negativo) filtra por el total de "
-                + "todas las sucursales. Cada fila trae idFamilia, familia y stock.");
+                + "todas las sucursales. Cada fila trae idFamilia, familia y stock. En un compuesto (esCompuesto) el filtro y el "
+                + "orden por stock usan alcanzaPara: cuántos se arman en cada sucursal con su stock, sumados.");
 
         // Sibling de /grilla declarado antes de "/{id:int}": mismos filtros y orden, sin paginar. El tope de filas se
         // exige contando ANTES de materializar. Los filtros de precio y de oferta no aplican al export.

@@ -43,7 +43,7 @@ public static class ExportacionDeGrillaDeArticulos
                 }
 
                 celdas.Add(Celda.Moneda(f.Precio));
-                celdas.Add(Celda.Cantidad(f.Stock));
+                celdas.Add(Celda.Cantidad(f.EsCompuesto ? f.AlcanzaPara : f.Stock));
                 celdas.Add(Celda.Texto(f.Activo ? "Activo" : "Inactivo"));
                 return (IReadOnlyList<Celda>)celdas;
             })

@@ -348,7 +348,10 @@ public record SugerenciaDePrecio(
 /// <see cref="DisponibleOnline"/>, <see cref="DisponibleVenta"/> y <see cref="TieneImagen"/> son el estado del
 /// artículo en la tienda online y en la venta: si se ofrece online, si se puede vender y si tiene una imagen viva.
 /// <see cref="IdFamilia"/> y <see cref="Familia"/> viajan juntos y son <c>null</c> sin familia o con una familia dada de
-/// baja (mismo criterio que el proveedor). <see cref="Stock"/> es la suma de la cantidad de todas las sucursales (0 sin filas).</summary>
+/// baja (mismo criterio que el proveedor). <see cref="Stock"/> es la suma de la cantidad de todas las sucursales (0 sin filas).
+/// <see cref="EsCompuesto"/> dice si el artículo tiene receta; en ese caso la grilla muestra, filtra y ordena por
+/// <see cref="AlcanzaPara"/> (cuántos se arman en cada sucursal con su stock, sumados; <c>null</c> si la receta solo tiene conceptos) en
+/// lugar de <see cref="Stock"/>.</summary>
 public record ArticuloGrillaFila(
     int Id,
     string CodigoInterno,
@@ -363,7 +366,9 @@ public record ArticuloGrillaFila(
     bool TieneImagen = false,
     int? IdFamilia = null,
     string? Familia = null,
-    decimal Stock = 0);
+    decimal Stock = 0,
+    bool EsCompuesto = false,
+    long? AlcanzaPara = null);
 
 /// <summary>Respuesta de <c>GET /api/articulos/grilla</c> — mismo shape que
 /// <c>Usuarios.PaginaDe&lt;T&gt;</c> (<c>Items</c>/<c>Total</c>/<c>Pagina</c>/<c>Tamanio</c>)

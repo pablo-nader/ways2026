@@ -1601,3 +1601,64 @@ describe('GrillaDeArticulos — ruta de exportación', () => {
     await waitFor(() => expect(rutasAvisadas(onRutaDeExportacion).at(-1)).toContain('nombre=Coca'))
   })
 })
+
+describe('GrillaDeArticulos — stock de un compuesto', () => {
+  async function renderizarCon(sobrescribir: Partial<FilaDeGrillaDeArticulos>) {
+    mockearRutas(paginaFixture([filaFixture({ esCompuesto: true, stock: 0, ...sobrescribir })]))
+    renderGrilla()
+    const fila = (await screen.findByText('Articulo Uno')).closest('tr') as HTMLElement
+    return within(fila).getAllByRole('cell')[6]
+  }
+
+  it('muestra "~N" en el color atenuado, sin colores de alerta', async () => {
+    const celda = await renderizarCon({ alcanzaPara: 1234 })
+
+    expect(within(celda).getByText('~1.234')).toHaveAttribute('aria-hidden', 'true')
+    expect(celda).toHaveClass('text-body-secondary')
+    expect(celda).not.toHaveClass('text-danger', 'fw-semibold')
+  })
+
+  it('"~0" sigue atenuado aunque el stock propio venga negativo', async () => {
+    const celda = await renderizarCon({ alcanzaPara: 0, stock: -3 })
+
+    expect(celda).toHaveTextContent('~0')
+    expect(celda).not.toHaveTextContent('-3')
+    expect(celda).not.toHaveClass('text-danger')
+  })
+
+  it('el control se llama "Alcanza para N", recibe foco por teclado y muestra el globo, que Escape oculta', async () => {
+    const celda = await renderizarCon({ alcanzaPara: 3 })
+    const control = within(celda).getByRole('button', { name: 'Alcanza para 3' })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    act(() => control.focus())
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Alcanza para 3')
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('el globo también aparece con el mouse', async () => {
+    const celda = await renderizarCon({ alcanzaPara: 3 })
+
+    await userEvent.hover(within(celda).getByRole('button', { name: 'Alcanza para 3' }))
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Alcanza para 3')
+  })
+
+  it('sin componentes con stock muestra "—" sin globo, como la ficha', async () => {
+    const celda = await renderizarCon({ alcanzaPara: null })
+
+    expect(celda).toHaveTextContent('—')
+    expect(within(celda).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('un artículo común sigue mostrando su stock, sin "~" ni control', async () => {
+    const celda = await renderizarCon({ esCompuesto: false, alcanzaPara: null, stock: -2 })
+
+    expect(celda).toHaveTextContent('-2')
+    expect(celda).not.toHaveTextContent('~')
+    expect(celda).toHaveClass('text-danger', 'fw-semibold')
+    expect(within(celda).queryByRole('button')).not.toBeInTheDocument()
+  })
+})

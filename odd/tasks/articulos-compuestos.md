@@ -74,6 +74,11 @@ snapshot is never hand-resolved.
   concurrent sales).
 - [ ] T3 (PR3, delegated: writer): Composición tab, read-only cost in Precios y costo, "Compuesto"
   pill and "Alcanza para", visual comparison against the prototype.
+- [x] T4 (delegated: one agent, owner request 2026-12-13): the article grid's Stock column shows "~N" for a composite, N
+  being "Alcanza para" over the column's scope (all branches), with the same Domain rule as the sheet, applied per branch
+  and summed; stock sort and
+  filter use N, resolved on the server without a per-row query; muted text and a "Alcanza para N" tooltip (`ConGlobo`).
+  A recipe of concepts only shows "—", as the sheet does. Other views that show a composite's stock are listed, not changed.
 
 ## Acceptance
 
@@ -189,3 +194,31 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   Mutation evidence (each red, then reverted): 22 web mutations over the clauses above and the
   composite exclusion of the new candidates endpoint. The visual comparison against the prototype
   is still pending, so T3 stays open.
+- T4 (2026-12-13), route delegated direct. `ConsultasDeComposicion.AlcanzaConStockTotalAsync` (two queries per grid
+  request, whatever the number of composites) fed `ReglaDeComposicion.AlcanzaPara` with each component's total; the
+  grid query looks the value up in SQL (`array_position`) for filter and sort. The row adds `esCompuesto` and
+  `alcanzaPara`; `stock` is unchanged. The grid's Excel export shows N too, because it shares the filter and order.
+  N was taken over totals, so components spread over different branches counted together (fixed below).
+- T4 mutation evidence (each red, then reverted): branch-only stock, concepts-only value, sort by own stock, concepts
+  not last in descending order, filter by own stock, export of own stock; web: composite branch, accessible name, muted
+  colour, tooltip text, "—" for no number.
+- T4 commit `f0ac720e`. Verified: `dotnet build` 0 errors; Domain 3156/3156; Application 2020/2020; integration
+  `Composicion|Articulo` 1111/1111; `tsc -b` clean; oxlint exit 0; vitest 438 files, 13105 tests passed. Not compared
+  visually in the running app.
+- T4 review fixes (2026-12-13), route delegated direct (one fix agent). This supersedes "two queries per grid request"
+  above: without a stock filter or stock sort, "Alcanza para" is computed only for the composites among the returned
+  rows (page or export); with either, still over every composite. The no-number group is ordered by id membership.
+- Review fix mutation evidence (each red, then reverted): full computation on every request and on each of the three
+  return paths, empty result on each path, stock filter or stock sort dropped from the full-computation condition,
+  recipe id filter removed, one query per composite, no-number group not ordered last, export cell falling back to own
+  stock. The offer filter has no composite case of its own; it shares the in-memory path with the price cases.
+- T4 per-branch fix (2026-12-13), route delegated direct (one fix agent). N is now `AlcanzaPara` in each branch with
+  that branch's stock, summed (`ReglaDeComposicion.AlcanzaSumandoSucursales`), read by
+  `ConsultasDeComposicion.AlcanzaEnTodasLasSucursalesAsync`, still two queries. A branch lacking a component, or holding
+  it in negative, adds zero. The column reads the same `stock` rows as for the other articles, with no filter on deleted
+  branches: a branch with stock cannot be deleted and a merge moves its balances.
+- Per-branch fix commit `7e9b28d8`. Verified: `dotnet build` 0 errors; Domain 3161/3161; Application 2022/2022; integration
+  `GrillaDeArticulos|ArticulosGrilla|Composicion` 175/175.
+- Per-branch fix mutation evidence (each red, then reverted): maximum instead of sum, negative clamp removed, missing
+  component skipped, first branch only (Domain tests), and stock summed across branches before the rule (7 grid tests:
+  value, sort, filter, in-memory path and export).

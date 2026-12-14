@@ -182,4 +182,12 @@ public static class ReglaDeComposicion
         componentes.Count == 0
             ? 0
             : (long)Math.Max(0m, componentes.Min(c => Math.Floor(c.Stock / c.Cantidad)));
+
+    /// <summary>Lo que alcanza a armar el conjunto de las sucursales: <see cref="AlcanzaPara"/> en cada una, sumado. Cada
+    /// sucursal arma solo con su stock: la que no tiene un componente o lo tiene en negativo aporta cero.</summary>
+    public static long AlcanzaSumandoSucursales(
+        IReadOnlyCollection<(int IdArticulo, decimal Cantidad)> componentes,
+        IEnumerable<IReadOnlyDictionary<int, decimal>> stockPorSucursal) =>
+        stockPorSucursal.Sum(stock =>
+            AlcanzaPara([.. componentes.Select(c => (c.Cantidad, stock.GetValueOrDefault(c.IdArticulo)))]));
 }
