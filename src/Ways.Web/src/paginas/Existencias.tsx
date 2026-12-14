@@ -347,7 +347,8 @@ export function Existencias() {
     if (guardandoRef.current !== null) return
     const existente = existencias?.filas.find((f) => f.idArticulo === articulo.id)
     if (existente) {
-      abrirFila(existente)
+      // La receta puede haberse quitado después de cargar el reporte: la fila sigue siendo de compuesto.
+      if (!existente.esCompuesto) abrirFila(existente)
       return
     }
     const nuevaFila: FilaExistencia = {

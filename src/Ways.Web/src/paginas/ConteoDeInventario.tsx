@@ -399,11 +399,14 @@ export function ConteoDeInventario() {
               disabled={contando || !referenciaOk}
               onChange={(e) => {
                 setIdSucursal(e.target.value === '' ? '' : Number(e.target.value))
-                // Lo contable depende de la sucursal: lo elegido en una puede no serlo en otra.
-                setIdArticulo('')
-                setDescripcionArticulo('')
-                setArticuloSeleccionado(null)
-                setContada('')
+                // Lo contable depende de la sucursal: lo elegido en una puede no serlo en otra. Sin
+                // sucursal la búsqueda no ofrece compuestos, así que lo elegido vale en cualquiera.
+                if (idSucursal !== '') {
+                  setIdArticulo('')
+                  setDescripcionArticulo('')
+                  setArticuloSeleccionado(null)
+                  setContada('')
+                }
               }}
             >
               <option value="">Elegir…</option>

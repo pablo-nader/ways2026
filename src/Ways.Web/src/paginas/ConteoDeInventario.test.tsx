@@ -675,4 +675,19 @@ describe('ConteoDeInventario — búsqueda de artículos contables', () => {
     expect(screen.getByLabelText('Cantidad contada')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Contar' })).toBeDisabled()
   })
+
+  it('elegir la sucursal después del artículo no lo suelta', async () => {
+    mockearBase({ idPuntoVenta: 1, idArticulo: 10, cantidad: 40 }, undefined)
+    const usuario = userEvent.setup()
+    renderConteo()
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
+    await usuario.type(screen.getByPlaceholderText('Buscar artículo…'), 'fideos')
+    await usuario.click(await screen.findByText('ART-10 — Fideos 500g'))
+    await usuario.type(screen.getByLabelText('Cantidad contada'), '3')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '7')
+
+    expect(screen.getByText('Elegido: Fideos 500g')).toBeInTheDocument()
+    expect(screen.getByLabelText('Cantidad contada')).toHaveValue('3')
+  })
 })
