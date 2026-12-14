@@ -1,5 +1,6 @@
 using Ways.Api.Seguridad;
 using Ways.Application.Composicion;
+using Ways.Domain.Articulos;
 
 namespace Ways.Api.Endpoints;
 
@@ -28,6 +29,15 @@ public static class ComposicionEndpoints
             servicio.BuscarCandidatosAsync(id, busqueda, idPuntoVenta, limite, ct))
         .RequireAuthorization(Politicas.GestionDeCatalogo)
         .WithSummary("Artículos que pueden ser componentes, por nombre o código.");
+
+        // Segmento literal: no colisiona con "/api/articulos/{id:int}".
+        app.MapGet("/api/articulos/composicion/candidatos", (
+            ServicioDeComposicion servicio, UnidadVenta unidadVenta, string? busqueda, int? idPuntoVenta, int? limite,
+            CancellationToken ct) =>
+            servicio.BuscarCandidatosDeAltaAsync(unidadVenta, busqueda, idPuntoVenta, limite, ct))
+        .WithTags("Composicion")
+        .RequireAuthorization(Politicas.OperacionDePos, Politicas.GestionDeCatalogo)
+        .WithSummary("Artículos que pueden ser componentes de un artículo que todavía no existe, según su unidad de venta.");
 
         return app;
     }

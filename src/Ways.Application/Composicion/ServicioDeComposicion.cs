@@ -46,11 +46,28 @@ public class ServicioDeComposicion(
             .Select(a => (UnidadVenta?)a.UnidadVenta)
             .FirstOrDefaultAsync(ct)
             ?? throw ArticuloInexistente(idArticulo);
+
+        return await CandidatosAsync(idArticulo, unidadDelCompuesto, busqueda, idPuntoVenta, limite, ct);
+    }
+
+    /// <summary>Los candidatos de un artículo que todavía no existe, que se va a vender en <paramref name="unidadDelCompuesto"/>.</summary>
+    public Task<IReadOnlyList<CandidatoAComponente>> BuscarCandidatosDeAltaAsync(
+        UnidadVenta unidadDelCompuesto, string? busqueda, int? idPuntoVenta, int? limite, CancellationToken ct = default) =>
+        CandidatosAsync(null, unidadDelCompuesto, busqueda, idPuntoVenta, limite, ct);
+
+    private async Task<IReadOnlyList<CandidatoAComponente>> CandidatosAsync(
+        int? idExcluido, UnidadVenta unidadDelCompuesto, string? busqueda, int? idPuntoVenta, int? limite, CancellationToken ct)
+    {
         var idSucursal = await ResolverSucursalAsync(idPuntoVenta, ct);
 
         var consulta = db.Articulos.Where(a =>
-            a.Id != idArticulo && a.EsProducto && a.UnidadVenta != UnidadVenta.Importe
+            a.EsProducto && a.UnidadVenta != UnidadVenta.Importe
             && !db.ArticulosComponentes.Any(c => c.IdArticulo == a.Id));
+
+        if (idExcluido is { } excluido)
+        {
+            consulta = consulta.Where(a => a.Id != excluido);
+        }
 
         if (unidadDelCompuesto == UnidadVenta.Peso)
         {

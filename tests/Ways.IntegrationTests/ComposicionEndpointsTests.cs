@@ -262,6 +262,44 @@ public class ComposicionEndpointsTests(WaysApiFixture fixture) : IClassFixture<W
         Assert.Equal(peso, Assert.Single(await BuscarAsync("zz-")).IdArticulo);
     }
 
+    [Fact]
+    public async Task LosCandidatosDeUnAltaExcluyenLoQueNoPuedeSerComponenteAntesDeLimitar()
+    {
+        using var local = await apoyo.PrepararAsync(nameof(LosCandidatosDeUnAltaExcluyenLoQueNoPuedeSerComponenteAntesDeLimitar));
+        await apoyo.ArticuloAsync(local, "yy-a-importe", unidad: UnidadVenta.Importe);
+        var servicio = await apoyo.ArticuloAsync(local, "yy-b-servicio");
+        await EnLaBaseAsync("UPDATE articulos SET es_producto = false WHERE id_articulo = $1", servicio);
+        var insumo = await apoyo.ArticuloAsync(local, "insumo");
+        var compuesto = await apoyo.ArticuloAsync(local, "yy-c-compuesto");
+        await RecetaAsync(local, compuesto, (insumo, 1m));
+        var unidad = await apoyo.ArticuloAsync(local, "yy-d-unidad", 4m);
+        var peso = await apoyo.ArticuloAsync(local, "yy-e-peso", unidad: UnidadVenta.Peso);
+
+        async Task<IReadOnlyList<CandidatoAComponente>> BuscarAsync(string consulta) =>
+            (await local.Admin.GetFromJsonAsync<List<CandidatoAComponente>>(
+                $"/api/articulos/composicion/candidatos?{consulta}&idPuntoVenta={local.E.IdPuntoVenta}", OpcionesJson))!;
+
+        var porUnidad = await BuscarAsync("unidadVenta=Unidad&busqueda=yy-");
+        Assert.Equal([unidad, peso], porUnidad.Select(c => c.IdArticulo));
+        Assert.Equal(((decimal?)45m, (decimal?)4m), (porUnidad[0].CostoUnitario, porUnidad[0].Stock));
+
+        Assert.Equal(unidad, Assert.Single(await BuscarAsync("unidadVenta=Unidad&busqueda=yy-&limite=1")).IdArticulo);
+        Assert.Equal(peso, Assert.Single(await BuscarAsync("unidadVenta=Peso&busqueda=yy-&limite=1")).IdArticulo);
+    }
+
+    [Fact]
+    public async Task LosCandidatosDeUnAltaExigenUnidadYGestionDeCatalogo()
+    {
+        using var local = await apoyo.PrepararAsync(nameof(LosCandidatosDeUnAltaExigenUnidadYGestionDeCatalogo));
+        using var vendedor = await CajeroDeDispositivoAsync(local, "candidatos");
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await vendedor.GetAsync("/api/articulos/composicion/candidatos?unidadVenta=Unidad")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest, (await local.Admin.GetAsync("/api/articulos/composicion/candidatos")).StatusCode);
+    }
+
     [Theory]
     [InlineData("con-stock", 409, "compuesto_con_stock")]
     [InlineData("con-lotes", 409, "compuesto_con_lote")]
