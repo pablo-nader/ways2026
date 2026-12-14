@@ -11,8 +11,9 @@ from pathlib import Path
 MAXIMO_NOMBRES_IMPRESOS = 20
 ESPACIO_TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 CARACTERES_ESPECIALES_DEL_FILTRO = r"\()&|=!~"
-# Cada clase levanta su propio PostgreSQL y la duración de los tests no lo incluye
-# (entre 5 y 7 s por clase, medido sobre los trx de CI).
+# La duración de los tests no incluye el arranque de cada clase, que en las que usan
+# WaysApiFixture levanta un PostgreSQL propio (5 a 7 s en los trx de CI). Se suma a todas
+# por igual como aproximación: las pocas sin fixture quedan algo sobrestimadas.
 SEGUNDOS_DE_FIXTURE_POR_CLASE = 6.0
 
 
@@ -246,7 +247,7 @@ def crear_parser() -> argparse.ArgumentParser:
     plan.add_argument("--pesos", help="JSON clase -> segundos medidos; sin él se reparte por orden.")
     plan.set_defaults(ejecutar=comando_plan)
 
-    medida = subcomandos.add_parser("medir", help="Genera el JSON de pesos desde los trx de una corrida.")
+    medida = subcomandos.add_parser("medir", help="Genera el JSON de pesos desde los trx de una o más corridas.")
     medida.add_argument("directorios", nargs="+")
     medida.add_argument("--salida", required=True)
     medida.set_defaults(ejecutar=comando_medir)

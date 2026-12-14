@@ -19,8 +19,8 @@ y bloqueaban `main`. El PR #386 sube el tope a 75 como parche; la suite sigue cr
 
 ## Diseño
 - Listado: `dotnet vstest <dll> --ListFullyQualifiedTests` (2.777 métodos, 239 clases hoy).
-- Reparto: clases en orden ordinal, la clase de índice `i` va al fragmento `i mod N`. Es
-  determinista para un commit y reparte parejo los prefijos pesados (Ventas*, Compras*).
+- Reparto: de mayor a menor peso (`pesos_integracion.json`), cada clase va al fragmento menos
+  cargado (desde #645); sin pesos, la clase de índice `i` va al fragmento `i mod N`.
 - Cada fragmento arma su `--filter` por clase (`FullyQualifiedName~<clase>.`), corre con
   `--blame-hang-timeout` y sube el trx y el listado como artefacto.
 - El agregador `backend-integration` falla si algún fragmento no terminó en `success` y
@@ -47,7 +47,7 @@ y bloqueaban `main`. El PR #386 sube el tope a 75 como parche; la suite sigue cr
 - Listado real: 2.777 métodos en 239 clases. Con N=2: 120 clases / 1.360 métodos y 119 / 1.417; filtros de unos 8.300 caracteres.
 - Punta a punta sin Docker, con `PoliticasTests` y `RutasDeLaSpaTests`: un `dotnet test` por fragmento (20 y 43 resultados) y `verificar` en verde; con un solo fragmento falla por tests no ejecutados.
 - Judgment-day: dos jueces ciegos, sin hallazgos severos.
-- Tope inicial de 40 minutos por fragmento con N=2: la mitad de la peor corrida observada (43 min) son unos 22, más 1–2 de preparación. La suite siguió creciendo y, ya con N=3, los fragmentos rozaron el tope (ver T3): desde el 2026-10-19 corren N=4 fragmentos con tope de 60 minutos. Estimación, no medición: el único fragmento de N=3 que terminó (37 m 48 s) reescalado por 3/4 da unos 28 minutos de tests por fragmento; el otro fragmento observado fue cancelado antes de terminar, así que el peor caso con N=3 no se conoce.
+- Tope inicial de 40 minutos por fragmento con N=2: la mitad de la peor corrida observada (43 min) son unos 22, más 1–2 de preparación. La suite siguió creciendo y, ya con N=3, los fragmentos rozaron el tope (ver T3): el 2026-10-19 se pasó a N=4 fragmentos con tope de 60 minutos (N=8 desde T4). Estimación, no medición: el único fragmento de N=3 que terminó (37 m 48 s) reescalado por 3/4 da unos 28 minutos de tests por fragmento; el otro fragmento observado fue cancelado antes de terminar, así que el peor caso con N=3 no se conoce.
 - No se corrió la suite de integración en local. RDD apagado en este clon: sin revisión nativa.
 
 ## Entrega
