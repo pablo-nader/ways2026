@@ -212,3 +212,13 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   return paths, empty result on each path, stock filter or stock sort dropped from the full-computation condition,
   recipe id filter removed, one query per composite, no-number group not ordered last, export cell falling back to own
   stock. The offer filter has no composite case of its own; it shares the in-memory path with the price cases.
+- T4 per-branch fix (2026-12-13), route delegated direct (one fix agent). N is now `AlcanzaPara` in each branch with
+  that branch's stock, summed (`ReglaDeComposicion.AlcanzaSumandoSucursales`), read by
+  `ConsultasDeComposicion.AlcanzaEnTodasLasSucursalesAsync`, still two queries. A branch lacking a component, or holding
+  it in negative, adds zero. The column reads the same `stock` rows as for the other articles, with no filter on deleted
+  branches: a branch with stock cannot be deleted and a merge moves its balances.
+- Per-branch fix commit `7e9b28d8`. Verified: `dotnet build` 0 errors; Domain 3161/3161; Application 2022/2022; integration
+  `GrillaDeArticulos|ArticulosGrilla|Composicion` 175/175.
+- Per-branch fix mutation evidence (each red, then reverted): maximum instead of sum, negative clamp removed, missing
+  component skipped, first branch only (Domain tests), and stock summed across branches before the rule (7 grid tests:
+  value, sort, filter, in-memory path and export).
