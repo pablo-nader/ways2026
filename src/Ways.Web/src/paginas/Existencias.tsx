@@ -62,7 +62,8 @@ function SelectorDeArticuloParaAlta({ disabled, onElegir }: PropsSelectorDeArtic
 
     const temporizador = setTimeout(() => {
       clienteDeArticulos
-        .listar(termino, false)
+        // Sin punto de venta quedan afuera todos los compuestos: no llevan mínimo, y los que tienen fila ya están listados.
+        .listar(termino, false, undefined, { soloContables: { idPuntoVenta: null } })
         .then((pagina) => {
           if (!vigente || generacionRef.current !== miGeneracion) return
           setResultados(pagina.items)
@@ -346,8 +347,7 @@ export function Existencias() {
     if (guardandoRef.current !== null) return
     const existente = existencias?.filas.find((f) => f.idArticulo === articulo.id)
     if (existente) {
-      // Un compuesto no lleva mínimo ni reposición: el servidor los rechaza.
-      if (!existente.esCompuesto) abrirFila(existente)
+      abrirFila(existente)
       return
     }
     const nuevaFila: FilaExistencia = {

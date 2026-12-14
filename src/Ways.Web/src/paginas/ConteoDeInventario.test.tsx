@@ -632,6 +632,7 @@ describe('ConteoDeInventario — búsqueda de artículos contables', () => {
     const usuario = userEvent.setup()
     renderConteo()
     await screen.findByRole('option', { name: /Sucursal Norte/ })
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
 
     await usuario.type(screen.getByPlaceholderText('Buscar artículo…'), 'sand')
     await screen.findByText('ART-10 — Sin sucursal')
@@ -644,5 +645,34 @@ describe('ConteoDeInventario — búsqueda de artículos contables', () => {
     await usuario.selectOptions(screen.getByLabelText('Sucursal'), '8')
     await screen.findByText('ART-10 — De la norte')
     expect(screen.queryByText('ART-10 — De la central')).not.toBeInTheDocument()
+  })
+
+  it('al cambiar de sucursal se suelta el artículo elegido', async () => {
+    mockearBase({ idPuntoVenta: 1, idArticulo: 10, cantidad: 40 }, undefined)
+    const base = apiGetMock.getMockImplementation() as (ruta: string) => Promise<unknown>
+    apiGetMock.mockImplementation((ruta: string) => {
+      if (ruta === '/puntos-venta') {
+        return Promise.resolve([puntoVentaFixture(), puntoVentaFixture({ id: 2, idSucursal: 8 })])
+      }
+      if (ruta === '/sucursales') {
+        return Promise.resolve([sucursalFixture(), sucursalFixture({ id: 8, nombre: 'Sucursal Norte' })])
+      }
+      return base(ruta)
+    })
+    const usuario = userEvent.setup()
+    renderConteo()
+    await screen.findByRole('option', { name: /Sucursal Norte/ })
+    await waitFor(() => expect(screen.getByPlaceholderText('Buscar artículo…')).toBeEnabled())
+    await elegirSucursalYArticulo(usuario)
+    await screen.findByText('40')
+    await usuario.type(screen.getByLabelText('Cantidad contada'), '3')
+    await usuario.type(screen.getByLabelText('Observaciones'), 'Recuento')
+
+    await usuario.selectOptions(screen.getByLabelText('Sucursal'), '8')
+
+    expect(screen.queryByText('Elegido: Fideos 500g')).not.toBeInTheDocument()
+    expect(screen.queryByText('40')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Cantidad contada')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Contar' })).toBeDisabled()
   })
 })

@@ -151,7 +151,8 @@ project, structural guards); targeted integration filters plus `SuperficieDeAuto
   the stock-views work below. The article editor header (`/articulos/{id}/resumen`) is unchanged.
 - Stock views (2026-12-14), route delegated direct (one writer). Existencias shows "~N" for the
   report branch (no minimum, replenishment or suggestion), the count search drops composites
-  without a balance (`soloContables`), a zero count of a composite needs a balance to clear, and
+  without a `stock` balance (`soloContables`; a lot balance alone does not list them) and the
+  existencias add box drops them all, a branch change clears the count selection, a zero count of a composite needs a balance to clear, and
   `articulo_info` lists how many can be made per branch.
 - Stock views: the Excel quantity of a composite is the text "~N" through
   `Celda.TextoEnColumnaNumerica`, the only cell `TablaExportable` accepts with a type other than

@@ -199,18 +199,19 @@ public class ServicioDeFichaDeArticulo(
     /// los componentes.</summary>
     private async Task<CompuestoDeFicha?> LeerCompuestoAsync(int idArticulo, int? idEmpresa, CancellationToken ct)
     {
-        if (!await ConsultasDeComposicion.EsCompuestoAsync(db, idArticulo, ct))
-        {
-            return null;
-        }
-
         var sucursales = await db.Sucursales.AsNoTracking()
             .Where(s => idEmpresa == null || s.IdEmpresa == idEmpresa)
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.Nombre, s.IdEmpresa })
             .ToListAsync(ct);
-        var alcanza = (await ConsultasDeComposicion.AlcanzaPorSucursalAsync(
-            db, [idArticulo], [.. sucursales.Select(s => s.Id)], ct))[idArticulo];
+        // La receta se lee una sola vez: con dos lecturas, una baja de la receta en el medio dejaba la segunda sin entrada.
+        var recetas = await ConsultasDeComposicion.AlcanzaPorSucursalAsync(
+            db, [idArticulo], [.. sucursales.Select(s => s.Id)], ct);
+        if (!recetas.TryGetValue(idArticulo, out var alcanza))
+        {
+            return null;
+        }
+
         if (alcanza is null)
         {
             return new CompuestoDeFicha(null);

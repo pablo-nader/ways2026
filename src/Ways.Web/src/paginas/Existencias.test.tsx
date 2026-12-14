@@ -1014,16 +1014,16 @@ describe('Existencias — artículos compuestos', () => {
     expect(nombres()).toEqual(['Sándwich', 'Fideos', 'Arroz', 'Armado'])
   })
 
-  it('elegir en el buscador un compuesto que ya está en la grilla no abre su edición', async () => {
+  it('el buscador de alta pide dejar afuera los compuestos', async () => {
     mockearCompuestos()
     const usuario = userEvent.setup()
     renderExistencias()
     await screen.findByText('Arroz')
 
     await usuario.type(screen.getByLabelText('Buscar artículo para agregar'), 'sand')
-    await usuario.click(await screen.findByText('ART-50 — Sándwich'))
+    await screen.findByText('ART-50 — Sándwich')
 
-    expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Mínimo de Sándwich')).not.toBeInTheDocument()
+    const busquedas = apiGetMock.mock.calls.map((c: unknown[]) => c[0] as string).filter((r) => r.startsWith('/articulos'))
+    expect(busquedas).toEqual(['/articulos?busqueda=sand&soloContables=true'])
   })
 })

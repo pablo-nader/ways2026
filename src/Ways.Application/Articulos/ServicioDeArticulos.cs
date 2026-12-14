@@ -94,7 +94,7 @@ public partial class ServicioDeArticulos(
     /// (<see cref="Articulo.DisponibleVenta"/>): es el filtro de la búsqueda que usa la caja. Los listados de compras y
     /// del back-office no lo mandan y los ven a todos.</param>
     /// <param name="soloContables"><c>true</c> aplica <see cref="ConsultasDeComposicion.SinCompuestosSinSaldo"/> con la
-    /// sucursal de <paramref name="idPuntoVenta"/>: es el filtro de la búsqueda del conteo de inventario.</param>
+    /// sucursal de <paramref name="idPuntoVenta"/>: es el filtro de las búsquedas del conteo de inventario y del alta de existencias.</param>
     public async Task<PaginaDe<ArticuloListado>> ListarAsync(
         string? busqueda = null,
         int? idEmpresa = null,

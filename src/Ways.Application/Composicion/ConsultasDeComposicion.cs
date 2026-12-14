@@ -50,6 +50,11 @@ public static class ConsultasDeComposicion
         var renglones = await recetas
             .Select(c => new { c.IdArticulo, c.IdComponente, c.Cantidad })
             .ToListAsync(ct);
+        if (renglones.Count == 0)
+        {
+            return new Dictionary<int, IReadOnlyDictionary<int, long>?>();
+        }
+
         var ids = renglones.Where(r => r.IdComponente is not null).Select(r => r.IdComponente!.Value).Distinct().ToList();
 
         var filas = db.Stock.Where(s => ids.Contains(s.IdArticulo));
@@ -85,15 +90,14 @@ public static class ConsultasDeComposicion
             });
     }
 
-    /// <summary>Lo que se puede contar en <paramref name="idSucursal"/>: todo menos los compuestos sin saldo, propio o de
-    /// lote, en esa sucursal. Un compuesto con saldo queda porque contarlo en cero es la única forma de vaciarlo; sin
-    /// sucursal quedan todos los compuestos afuera.</summary>
+    /// <summary>Lo que se puede contar en <paramref name="idSucursal"/>: todo menos los compuestos sin saldo en esa
+    /// sucursal. Un compuesto con saldo queda porque contarlo en cero es la única forma de vaciarlo; sin sucursal quedan
+    /// todos los compuestos afuera. Mira el saldo de <c>stock</c>, el mismo que exige el conteo.</summary>
     public static IQueryable<Articulo> SinCompuestosSinSaldo(
         this IQueryable<Articulo> articulos, IWaysDbContext db, int? idSucursal) =>
         articulos.Where(a =>
             !db.ArticulosComponentes.Any(c => c.IdArticulo == a.Id) ||
-            db.Stock.Any(s => s.IdArticulo == a.Id && s.IdSucursal == idSucursal && s.Cantidad != 0m) ||
-            db.StockLotes.Any(s => s.IdArticulo == a.Id && s.IdSucursal == idSucursal && s.Cantidad != 0m));
+            db.Stock.Any(s => s.IdArticulo == a.Id && s.IdSucursal == idSucursal && s.Cantidad != 0m));
 
     /// <summary>Los de <paramref name="idsArticulo"/> que son compuestos, ascendentes.</summary>
     public static async Task<IReadOnlyList<int>> CompuestosEntreAsync(

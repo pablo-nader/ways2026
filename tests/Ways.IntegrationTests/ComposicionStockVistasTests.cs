@@ -194,7 +194,7 @@ public class ComposicionStockVistasTests(WaysApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task UnCompuestoConSaldoSoloEnUnLoteSigueEnLaBusquedaDelConteo()
+    public async Task UnCompuestoConSaldoSoloEnUnLoteNoEstaEnLaBusquedaDelConteo()
     {
         using var x = await SembrarAsync("BusquedaDelConteoLote");
         await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
@@ -220,7 +220,8 @@ public class ComposicionStockVistasTests(WaysApiFixture fixture) : IClassFixture
 
         var conteo = await BuscarAsync(x.Local, $"soloContables=true&idPuntoVenta={x.Local.E.IdPuntoVenta}");
 
-        Assert.Equal(["armado", "conSaldo", "feta", "negativo", "pan"], conteo.Nombres);
+        // El saldo que se vacía contando es el agregado, que en "armado" es cero: el conteo lo rechazaría.
+        Assert.Equal(["conSaldo", "feta", "negativo", "pan"], conteo.Nombres);
     }
 
     [Fact]

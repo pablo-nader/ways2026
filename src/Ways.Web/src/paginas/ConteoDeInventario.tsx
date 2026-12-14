@@ -397,7 +397,14 @@ export function ConteoDeInventario() {
               className="form-select"
               value={idSucursal}
               disabled={contando || !referenciaOk}
-              onChange={(e) => setIdSucursal(e.target.value === '' ? '' : Number(e.target.value))}
+              onChange={(e) => {
+                setIdSucursal(e.target.value === '' ? '' : Number(e.target.value))
+                // Lo contable depende de la sucursal: lo elegido en una puede no serlo en otra.
+                setIdArticulo('')
+                setDescripcionArticulo('')
+                setArticuloSeleccionado(null)
+                setContada('')
+              }}
             >
               <option value="">Elegir…</option>
               {sucursalesConCajas.map((s) => (

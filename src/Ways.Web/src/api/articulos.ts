@@ -130,8 +130,8 @@ export const clienteDeArticulos = {
   /** `idProveedor` solo viaja cuando está definido: con él, el servidor prioriza los artículos
    * cuyo código de ese proveedor coincide con `busqueda` y completa `codigoProveedor`. `soloVendibles` lo piden
    * los buscadores que arman un documento de venta (POS, presupuestos, remitos): deja afuera los artículos dados
-   * de baja y los de uso interno. `soloContables` lo pide el conteo de inventario: deja afuera los compuestos sin saldo
-   * en la sucursal de ese punto de venta. */
+   * de baja y los de uso interno. `soloContables` lo piden el conteo de inventario y el alta de existencias: deja
+   * afuera los compuestos sin saldo en la sucursal de ese punto de venta (sin punto de venta, todos). */
   listar: (
     busqueda: string,
     incluirEliminados: boolean,

@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Data.Common;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
@@ -312,6 +314,49 @@ public partial class ConectorMcpFichaDeArticuloTests(WaysApiFixture fixture) : I
         Assert.Equal(["sucursal | alcanza para", "Anexo | 0", ""], SeccionDeStock(deLaEmpresa.Texto).Skip(3));
         Assert.Contains("Anexo (Otra SA) | 0", SeccionDeStock(deTodas.Texto));
         Assert.Contains(SeccionDeStock(deTodas.Texto), l => l.StartsWith("Local 1 (", StringComparison.Ordinal) && l.EndsWith("| 6", StringComparison.Ordinal));
+    }
+
+    /// <summary>Cláusula bajo prueba: la receta se lee una sola vez. El interceptor la borra apenas termina la primera
+    /// consulta sobre <c>articulos_componentes</c>; una segunda lectura ya no la encontraría.</summary>
+    [Fact]
+    public async Task UnaRecetaBorradaMientrasSeArmaLaFichaNoLaRompe()
+    {
+        var e = await SembrarEscenarioAsync(nameof(UnaRecetaBorradaMientrasSeArmaLaFichaNoLaRompe));
+        var promo = await SembrarCompuestoAsync(e, "Promo colas", "PROMO", (e.IdCola, 2m));
+        var borrado = new InterceptorQueBorraLaReceta(async () =>
+        {
+            await using var db = fixture.CrearContextoDeAplicacion(DeTenant(e.Tenant));
+            await db.ArticulosComponentes.Where(c => c.IdArticulo == promo).ExecuteDeleteAsync();
+        });
+        await using var host = _apoyo.HostConRelojEInterceptor(RelojDelMediodia, borrado, e.Admin.Mail);
+        using var cliente = ApoyoDeConectorMcp.Cliente(host);
+
+        var resultado = await LlamarHerramientaAsync(
+            cliente, await AccessTokenAsync(cliente, e.Admin.Mail), "articulo_info", new { articulo = "PROMO" });
+
+        Assert.Equal(1, borrado.Disparos);
+        Assert.False(resultado.EsError, resultado.Texto);
+        Assert.Contains("Local 1 | 6", resultado.Texto);
+    }
+
+    private sealed class InterceptorQueBorraLaReceta(Func<Task> borrar) : DbCommandInterceptor
+    {
+        private int _disparos;
+
+        public int Disparos => Volatile.Read(ref _disparos);
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("articulos_componentes", StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref _disparos, 1, 0) == 0)
+            {
+                await borrar();
+            }
+
+            return result;
+        }
     }
 
     [Fact]
