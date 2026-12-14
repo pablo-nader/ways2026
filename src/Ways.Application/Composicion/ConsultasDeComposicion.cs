@@ -20,11 +20,24 @@ public static class ConsultasDeComposicion
         db.ArticulosComponentes.AnyAsync(c => c.IdArticulo == idArticulo, ct);
 
     /// <summary>Cada compuesto con lo que "Alcanza para" sobre el stock total de todas las sucursales, el alcance de la
-    /// grilla de artículos; <c>null</c> si su receta solo tiene conceptos, como en la ficha. Son dos consultas, sin
-    /// importar cuántos compuestos haya.</summary>
-    public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaConStockTotalAsync(IWaysDbContext db, CancellationToken ct)
+    /// grilla de artículos; <c>null</c> si su receta solo tiene conceptos, como en la ficha. Con
+    /// <paramref name="idsArticulo"/> responde solo por los compuestos de esa lista; en <c>null</c>, por todos. Son a lo sumo
+    /// dos consultas, sin importar cuántos compuestos haya.</summary>
+    public static async Task<IReadOnlyDictionary<int, long?>> AlcanzaConStockTotalAsync(
+        IWaysDbContext db, IReadOnlyList<int>? idsArticulo, CancellationToken ct)
     {
-        var renglones = await db.ArticulosComponentes
+        if (idsArticulo is { Count: 0 })
+        {
+            return new Dictionary<int, long?>();
+        }
+
+        var recetas = db.ArticulosComponentes.AsQueryable();
+        if (idsArticulo is not null)
+        {
+            recetas = recetas.Where(c => idsArticulo.Contains(c.IdArticulo));
+        }
+
+        var renglones = await recetas
             .Select(c => new { c.IdArticulo, c.IdComponente, c.Cantidad })
             .ToListAsync(ct);
         var ids = renglones.Where(r => r.IdComponente is not null).Select(r => r.IdComponente!.Value).Distinct().ToList();

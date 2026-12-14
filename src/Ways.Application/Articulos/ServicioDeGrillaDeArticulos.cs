@@ -83,8 +83,8 @@ public class ServicioDeGrillaDeArticulos(
         tamanio = Math.Clamp(tamanio, 1, ServicioDeArticulos.TamanioMaximoDePagina);
 
         var listaDefault = await BuscarListaDefaultAsync(ct);
-        var alcanza = await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, ct);
-        var query = ConstruirQuery(filtros, ordenPedido, alcanza);
+        var alcanzaDeTodos = await AlcanzaDeTodosSiDecideLaConsultaAsync(filtros, ordenPedido, ct);
+        var query = ConstruirQuery(filtros, ordenPedido, alcanzaDeTodos);
 
         var hayFiltroDePrecio = precioDesde is not null || precioHasta is not null;
         var ordenaPorPrecio = ordenPedido is { Columna: ColumnaDeOrdenDeGrilla.Precio };
@@ -93,9 +93,9 @@ public class ServicioDeGrillaDeArticulos(
 
         return hayFiltroDePrecio || ordenaPorPrecio || conOfertaVigente
             ? await ListarEnMemoriaAsync(
-                query, alcanza, listaDefault, precioDesde, precioHasta, hayFiltroDePrecio, ordenPedido, contextoOferta, pagina,
+                query, alcanzaDeTodos, listaDefault, precioDesde, precioHasta, hayFiltroDePrecio, ordenPedido, contextoOferta, pagina,
                 tamanio, ct)
-            : await ListarSinFiltroDePrecioAsync(query, alcanza, listaDefault, pagina, tamanio, ct);
+            : await ListarSinFiltroDePrecioAsync(query, alcanzaDeTodos, listaDefault, pagina, tamanio, ct);
     }
 
     private readonly record struct ContextoDeOferta(int IdPuntoVenta, int IdListaPrecio);
@@ -115,7 +115,7 @@ public class ServicioDeGrillaDeArticulos(
     }
 
     private async Task<PaginaDeArticulosGrilla> ListarSinFiltroDePrecioAsync(
-        IQueryable<FilaCandidata> query, IReadOnlyDictionary<int, long?> alcanza, ListaDefault? listaDefault, int pagina,
+        IQueryable<FilaCandidata> query, IReadOnlyDictionary<int, long?>? alcanzaDeTodos, ListaDefault? listaDefault, int pagina,
         int tamanio, CancellationToken ct)
     {
         var total = await query.CountAsync(ct);
@@ -126,6 +126,8 @@ public class ServicioDeGrillaDeArticulos(
             .ToListAsync(ct);
 
         var precios = await ResolverPreciosAsync(paginaDeCandidatos, listaDefault, ct);
+
+        var alcanza = await AlcanzaDeAsync(alcanzaDeTodos, paginaDeCandidatos, ct);
 
         var items = paginaDeCandidatos
             .Select(c => Proyectar(c, PrecioDe(c.Id, precios, listaDefault), alcanza))
@@ -139,7 +141,7 @@ public class ServicioDeGrillaDeArticulos(
     /// acá, antes de paginar; cualquier otra columna ya viene ordenada desde SQL y el filtro
     /// (<c>Where</c>) conserva esa secuencia.</summary>
     private async Task<PaginaDeArticulosGrilla> ListarEnMemoriaAsync(
-        IQueryable<FilaCandidata> query, IReadOnlyDictionary<int, long?> alcanza, ListaDefault? listaDefault,
+        IQueryable<FilaCandidata> query, IReadOnlyDictionary<int, long?>? alcanzaDeTodos, ListaDefault? listaDefault,
         decimal? precioDesde, decimal? precioHasta, bool hayFiltroDePrecio, OrdenDeGrillaDeArticulos? orden, ContextoDeOferta? contextoDeOferta,
         int pagina, int tamanio, CancellationToken ct)
     {
@@ -193,9 +195,13 @@ public class ServicioDeGrillaDeArticulos(
             filtrados = OrdenarPorPrecio(filtrados, porPrecio.Descendente);
         }
 
-        var items = filtrados
+        var filasDePagina = filtrados
             .Skip((pagina - 1) * tamanio)
             .Take(tamanio)
+            .ToList();
+        var alcanza = await AlcanzaDeAsync(alcanzaDeTodos, filasDePagina.Select(x => x.Candidato), ct);
+
+        var items = filasDePagina
             .Select(x => Proyectar(x.Candidato, x.Precio, alcanza))
             .ToList();
 
@@ -242,8 +248,8 @@ public class ServicioDeGrillaDeArticulos(
     {
         var filtros = FiltrosDeGrilla.Armar(codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, stock);
         var ordenPedido = OrdenDeGrillaDeArticulos.Interpretar(orden, direccion, PuedeVerCostos);
-        var alcanza = await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, ct);
-        var query = ConstruirQuery(filtros, ordenPedido, alcanza);
+        var alcanzaDeTodos = await AlcanzaDeTodosSiDecideLaConsultaAsync(filtros, ordenPedido, ct);
+        var query = ConstruirQuery(filtros, ordenPedido, alcanzaDeTodos);
 
         Exportacion.GuardaDeTope.Exigir(await query.CountAsync(ct), topeDeFilas);
 
@@ -257,9 +263,25 @@ public class ServicioDeGrillaDeArticulos(
             filas = OrdenarPorPrecio(filas, porPrecio.Descendente);
         }
 
+        var alcanza = await AlcanzaDeAsync(alcanzaDeTodos, candidatos, ct);
+
         return new GrillaParaExportacion(
             filas.Select(x => Proyectar(x.Candidato, x.Precio, alcanza)).ToList(), PuedeVerCostos);
     }
+
+    /// <summary>Filtrar u ordenar por stock compara también a los compuestos que quedan fuera de la página, así que exige
+    /// el "Alcanza para" de todos; sin eso devuelve <c>null</c> y <see cref="AlcanzaDeAsync"/> lo resuelve para las filas
+    /// que se devuelven.</summary>
+    private async Task<IReadOnlyDictionary<int, long?>?> AlcanzaDeTodosSiDecideLaConsultaAsync(
+        FiltrosDeGrilla filtros, OrdenDeGrillaDeArticulos? orden, CancellationToken ct) =>
+        filtros.Stock is not null || orden is { Columna: ColumnaDeOrdenDeGrilla.Stock }
+            ? await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, null, ct)
+            : null;
+
+    private async Task<IReadOnlyDictionary<int, long?>> AlcanzaDeAsync(
+        IReadOnlyDictionary<int, long?>? alcanzaDeTodos, IEnumerable<FilaCandidata> filas, CancellationToken ct) =>
+        alcanzaDeTodos
+            ?? await ConsultasDeComposicion.AlcanzaConStockTotalAsync(db, filas.Select(f => f.Id).ToList(), ct);
 
     private async Task<IReadOnlyDictionary<(int IdArticulo, int IdListaPrecio), decimal?>> ResolverPreciosAsync(
         IReadOnlyList<FilaCandidata> candidatos, ListaDefault? listaDefault, CancellationToken ct)
@@ -309,9 +331,9 @@ public class ServicioDeGrillaDeArticulos(
     /// proveedor de baja lógica queda invisible en TODA la grilla, no solo en la etiqueta). Orden
     /// estable (Nombre, luego Id) aplicado acá para que ambos caminos de <see cref="ListarAsync"/>
     /// paginen sobre la misma secuencia. El stock que se filtra y ordena es el que muestra la fila: el total propio o, en
-    /// un compuesto, lo que <paramref name="alcanza"/>.</summary>
+    /// un compuesto, lo que <paramref name="alcanzaDeTodos"/>; en <c>null</c> la consulta no filtra ni ordena por stock.</summary>
     private IQueryable<FilaCandidata> ConstruirQuery(
-        FiltrosDeGrilla filtros, OrdenDeGrillaDeArticulos? orden, IReadOnlyDictionary<int, long?> alcanza)
+        FiltrosDeGrilla filtros, OrdenDeGrillaDeArticulos? orden, IReadOnlyDictionary<int, long?>? alcanzaDeTodos)
     {
         var (codigo, nombre, idProveedor, sinProveedor, activo, idFamilia, sinFamilia, stock) = filtros;
         var query = db.Articulos.AsQueryable();
@@ -365,8 +387,9 @@ public class ServicioDeGrillaDeArticulos(
         // record positional termina adentro del key selector entero, "InvalidOperationException:
         // could not be translated"). Se ordena sobre `Unido` (artículo + proveedor visible), una
         // clase con inicializador de miembros que EF sí traduce, y recién después se proyecta.
-        var idsCompuestos = alcanza.Keys.ToArray();
-        var alcanzaPorCompuesto = idsCompuestos.Select(id => (decimal?)alcanza[id]).ToArray();
+        var idsCompuestos = alcanzaDeTodos?.Keys.ToArray() ?? [];
+        var alcanzaPorCompuesto = idsCompuestos.Select(id => (decimal?)alcanzaDeTodos![id]).ToArray();
+        var idsSinNumero = idsCompuestos.Where(id => alcanzaDeTodos![id] is null).ToArray();
 
         var unido =
             from a in query
@@ -394,7 +417,7 @@ public class ServicioDeGrillaDeArticulos(
             _ => unido,
         };
 
-        return Ordenar(unido, orden).Select(x => new FilaCandidata(
+        return Ordenar(unido, orden, idsSinNumero).Select(x => new FilaCandidata(
             x.A.Id, x.A.CodigoInterno, x.A.Nombre, x.P != null ? x.A.IdProveedorHabitual : null,
             x.P != null ? x.P.NombreFantasia : null,
             x.P != null ? x.P.RazonSocial : null,
@@ -412,7 +435,7 @@ public class ServicioDeGrillaDeArticulos(
     /// contra <c>db.Proveedores</c>, que ya excluye las bajas) y se ordena igual que "sin proveedor". Los
     /// textos usan la colación de la base, igual que el orden por nombre de siempre. El precio no se
     /// ordena acá: no es expresable en SQL y lo ordena <see cref="ListarEnMemoriaAsync"/>.</summary>
-    private IOrderedQueryable<Unido> Ordenar(IQueryable<Unido> query, OrdenDeGrillaDeArticulos? orden)
+    private IOrderedQueryable<Unido> Ordenar(IQueryable<Unido> query, OrdenDeGrillaDeArticulos? orden, int[] idsSinNumero)
     {
         if (orden is not { } pedido)
         {
@@ -437,8 +460,8 @@ public class ServicioDeGrillaDeArticulos(
                 ? query.OrderBy(x => x.F == null).ThenByDescending(x => x.F == null ? null : x.F.Nombre)
                 : query.OrderBy(x => x.F == null).ThenBy(x => x.F == null ? null : x.F.Nombre),
             ColumnaDeOrdenDeGrilla.Stock => desc
-                ? query.OrderBy(x => x.StockMostrado == null).ThenByDescending(x => x.StockMostrado)
-                : query.OrderBy(x => x.StockMostrado == null).ThenBy(x => x.StockMostrado),
+                ? query.OrderBy(x => idsSinNumero.Contains(x.A.Id)).ThenByDescending(x => x.StockMostrado)
+                : query.OrderBy(x => idsSinNumero.Contains(x.A.Id)).ThenBy(x => x.StockMostrado),
             ColumnaDeOrdenDeGrilla.Disponibilidad => desc
                 ? query.OrderByDescending(x => x.A.DisponibleVenta)
                     .ThenByDescending(x => x.A.DisponibleOnline && x.A.DisponibleVenta && x.A.Activo)

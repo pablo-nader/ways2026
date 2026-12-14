@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Ways.Application.Articulos;
 using Ways.Domain.Composicion;
 using Ways.Domain.Organizacion;
@@ -134,6 +136,32 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
         Assert.Equal(pagina.Items.Count, pagina.Total);
     }
 
+    /// <summary>Los filtros y el orden por precio se resuelven en memoria. Todos los precios son iguales, así que el orden
+    /// por precio desempata por id.</summary>
+    [Theory]
+    [InlineData("&orden=precio", "N1,N2,N4,N9,C3,C0")]
+    [InlineData("&precioDesde=1", "C0,C3,N1,N2,N4,N9")]
+    [InlineData("&orden=precio&stock=con", "N2,N4,N9,C3")]
+    public async Task ElCaminoEnMemoriaTraeCuantosSeArmanEnLosCompuestos(string consulta, string esperado)
+    {
+        var (local, _) = await SembrarAsync("GrillaCompuestoPrecio");
+        using var __ = local;
+
+        var pagina = await GrillaAsync(local, consulta);
+
+        Assert.Equal(esperado, string.Join(',', SinComponentes(pagina)));
+        var filas = pagina.Items.ToDictionary(f => f.Nombre);
+        Assert.True(filas["C3"].EsCompuesto);
+        Assert.Equal(3L, filas["C3"].AlcanzaPara);
+        Assert.False(filas["N2"].EsCompuesto);
+        Assert.Null(filas["N2"].AlcanzaPara);
+        if (filas.TryGetValue("C0", out var sinStock))
+        {
+            Assert.True(sinStock.EsCompuesto);
+            Assert.Equal(0L, sinStock.AlcanzaPara);
+        }
+    }
+
     [Fact]
     public async Task ElExportMuestraCuantosSeArmanEnLosCompuestos()
     {
@@ -143,34 +171,163 @@ public class ArticulosGrillaCompuestosTests(WaysApiFixture fixture) : IClassFixt
         var respuesta = await local.Admin.GetAsync("/api/articulos/grilla/export?orden=stock&direccion=descendente&formato=xlsx");
         await ExigirAsync(respuesta, HttpStatusCode.OK);
 
-        using var libro = new XLWorkbook(new MemoryStream(await respuesta.Content.ReadAsByteArrayAsync()));
+        var stock = await CeldasDeStockAsync(respuesta);
+
+        Assert.Equal(3m, stock["C3"].GetValue<decimal>());
+        Assert.Equal(0m, stock["C0"].GetValue<decimal>());
+        Assert.Equal(3m, stock["pan"].GetValue<decimal>());
+    }
+
+    private static async Task<Dictionary<string, IXLCell>> CeldasDeStockAsync(HttpResponseMessage respuesta)
+    {
+        var libro = new XLWorkbook(new MemoryStream(await respuesta.Content.ReadAsByteArrayAsync()));
         var hoja = libro.Worksheets.First();
         var encabezado = hoja.RowsUsed().First(f => f.Cell(2).GetString() == "Nombre");
         var columnaStock = encabezado.CellsUsed().Single(c => c.GetString() == "Stock").Address.ColumnNumber;
-        var stock = hoja.RowsUsed()
+        return hoja.RowsUsed()
             .Where(f => f.RowNumber() > encabezado.RowNumber())
-            .ToDictionary(f => f.Cell(2).GetString(), f => f.Cell(columnaStock).GetValue<decimal>());
-
-        Assert.Equal(3m, stock["C3"]);
-        Assert.Equal(0m, stock["C0"]);
-        Assert.Equal(3m, stock["pan"]);
+            .ToDictionary(f => f.Cell(2).GetString(), f => f.Cell(columnaStock));
     }
 
     /// <summary>La API exige al menos un componente, así que la receta de solo conceptos se siembra sobre la base.</summary>
-    [Fact]
-    public async Task UnaRecetaSoloConConceptosNoTieneNumeroNiEntraEnLosFiltrosDeStock()
+    private async Task<int> CompuestoDeConceptosAsync(Local local, string nombre)
     {
-        using var local = await apoyo.PrepararAsync("GrillaCompuestoConceptos");
-        var compuesto = await apoyo.ArticuloAsync(local, "A-solo-conceptos");
+        var compuesto = await apoyo.ArticuloAsync(local, nombre);
+        await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
+        db.ArticulosComponentes.Add(new ArticuloComponente
+        {
+            IdTenant = local.E.IdTenant, IdArticulo = compuesto, Concepto = "film", CostoUnitario = 1m, Cantidad = 1m
+        });
+        await db.SaveChangesAsync();
+        return compuesto;
+    }
+
+    [Fact]
+    public async Task ElExportDejaVaciaLaCeldaDeStockDeUnaRecetaSoloConConceptos()
+    {
+        using var local = await apoyo.PrepararAsync("GrillaCompuestoExportConceptos");
+        await CompuestoDeConceptosAsync(local, "A-solo-conceptos");
         await apoyo.ArticuloAsync(local, "B-con", stock: 1m);
+
+        var respuesta = await local.Admin.GetAsync("/api/articulos/grilla/export?formato=xlsx");
+        await ExigirAsync(respuesta, HttpStatusCode.OK);
+        var stock = await CeldasDeStockAsync(respuesta);
+
+        Assert.True(stock["A-solo-conceptos"].IsEmpty());
+        Assert.Equal(1m, stock["B-con"].GetValue<decimal>());
+    }
+
+    /// <summary>Anota los comandos de lectura y, de los que leen recetas, los enteros que reciben como parámetro.</summary>
+    private sealed class RegistroDeLecturas : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+
+        public HashSet<int> ParametrosDeRecetas { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Lecturas++;
+            if (command.CommandText.Contains("articulos_componentes", StringComparison.Ordinal))
+            {
+                foreach (DbParameter parametro in command.Parameters)
+                {
+                    ParametrosDeRecetas.UnionWith(parametro.Value switch
+                    {
+                        int uno => [uno],
+                        IEnumerable<int> varios => varios,
+                        _ => []
+                    });
+                }
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData("/api/articulos/grilla?tamanio=1")]
+    [InlineData("/api/articulos/grilla?tamanio=1&orden=precio")]
+    [InlineData("/api/articulos/grilla/export?formato=xlsx&nombre=dentro")]
+    public async Task SinFiltroNiOrdenDeStockSoloSeLeenLasRecetasDeLasFilasDevueltas(string url)
+    {
+        using var local = await apoyo.PrepararAsync("GrillaCompuestoRecetasDePagina");
+        // La consulta de recetas también recibe el id del tenant: los ids de artículo tienen que quedar por encima para no
+        // confundirse con él.
+        var relleno = 0;
+        while (await apoyo.ArticuloAsync(local, $"R-relleno-{relleno++}") <= local.E.IdTenant)
+        {
+        }
+
+        var componente = await apoyo.ArticuloAsync(local, "M-componente", stock: 5m);
+        var dentro = await apoyo.ArticuloAsync(local, "A-dentro");
+        var fuera = await apoyo.ArticuloAsync(local, "Z-fuera");
+        // El orden por precio desempata por id: "A-dentro" tiene que ir antes que el componente en la primera página.
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            await db.Precios.Where(p => p.IdArticulo == dentro).ExecuteUpdateAsync(s => s.SetProperty(p => p.Monto, 1m));
+        }
+
+        await RecetaAsync(local, fuera, (componente, 1m));
         await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
         {
             db.ArticulosComponentes.Add(new ArticuloComponente
             {
-                IdTenant = local.E.IdTenant, IdArticulo = compuesto, Concepto = "film", CostoUnitario = 1m, Cantidad = 1m
+                IdTenant = local.E.IdTenant, IdArticulo = dentro, IdComponente = componente, Cantidad = 1m
             });
             await db.SaveChangesAsync();
         }
+
+        var registro = new RegistroDeLecturas();
+        var (host, cliente) = await ApoyoDeAgrupacion.ClienteDeUnHostConAsync(fixture, local.E, registro);
+        await using var _ = host;
+        using var __ = cliente;
+
+        await ExigirAsync(await cliente.GetAsync(url), HttpStatusCode.OK);
+
+        Assert.Contains(dentro, registro.ParametrosDeRecetas);
+        Assert.DoesNotContain(fuera, registro.ParametrosDeRecetas);
+    }
+
+    [Theory]
+    [InlineData("/api/articulos/grilla?tamanio=100")]
+    [InlineData("/api/articulos/grilla?tamanio=100&orden=stock")]
+    [InlineData("/api/articulos/grilla?tamanio=100&orden=precio")]
+    [InlineData("/api/articulos/grilla/export?formato=xlsx")]
+    public async Task LasLecturasNoCrecenConLaCantidadDeCompuestos(string url)
+    {
+        using var local = await apoyo.PrepararAsync("GrillaCompuestoLecturas");
+        var componente = await apoyo.ArticuloAsync(local, "componente", stock: 5m);
+        await RecetaAsync(local, await apoyo.ArticuloAsync(local, "C1"), (componente, 1m));
+        var registro = new RegistroDeLecturas();
+        var (host, cliente) = await ApoyoDeAgrupacion.ClienteDeUnHostConAsync(fixture, local.E, registro);
+        await using var _ = host;
+        using var __ = cliente;
+
+        async Task<int> MedirAsync()
+        {
+            var antes = registro.Lecturas;
+            await ExigirAsync(await cliente.GetAsync(url), HttpStatusCode.OK);
+            return registro.Lecturas - antes;
+        }
+
+        var conUno = await MedirAsync();
+        foreach (var nombre in new[] { "C2", "C3", "C4" })
+        {
+            await RecetaAsync(local, await apoyo.ArticuloAsync(local, nombre), (componente, 1m));
+        }
+
+        Assert.True(conUno > 0, "El interceptor no vio ninguna lectura.");
+        Assert.Equal(conUno, await MedirAsync());
+    }
+
+    [Fact]
+    public async Task UnaRecetaSoloConConceptosNoTieneNumeroNiEntraEnLosFiltrosDeStock()
+    {
+        using var local = await apoyo.PrepararAsync("GrillaCompuestoConceptos");
+        var compuesto = await CompuestoDeConceptosAsync(local, "A-solo-conceptos");
+        await apoyo.ArticuloAsync(local, "B-con", stock: 1m);
 
         var fila = (await GrillaAsync(local)).Items.Single(f => f.Id == compuesto);
         Assert.True(fila.EsCompuesto);
