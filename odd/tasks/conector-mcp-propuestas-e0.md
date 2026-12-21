@@ -113,3 +113,19 @@ No observado (el daemon de Docker no arrancó en la máquina: Docker Desktop que
 - Las suites de integración nuevas están escritas y compilan, pero NO se ejecutaron: `PropuestasAsistenteEndpointsTests`, `PropuestasAsistenteRlsTests`, `ConectorMcpPropuestasTests`, `ConectorMcpConjuntoDeHerramientasTests` (14 herramientas), `ConectorMcpDescripcionesYConstantesTests` y la entrada de allowlist de `SuperficieDeAutorizacionTests`.
 - Falta el catálogo de cobertura (`CoberturaDelConectorTests` + `CatalogoDeCoberturaDelConector`): necesita enumerar los endpoints con el host de pruebas, que necesita Docker.
 - Evidencia de mutación pendiente: sacar `estado = pendiente` del reclamo (debe fallar `DosConfirmacionesALaVezEjecutanUnaSolaYLaOtraRecibe409`), sacar el filtro de tipos visibles del listado (debe fallar `UnSupervisorNoVeNiResuelve...`), omitir `HabilitarRlsDeTenant` en la migración (deben fallar las pruebas de `PropuestasAsistenteRlsTests`).
+
+### T2 — web (2026-12-21)
+
+Observado (en `src/Ways.Web`, con `node_modules` enlazado al del checkout principal):
+- `npx vitest run src/paginas/PropuestasAsistente.test.tsx src/api/propuestasAsistente.test.ts src/componentes`: 61 archivos, 944 pruebas superadas, 0 fallas (27 de la pantalla, las del cliente y `menu.test.ts` con la entrada nueva).
+- `npx tsc -b`: sin errores en los archivos tocados; quedan 20 líneas de error preexistentes por módulos que el `node_modules` compartido no tiene (`@fontsource-variable/*`, `fake-indexeddb`, `qrcode`).
+- `npx oxlint`: sin hallazgos en los archivos nuevos o tocados.
+- `npx vitest run` completo: 12233 pruebas superadas, 0 fallas; 17 archivos no cargan por esos mismos módulos faltantes (p. ej. `App.test.tsx`: `Failed to resolve import "@fontsource-variable/instrument-sans/standard.css"`), no por el cambio.
+- `dotnet test tests/Ways.IntegrationTests --filter RutasDeLaSpaTests`: 46 superadas (incluye `LaListaDeRutasHeredadasCoincideConLasRutasDeAppTsx` con `asistente`; no necesitó Docker).
+
+Decisiones:
+- Columna Autor sin orden: el servidor no ordena por autor (`ColumnasDeOrden` solo tiene id, tipo, resumen, estado, creada, vence). Un orden local solo ordenaría la página cargada, así que la columna queda con `<th>` plano y la prueba fija esa excepción. Pendiente de T1: agregar la clave `autor` al servicio y a `COLUMNAS_ORDENABLES_DE_PROPUESTAS`.
+- Menú: la entrada vive en Administración → Configuración, para no agregar una cuarta columna a la barra (`Layout.test.tsx` fija tres secciones).
+- Predicado `puedeGestionarAsistente` en `api/tipos.ts` (no hay predicados de rol en `auth/`).
+- El doble clic lo absorben el ref de la pantalla y el guard de `ConfirmacionDeBaja`; sacar el ref no hace fallar la prueba porque el guard del componente lo cubre solo.
+- No observado: verificación visual contra el prototipo (T3).

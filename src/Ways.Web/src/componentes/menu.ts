@@ -3,6 +3,7 @@ import type { UsuarioAutenticado } from '../api/tipos'
 import {
   ROL,
   puedeAprovisionarTenants,
+  puedeGestionarAsistente,
   puedeGestionarCatalogos,
   puedeGestionarUsuarios,
   puedeOperarPos,
@@ -163,6 +164,8 @@ const MODELO: EntradaDelModelo[] = [
           enlace(puedeGestionarCatalogos, 'Catálogos fiscales', '/catalogos-fiscales'),
           enlace(puedeGestionarUsuarios, 'Usuarios', '/usuarios'),
           enlace(puedeVerAuditoria, 'Auditoría', '/auditoria'),
+          // Politicas.GestionDeAsistente: Supervisor y Admin; cada tipo de propuesta exige además la política de su ejecutor.
+          enlace(puedeGestionarAsistente, 'Propuestas del asistente', '/asistente/propuestas'),
         ],
       },
       {

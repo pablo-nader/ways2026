@@ -4,6 +4,7 @@ import { RutaProtegida } from './auth/RutaProtegida'
 import { Layout } from './componentes/Layout'
 import { Articulos } from './paginas/Articulos'
 import { Auditoria } from './paginas/Auditoria'
+import { PropuestasAsistente } from './paginas/PropuestasAsistente'
 import { Caja } from './paginas/Caja'
 import { CajaZ } from './paginas/CajaZ'
 import { CierreDeCaja } from './paginas/CierreDeCaja'
@@ -321,6 +322,16 @@ export function App() {
               element={
                 <RutaProtegida rolesPermitidos={[ROL.Admin]}>
                   <Auditoria />
+                </RutaProtegida>
+              }
+            />
+            {/* Bandeja del asistente (Politicas.GestionDeAsistente): Supervisor y Admin; el servidor
+                filtra además cada tipo de propuesta por la política de su ejecutor. */}
+            <Route
+              path="/asistente/propuestas"
+              element={
+                <RutaProtegida rolesPermitidos={[ROL.Supervisor, ROL.Admin]}>
+                  <PropuestasAsistente />
                 </RutaProtegida>
               }
             />

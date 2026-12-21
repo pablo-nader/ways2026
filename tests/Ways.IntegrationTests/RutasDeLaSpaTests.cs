@@ -50,6 +50,7 @@ public class RutasDeLaSpaTests
     [InlineData("/organizacion/tenants")]
     [InlineData("/catalogos-fiscales")]
     [InlineData("/articulos-base")]
+    [InlineData("/asistente/propuestas")]
     [InlineData("/presentaciones")]
     public void UnaRutaConPrimerSegmentoHeredadoEsHeredada(string ruta) =>
         Assert.True(RutasDeLaSpa.EsRutaHeredada(new PathString(ruta)));
