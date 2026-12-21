@@ -9,7 +9,7 @@ using static Ways.IntegrationTests.ApoyoDeConectorMcp;
 namespace Ways.IntegrationTests;
 
 /// <summary>
-/// El contrato publicado de todo el conector en un solo lugar: <c>tools/list</c> anuncia exactamente estas once
+/// El contrato publicado de todo el conector en un solo lugar: <c>tools/list</c> anuncia exactamente estas catorce
 /// herramientas, con su título, sus cuatro anotaciones y sus argumentos. Una herramienta nueva, una que desaparece,
 /// un argumento renombrado o una anotación cambiada rompen esta prueba hasta que la tabla diga lo mismo que el código.
 /// </summary>
@@ -54,6 +54,14 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
                 "puntoVentaFactura", "totalImpreso"
             ],
             ["fechaComprobante", "idProveedor", "idPuntoVenta", "idTipoComprobante", "lineas"]),
+        new(
+            "descartar_propuesta", "Descartar propuesta", false, false, true, false, ["idPropuesta"], ["idPropuesta"]),
+        new(
+            "mis_propuestas", "Mis propuestas", true, false, true, false, ["estado", "limite"], []),
+        new(
+            "proponer_ajuste_de_stock", "Proponer ajuste de stock", false, false, false, false,
+            ["cantidad", "idArticulo", "idLote", "idPuntoVenta", "observaciones"],
+            ["cantidad", "idArticulo", "idPuntoVenta", "observaciones"]),
         new("quien_soy", "Quién soy", true, false, true, false, [], []),
         new(
             "ventas_agrupadas", "Ventas agrupadas", true, false, true, false,
@@ -179,9 +187,14 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
             .Select(h => h.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
-        Assert.Equal(["asociar_codigo_de_barras", "asociar_codigo_de_proveedor", "crear_borrador_de_compra"], deEscritura);
+        Assert.Equal(
+            [
+                "asociar_codigo_de_barras", "asociar_codigo_de_proveedor", "crear_borrador_de_compra",
+                "descartar_propuesta", "proponer_ajuste_de_stock"
+            ],
+            deEscritura);
         Assert.Contains(
-            $"todas sus herramientas son de solo lectura salvo {deEscritura[2]}, {deEscritura[0]} y {deEscritura[1]}.",
+            $"todas sus herramientas son de solo lectura salvo {deEscritura[2]}, {deEscritura[4]}, {deEscritura[3]}, {deEscritura[0]} y {deEscritura[1]}.",
             instrucciones,
             StringComparison.Ordinal);
     }

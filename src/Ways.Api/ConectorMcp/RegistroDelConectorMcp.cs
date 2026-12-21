@@ -26,12 +26,12 @@ public static class RegistroDelConectorMcp
 
     private const string Instrucciones =
         "Servidor MCP de Ways, un sistema de gestión comercial y punto de venta. Es experimental y todas sus " +
-        "herramientas son de solo lectura salvo crear_borrador_de_compra, asociar_codigo_de_barras y " +
-        "asociar_codigo_de_proveedor. Cada herramienta corre con el usuario y el tenant que autorizaron la conexión, " +
+        "herramientas son de solo lectura salvo crear_borrador_de_compra, proponer_ajuste_de_stock, " +
+        "descartar_propuesta, asociar_codigo_de_barras y asociar_codigo_de_proveedor. Cada herramienta corre con el usuario y el tenant que autorizaron la conexión, " +
         "y el rol de ese usuario decide cuáles puede usar: quien_soy y articulo_info, todos los roles; " +
         "ventas_resumen, ventas_agrupadas y ventas_por_articulo, Supervisor y Admin; contexto_de_compras, " +
-        "buscar_proveedor, buscar_articulos, crear_borrador_de_compra, asociar_codigo_de_barras y " +
-        "asociar_codigo_de_proveedor, solo Admin. Con un rol sin permiso, las consultas de ventas responden un texto " +
+        "buscar_proveedor, buscar_articulos, crear_borrador_de_compra, asociar_codigo_de_barras, " +
+        "asociar_codigo_de_proveedor, proponer_ajuste_de_stock, mis_propuestas y descartar_propuesta, solo Admin. Con un rol sin permiso, las consultas de ventas responden un texto " +
         "que lo explica, no un error; las de compras y las de códigos responden un error sin datos y no escriben " +
         "nada. quien_soy informa el usuario, el rol y el tenant de la conexión. " +
         "Las consultas de ventas: ventas_resumen responde cuánto se vendió (por ejemplo, '¿cuánto vendimos hoy?'); " +

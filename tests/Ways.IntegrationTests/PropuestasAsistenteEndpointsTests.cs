@@ -97,11 +97,12 @@ public class PropuestasAsistenteEndpointsTests(WaysApiFixture fixture) : IClassF
     /// <summary>Siembra la propuesta tal como la deja el alta del conector. <paramref name="vencida"/> la arma con un alta
     /// de hace un mes, o sea con el plazo cumplido.</summary>
     private async Task<int> SembrarPropuestaAsync(
-        Escenario e, string? payload = null, string tipo = EjecutorDeAjusteDeStock.TipoDeAjuste, bool vencida = false)
+        Escenario e, string? payload = null, string tipo = EjecutorDeAjusteDeStock.TipoDeAjuste, bool vencida = false,
+        int? idAutor = null)
     {
         var alta = vencida ? DateTimeOffset.UtcNow.AddDays(-30) : DateTimeOffset.UtcNow;
         var propuesta = PropuestaAsistente.Crear(
-            e.IdTenant, tipo, payload ?? PayloadDeAjuste(e), "Ajuste de stock +5 de Yerba en Local 1", e.IdAdmin, alta);
+            e.IdTenant, tipo, payload ?? PayloadDeAjuste(e), "Ajuste de stock +5 de Yerba en Local 1", idAutor ?? e.IdAdmin, alta);
 
         await using var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma);
         db.PropuestasAsistente.Add(propuesta);
@@ -173,7 +174,7 @@ public class PropuestasAsistenteEndpointsTests(WaysApiFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task DosConfirmacionesALaVezEjecutanUnaSolaYLaOtraRecibe409()
+    public async Task ConfirmacionesSimultaneasEjecutanUnaSolaYLasDemasRecibenElConflicto()
     {
         var e = await PrepararAsync("PropCarrera");
         var id = await SembrarPropuestaAsync(e);
@@ -335,6 +336,35 @@ public class PropuestasAsistenteEndpointsTests(WaysApiFixture fixture) : IClassF
 
         var porId = Ids(await JsonDeAsync(await e.Admin.GetAsync($"{Base}?orden=id&direccion=descendente")));
         Assert.Equal([descartada, vencida, pendiente], porId);
+    }
+
+    [Fact]
+    public async Task LaGrillaOrdenaPorAutorPorSuNombreDeUsuarioEnAmbosSentidos()
+    {
+        var e = await PrepararAsync("PropAutor");
+        int idSupervisor;
+        await using (var db = Db(e.IdTenant))
+        {
+            idSupervisor = await db.Usuarios.Where(u => u.NombreUsuario == "supervisora").Select(u => u.Id).SingleAsync();
+        }
+
+        var delSupervisor = await SembrarPropuestaAsync(e, idAutor: idSupervisor);
+        var delAdmin = await SembrarPropuestaAsync(e);
+        string nombreAdmin;
+        await using (var db = Db(e.IdTenant))
+        {
+            nombreAdmin = await db.Usuarios.Where(u => u.Id == e.IdAdmin).Select(u => u.NombreUsuario).SingleAsync();
+        }
+
+        var primeroAsc = (await JsonDeAsync(await e.Admin.GetAsync($"{Base}?orden=autor&direccion=ascendente")))
+            .GetProperty("items")[0].GetProperty("id").GetInt32();
+        var primeroDesc = (await JsonDeAsync(await e.Admin.GetAsync($"{Base}?orden=autor&direccion=descendente")))
+            .GetProperty("items")[0].GetProperty("id").GetInt32();
+
+        var esperadoAsc = string.CompareOrdinal(nombreAdmin, "supervisora") < 0 ? delAdmin : delSupervisor;
+        var esperadoDesc = esperadoAsc == delAdmin ? delSupervisor : delAdmin;
+        Assert.Equal(esperadoAsc, primeroAsc);
+        Assert.Equal(esperadoDesc, primeroDesc);
     }
 
     [Fact]

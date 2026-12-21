@@ -102,7 +102,12 @@ public class ConectorMcpPropuestasTests(WaysApiFixture fixture) : IClassFixture<
         Assert.Contains("Yerba Mate Suave 1 kg", propuesta.Resumen, StringComparison.Ordinal);
         Assert.Contains("Reposición contada", propuesta.Resumen, StringComparison.Ordinal);
         Assert.DoesNotContain("  Reposición", propuesta.Resumen, StringComparison.Ordinal);
-        Assert.Contains($"\"cantidad\":5", propuesta.Payload, StringComparison.Ordinal);
+        using (var payload = System.Text.Json.JsonDocument.Parse(propuesta.Payload))
+        {
+            Assert.Equal(5m, payload.RootElement.GetProperty("cantidad").GetDecimal());
+            Assert.Equal(e.IdArticulo, payload.RootElement.GetProperty("idArticulo").GetInt32());
+        }
+
         Assert.Contains(Link(propuesta.Id), respuesta.Texto, StringComparison.Ordinal);
         Assert.Equal(0m, await StockAsync(e.Admin.Usuario.IdTenant, e.IdArticulo));
 

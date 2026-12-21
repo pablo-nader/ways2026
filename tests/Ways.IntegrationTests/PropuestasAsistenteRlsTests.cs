@@ -109,7 +109,7 @@ public class PropuestasAsistenteRlsTests(WaysApiFixture fixture) : IClassFixture
     public async Task LosCheckDeLaTablaRechazanUnaResolucionIncompletaYUnEstadoDesconocido(
         string estado, string resolutor, string resuelta, string restriccion)
     {
-        var e = await SembrarAsync(nameof(LosCheckDeLaTablaRechazanUnaResolucionIncompletaYUnEstadoDesconocido) + restriccion[^6..] + estado.Length);
+        var e = await SembrarAsync(nameof(LosCheckDeLaTablaRechazanUnaResolucionIncompletaYUnEstadoDesconocido) + Guid.NewGuid().ToString("N")[..8]);
 
         await using var cruda = await fixture.AbrirConexionCrudaAsync("tenant", e.IdTenantA);
         await using var comando = cruda.CreateCommand();

@@ -102,30 +102,20 @@ revisa si aparece algún ejecutor que no sea idempotente.
 
 ## Evidencia
 
-### T1 — parcial (2026-12-21)
+### T1 — verificación con Docker (2026-12-21)
 
-Observado:
-- `dotnet build` de Ways.Application, Ways.Api y Ways.IntegrationTests: 0 errores.
-- `dotnet test tests/Ways.Domain.Tests`: 3180 superadas, 0 fallas (con la entidad y la auditoría; 15 pruebas de transiciones de `PropuestaAsistente`, RED observado como error de compilación y luego GREEN).
-- `dotnet test tests/Ways.Application.Tests`: 2033 superadas, 0 fallas, con el golden de dependientes actualizado (3 filas de `propuestas_asistente`) y `CrearAsync` / `ResolverDescarteAsync` en la guarda de escrituras sin reintento.
+Corridas observadas (detalle de totales de la suite completa al final de esta sección):
+- Primera corrida filtrada de integración (`Propuesta|ConectorMcp|SuperficieDeAutorizacion|AislamientoDeTenant|Rls|Stock|RutasDeLaSpa`): 935 superadas, 4 fallas, todas de pruebas nuestras y corregidas sin tocar la lógica: el caso de la tabla RLS repetía el mail del usuario sembrado entre casos (nombre con el largo del estado, ahora con un sufijo aleatorio); la comparación del payload buscaba `"cantidad":5` y jsonb lo guarda con espacio (ahora se parsea el JSON); y las dos pruebas de `ConectorMcpConjuntoDeHerramientasTests` no tenían las tres herramientas nuevas ni la frase de escritura (las instrucciones del servidor se actualizaron: "salvo crear_borrador_de_compra, proponer_ajuste_de_stock, descartar_propuesta, asociar_codigo_de_barras y asociar_codigo_de_proveedor", y las tres herramientas nuevas en la lista de Admin).
+- `CoberturaDelConectorTests` (4 pruebas): todo endpoint clasificado, ninguna entrada sin endpoint, toda herramienta cubierta se publica y toda herramienta publicada cubre algún endpoint. Catálogo generado desde el `EndpointDataSource` real: 426 endpoints = 17 cubiertos, 89 excluidos con motivo y 320 pendientes (E1 75, E2 69, E3 35, E4 29, E5 24, E6 6, E7 30, E8 28, E9 24).
+- El orden por `autor` se afirma con el primer ítem de la lista ascendente y descendente (`LaGrillaOrdenaPorAutorPorSuNombreDeUsuarioEnAmbosSentidos`).
 
-No observado (el daemon de Docker no arrancó en la máquina: Docker Desktop quedó con el motor detenido y un diálogo de error):
-- Las suites de integración nuevas están escritas y compilan, pero NO se ejecutaron: `PropuestasAsistenteEndpointsTests`, `PropuestasAsistenteRlsTests`, `ConectorMcpPropuestasTests`, `ConectorMcpConjuntoDeHerramientasTests` (14 herramientas), `ConectorMcpDescripcionesYConstantesTests` y la entrada de allowlist de `SuperficieDeAutorizacionTests`.
-- Falta el catálogo de cobertura (`CoberturaDelConectorTests` + `CatalogoDeCoberturaDelConector`): necesita enumerar los endpoints con el host de pruebas, que necesita Docker.
-- Evidencia de mutación pendiente: sacar `estado = pendiente` del reclamo (debe fallar `DosConfirmacionesALaVezEjecutanUnaSolaYLaOtraRecibe409`), sacar el filtro de tipos visibles del listado (debe fallar `UnSupervisorNoVeNiResuelve...`), omitir `HabilitarRlsDeTenant` en la migración (deben fallar las pruebas de `PropuestasAsistenteRlsTests`).
+Mutaciones (se aplicó, se corrió la prueba nombrada, se revirtió):
+1. Reclamo sin `estado = pendiente` (línea del `ExecuteUpdateAsync` de `ConfirmarAsync`): con dos confirmaciones simultáneas la prueba seguía verde porque la lectura previa cubre el caso casi secuencial; se subió a 8 simultáneas y `ConfirmacionesSimultaneasEjecutanUnaSolaYLasDemasRecibenElConflicto` falló 3 de 3 corridas (`Assert.Equal` de conteo de 200 / 409). Revertido.
+2. Listado sin el filtro de tipos visibles: fallan `UnSupervisorNoVeNiResuelveLosTiposQueExigenLaPoliticaDelAdmin` y `UnTipoSinEjecutorRegistradoNoApareceParaNadie`. Revertido.
+3. Migración sin `HabilitarRlsDeTenant("propuestas_asistente")`: fallan `UnaSesionDeOtroTenantNoVeLaPropuestaPorSqlCrudoNiPorEf`, `UnaSesionDeOtroTenantNoPuedeActualizarLaPropuesta`, `UnInsertConIdTenantAjenoSeRechazaPorLaPoliticaDeRls` y `AislamientoDeTenantTests.LaCoberturaDePoliciesEsCompleta`. Revertido.
 
-### T2 — web (2026-12-21)
-
-Observado (en `src/Ways.Web`, con `node_modules` enlazado al del checkout principal):
-- `npx vitest run src/paginas/PropuestasAsistente.test.tsx src/api/propuestasAsistente.test.ts src/componentes`: 61 archivos, 944 pruebas superadas, 0 fallas (27 de la pantalla, las del cliente y `menu.test.ts` con la entrada nueva).
-- `npx tsc -b`: sin errores en los archivos tocados; quedan 20 líneas de error preexistentes por módulos que el `node_modules` compartido no tiene (`@fontsource-variable/*`, `fake-indexeddb`, `qrcode`).
-- `npx oxlint`: sin hallazgos en los archivos nuevos o tocados.
-- `npx vitest run` completo: 12233 pruebas superadas, 0 fallas; 17 archivos no cargan por esos mismos módulos faltantes (p. ej. `App.test.tsx`: `Failed to resolve import "@fontsource-variable/instrument-sans/standard.css"`), no por el cambio.
-- `dotnet test tests/Ways.IntegrationTests --filter RutasDeLaSpaTests`: 46 superadas (incluye `LaListaDeRutasHeredadasCoincideConLasRutasDeAppTsx` con `asistente`; no necesitó Docker).
-
-Decisiones:
-- Columna Autor: ordenable por servidor con la clave `autor` (nombre del autor, vacíos al final). La grilla web tiene 6 columnas ordenables y Acciones no se ordena. El orden SQL todavía no se observó porque Docker está caído.
-- Menú: la entrada vive en Administración → Configuración, para no agregar una cuarta columna a la barra (`Layout.test.tsx` fija tres secciones).
-- Predicado `puedeGestionarAsistente` en `api/tipos.ts` (no hay predicados de rol en `auth/`).
-- El doble clic lo absorben el ref de la pantalla y el guard de `ConfirmacionDeBaja`; sacar el ref no hace fallar la prueba porque el guard del componente lo cubre solo.
-- No observado: verificación visual contra el prototipo (T3).
+Suites completas (misma rama, un solo run de integración a la vez, Docker 29.6.2):
+- `dotnet test tests/Ways.Domain.Tests`: 3180 superadas, 0 fallas.
+- `dotnet test tests/Ways.Application.Tests`: 2033 superadas, 0 fallas.
+- `dotnet test tests/Ways.IntegrationTests` (suite entera, 4 h 1 m local): 7634 superadas, 0 fallas, 0 omitidas.
+La casilla de T1 queda sin tildar: la marca la pone quien commitea.
