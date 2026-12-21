@@ -224,11 +224,11 @@ export function PropuestasAsistente() {
     </EncabezadoOrdenable>
   )
 
-  const botonesDeAccion = (propuesta: PropuestaDeAsistente) => (
+  const botonesDeAccion = (propuesta: PropuestaDeAsistente, tamanio: '' | ' btn-sm' = ' btn-sm') => (
     <>
       <button
         type="button"
-        className="btn btn-sm btn-primary me-1"
+        className={`btn${tamanio} btn-primary me-1`}
         aria-label={`Confirmar la propuesta ${propuesta.id}`}
         disabled={filasInertes}
         onClick={(evento) => pedirAccion('confirmar', propuesta, evento.currentTarget)}
@@ -237,7 +237,7 @@ export function PropuestasAsistente() {
       </button>
       <button
         type="button"
-        className="btn btn-sm btn-outline-secondary"
+        className={`btn${tamanio} btn-outline-secondary`}
         aria-label={`Descartar la propuesta ${propuesta.id}`}
         disabled={filasInertes}
         onClick={(evento) => pedirAccion('descartar', propuesta, evento.currentTarget)}
@@ -349,7 +349,7 @@ export function PropuestasAsistente() {
           onCerrar={cerrarDetalle}
           pie={
             <>
-              {propuestaDelDetalle?.propuesta?.estado === 'pendiente' && botonesDeAccion(propuestaDelDetalle.propuesta)}
+              {propuestaDelDetalle?.propuesta?.estado === 'pendiente' && botonesDeAccion(propuestaDelDetalle.propuesta, '')}
               <button type="button" className="btn btn-outline-secondary" disabled={ejecutando} onClick={cerrarDetalle}>
                 Cerrar
               </button>
