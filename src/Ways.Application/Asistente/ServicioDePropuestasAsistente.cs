@@ -18,7 +18,8 @@ namespace Ways.Application.Asistente;
 ///
 /// <para>Confirmar es reclamar, ejecutar y cerrar: el UPDATE condicional (<c>estado = 'pendiente'</c> y plazo vigente) es el
 /// árbitro de la carrera entre dos confirmaciones, así que ejecuta una sola; si la ejecución falla la fila vuelve a
-/// <c>pendiente</c> y el error sube tal cual. El ejecutor abre sus propias transacciones, por eso la confirmación no
+/// <c>pendiente</c> y el error sube tal cual, pero solo ante un rechazo determinístico: ante un fallo transitorio (resultado
+/// incierto) queda <c>confirmada</c> y el error sube para que la API responda 503. El ejecutor abre sus propias transacciones, por eso la confirmación no
 /// envuelve la ejecución en una. Si el proceso cae entre el reclamo y la ejecución la propuesta queda <c>confirmada</c> sin
 /// efecto: lo detecta la auditoría de la acción ejecutada (riesgo aceptado, ver el feature doc).</para>
 /// </summary>
@@ -139,6 +140,17 @@ public sealed class ServicioDePropuestasAsistente(
         return new PaginaDePropuestas([.. filas.Select(f => Armar(f, ahora))], total, pagina, limite);
     }
 
+    /// <summary>Una propuesta por id, solo si la armó quien llama; una ajena o inexistente es nula.</summary>
+    public async Task<PropuestaDeAsistente?> ObtenerPropiaONuloAsync(int id, CancellationToken ct = default)
+    {
+        var idUsuario = contexto.UsuarioId;
+        var fila = await db.PropuestasAsistente.AsNoTracking()
+            .Where(p => p.Id == id && p.IdUsuarioAutor == idUsuario)
+            .Select(Proyeccion())
+            .FirstOrDefaultAsync(ct);
+        return fila is null ? null : Armar(fila, reloj.Ahora);
+    }
+
     /// <summary>Las propuestas que armó quien llama, para el conector. Más nuevas primero.</summary>
     public async Task<IReadOnlyList<PropuestaDeAsistente>> ListarPropiasAsync(
         string? estado, int limite, CancellationToken ct = default)
@@ -166,14 +178,17 @@ public sealed class ServicioDePropuestasAsistente(
 
         await ValidarTransicionAsync(previa, p => p.Confirmar(idUsuario, ahora), ahora, ct);
 
-        var reclamadas = await db.PropuestasAsistente
+        // Sin reintento: ante un commit ambiguo del reclamo, reintentar encontraría la fila ya confirmada por este mismo
+        // intento y respondería un 409 falso, sin ejecutar nunca la propuesta.
+        var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+        var reclamadas = await estrategia.ExecuteAsync(async () => await db.PropuestasAsistente
             .Where(p => p.Id == id && p.Estado == EstadosDePropuesta.Pendiente && p.VenceEl > ahora)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(p => p.Estado, EstadosDePropuesta.Confirmada)
                     .SetProperty(p => p.IdUsuarioResolvio, idUsuario)
                     .SetProperty(p => p.ResueltaEl, ahora)
                     .SetProperty(p => p.UpdatedAt, ahora),
-                ct);
+                ct));
 
         if (reclamadas == 0)
         {
@@ -186,7 +201,7 @@ public sealed class ServicioDePropuestasAsistente(
             using var documento = JsonDocument.Parse(previa.Payload);
             idEntidad = await ejecutor.EjecutarAsync(documento.RootElement.Clone(), ct);
         }
-        catch
+        catch (Exception error) when (SeRechazoAntesDeTenerEfecto(error))
         {
             await RevertirAsync(id, idUsuario);
             throw;
@@ -302,20 +317,50 @@ public sealed class ServicioDePropuestasAsistente(
         }
     }
 
-    /// <summary>La ejecución falló: la fila vuelve a pendiente para que se pueda reintentar. Con <see
-    /// cref="CancellationToken.None"/> a propósito: una cancelación de la request no puede dejarla confirmada sin efecto.</summary>
+    /// <summary>Solo un rechazo determinístico del ejecutor permite devolver la fila a pendiente: una regla de negocio (4xx)
+    /// o un error de la base que no es transitorio (una restricción), o sea que la operación se rechazó sin dejar efecto.
+    /// Un fallo transitorio (el que el manejador central responde como <c>503 resultado_incierto</c>), una cancelación o
+    /// cualquier otro error pudo llegar después del commit del ejecutor: devolverla a pendiente permitiría aplicar dos
+    /// veces la operación, así que la fila queda <c>confirmada</c> y el error sube.</summary>
+    private static bool SeRechazoAntesDeTenerEfecto(Exception error)
+    {
+        if (FallosTransitorios.EsTransitorioEnLaCadena(error))
+        {
+            return false;
+        }
+
+        if (error is ErrorDominio dominio)
+        {
+            return dominio.EstadoHttp < 500;
+        }
+
+        for (var actual = error; actual is not null; actual = actual.InnerException)
+        {
+            if (actual is System.Data.Common.DbException { SqlState: not null })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>El ejecutor rechazó la operación: la fila vuelve a pendiente para que se pueda reintentar. Con <see
+    /// cref="CancellationToken.None"/> a propósito: una cancelación de la request no puede dejarla confirmada sin efecto.
+    /// Sin reintento, como el reclamo: no es idempotente respecto del estado que otro confirmante pudo haber tomado.</summary>
     private async Task RevertirAsync(int id, int idUsuario)
     {
         try
         {
-            await db.PropuestasAsistente
+            var estrategia = FabricaDeEstrategiaSinReintento.CrearEstrategiaSinReintento(db);
+            await estrategia.ExecuteAsync(async () => await db.PropuestasAsistente
                 .Where(p => p.Id == id && p.Estado == EstadosDePropuesta.Confirmada && p.IdUsuarioResolvio == idUsuario)
                 .ExecuteUpdateAsync(
                     s => s.SetProperty(p => p.Estado, EstadosDePropuesta.Pendiente)
                         .SetProperty(p => p.IdUsuarioResolvio, (int?)null)
                         .SetProperty(p => p.ResueltaEl, (DateTimeOffset?)null)
                         .SetProperty(p => p.UpdatedAt, reloj.Ahora),
-                    CancellationToken.None);
+                    CancellationToken.None));
         }
         catch (Exception error)
         {

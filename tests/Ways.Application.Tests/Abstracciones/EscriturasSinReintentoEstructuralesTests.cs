@@ -259,6 +259,12 @@ public class EscriturasSinReintentoEstructuralesTests
         // reintento duplicaría la auditoría) y el descarte hace el UPDATE condicional y la auditoría en una transacción.
         { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "CrearAsync" },
         { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "ResolverDescarteAsync" },
+
+        // Confirmar una propuesta: el UPDATE que la reclama no tiene clave de idempotencia; un reintento tras un commit
+        // ambiguo encontraría la fila ya confirmada por este mismo intento y respondería un 409 falso sin ejecutarla. Y el
+        // revert a pendiente tras un rechazo del ejecutor, por la misma razón.
+        { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "ConfirmarAsync" },
+        { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "RevertirAsync" },
     };
 
     /// <summary>

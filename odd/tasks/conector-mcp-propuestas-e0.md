@@ -52,7 +52,8 @@ CHECK `ck_propuestas_asistente_resolucion`:
   1. reclama la fila con un UPDATE condicional (`estado='pendiente'` y `vence_el` futuro);
   2. ejecuta con el `Servicio*` de la web, bajo la sesión de quien confirma;
   3. guarda la entidad resultante.
-  Si la ejecución falla, la fila vuelve a `pendiente` y el error sube tal cual. Si dos
+  Si el ejecutor rechaza de forma determinística (regla de negocio o restricción), la fila vuelve a `pendiente` y el error
+  sube tal cual; ante un fallo transitorio o incierto queda `confirmada` y sube como 503. Si dos
   personas confirman a la vez, la segunda recibe 409.
 - Auditoría: `propuesta.creada`, `propuesta.confirmada` y `propuesta.descartada` (entidad
   `propuesta_asistente`). La acción ejecutada se audita igual que desde la web; el vínculo
@@ -119,3 +120,19 @@ Suites completas (misma rama, un solo run de integración a la vez, Docker 29.6.
 - `dotnet test tests/Ways.Application.Tests`: 2033 superadas, 0 fallas.
 - `dotnet test tests/Ways.IntegrationTests` (suite entera, 4 h 1 m local): 7634 superadas, 0 fallas, 0 omitidas.
 La casilla de T1 queda sin tildar: la marca la pone quien commitea.
+
+### Judgment-day ronda 1 — correcciones (2026-12-21)
+
+- F1: el reclamo de `ConfirmarAsync` y el revert de `RevertirAsync` corren bajo `FabricaDeEstrategiaSinReintento` (agregados a la lista de `EscriturasSinReintentoEstructuralesTests`). Prueba: `ElReclamoDeLaConfirmacionNoSeReintentaAnteUnFalloTransitorio` (interceptor 40001 sobre el UPDATE de `propuestas_asistente`: un solo intento, el ejecutor no corre).
+- F2: el revert a `pendiente` solo ocurre ante un rechazo determinístico (`ErrorDominio` < 500 o un error de la base con SQLSTATE que no es transitorio según `FallosTransitorios.EsTransitorioEnLaCadena`). Un fallo transitorio, una cancelación o cualquier otro error dejan la fila `confirmada` y suben. Pruebas: `UnFalloTransitorioDelEjecutorDejaLaPropuestaConfirmadaYSubeElFallo` y `UnRechazoDeterministicoDelEjecutorDevuelveLaPropuestaAPendiente` (dominio y restricción 23503).
+- F3: doc 10 parte 12 y este documento alineados con el CHECK (la vencida lleva fecha de resolución; el resolutor es opcional) y con la nueva semántica de la confirmación.
+- F4: `descartar_propuesta` busca la propuesta por id entre las propias (`ObtenerPropiaONuloAsync`) en vez de escanear las 100 más recientes. Prueba: `RepetirElDescarteDeUnaPropiaMuyViejaLoInformaAunConMasDeCienPropuestasMasNuevas`.
+- F5: el resumen del listado incluye la clave de orden `autor`.
+- F6: los endpoints de la bandeja (listado y detalle) pasan a `Excluido` (superficie de confirmación de la web). `descarte` sigue `Cubierto("descartar_propuesta")`: la herramienta ejecuta esa misma operación, acotada a las propias. `mis_propuestas` queda sin endpoint, así que se declara en `HerramientasSinEndpoint` con su motivo y la prueba exige que esa lista coincida exactamente con las herramientas publicadas sin endpoint (ni sobra ni falta ninguna).
+
+Mutaciones (se aplicó, se corrió la prueba nombrada, se revirtió):
+1. `catch` sin filtro en `ConfirmarAsync` (el catch-all original): `UnFalloTransitorioDelEjecutorDejaLaPropuestaConfirmadaYSubeElFallo` falla (`Expected "confirmada"`, `Actual "pendiente"`). Revertido.
+2. Reclamo sin la estrategia sin reintento: `ElReclamoDeLaConfirmacionNoSeReintentaAnteUnFalloTransitorio` falla (el reintento oculta el `PostgresException`). Revertido.
+3. `descartar_propuesta` con el escaneo de las 100 más recientes: `RepetirElDescarteDeUnaPropiaMuyViejaLoInformaAunConMasDeCienPropuestasMasNuevas` falla. Revertido.
+
+Verificación (Release: el API local de las comprobaciones visuales bloquea los binarios de Debug): build 0 errores; integración filtrada (`Propuesta|ConectorMcp|CoberturaDelConector|EscriturasSinReintento|SuperficieDeAutorizacion`) 471 superadas, 0 fallas; `Ways.Application.Tests` 2037 superadas, 0 fallas.

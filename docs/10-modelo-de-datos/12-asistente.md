@@ -28,8 +28,8 @@ propuestas_asistente (            -- [operativa — tenant-scoped, sin punto de 
 -- fk_propuestas_asistente_autor (id_usuario_autor) y fk_propuestas_asistente_resolutor
 -- (id_usuario_resolvio), todas simples y RESTRICT: no hay baja física de propuestas ni de usuarios.
 -- ck_propuestas_asistente_estado (estado IN ('pendiente','confirmada','descartada','vencida')).
--- ck_propuestas_asistente_resolucion: pendiente y vencida no llevan resolutor ni fecha de resolución;
--- confirmada y descartada llevan ambos.
+-- ck_propuestas_asistente_resolucion: pendiente no lleva resolutor ni fecha de resolución;
+-- confirmada y descartada llevan ambos; vencida lleva fecha de resolución y el resolutor es opcional.
 -- Índices: ix_propuestas_asistente_estado (id_tenant, estado, created_at) — la bandeja;
 -- ix_propuestas_asistente_autor (id_usuario_autor); ix_propuestas_asistente_resolutor (id_usuario_resolvio).
 -- RLS estándar (HabilitarRlsDeTenant) — sin desvío.
@@ -41,8 +41,9 @@ propuestas_asistente (            -- [operativa — tenant-scoped, sin punto de 
 
 **Confirmación.** Un `UPDATE ... WHERE estado = 'pendiente' AND vence_el > ahora` reclama la fila antes de
 ejecutar, de modo que dos confirmaciones simultáneas ejecutan una sola y la otra recibe 409
-`propuesta_no_pendiente`. Si el ejecutor falla, la fila vuelve a `pendiente` y el error se informa tal
-cual. La confirmación y el descarte dejan una fila de auditoría (`propuesta.confirmada`,
+`propuesta_no_pendiente`. Si el ejecutor rechaza la operación de forma determinística (regla de negocio o restricción de la base), la
+fila vuelve a `pendiente` y el error se informa tal cual; ante un fallo transitorio o incierto queda `confirmada`
+y la API responde 503 `resultado_incierto`, porque el ejecutor pudo haber comiteado. La confirmación y el descarte dejan una fila de auditoría (`propuesta.confirmada`,
 `propuesta.descartada`; el alta, `propuesta.creada`).
 
 **Visibilidad.** Cada ejecutor declara la política que protege su operación (`ajuste_de_stock`:

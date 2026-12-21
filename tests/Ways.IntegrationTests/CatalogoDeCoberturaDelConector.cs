@@ -22,6 +22,21 @@ internal static class CatalogoDeCoberturaDelConector
 
     private static Clasificacion Pendiente(string etapa) => new PendienteEn(etapa);
 
+    private const string MotivoDeLaBandeja =
+        "La bandeja de propuestas es la superficie de confirmación de la web: lista y abre las de todos los autores. " +
+        "El conector solo ve las propias, con mis_propuestas.";
+
+    /// <summary>Herramientas publicadas que no operan ningún endpoint de la API, con el motivo. Una herramienta aparece
+    /// acá y no en <see cref="Entradas"/> cuando lee o escribe por un servicio de aplicación que ningún endpoint expone
+    /// con ese alcance.</summary>
+    internal static readonly IReadOnlyDictionary<string, string> HerramientasSinEndpoint =
+        new Dictionary<string, string>
+        {
+            ["mis_propuestas"] =
+                "Lee las propuestas del propio usuario por ServicioDePropuestasAsistente.ListarPropiasAsync; los endpoints " +
+                "de la bandeja listan las de todos los autores y son la superficie de la web."
+        };
+
     internal static readonly IReadOnlyDictionary<(string Metodo, string Plantilla), Clasificacion> Entradas =
         new Dictionary<(string Metodo, string Plantilla), Clasificacion>
         {
@@ -192,8 +207,8 @@ internal static class CatalogoDeCoberturaDelConector
             [("GET", "/api/presupuestos/")] = Pendiente("E2"),
             [("GET", "/api/presupuestos/{id:int}")] = Pendiente("E2"),
             [("GET", "/api/presupuestos/{id:int}/para-venta")] = Pendiente("E2"),
-            [("GET", "/api/propuestas-asistente/")] = Cubierto("mis_propuestas"),
-            [("GET", "/api/propuestas-asistente/{id:int}")] = Cubierto("mis_propuestas"),
+            [("GET", "/api/propuestas-asistente/")] = Excluido(MotivoDeLaBandeja),
+            [("GET", "/api/propuestas-asistente/{id:int}")] = Excluido(MotivoDeLaBandeja),
             [("GET", "/api/proveedores/")] = Cubierto("buscar_proveedor"),
             [("GET", "/api/proveedores/opciones")] = Pendiente("E1"),
             [("GET", "/api/proveedores/opciones-de-compra")] = Cubierto("contexto_de_compras"),

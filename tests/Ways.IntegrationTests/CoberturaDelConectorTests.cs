@@ -100,6 +100,10 @@ public class CoberturaDelConectorTests(WaysApiFixture fixture) : IClassFixture<W
     {
         var usadas = Entradas.Values.OfType<CubiertoPor>().Select(c => c.Herramienta).ToHashSet();
 
-        Assert.Empty(HerramientasPublicadas.Except(usadas).Order(StringComparer.Ordinal));
+        // Las que no operan ningún endpoint se declaran con su motivo: ni sobra ni falta ninguna.
+        Assert.Equal(
+            HerramientasSinEndpoint.Keys.Order(StringComparer.Ordinal),
+            HerramientasPublicadas.Except(usadas).Order(StringComparer.Ordinal));
+        Assert.All(HerramientasSinEndpoint.Values, motivo => Assert.False(string.IsNullOrWhiteSpace(motivo)));
     }
 }

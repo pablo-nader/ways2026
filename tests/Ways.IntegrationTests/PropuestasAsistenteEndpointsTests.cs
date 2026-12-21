@@ -2,8 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using Ways.Application.Abstracciones;
 using Ways.Application.Asistente;
+using Ways.Application.Auditoria;
+using Ways.Domain.Common;
 using Ways.Application.Organizacion;
 using Ways.Application.Stock;
 using Ways.Application.Usuarios;
@@ -204,6 +209,113 @@ public class PropuestasAsistenteEndpointsTests(WaysApiFixture fixture) : IClassF
         Assert.Null(fila.IdUsuarioResolvio);
         Assert.Null(fila.ResueltaEl);
         Assert.Empty(await AccionesAsync(e.IdTenant, "propuesta_asistente", id));
+    }
+
+    private const string TipoDeAjusteSimulado = "ajuste_simulado";
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : IRelojDelSistema
+    {
+        public DateTimeOffset Ahora { get; } = ahora;
+    }
+
+    private sealed class ContextoFijo(int idTenant, int usuarioId) : IContextoDeUsuario
+    {
+        public bool EstaAutenticado => true;
+        public int UsuarioId => usuarioId;
+        public string NombreUsuario => "contexto-fijo";
+        public RolConocido Rol => RolConocido.Admin;
+        public int? IdTenant => idTenant;
+    }
+
+    private sealed class EjecutorQueFalla(Func<Exception>? falla) : IEjecutorDePropuesta
+    {
+        public int Ejecuciones { get; private set; }
+        public string Tipo => TipoDeAjusteSimulado;
+        public string Politica => Ways.Api.Seguridad.Politicas.GestionDeCatalogo;
+
+        public Task<PropuestaValidada> ValidarAsync(JsonElement payload, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<int?> EjecutarAsync(JsonElement payload, CancellationToken ct)
+        {
+            Ejecuciones++;
+            return falla is null ? Task.FromResult<int?>(null) : throw falla();
+        }
+    }
+
+    private ServicioDePropuestasAsistente ServicioConEjecutor(
+        Escenario e, EjecutorQueFalla ejecutor, params IInterceptor[] interceptores)
+    {
+        var db = fixture.CrearContextoDeAplicacionConReintentos(
+            new TenantActualFijo(ModoDeAcceso.Tenant, e.IdTenant), interceptores);
+        var reloj = new RelojFijo(DateTimeOffset.UtcNow);
+        var contexto = new ContextoFijo(e.IdTenant, e.IdAdmin);
+        return new ServicioDePropuestasAsistente(
+            db, reloj, contexto, new ServicioDeAuditoria(db, reloj, contexto), [ejecutor],
+            NullLogger<ServicioDePropuestasAsistente>.Instance);
+    }
+
+    private static PostgresException FalloDePostgres(string sqlState) =>
+        new("falla inyectada por la prueba", "ERROR", "ERROR", sqlState);
+
+    // Cláusula bajo prueba: el catch de ConfirmarAsync solo revierte un rechazo determinístico. Un fallo transitorio del
+    // ejecutor pudo llegar después de su commit: devolver la fila a pendiente haría que una segunda confirmación
+    // aplique el efecto otra vez.
+    [Fact]
+    public async Task UnFalloTransitorioDelEjecutorDejaLaPropuestaConfirmadaYSubeElFallo()
+    {
+        var e = await PrepararAsync("PropIncierta");
+        var id = await SembrarPropuestaAsync(e, tipo: TipoDeAjusteSimulado);
+        var ejecutor = new EjecutorQueFalla(() => FalloDePostgres("40001"));
+
+        await Assert.ThrowsAsync<PostgresException>(() => ServicioConEjecutor(e, ejecutor).ConfirmarAsync(id));
+
+        var fila = await LeerAsync(e.IdTenant, id);
+        Assert.Equal(1, ejecutor.Ejecuciones);
+        Assert.Equal(EstadosDePropuesta.Confirmada, fila.Estado);
+        Assert.Equal(e.IdAdmin, fila.IdUsuarioResolvio);
+        Assert.NotNull(fila.ResueltaEl);
+
+        // Una segunda confirmación no vuelve a ejecutar: la fila ya no está pendiente.
+        var segunda = await Assert.ThrowsAsync<ErrorDominio>(() => ServicioConEjecutor(e, ejecutor).ConfirmarAsync(id));
+        Assert.Equal(409, segunda.EstadoHttp);
+        Assert.Equal(1, ejecutor.Ejecuciones);
+    }
+
+    [Theory]
+    [InlineData("dominio")]
+    [InlineData("restriccion")]
+    public async Task UnRechazoDeterministicoDelEjecutorDevuelveLaPropuestaAPendiente(string forma)
+    {
+        var e = await PrepararAsync("PropRechazo" + forma);
+        var id = await SembrarPropuestaAsync(e, tipo: TipoDeAjusteSimulado);
+        Func<Exception> falla = forma == "dominio"
+            ? () => new ErrorDominio("regla_de_prueba", "rechazada", 422)
+            : () => new DbUpdateException("rechazo", FalloDePostgres("23503"));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => ServicioConEjecutor(e, new EjecutorQueFalla(falla)).ConfirmarAsync(id));
+
+        var fila = await LeerAsync(e.IdTenant, id);
+        Assert.Equal(EstadosDePropuesta.Pendiente, fila.Estado);
+        Assert.Null(fila.IdUsuarioResolvio);
+        Assert.Null(fila.ResueltaEl);
+    }
+
+    // Cláusula bajo prueba: el reclamo corre bajo la estrategia sin reintento. Con reintento, un fallo transitorio del
+    // UPDATE se reejecutaría y el segundo intento reclamaría y ejecutaría; sin él el UPDATE se ve una sola vez y no se ejecuta.
+    [Fact]
+    public async Task ElReclamoDeLaConfirmacionNoSeReintentaAnteUnFalloTransitorio()
+    {
+        var e = await PrepararAsync("PropReclamo");
+        var id = await SembrarPropuestaAsync(e, tipo: TipoDeAjusteSimulado);
+        var ejecutor = new EjecutorQueFalla(null);
+        var interceptor = new InterceptorQueRompeLaPrimeraEscritura("propuestas_asistente", "40001", ClaseDeSentencia.Update);
+
+        await Assert.ThrowsAsync<PostgresException>(() => ServicioConEjecutor(e, ejecutor, interceptor).ConfirmarAsync(id));
+
+        Assert.Equal(1, interceptor.Intentos);
+        Assert.Equal(0, ejecutor.Ejecuciones);
+        Assert.Equal(EstadosDePropuesta.Pendiente, (await LeerAsync(e.IdTenant, id)).Estado);
     }
 
     [Fact]

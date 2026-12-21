@@ -34,7 +34,7 @@ public static class PropuestasAsistenteEndpoints
         })
         .WithSummary(
             "Grilla de propuestas del asistente, de las más nuevas a las más viejas. Filtros: estado (pendiente, confirmada, " +
-            "descartada, vencida), tipo y resumen. orden: id, tipo, resumen, estado, creada o vence; direccion: ascendente o " +
+            "descartada, vencida), tipo y resumen. orden: id, tipo, resumen, autor, estado, creada o vence; direccion: ascendente o " +
             "descendente. Solo incluye los tipos que el rol de quien consulta puede resolver.");
 
         grupo.MapGet("/{id:int}", async (

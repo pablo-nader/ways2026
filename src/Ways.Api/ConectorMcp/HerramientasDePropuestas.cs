@@ -166,8 +166,7 @@ public sealed class HerramientasDePropuestas
             await PermisoDelConector.ExigirAsync(
                 autorizacion, accesor, Politicas.GestionDeCatalogo, MensajeSinPermisoParaProponer);
 
-            var actual = (await propuestas.ListarPropiasAsync(estado: null, ServicioDePropuestasAsistente.LimiteMaximo, ct))
-                .FirstOrDefault(p => p.Id == idPropuesta);
+            var actual = await propuestas.ObtenerPropiaONuloAsync(idPropuesta, ct);
             if (actual is { Estado: EstadosDePropuesta.Descartada })
             {
                 return $"La propuesta #{idPropuesta} ya estaba descartada. No se cambió nada.";

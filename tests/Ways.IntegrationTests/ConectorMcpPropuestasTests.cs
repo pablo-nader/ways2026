@@ -260,6 +260,32 @@ public class ConectorMcpPropuestasTests(WaysApiFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task RepetirElDescarteDeUnaPropiaMuyViejaLoInformaAunConMasDeCienPropuestasMasNuevas()
+    {
+        await using var e = await PrepararAsync("mcp-descartar-vieja");
+        await LlamarAsync(e.Admin, Proponer, Ajuste(e));
+        var idTenant = e.Admin.Usuario.IdTenant;
+        var id = Assert.Single(await PropuestasAsync(idTenant)).Id;
+        Assert.False((await LlamarAsync(e.Admin, Descartar, new { idPropuesta = id })).EsError);
+
+        // Más propias y más nuevas que el tope de ListarPropiasAsync: la vieja ya no entra en ninguna página del listado.
+        var ahora = DateTimeOffset.UtcNow.AddMinutes(1);
+        await using (var db = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            db.PropuestasAsistente.AddRange(Enumerable.Range(0, ServicioDePropuestasAsistente.LimiteMaximo + 1).Select(i =>
+                PropuestaAsistente.Crear(
+                    idTenant, EjecutorDeAjusteDeStock.TipoDeAjuste, "{}", $"Ajuste {i}", e.Admin.Usuario.IdUsuario,
+                    ahora.AddSeconds(i))));
+            await db.SaveChangesAsync();
+        }
+
+        var repetida = await LlamarAsync(e.Admin, Descartar, new { idPropuesta = id });
+
+        Assert.False(repetida.EsError, repetida.Texto);
+        Assert.Contains("ya estaba descartada", repetida.Texto, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DescartarUnaPropuestaDeOtroUsuarioOInexistenteRespondeComoInexistenteYNoLaToca()
     {
         await using var e = await PrepararAsync("mcp-descartar-ajena");
