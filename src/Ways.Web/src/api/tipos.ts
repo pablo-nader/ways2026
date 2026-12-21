@@ -145,6 +145,12 @@ export function puedeVerPersonal(rolId: number) {
   return rolId === ROL.Supervisor || rolId === ROL.Admin
 }
 
+/** Espejo de `Politicas.GestionDeAsistente`: supervisor y admin ven la bandeja de propuestas del asistente.
+ * Puramente cosmético: el servidor vuelve a exigir la política en cada endpoint y, por tipo, la del ejecutor. */
+export function puedeGestionarAsistente(rolId: number) {
+  return rolId === ROL.Supervisor || rolId === ROL.Admin
+}
+
 /** Espejo de `Politicas.LecturaDeRentabilidad` (stage-10-agregacion-dashboard, Slice 9): solo
  * admin ve el panel de rentabilidad — ni siquiera supervisor entra acá, el costo es el número más
  * sensible del sistema y esta etapa no amplía quién lo ve (spec rentabilidad-y-comisiones:

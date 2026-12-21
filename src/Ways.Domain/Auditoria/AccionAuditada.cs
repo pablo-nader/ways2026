@@ -256,6 +256,19 @@ public sealed record AccionAuditada(string Accion, string Entidad)
     /// <see cref="RetiroEdicion"/>, con <c>deleted_at</c> en <c>valor_nuevo</c>.</summary>
     public static readonly AccionAuditada RetiroBaja = new("retiro.baja", "movimiento_caja");
 
+    /// <summary>Alta de una propuesta del asistente — <c>Asistente/ServicioDePropuestasAsistente.cs</c>. <c>valor_nuevo</c> lleva
+    /// el tipo, el estado y el vencimiento.</summary>
+    public static readonly AccionAuditada PropuestaCreada = new("propuesta.creada", "propuesta_asistente");
+
+    /// <summary>Confirmación de una propuesta del asistente por una persona — <c>Asistente/ServicioDePropuestasAsistente.cs</c>. Es el
+    /// vínculo con el asistente: la acción que ejecutó se audita igual que desde la web, y acá queda quién confirmó y qué
+    /// entidad resultó.</summary>
+    public static readonly AccionAuditada PropuestaConfirmada = new("propuesta.confirmada", "propuesta_asistente");
+
+    /// <summary>Descarte de una propuesta del asistente, por su autor o por quien la ve en la bandeja —
+    /// <c>Asistente/ServicioDePropuestasAsistente.cs</c>.</summary>
+    public static readonly AccionAuditada PropuestaDescartada = new("propuesta.descartada", "propuesta_asistente");
+
     /// <summary>Las acciones del catálogo (12 de la primera pasada, proposal decisión 5, las
     /// tres bajas de organización de la etapa 20 slice 4, el flip de modo de stage-desktop-pos, la
     /// discrepancia de precio offline de stage-pos-venta-offline-backend, el cierre forzado
@@ -316,6 +329,9 @@ public sealed record AccionAuditada(string Accion, string Entidad)
         PuntoVentaTerminalMercadoPago,
         VentaCambioDeMedios,
         RetiroEdicion,
-        RetiroBaja
+        RetiroBaja,
+        PropuestaCreada,
+        PropuestaConfirmada,
+        PropuestaDescartada
     ];
 }

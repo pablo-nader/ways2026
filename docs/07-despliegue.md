@@ -186,7 +186,7 @@ Quién puede usar cada una, según el rol de la cuenta (las mismas políticas qu
 |---|---|
 | Todos | `quien_soy`, `articulo_info` (las ventas, el costo y las compras de la ficha, solo Supervisor y Admin) |
 | Supervisor y Admin | `ventas_resumen`, `ventas_agrupadas`, `ventas_por_articulo` (`LecturaDeReportes`) |
-| Admin | `contexto_de_compras`, `buscar_proveedor`, `buscar_articulos`, `crear_borrador_de_compra`, `asociar_codigo_de_barras`, `asociar_codigo_de_proveedor` (`GestionDeCatalogo`) |
+| Admin | `contexto_de_compras`, `buscar_proveedor`, `buscar_articulos`, `crear_borrador_de_compra`, `asociar_codigo_de_barras`, `asociar_codigo_de_proveedor`, `proponer_ajuste_de_stock`, `mis_propuestas`, `descartar_propuesta` (`GestionDeCatalogo`) |
 
 Con un rol sin permiso, las de ventas responden un texto que lo explica, sin `isError`; las de compras y
 de códigos responden un error sin datos y no escriben nada. Las instrucciones que el servidor le da a
@@ -326,6 +326,19 @@ proveedor que no existe, o que es de otro tenant, da el mismo error de "no exist
 con dígito verificador GS1 correcto) mientras la llamada no traiga `confirmarCodigoNoEstandar`
 en `true`: el error le indica a Claude que le pida al usuario confirmar los dígitos leídos. Esa
 regla es solo de la herramienta: la web solo advierte y la API acepta códigos no estándar.
+
+### Propuestas para confirmar
+
+| Herramienta | Qué hace |
+|---|---|
+| `proponer_ajuste_de_stock(idArticulo, idPuntoVenta, cantidad, observaciones, idLote)` | Deja un ajuste de stock como propuesta pendiente y devuelve su link en la web. No mueve stock. |
+| `mis_propuestas(estado, limite)` | Lista las propuestas propias con su estado (`pendiente`, `confirmada`, `descartada`, `vencida`); de 1 a 50, por defecto 20. |
+| `descartar_propuesta(idPropuesta)` | Descarta una propuesta propia pendiente; repetirlo responde que ya estaba descartada. |
+
+El conector no confirma nada: la propuesta vence a los 7 días y la confirma en `/asistente/propuestas` un
+usuario con permiso, que ejecuta el ajuste con su propia sesión (tabla `propuestas_asistente`, doc 10 §12;
+API `/api/propuestas-asistente`, política `gestion_asistente`). Las tres herramientas exigen
+`GestionDeCatalogo`, como `POST /api/stock/ajustes`; las observaciones llevan hasta 300 caracteres.
 
 Para sumar una herramienta: una clase de `Ways.Api` con `[McpServerToolType]` (el conector registra
 todas las del ensamblado) que devuelva `CallToolResult` a través de `ResultadoDeHerramienta.EjecutarAsync`

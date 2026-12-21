@@ -171,6 +171,7 @@ const ADMINISTRACION_DE_ADMIN: Resumen = {
         ['Catálogos fiscales', '/catalogos-fiscales'],
         ['Usuarios', '/usuarios'],
         ['Auditoría', '/auditoria'],
+        ['Propuestas del asistente', '/asistente/propuestas'],
       ],
     },
     {
@@ -185,7 +186,10 @@ const ADMINISTRACION_DE_ADMIN: Resumen = {
     },
   ],
 }
-const ADMINISTRACION_DE_SUPERVISOR: Resumen = { grupo: 'Administración', secciones: [PERSONAL] }
+const ADMINISTRACION_DE_SUPERVISOR: Resumen = {
+  grupo: 'Administración',
+  secciones: [PERSONAL, { titulo: 'Configuración', enlaces: [['Propuestas del asistente', '/asistente/propuestas']] }],
+}
 const ADMINISTRACION_DE_ROOT: Resumen = {
   grupo: 'Administración',
   secciones: [
@@ -327,6 +331,7 @@ describe('esRutaActiva', () => {
     ['/personal', ['Administración']],
     ['/personal/3/cuenta', ['Administración']],
     ['/personal/horas', ['Administración']],
+    ['/asistente/propuestas', ['Administración']],
     ['/', []],
     ['/tablero', []],
     ['/cajas', []],

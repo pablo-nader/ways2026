@@ -232,6 +232,7 @@ Tenant | precios | id_tenant | marcado
 Tenant | presentaciones | id_tenant | marcado
 Tenant | presupuestos | id_tenant | marcado
 Tenant | productos | id_tenant | marcado
+Tenant | propuestas_asistente | id_tenant | marcado
 Tenant | propuestas_tesoreria_mercadopago | id_tenant | marcado
 Tenant | proveedores | id_tenant | marcado
 Tenant | proveedores_dias_pedido | id_tenant | marcado
@@ -275,6 +276,8 @@ Usuario | ordenes_compra_recurrentes | id_empleado | marcado
 Usuario | pagos | id_empleado | marcado
 Usuario | personal | id_usuario | marcado
 Usuario | presupuestos | id_empleado | marcado
+Usuario | propuestas_asistente | id_usuario_autor | marcado
+Usuario | propuestas_asistente | id_usuario_resolvio | marcado
 Usuario | propuestas_tesoreria_mercadopago | id_usuario_resolucion | marcado
 Usuario | proveedores_dias_sin_pedido | id_usuario | marcado
 Usuario | remitos | id_empleado | marcado

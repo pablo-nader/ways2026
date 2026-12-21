@@ -26,6 +26,7 @@ public static class RutasDeLaSpa
     [
         "articulos",
         "articulos-base",
+        "asistente",
         "auditoria",
         "caja",
         "catalogos",

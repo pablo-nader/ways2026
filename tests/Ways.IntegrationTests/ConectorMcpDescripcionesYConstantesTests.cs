@@ -4,7 +4,9 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
 using Ways.Api.ConectorMcp;
+using Ways.Application.Asistente;
 using Ways.Application.Reportes;
+using Ways.Domain.Asistente;
 using Ways.Domain.Reportes;
 
 namespace Ways.IntegrationTests;

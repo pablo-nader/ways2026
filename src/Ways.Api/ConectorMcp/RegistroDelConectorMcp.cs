@@ -26,12 +26,12 @@ public static class RegistroDelConectorMcp
 
     private const string Instrucciones =
         "Servidor MCP de Ways, un sistema de gestión comercial y punto de venta. Es experimental y todas sus " +
-        "herramientas son de solo lectura salvo crear_borrador_de_compra, asociar_codigo_de_barras y " +
-        "asociar_codigo_de_proveedor. Cada herramienta corre con el usuario y el tenant que autorizaron la conexión, " +
+        "herramientas son de solo lectura salvo crear_borrador_de_compra, proponer_ajuste_de_stock, " +
+        "descartar_propuesta, asociar_codigo_de_barras y asociar_codigo_de_proveedor. Cada herramienta corre con el usuario y el tenant que autorizaron la conexión, " +
         "y el rol de ese usuario decide cuáles puede usar: quien_soy y articulo_info, todos los roles; " +
         "ventas_resumen, ventas_agrupadas y ventas_por_articulo, Supervisor y Admin; contexto_de_compras, " +
-        "buscar_proveedor, buscar_articulos, crear_borrador_de_compra, asociar_codigo_de_barras y " +
-        "asociar_codigo_de_proveedor, solo Admin. Con un rol sin permiso, las consultas de ventas responden un texto " +
+        "buscar_proveedor, buscar_articulos, crear_borrador_de_compra, asociar_codigo_de_barras, " +
+        "asociar_codigo_de_proveedor, proponer_ajuste_de_stock, mis_propuestas y descartar_propuesta, solo Admin. Con un rol sin permiso, las consultas de ventas responden un texto " +
         "que lo explica, no un error; las de compras y las de códigos responden un error sin datos y no escriben " +
         "nada. quien_soy informa el usuario, el rol y el tenant de la conexión. " +
         "Las consultas de ventas: ventas_resumen responde cuánto se vendió (por ejemplo, '¿cuánto vendimos hoy?'); " +
@@ -55,7 +55,10 @@ public static class RegistroDelConectorMcp
         "guarda ese código para ese proveedor, y la próxima factura con ese código lo encuentra; lo mismo hace " +
         "asociar_codigo_de_barras con los dígitos impresos debajo de las barras. Las dos solo agregan códigos. Si " +
         "el código de barras no es un GTIN estándar, hay que confirmar los dígitos con el usuario antes de repetir " +
-        "la llamada con confirmarCodigoNoEstandar.";
+        "la llamada con confirmarCodigoNoEstandar. " +
+        "Los cambios riesgosos no se ejecutan desde acá: proponer_ajuste_de_stock deja una propuesta pendiente (no mueve " +
+        "stock) y devuelve el link para que el usuario la confirme en la web; mis_propuestas dice cuáles siguen pendientes " +
+        "y cuáles ya se aplicaron, y descartar_propuesta cierra una propia sin ejecutarla. Ninguna herramienta confirma.";
 
     private static readonly string[] EsquemasDelConector =
     [

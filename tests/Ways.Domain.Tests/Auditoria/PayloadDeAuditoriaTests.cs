@@ -320,4 +320,38 @@ public class PayloadDeAuditoriaTests
         Assert.Equal("Sucursal Centro", payload.Nuevo["nombre"]);
         Assert.Equal(Ways.Domain.Organizacion.ModoPuntoVenta.Web, payload.Nuevo["modo"]);
     }
+
+    [Fact]
+    public void AltaDePropuestaLlevaTipoEstadoInicialYVencimiento()
+    {
+        var vence = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero);
+        var payload = PayloadDeAuditoria.AltaDePropuesta("ajuste_de_stock", vence);
+
+        AsumirConstruible(AccionAuditada.PropuestaCreada, payload);
+        Assert.Null(payload.Anterior);
+        Assert.Equal("ajuste_de_stock", payload.Nuevo["tipo"]);
+        Assert.Equal("pendiente", payload.Nuevo["estado"]);
+        Assert.Equal(vence, payload.Nuevo["vence_el"]);
+    }
+
+    [Fact]
+    public void ConfirmacionDePropuestaLlevaElPasoDeEstadoYLaEntidadResultante()
+    {
+        var payload = PayloadDeAuditoria.ConfirmacionDePropuesta("ajuste_de_stock", idEntidadResultante: null);
+
+        AsumirConstruible(AccionAuditada.PropuestaConfirmada, payload);
+        Assert.Equal("pendiente", payload.Anterior!["estado"]);
+        Assert.Equal("confirmada", payload.Nuevo["estado"]);
+        Assert.Null(payload.Nuevo["id_entidad_resultante"]);
+    }
+
+    [Fact]
+    public void DescarteDePropuestaLlevaElPasoDeEstado()
+    {
+        var payload = PayloadDeAuditoria.DescarteDePropuesta("ajuste_de_stock");
+
+        AsumirConstruible(AccionAuditada.PropuestaDescartada, payload);
+        Assert.Equal("pendiente", payload.Anterior!["estado"]);
+        Assert.Equal("descartada", payload.Nuevo["estado"]);
+    }
 }
