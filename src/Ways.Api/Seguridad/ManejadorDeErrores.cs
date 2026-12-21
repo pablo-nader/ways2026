@@ -398,6 +398,14 @@ public class ManejadorDeErrores(
                 (StatusCodes.Status400BadRequest,
                     "La reposición se registra con fecha y usuario, o no se registra.", "repuesto_incompleto"),
 
+            // Propuestas del asistente: el único escritor llena resolutor y fecha en el mismo UPDATE condicional; backstop de
+            // esquema puro, sin camino de cliente que lo alcance.
+            { SqlState: "23514", ConstraintName: "ck_propuestas_asistente_resolucion" } =>
+                (StatusCodes.Status400BadRequest,
+                    "Una propuesta resuelta lleva quién y cuándo la resolvió; una pendiente, ninguno.", "propuesta_resolucion_incompleta"),
+            { SqlState: "23514", ConstraintName: "ck_propuestas_asistente_estado" } =>
+                (StatusCodes.Status400BadRequest, "El estado de la propuesta no es válido.", "propuesta_estado_invalido"),
+
             // stage-16-ordenes-de-compra (Slice 1, task 1.19, db-error-backstops): orden es
             // server-asignado dentro del replace-set del borrador (slice 2) — exención
             // documentada de prueba de carrera, misma familia que

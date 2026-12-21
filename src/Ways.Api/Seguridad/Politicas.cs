@@ -133,6 +133,10 @@ public static class Politicas
     /// marcarlos como repuestos. El cajero los carga y los ve por <c>/api/pos/faltantes</c>.</summary>
     public const string GestionDeFaltantes = "gestion_faltantes";
 
+    /// <summary>Supervisor o admin — la puerta de la bandeja de propuestas del asistente (<c>/api/propuestas-asistente</c>). Cada
+    /// tipo de propuesta exige además la política de su ejecutor (hoy <see cref="GestionDeCatalogo"/>, solo admin).</summary>
+    public const string GestionDeAsistente = "gestion_asistente";
+
     public static AuthorizationBuilder AgregarPoliticasWays(this AuthorizationBuilder builder)
     {
         return builder
@@ -212,6 +216,12 @@ public static class Politicas
                             ((int)RolConocido.Supervisor).ToString(),
                             ((int)RolConocido.Admin).ToString()))
             .AddPolicy(GestionDeFaltantes, politica =>
+                politica.RequireAuthenticatedUser()
+                        .RequireClaim(
+                            ClaimsWays.RolId,
+                            ((int)RolConocido.Supervisor).ToString(),
+                            ((int)RolConocido.Admin).ToString()))
+            .AddPolicy(GestionDeAsistente, politica =>
                 politica.RequireAuthenticatedUser()
                         .RequireClaim(
                             ClaimsWays.RolId,

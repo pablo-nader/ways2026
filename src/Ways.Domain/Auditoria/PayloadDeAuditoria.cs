@@ -526,6 +526,30 @@ public static class PayloadDeAuditoria
                 ["id_turno_recalculado"] = idTurnoRecalculado
             });
 
+    /// <summary><c>propuesta.creada</c>: el tipo de la operación propuesta, su estado inicial y cuándo vence.</summary>
+    public static (IReadOnlyDictionary<string, object?>? Anterior, IReadOnlyDictionary<string, object?> Nuevo)
+        AltaDePropuesta(string tipo, DateTimeOffset venceEl) => (
+            null,
+            new Dictionary<string, object?> { ["tipo"] = tipo, ["estado"] = "pendiente", ["vence_el"] = venceEl });
+
+    /// <summary><c>propuesta.confirmada</c>: el paso de <c>pendiente</c> a <c>confirmada</c> y la entidad que dejó la
+    /// ejecución, si dejó alguna.</summary>
+    public static (IReadOnlyDictionary<string, object?>? Anterior, IReadOnlyDictionary<string, object?> Nuevo)
+        ConfirmacionDePropuesta(string tipo, int? idEntidadResultante) => (
+            new Dictionary<string, object?> { ["estado"] = "pendiente" },
+            new Dictionary<string, object?>
+            {
+                ["tipo"] = tipo,
+                ["estado"] = "confirmada",
+                ["id_entidad_resultante"] = idEntidadResultante
+            });
+
+    /// <summary><c>propuesta.descartada</c>: el paso de <c>pendiente</c> a <c>descartada</c>.</summary>
+    public static (IReadOnlyDictionary<string, object?>? Anterior, IReadOnlyDictionary<string, object?> Nuevo)
+        DescarteDePropuesta(string tipo) => (
+            new Dictionary<string, object?> { ["estado"] = "pendiente" },
+            new Dictionary<string, object?> { ["tipo"] = tipo, ["estado"] = "descartada" });
+
     private static List<Dictionary<string, object?>> ProyectarCobros(IEnumerable<CobroDeVenta> cobros) =>
         cobros
             .OrderBy(c => c.IdMedioPago).ThenBy(c => c.Importe)

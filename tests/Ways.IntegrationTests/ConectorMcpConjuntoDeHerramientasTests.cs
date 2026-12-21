@@ -106,7 +106,7 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
     }
 
     [Fact]
-    public async Task ToolsListAnunciaExactamenteLasOnceHerramientasConSuTituloSusAnotacionesYSusArgumentos()
+    public async Task ToolsListAnunciaExactamenteLasCatorceHerramientasConSuTituloSusAnotacionesYSusArgumentos()
     {
         var publicadas = await ListarAsync("mcp-conjunto-de-herramientas");
 

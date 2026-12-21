@@ -55,7 +55,10 @@ public static class RegistroDelConectorMcp
         "guarda ese código para ese proveedor, y la próxima factura con ese código lo encuentra; lo mismo hace " +
         "asociar_codigo_de_barras con los dígitos impresos debajo de las barras. Las dos solo agregan códigos. Si " +
         "el código de barras no es un GTIN estándar, hay que confirmar los dígitos con el usuario antes de repetir " +
-        "la llamada con confirmarCodigoNoEstandar.";
+        "la llamada con confirmarCodigoNoEstandar. " +
+        "Los cambios riesgosos no se ejecutan desde acá: proponer_ajuste_de_stock deja una propuesta pendiente (no mueve " +
+        "stock) y devuelve el link para que el usuario la confirme en la web; mis_propuestas dice cuáles siguen pendientes " +
+        "y cuáles ya se aplicaron, y descartar_propuesta cierra una propia sin ejecutarla. Ninguna herramienta confirma.";
 
     private static readonly string[] EsquemasDelConector =
     [

@@ -94,6 +94,11 @@ public class SuperficieDeAutorizacionTests(WaysApiFixture fixture) : IClassFixtu
         // PedidosDelDiaPosEndpointsTests.PagarConDosMedios...; la sesión sin dispositivo recibe 403 en UnaSesionSinDispositivoNoPagaLaOrden).
         ("POST", "/api/pos/pedidos-del-dia/ordenes/{id:int}/pago"),
         ("POST", "/api/faltantes/repuesto"),
+        // Bandeja de propuestas del asistente: el grupo exige GestionDeAsistente (Supervisor y Admin) y, además, cada
+        // propuesta se resuelve con la política de su tipo (para ajuste_de_stock, GestionDeCatalogo). Positivos por rol real en
+        // PropuestasAsistenteEndpointsTests.ConfirmarEjecuta... y UnSupervisorNoVeNiResuelve...
+        ("POST", "/api/propuestas-asistente/{id:int}/confirmacion"),
+        ("POST", "/api/propuestas-asistente/{id:int}/descarte"),
         // Cobros con QR de Mercado Pago del dispositivo: mismo grupo /api/pos y mismo criterio que la rendición de cola (los hace el cajero
         // Vendedor del dispositivo, no un admin), con RequiereDispositivo en su lugar. Los positivos por rol real los cubre
         // MercadoPagoCobrosTests (un cajero de dispositivo crea y cancela; una sesión web recibe 403).

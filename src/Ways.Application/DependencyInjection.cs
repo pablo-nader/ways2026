@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Ways.Application.Asistente;
 using Ways.Application.Abstracciones;
 using Ways.Application.Articulos;
 using Ways.Application.ArticulosBase;
@@ -126,6 +127,10 @@ public static class DependencyInjection
         services.AddScoped<ServicioDeRendicionDeCola>();
 
         services.AddScoped<ServicioDeFaltantes>();
+
+        // Propuestas del asistente: el registro de ejecutores es el único lugar que conoce los tipos de operación.
+        services.AddScoped<ServicioDePropuestasAsistente>();
+        services.AddScoped<IEjecutorDePropuesta, EjecutorDeAjusteDeStock>();
 
         services.AddScoped<ServicioDeComposicion>();
         services.AddScoped<ServicioDeStock>();

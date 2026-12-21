@@ -254,6 +254,11 @@ public class EscriturasSinReintentoEstructuralesTests
         // clave de idempotencia; un reintento tras un commit ambiguo los repetiría, y el de una baja respondería 404 a una baja
         // que sí tuvo éxito.
         { "Ways.Application/Caja/ServicioDeRetiros.cs", "EjecutarAsync" },
+
+        // Propuestas del asistente: el alta escribe la propuesta y su fila de auditoría sin clave de idempotencia (un
+        // reintento duplicaría la auditoría) y el descarte hace el UPDATE condicional y la auditoría en una transacción.
+        { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "CrearAsync" },
+        { "Ways.Application/Asistente/ServicioDePropuestasAsistente.cs", "ResolverDescarteAsync" },
     };
 
     /// <summary>

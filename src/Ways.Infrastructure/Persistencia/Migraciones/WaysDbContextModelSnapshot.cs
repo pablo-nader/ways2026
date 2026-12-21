@@ -700,6 +700,94 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                     b.ToTable("numeraciones_articulos", (string)null);
                 });
 
+            modelBuilder.Entity("Ways.Domain.Asistente.PropuestaAsistente", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id_propuesta_asistente");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("estado");
+
+                    b.Property<int?>("IdEntidadResultante")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_entidad_resultante");
+
+                    b.Property<int>("IdTenant")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_tenant");
+
+                    b.Property<int>("IdUsuarioAutor")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_usuario_autor");
+
+                    b.Property<int?>("IdUsuarioResolvio")
+                        .HasColumnType("integer")
+                        .HasColumnName("id_usuario_resolvio");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("ResueltaEl")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resuelta_el");
+
+                    b.Property<string>("Resumen")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resumen");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("tipo");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset>("VenceEl")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("vence_el");
+
+                    b.HasKey("Id")
+                        .HasName("pk_propuestas_asistente");
+
+                    b.HasIndex("IdUsuarioAutor")
+                        .HasDatabaseName("ix_propuestas_asistente_autor");
+
+                    b.HasIndex("IdUsuarioResolvio")
+                        .HasDatabaseName("ix_propuestas_asistente_resolutor");
+
+                    b.HasIndex("IdTenant", "Estado", "CreatedAt")
+                        .HasDatabaseName("ix_propuestas_asistente_estado");
+
+                    b.ToTable("propuestas_asistente", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_propuestas_asistente_estado", "estado IN ('pendiente', 'confirmada', 'descartada', 'vencida')");
+
+                            t.HasCheckConstraint("ck_propuestas_asistente_resolucion", "(estado = 'pendiente' AND id_usuario_resolvio IS NULL AND resuelta_el IS NULL) OR (estado IN ('confirmada', 'descartada') AND id_usuario_resolvio IS NOT NULL AND resuelta_el IS NOT NULL) OR (estado = 'vencida' AND resuelta_el IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Ways.Domain.Auditoria.Auditoria", b =>
                 {
                     b.Property<long>("Id")
@@ -8724,6 +8812,29 @@ namespace Ways.Infrastructure.Persistencia.Migraciones
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_numeraciones_articulos_tenant");
+                });
+
+            modelBuilder.Entity("Ways.Domain.Asistente.PropuestaAsistente", b =>
+                {
+                    b.HasOne("Ways.Domain.Organizacion.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("IdTenant")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_propuestas_asistente_tenant");
+
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdUsuarioAutor")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_propuestas_asistente_autor");
+
+                    b.HasOne("Ways.Domain.Usuarios.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("IdUsuarioResolvio")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_propuestas_asistente_resolutor");
                 });
 
             modelBuilder.Entity("Ways.Domain.Auditoria.Auditoria", b =>

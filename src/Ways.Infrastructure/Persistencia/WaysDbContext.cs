@@ -16,6 +16,7 @@ using Ways.Domain.Clientes;
 using Ways.Domain.Common;
 using Ways.Domain.Compras;
 using Ways.Domain.Dispositivos;
+using Ways.Domain.Asistente;
 using Ways.Domain.Faltantes;
 using Ways.Domain.Fiscal;
 using Ways.Domain.MercadoPago;
@@ -193,6 +194,7 @@ public class WaysDbContext(DbContextOptions<WaysDbContext> options, ITenantActua
     public DbSet<ItemOrdenCompra> ItemsOrdenCompra => Set<ItemOrdenCompra>();
     public DbSet<OrdenCompraRecurrente> OrdenesCompraRecurrentes => Set<OrdenCompraRecurrente>();
     public DbSet<Faltante> Faltantes => Set<Faltante>();
+    public DbSet<PropuestaAsistente> PropuestasAsistente => Set<PropuestaAsistente>();
 
     // stage-17-presupuestos-y-remitos, Slice 1 (schema + backstops, DB CHANGE GATE aprobado):
     // modelo adelantado a la migración, mismo trámite que OrdenCompra/ItemOrdenCompra en
