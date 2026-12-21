@@ -91,15 +91,18 @@ falla si el catálogo tiene una entrada sin endpoint o una herramienta que no ex
 
 ## Tareas
 
-- [ ] T1 Backend: tabla, dominio, servicio, ejecutor, API, herramientas MCP, catálogo de cobertura, docs y tests. Ruta: delegada (más de 2 archivos no triviales).
-- [ ] T2 Web: bandeja, menú y tests. Ruta: delegada.
+- [x] T1 Backend: tabla, dominio, servicio, ejecutor, API, herramientas MCP, catálogo de cobertura, docs y tests. Ruta: delegada (más de 2 archivos no triviales).
+- [x] T2 Web: bandeja, menú y tests. Ruta: delegada.
 - [ ] T3 Cierre: verificación visual, judgment-day y PR.
 
 ## Riesgo aceptado
 
-Si el proceso cae entre el reclamo de la fila y la ejecución, la propuesta queda `confirmada`
-sin efecto. Se acepta porque la auditoría de la acción ejecutada permite detectarlo. Se
-revisa si aparece algún ejecutor que no sea idempotente.
+Si el proceso cae entre el reclamo de la fila y la ejecución, o si el reclamo o el ejecutor fallan
+de forma transitoria o incierta (503 `resultado_incierto`), la propuesta queda `confirmada`
+aunque quizás sin efecto, y no hay forma de reabrirla: se vuelve a proponer. Se prefiere a
+devolverla a `pendiente`, que permitiría aplicar dos veces un efecto que sí se confirmó. Se
+detecta por la auditoría de la acción ejecutada. Se revisa si aparece algún ejecutor que no sea
+idempotente o si hace falta un camino de recuperación.
 
 ## Evidencia
 
@@ -136,3 +139,18 @@ Mutaciones (se aplicó, se corrió la prueba nombrada, se revirtió):
 3. `descartar_propuesta` con el escaneo de las 100 más recientes: `RepetirElDescarteDeUnaPropiaMuyViejaLoInformaAunConMasDeCienPropuestasMasNuevas` falla. Revertido.
 
 Verificación (Release: el API local de las comprobaciones visuales bloquea los binarios de Debug): build 0 errores; integración filtrada (`Propuesta|ConectorMcp|CoberturaDelConector|EscriturasSinReintento|SuperficieDeAutorizacion`) 471 superadas, 0 fallas; `Ways.Application.Tests` 2037 superadas, 0 fallas.
+
+### T3 — verificación visual y judgment-day (2026-12-21)
+
+- Visual: app local (Postgres aislado, API y Vite en `propuestas.localhost`) con tenant de prueba y
+  cinco propuestas sembradas. Revisados: la grilla filtrada por pendientes y con todos los estados,
+  en tema oscuro y claro, a 1440 px; el detalle `?id=N`; y el error de confirmación ("No existe el
+  artículo 1."), que deja la fila en `pendiente`. Hallazgo: en el detalle, Confirmar y Descartar se
+  veían más chicos que Cerrar, corregido en `e921e868`. A 1009 px la grilla scrollea en horizontal,
+  como el resto de las grillas.
+- Judgment-day ronda 1: los dos jueces confirmaron F1 (reclamo con reintento) y F2 (revert ante fallo
+  ambiguo que permitía doble ajuste), más F3–F6 menores. Corregidos en `1a423529`. En la re-revisión
+  acotada, los dos jueces dieron F1–F6 por corregidos y sin defectos nuevos. Ambos dejaron como
+  WARNING informativo que una confirmada incierta queda trabada sin camino de recuperación; queda
+  documentado en Riesgo aceptado.
+- Veredicto: JUDGMENT: APPROVED.
