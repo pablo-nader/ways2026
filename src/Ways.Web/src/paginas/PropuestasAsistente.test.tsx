@@ -126,21 +126,22 @@ describe('PropuestasAsistente: grilla', () => {
     expect(within(filaDe('Ajustar -1 de Yerba')).queryByRole('button', { name: /Confirmar|Descartar/ })).toBeNull()
   })
 
-  it('las columnas que el servidor ordena tienen botón; Autor (sin orden en el servidor) y Acciones no', async () => {
+  it('todas las columnas de datos se ordenan; la de acciones no', async () => {
     await renderizar()
 
     const encabezados = within(screen.getAllByRole('row')[0]).getAllByRole('columnheader')
     const conBoton = encabezados.filter((th) => within(th).queryByRole('button') !== null).map((th) => th.textContent)
     const sinBoton = encabezados.filter((th) => within(th).queryByRole('button') === null).map((th) => th.textContent)
 
-    expect(conBoton).toEqual(['Fecha', 'Tipo', 'Resumen', 'Estado', 'Vence'])
-    expect(sinBoton).toEqual(['Autor', 'Acciones'])
+    expect(conBoton).toEqual(['Fecha', 'Tipo', 'Resumen', 'Autor', 'Estado', 'Vence'])
+    expect(sinBoton).toEqual(['Acciones'])
   })
 
   const columnas: [string, string][] = [
     ['creada', 'Fecha'],
     ['tipo', 'Tipo'],
     ['resumen', 'Resumen'],
+    ['autor', 'Autor'],
     ['estado', 'Estado'],
     ['vence', 'Vence'],
   ]

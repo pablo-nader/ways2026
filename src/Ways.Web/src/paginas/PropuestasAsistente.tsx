@@ -272,7 +272,7 @@ export function PropuestasAsistente() {
                     {encabezado('creada', 'Fecha')}
                     {encabezado('tipo', 'Tipo')}
                     {encabezado('resumen', 'Resumen')}
-                    <th scope="col">Autor</th>
+                    {encabezado('autor', 'Autor')}
                     {encabezado('estado', 'Estado')}
                     {encabezado('vence', 'Vence')}
                     <th scope="col" className="text-end">

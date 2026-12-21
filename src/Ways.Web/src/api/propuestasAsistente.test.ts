@@ -72,10 +72,10 @@ describe('construirQueryDePropuestas', () => {
 })
 
 describe('columnas ordenables', () => {
-  it('son las que el servidor ordena, sin autor', () => {
-    expect([...COLUMNAS_ORDENABLES_DE_PROPUESTAS]).toEqual(['creada', 'tipo', 'resumen', 'estado', 'vence'])
-    expect(esColumnaOrdenableDePropuestas('vence')).toBe(true)
-    expect(esColumnaOrdenableDePropuestas('autor')).toBe(false)
+  it('son las que el servidor ordena', () => {
+    expect([...COLUMNAS_ORDENABLES_DE_PROPUESTAS]).toEqual(['creada', 'tipo', 'resumen', 'autor', 'estado', 'vence'])
+    expect(esColumnaOrdenableDePropuestas('autor')).toBe(true)
+    expect(esColumnaOrdenableDePropuestas('rara')).toBe(false)
   })
 })
 

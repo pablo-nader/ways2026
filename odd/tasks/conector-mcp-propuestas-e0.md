@@ -124,7 +124,7 @@ Observado (en `src/Ways.Web`, con `node_modules` enlazado al del checkout princi
 - `dotnet test tests/Ways.IntegrationTests --filter RutasDeLaSpaTests`: 46 superadas (incluye `LaListaDeRutasHeredadasCoincideConLasRutasDeAppTsx` con `asistente`; no necesitó Docker).
 
 Decisiones:
-- Columna Autor sin orden: el servidor no ordena por autor (`ColumnasDeOrden` solo tiene id, tipo, resumen, estado, creada, vence). Un orden local solo ordenaría la página cargada, así que la columna queda con `<th>` plano y la prueba fija esa excepción. Pendiente de T1: agregar la clave `autor` al servicio y a `COLUMNAS_ORDENABLES_DE_PROPUESTAS`.
+- Columna Autor: ordenable por servidor con la clave `autor` (nombre del autor, vacíos al final). La grilla web tiene 6 columnas ordenables y Acciones no se ordena. El orden SQL todavía no se observó porque Docker está caído.
 - Menú: la entrada vive en Administración → Configuración, para no agregar una cuarta columna a la barra (`Layout.test.tsx` fija tres secciones).
 - Predicado `puedeGestionarAsistente` en `api/tipos.ts` (no hay predicados de rol en `auth/`).
 - El doble clic lo absorben el ref de la pantalla y el guard de `ConfirmacionDeBaja`; sacar el ref no hace fallar la prueba porque el guard del componente lo cubre solo.

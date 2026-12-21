@@ -35,8 +35,8 @@ export type PropuestaDeAsistente = {
   payload: unknown
 }
 
-/** Claves de `orden` de `GET /api/propuestas-asistente`; `autor` no está: el servidor no lo ordena. */
-export const COLUMNAS_ORDENABLES_DE_PROPUESTAS = ['creada', 'tipo', 'resumen', 'estado', 'vence'] as const
+/** Claves de `orden` de `GET /api/propuestas-asistente`. */
+export const COLUMNAS_ORDENABLES_DE_PROPUESTAS = ['creada', 'tipo', 'resumen', 'autor', 'estado', 'vence'] as const
 
 export type ColumnaOrdenableDePropuestas = (typeof COLUMNAS_ORDENABLES_DE_PROPUESTAS)[number]
 export type OrdenDePropuestas = OrdenDeServidor<ColumnaOrdenableDePropuestas>

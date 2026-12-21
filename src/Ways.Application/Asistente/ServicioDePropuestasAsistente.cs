@@ -33,7 +33,7 @@ public sealed class ServicioDePropuestasAsistente(
     public const int LimiteMaximo = 100;
     public const int LimitePorDefecto = 25;
 
-    public enum ColumnaDeOrden { Id, Tipo, Resumen, Estado, Creada, Vence }
+    public enum ColumnaDeOrden { Id, Tipo, Resumen, Autor, Estado, Creada, Vence }
 
     public static readonly IReadOnlyDictionary<string, ColumnaDeOrden> ColumnasDeOrden =
         new Dictionary<string, ColumnaDeOrden>(StringComparer.Ordinal)
@@ -41,6 +41,7 @@ public sealed class ServicioDePropuestasAsistente(
             ["id"] = ColumnaDeOrden.Id,
             ["tipo"] = ColumnaDeOrden.Tipo,
             ["resumen"] = ColumnaDeOrden.Resumen,
+            ["autor"] = ColumnaDeOrden.Autor,
             ["estado"] = ColumnaDeOrden.Estado,
             ["creada"] = ColumnaDeOrden.Creada,
             ["vence"] = ColumnaDeOrden.Vence
@@ -346,7 +347,7 @@ public sealed class ServicioDePropuestasAsistente(
         };
     }
 
-    private static IOrderedQueryable<PropuestaAsistente> Ordenar(
+    private IOrderedQueryable<PropuestaAsistente> Ordenar(
         IQueryable<PropuestaAsistente> consulta, OrdenDeListado<ColumnaDeOrden>? orden)
     {
         if (orden is not { } pedido)
@@ -359,6 +360,9 @@ public sealed class ServicioDePropuestasAsistente(
             ColumnaDeOrden.Id => OrdenarPor.Clave(consulta, p => p.Id, pedido.Descendente),
             ColumnaDeOrden.Tipo => OrdenarPor.Clave(consulta, p => p.Tipo, pedido.Descendente),
             ColumnaDeOrden.Resumen => OrdenarPor.Clave(consulta, p => p.Resumen, pedido.Descendente),
+            ColumnaDeOrden.Autor => OrdenarPor.ClaveConVacios(
+                consulta, p => db.Usuarios.Where(u => u.Id == p.IdUsuarioAutor).Select(u => u.NombreUsuario).FirstOrDefault(),
+                pedido.Descendente),
             ColumnaDeOrden.Estado => OrdenarPor.Clave(consulta, p => p.Estado, pedido.Descendente),
             ColumnaDeOrden.Creada => OrdenarPor.Clave(consulta, p => p.CreatedAt, pedido.Descendente),
             _ => OrdenarPor.Clave(consulta, p => p.VenceEl, pedido.Descendente)

@@ -342,7 +342,7 @@ public class PropuestasAsistenteEndpointsTests(WaysApiFixture fixture) : IClassF
     {
         var e = await PrepararAsync("PropInvalidos");
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await e.Admin.GetAsync($"{Base}?orden=autor")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await e.Admin.GetAsync($"{Base}?orden=rara")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await e.Admin.GetAsync($"{Base}?estado=rara")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await e.Admin.GetAsync($"{Base}?limite=0")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await e.Admin.GetAsync($"{Base}?limite=101")).StatusCode);
