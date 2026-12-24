@@ -49,6 +49,12 @@ public partial class ConectorMcpDescripcionesYConstantesTests
             .GetField("Instrucciones", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetRawConstantValue()!;
 
+    /// <summary>El tope de página vive en una clase interna del conector.</summary>
+    private static readonly int MaximoDePagina = (int)typeof(RegistroDelConectorMcp).Assembly
+        .GetType("Ways.Api.ConectorMcp.TextosDeConsulta")!
+        .GetField("MaximoDePagina")!
+        .GetRawConstantValue()!;
+
     public static TheoryData<string, string?, string> Fragmentos()
     {
         var datos = new TheoryData<string, string?, string>
@@ -76,6 +82,34 @@ public partial class ConectorMcpDescripcionesYConstantesTests
                 $"abarca {ServicioDeConsultasDeVentas.DiasMaximosDeLaTablaPorDia} días distintos o menos"
             }
         };
+
+        datos.Add("listar_articulos", null, $"páginas de {HerramientasDeArticulos.TopeDeArticulos} artículos");
+        datos.Add("detalle_de_articulo", null, $"hasta {HerramientasDeArticulos.TopeDeFilasDeDetalle} filas");
+        datos.Add("catalogos", null, $"hasta {HerramientasDeTablasDeCatalogo.TopeDeElementos} elementos");
+        datos.Add("ofertas_y_combos", null, $"hasta {HerramientasDeTablasDeCatalogo.TopeDeOfertas} ofertas o combos");
+        datos.Add("familias", null, $"hasta {HerramientasDeTablasDeCatalogo.TopeDeFamilias} familias o artículos");
+        datos.Add(
+            "stock_de_articulo", null,
+            $"hasta {HerramientasDeStock.TopeDeSucursales} sucursales y {HerramientasDeStock.TopeDeLotes} lotes");
+        datos.Add(
+            "movimientos_de_stock", null,
+            $"Devuelve {HerramientasDeStock.LimiteDeMovimientosPorDefecto} por defecto y hasta {HerramientasDeStock.LimiteDeMovimientos}");
+        datos.Add("movimientos_de_stock", null, $"como máximo {SpanMaximoEnDias} días");
+        datos.Add(
+            "movimientos_de_stock", "limite",
+            $"de 1 a {HerramientasDeStock.LimiteDeMovimientos}. Por defecto {HerramientasDeStock.LimiteDeMovimientosPorDefecto}.");
+        datos.Add("proveedor_info", null, $"hasta {HerramientasDeTerceros.TopeDeMovimientos} filas");
+        datos.Add("cliente_info", null, $"hasta {HerramientasDeTerceros.TopeDeMovimientos} filas");
+        datos.Add("buscar_clientes", null, $"páginas de {HerramientasDeTerceros.TopeDeClientes} clientes");
+        datos.Add(
+            "organizacion", null,
+            $"hasta {HerramientasDeOrganizacion.TopeDeFilas} filas, o páginas de {HerramientasDeOrganizacion.TopeDeUsuarios} usuarios");
+
+        datos.Add("proveedor_info", null, $"lista hasta {HerramientasDeTerceros.TopeDeProveedoresCandidatos} para elegir");
+        foreach (var paginada in new[] { "listar_articulos", "buscar_clientes", "proveedor_info", "organizacion" })
+        {
+            datos.Add(paginada, "pagina", $"desde 1 y hasta {MaximoDePagina}.");
+        }
 
         foreach (var ventas in new[] { "ventas_resumen", "ventas_agrupadas", "ventas_por_articulo" })
         {

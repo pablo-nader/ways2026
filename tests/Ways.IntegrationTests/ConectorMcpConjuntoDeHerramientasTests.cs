@@ -9,7 +9,7 @@ using static Ways.IntegrationTests.ApoyoDeConectorMcp;
 namespace Ways.IntegrationTests;
 
 /// <summary>
-/// El contrato publicado de todo el conector en un solo lugar: <c>tools/list</c> anuncia exactamente estas catorce
+/// El contrato publicado de todo el conector en un solo lugar: <c>tools/list</c> anuncia exactamente estas veinticinco
 /// herramientas, con su título, sus cuatro anotaciones y sus argumentos. Una herramienta nueva, una que desaparece,
 /// un argumento renombrado o una anotación cambiada rompen esta prueba hasta que la tabla diga lo mismo que el código.
 /// </summary>
@@ -32,6 +32,50 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
 
     private static readonly Esperada[] Herramientas =
     [
+        new(
+            "listar_articulos", "Listar artículos", true, false, true, false,
+            ["activo", "busqueda", "codigo", "conOfertaVigente", "direccion", "idArea", "idCategoria", "idFamilia", "idListaPrecio", "idMarca", "idProveedor", "idPuntoVenta", "nombre", "orden", "pagina", "precioDesde", "precioHasta", "sinFamilia", "sinProveedor", "soloVendibles", "stock", "vista"],
+            []),
+        new(
+            "detalle_de_articulo", "Detalle de artículo", true, false, true, false,
+            ["idArticulo", "idEmpresa", "idListaPrecio", "idPuntoVenta", "secciones"],
+            ["idArticulo"]),
+        new(
+            "catalogos", "Catálogos", true, false, true, false,
+            ["id", "incluirInactivos", "tipo"],
+            ["tipo"]),
+        new(
+            "ofertas_y_combos", "Ofertas y combos", true, false, true, false,
+            ["id", "idArticulo", "tipo"],
+            ["tipo"]),
+        new(
+            "familias", "Familias de artículos", true, false, true, false,
+            ["idFamilia"],
+            []),
+        new(
+            "stock_de_articulo", "Stock de un artículo", true, false, true, false,
+            ["idArticulo", "idPuntoVenta"],
+            ["idArticulo"]),
+        new(
+            "movimientos_de_stock", "Movimientos de stock", true, false, true, false,
+            ["desde", "hasta", "idArticulo", "idPuntoVenta", "limite", "tipo"],
+            []),
+        new(
+            "proveedor_info", "Información de un proveedor", true, false, true, false,
+            ["historico", "idProveedor", "nombre", "pagina", "secciones"],
+            ["secciones"]),
+        new(
+            "buscar_clientes", "Buscar clientes", true, false, true, false,
+            ["activo", "busqueda", "documento", "nombre", "numero", "pagina"],
+            []),
+        new(
+            "cliente_info", "Información de un cliente", true, false, true, false,
+            ["historico", "idCliente", "secciones"],
+            ["idCliente"]),
+        new(
+            "organizacion", "Organización", true, false, true, false,
+            ["busqueda", "clave", "id", "idEmpresa", "idPuntoVenta", "idSucursal", "pagina", "seccion"],
+            ["seccion"]),
         new(
             "articulo_info", "Ficha de artículo", true, false, true, false,
             ["articulo", "compras", "empresa"], ["articulo"]),
@@ -114,7 +158,7 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
     }
 
     [Fact]
-    public async Task ToolsListAnunciaExactamenteLasCatorceHerramientasConSuTituloSusAnotacionesYSusArgumentos()
+    public async Task ToolsListAnunciaExactamenteLasVeinticincoHerramientasConSuTituloSusAnotacionesYSusArgumentos()
     {
         var publicadas = await ListarAsync("mcp-conjunto-de-herramientas");
 

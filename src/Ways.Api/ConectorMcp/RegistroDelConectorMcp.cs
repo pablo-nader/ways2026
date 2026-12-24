@@ -28,11 +28,13 @@ public static class RegistroDelConectorMcp
         "Servidor MCP de Ways, un sistema de gestión comercial y punto de venta. Es experimental y todas sus " +
         "herramientas son de solo lectura salvo crear_borrador_de_compra, proponer_ajuste_de_stock, " +
         "descartar_propuesta, asociar_codigo_de_barras y asociar_codigo_de_proveedor. Cada herramienta corre con el usuario y el tenant que autorizaron la conexión, " +
-        "y el rol de ese usuario decide cuáles puede usar: quien_soy y articulo_info, todos los roles; " +
-        "ventas_resumen, ventas_agrupadas y ventas_por_articulo, Supervisor y Admin; contexto_de_compras, " +
-        "buscar_proveedor, buscar_articulos, crear_borrador_de_compra, asociar_codigo_de_barras, " +
-        "asociar_codigo_de_proveedor, proponer_ajuste_de_stock, mis_propuestas y descartar_propuesta, solo Admin. Con un rol sin permiso, las consultas de ventas responden un texto " +
-        "que lo explica, no un error; las de compras y las de códigos responden un error sin datos y no escriben " +
+        "y el rol de ese usuario decide cuáles puede usar: quien_soy, articulo_info, listar_articulos, detalle_de_articulo, " +
+        "catalogos, ofertas_y_combos, stock_de_articulo, buscar_clientes, cliente_info y organizacion, todos los roles, con " +
+        "algunas secciones reservadas; ventas_resumen, ventas_agrupadas, ventas_por_articulo, movimientos_de_stock y " +
+        "proveedor_info, Supervisor y Admin; familias, contexto_de_compras, buscar_proveedor, buscar_articulos, " +
+        "crear_borrador_de_compra, asociar_codigo_de_barras, asociar_codigo_de_proveedor, proponer_ajuste_de_stock, " +
+        "mis_propuestas y descartar_propuesta, solo Admin. Con un rol sin permiso, las consultas de ventas responden un " +
+        "texto que lo explica, no un error; las demás responden un error sin datos, y ninguna escribe " +
         "nada. quien_soy informa el usuario, el rol y el tenant de la conexión. " +
         "Las consultas de ventas: ventas_resumen responde cuánto se vendió (por ejemplo, '¿cuánto vendimos hoy?'); " +
         "ventas_agrupadas lo abre por punto de venta, sucursal, medio de pago, vendedor, día, área, grupo, categoría o marca " +
@@ -44,6 +46,11 @@ public static class RegistroDelConectorMcp
         "artículo ('¿qué precio y stock tiene Cola 2L?', '¿a qué precio lo compramos la última vez y a quién?'): " +
         "precios vigentes por lista, stock por sucursal, ventas de los últimos 30 días y últimas compras; las " +
         "ventas, el costo y las compras solo se muestran a Supervisor y Admin. " +
+        "Para consultar los datos: listar_articulos busca en el catálogo y detalle_de_articulo abre uno por secciones; " +
+        "catalogos, ofertas_y_combos y familias leen las tablas; stock_de_articulo dice cuánto hay y movimientos_de_stock " +
+        "por qué cambió; proveedor_info (por id o por nombre) y cliente_info, con sus secciones, la ficha y la cuenta corriente; organizacion, " +
+        "empresas, sucursales, puntos de venta, parámetros y usuarios. El costo y el margen no se le muestran al Vendedor. " +
+        "Cada listado tiene un tope y avisa cuando recorta. " +
         "Para cargar una factura de proveedor: primero contexto_de_compras (puntos de venta, percepciones por " +
         "defecto de cada empresa, tipos de comprobante de compra, alícuotas de IVA y el rol del usuario), después " +
         "buscar_proveedor (por CUIT o nombre), después buscar_articulos con todas las líneas de la factura en una " +
@@ -98,6 +105,7 @@ public static class RegistroDelConectorMcp
         var urlPublica = validacion.UrlPublica;
         var recursos = UrlsDelConector.RecursosRegistrables(builder.Configuration, urlPublica);
 
+        builder.Services.AddScoped<LectorDeNombresDelConector>();
         builder.Services.Configure<OpcionesDeMcp>(seccion);
         builder.Services.AddSingleton(new UrlsDelConector(urlPublica, recursos));
 

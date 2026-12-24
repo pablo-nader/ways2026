@@ -184,12 +184,12 @@ Quién puede usar cada una, según el rol de la cuenta (las mismas políticas qu
 
 | Rol | Herramientas |
 |---|---|
-| Todos | `quien_soy`, `articulo_info` (las ventas, el costo y las compras de la ficha, solo Supervisor y Admin) |
-| Supervisor y Admin | `ventas_resumen`, `ventas_agrupadas`, `ventas_por_articulo` (`LecturaDeReportes`) |
-| Admin | `contexto_de_compras`, `buscar_proveedor`, `buscar_articulos`, `crear_borrador_de_compra`, `asociar_codigo_de_barras`, `asociar_codigo_de_proveedor`, `proponer_ajuste_de_stock`, `mis_propuestas`, `descartar_propuesta` (`GestionDeCatalogo`) |
+| Todos | `quien_soy`, `articulo_info` (las ventas, el costo y las compras de la ficha, solo Supervisor y Admin), `listar_articulos`, `detalle_de_articulo` (la sugerencia de precio, solo Supervisor y Admin), `catalogos` (artículos base, solo Admin), `ofertas_y_combos`, `stock_de_articulo`, `buscar_clientes`, `cliente_info` (la reliquidación, solo Supervisor y Admin), `organizacion` (empresas, vitrina, usuarios, roles y el detalle de un punto de venta, solo Admin) |
+| Supervisor y Admin | `ventas_resumen`, `ventas_agrupadas`, `ventas_por_articulo`, `movimientos_de_stock` (`LecturaDeReportes`), `proveedor_info` (saldo y cuenta corriente; la ficha, las notas de crédito y los pagos disponibles, solo Admin) |
+| Admin | `familias`, `contexto_de_compras`, `buscar_proveedor`, `buscar_articulos`, `crear_borrador_de_compra`, `asociar_codigo_de_barras`, `asociar_codigo_de_proveedor`, `proponer_ajuste_de_stock`, `mis_propuestas`, `descartar_propuesta` (`GestionDeCatalogo`) |
 
-Con un rol sin permiso, las de ventas responden un texto que lo explica, sin `isError`; las de compras y
-de códigos responden un error sin datos y no escriben nada. Las instrucciones que el servidor le da a
+Con un rol sin permiso, las de ventas responden un texto que lo explica, sin `isError`; las demás responden
+un error sin datos y no escriben nada. Las instrucciones que el servidor le da a
 Claude al conectarse repiten esta tabla y el flujo de carga de una factura.
 
 ### Identidad
@@ -197,6 +197,30 @@ Claude al conectarse repiten esta tabla y el flujo de carga de una factura.
 | Herramienta | Qué responde |
 |---|---|
 | `quien_soy` | El nombre de usuario y el correo de la cuenta que autorizó la conexión, su rol, el tenant (nombre e id) y la hora del servidor. No tiene argumentos. |
+
+### Consultas de datos
+
+Todas son de solo lectura, leen por los mismos servicios que la web y aplican en cada sección la política de su
+endpoint. El Vendedor no recibe costo ni margen, ni datos de un proveedor, ni las cuentas, comisiones y
+retenciones de los medios de pago. Cada listado tiene un tope y avisa cuando recorta.
+
+| Herramienta | Qué responde |
+|---|---|
+| `listar_articulos` | El catálogo de artículos, con `vista` `catalogo` o `grilla` y sus filtros; 50 por página |
+| `detalle_de_articulo` | Un artículo por `secciones`: ficha, códigos de barra y de proveedor, composición, precios, historial y sugerencia de precio |
+| `catalogos` | Una tabla de catálogo según `tipo`, o los artículos base; hasta 200. Rechaza los argumentos que el tipo no usa |
+| `ofertas_y_combos` | Las ofertas o los combos; hasta 100 |
+| `familias` | Las familias o el detalle de una; hasta 100 filas por tabla |
+| `stock_de_articulo` | Stock por sucursal y lotes de un artículo |
+| `movimientos_de_stock` | El libro de movimientos, filtrado por artículo, punto de venta, tipo y días (en la zona de cada sucursal); 50 por defecto, hasta 100 |
+| `proveedor_info` | Por `secciones`: ficha, notas de crédito y pagos disponibles (Admin); saldo y cuenta corriente (Supervisor y Admin). El proveedor va por `idProveedor` o por `nombre` |
+| `buscar_clientes` | Clientes con su saldo; 30 por página |
+| `cliente_info` | Por `secciones`: ficha, cuenta corriente, ventas pendientes, recibos y reliquidación |
+| `organizacion` | Según `seccion`: puntos de venta, sucursales, parámetros, empresas, vitrina, usuarios o roles; rechaza los argumentos que la sección no usa |
+
+A diferencia de la web, el saldo y la cuenta corriente de un proveedor exigen Supervisor o Admin
+(`LecturaDeCostos`), y también el margen de un grupo y los parámetros `margen_minimo_costo_porcentaje` y
+`comision_porcentaje`.
 
 ### Consultas de ventas
 
