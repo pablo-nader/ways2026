@@ -134,6 +134,7 @@ public static class DependencyInjection
 
         services.AddScoped<ServicioDeComposicion>();
         services.AddScoped<ServicioDeStock>();
+        services.AddScoped<ServicioDeMovimientosDeStock>();
         services.AddScoped<ServicioDeLotes>();
 
         // stage-6-turnos-caja, Slice 4: LectorDeMovimientosDelTurno es el único lector de la

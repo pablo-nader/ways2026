@@ -63,3 +63,16 @@ Estrategia de entrega: `single-pr` (preferencia del dueño: un PR por etapa).
 - Un id de otro tenant responde igual que uno inexistente.
 
 ## Evidencia
+
+### T1–T3 (writer, 2026-12-23)
+
+- The 11 tools were written in one pass and shipped in one commit: the coverage, tool-set and instructions guard tests require all of them at once. Tests were written after the code, not test-first.
+- `dotnet build`: 0 errors.
+- `dotnet test tests/Ways.Application.Tests`: 2037 passed, 0 failed.
+- `dotnet test tests/Ways.IntegrationTests` filtered to `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion`: 438 passed, 0 failed.
+- Mutation evidence (mutate, run the test, restore):
+  - `ExigirSeccionesAsync` checking `OperacionDePos` instead of the section's policy → `DetalleDeArticuloAplicaLaPoliticaDeCadaSeccionYOcultaElCosto` failed.
+  - `proveedor_info` `saldo` gated by `OperacionDePos` → `ProveedorInfoNiegaTodoAlVendedorYReservaLaFichaAlAdmin` failed.
+  - `ServicioDeMovimientosDeStock` without the `Motivo` filter → `StockYMovimientosMuestranCantidadesYFiltran` failed.
+- Deviations: `/api/articulos/` is now covered by `listar_articulos`, so `buscar_articulos` moved to `HerramientasSinEndpoint`. The offers list shows price lists only when one offer is read by `id`, because the list service does not return them. `movimientos_de_stock` requires `desde` and `hasta` together.
+- Not covered by tests: lots in `stock_de_articulo`, composite articles, date filtering across sucursales in different time zones, and soft-deleted sucursal zone fallback.
