@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
 using Ways.Domain.Clientes;
 using Ways.Domain.Compras;
+using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Usuarios;
 using Ways.Infrastructure.Multitenancy;
 
@@ -156,5 +157,138 @@ public class ConectorMcpLecturasDeTercerosTests(WaysApiFixture fixture) : IClass
 
         var desconocida = await sesion.LlamarAsync(RolConocido.Admin, "organizacion", new { seccion = "impresoras" });
         Assert.Contains("puntos_de_venta", desconocida.Texto, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CadaLecturaDeTercerosRespondeSegunElRol()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-matriz-terceros");
+        var idProveedor = await apoyo.SembrarProveedorAsync(tenant, "Proveedor de la matriz");
+        var idCliente = await SembrarClienteAsync(tenant, 500, "Cliente de la matriz");
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+
+        foreach (var rol in SesionDeLecturas.Roles)
+        {
+            var proveedor = await sesion.LlamarAsync(rol, "proveedor_info", new { idProveedor, secciones = new[] { "saldo" } });
+            Assert.Equal(rol == RolConocido.Vendedor, proveedor.EsError);
+            Assert.Equal(rol != RolConocido.Vendedor, proveedor.Texto.Contains("Saldo:", StringComparison.Ordinal));
+
+            var clientes = await sesion.LeerAsync(rol, "buscar_clientes", new { nombre = "Cliente de la matriz" });
+            Assert.Contains("Clientes: 1 en total", clientes, StringComparison.Ordinal);
+            Assert.Contains("| 500 | Cliente de la matriz |", clientes, StringComparison.Ordinal);
+
+            var ficha = await sesion.LeerAsync(rol, "cliente_info", new { idCliente });
+            Assert.Contains("Documento:", ficha, StringComparison.Ordinal);
+
+            var puntos = await sesion.LeerAsync(rol, "organizacion", new { seccion = "puntos_de_venta" });
+            Assert.Contains($"\n{tenant.IdPuntoVenta} | ", puntos, StringComparison.Ordinal);
+            var usuarios = await sesion.LlamarAsync(rol, "organizacion", new { seccion = "usuarios" });
+            Assert.Equal(rol != RolConocido.Admin, usuarios.EsError);
+            Assert.Equal(rol == RolConocido.Admin, usuarios.Texto.Contains("@ways.test", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task BuscarClientesNoMuestraLosDeOtroTenantNiLosIdsAjenosDeOrganizacionSeDistinguen()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-ids-organizacion");
+        var ajeno = await apoyo.SembrarTenantAsync("lecturas-ids-organizacion-ajeno");
+        await SembrarClienteAsync(tenant, 600, "Cliente propio");
+        await SembrarClienteAsync(ajeno, 601, "Cliente del otro tenant");
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var idUsuarioAjeno = (await apoyo.SembrarUsuarioAsync(ajeno, RolConocido.Admin)).IdUsuario;
+        int idSucursalAjena;
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, ajeno.IdTenant)))
+        {
+            idSucursalAjena = await SucursalDePrueba.DeAsync(db, ajeno.IdPuntoVenta);
+        }
+
+        var clientes = await sesion.LeerAsync(RolConocido.Admin, "buscar_clientes", new { nombre = "Cliente" });
+        Assert.Contains("Cliente propio", clientes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cliente del otro tenant", clientes, StringComparison.Ordinal);
+
+        var idEmpresa = tenant.IdEmpresa;
+        var casos = new (int Ajeno, Func<int, object> Argumentos)[]
+        {
+            (ajeno.IdPuntoVenta, id => new { seccion = "puntos_de_venta", id }),
+            (ajeno.IdEmpresa, id => new { seccion = "empresas", id }),
+            (idUsuarioAjeno, id => new { seccion = "usuarios", id }),
+            (ajeno.IdEmpresa, id => new { seccion = "sucursales", idEmpresa = id }),
+            (ajeno.IdEmpresa, id => new { seccion = "vitrina", idEmpresa = id }),
+            (ajeno.IdEmpresa, id => new { seccion = "parametros", idEmpresa = id }),
+            (ajeno.IdEmpresa, id => new { seccion = "parametros", idEmpresa = id, clave = "zona_horaria" }),
+            (ajeno.IdPuntoVenta, id => new { seccion = "parametros", idEmpresa, clave = "zona_horaria", idPuntoVenta = id }),
+            (idSucursalAjena, id => new { seccion = "parametros", idEmpresa, clave = "zona_horaria", idSucursal = id })
+        };
+
+        foreach (var (idAjeno, argumentos) in casos)
+        {
+            await ComparacionDeIds.RespondeComoInexistenteAsync(sesion, "organizacion", idAjeno, argumentos);
+        }
+    }
+
+    [Fact]
+    public async Task ReliquidacionListaPrimeroElConsumoMasNuevoYLaPaginaCeroEsLaPrimera()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-orden");
+        var area = await apoyo.SembrarAreaAsync(tenant, "Área de consumos");
+        var idArticulo = await apoyo.SembrarArticuloAsync(tenant, "Artículo fiado", "FIADO1", area);
+        var idProveedor = await apoyo.SembrarProveedorAsync(tenant, "Proveedor paginado");
+        var idCliente = await SembrarClienteAsync(tenant, 700, "Cliente fiado");
+        await apoyo.SembrarPrecioAsync(
+            tenant, idArticulo, await apoyo.IdDeLaListaGeneralAsync(tenant), 150m, DateTimeOffset.UtcNow.AddDays(-1));
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var idEmpleado = sesion.IdUsuario(RolConocido.Admin);
+
+        var ventas = new List<int>();
+        foreach (var diasAtras in new[] { 20, 2 })
+        {
+            var fecha = DateTimeOffset.UtcNow.AddDays(-diasAtras);
+            await apoyo.SembrarComprobanteConLineasAsync(
+                tenant, fecha, idEmpleado, [new ApoyoDeConsultasMcp.LineaSembrada(idArticulo, "Línea fiada", area, 1m, 100m)]);
+            await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, tenant.IdTenant));
+            var idVenta = await db.ComprobantesVenta.MaxAsync(v => v.Id);
+            await db.ComprobantesVenta.Where(v => v.Id == idVenta).ExecuteUpdateAsync(v => v.SetProperty(x => x.IdCliente, idCliente));
+            db.MovimientosCuentaCorriente.Add(new MovimientoCuentaCorriente
+            {
+                IdTenant = tenant.IdTenant, IdCliente = idCliente, Fecha = fecha, IdPuntoVenta = tenant.IdPuntoVenta,
+                IdEmpleado = idEmpleado, Tipo = TipoMovimientoCc.Consumo, IdComprobanteVenta = idVenta, Importe = 100m,
+                SaldoResultante = 0m
+            });
+            await db.SaveChangesAsync();
+            ventas.Add(idVenta);
+        }
+
+        var vista = await sesion.LeerAsync(
+            RolConocido.Supervisor, "cliente_info", new { idCliente, secciones = new[] { "reliquidacion" } });
+        var masNuevo = vista.IndexOf($"\n{ventas[1]} | ", StringComparison.Ordinal);
+        var masViejo = vista.IndexOf($"\n{ventas[0]} | ", StringComparison.Ordinal);
+        Assert.True(masNuevo >= 0 && masViejo > masNuevo, vista);
+
+        var cuenta = new[] { "cuenta_corriente" };
+        var primera = await sesion.LeerAsync(RolConocido.Admin, "proveedor_info", new { idProveedor, secciones = cuenta, pagina = 1 });
+        foreach (var pagina in new[] { 0, -3 })
+        {
+            Assert.Equal(
+                primera,
+                await sesion.LeerAsync(RolConocido.Admin, "proveedor_info", new { idProveedor, secciones = cuenta, pagina }));
+        }
+    }
+
+    private async Task<int> SembrarClienteAsync(ApoyoDeConsultasMcp.TenantDeVentas tenant, int numero, string nombre)
+    {
+        await using var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, tenant.IdTenant));
+        var plantilla = await db.Clientes.AsNoTracking().SingleAsync(c => c.Id == tenant.IdCliente);
+        var cliente = new Cliente
+        {
+            IdTenant = tenant.IdTenant, Numero = numero, Nombre = nombre, IdCondicionFiscal = plantilla.IdCondicionFiscal,
+            IdListaPrecio = plantilla.IdListaPrecio, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+        };
+        db.Clientes.Add(cliente);
+        await db.SaveChangesAsync();
+        return cliente.Id;
     }
 }

@@ -294,7 +294,8 @@ public sealed class HerramientasDeTerceros
                             (vista.HayMas ? " (hay más consumos que los calculados en esta corrida)" : string.Empty));
                         Tabla(
                             lineas, "Consumos", ["id de venta", "diferencia", "líneas", "líneas sin precio"],
-                            vista.Detalle.Select(d => new[]
+                            // El servicio los entrega del más viejo al más nuevo.
+                            vista.Detalle.Reverse().Select(d => new[]
                             {
                                 $"{d.IdComprobanteVenta}", Dinero(d.Delta), $"{d.Lineas.Count}",
                                 $"{d.Lineas.Count(l => l.Motivo is not null)}"

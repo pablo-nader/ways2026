@@ -75,4 +75,13 @@ Estrategia de entrega: `single-pr` (preferencia del dueño: un PR por etapa).
   - `proveedor_info` `saldo` gated by `OperacionDePos` → `ProveedorInfoNiegaTodoAlVendedorYReservaLaFichaAlAdmin` failed.
   - `ServicioDeMovimientosDeStock` without the `Motivo` filter → `StockYMovimientosMuestranCantidadesYFiltran` failed.
 - Deviations: `/api/articulos/` is now covered by `listar_articulos`, so `buscar_articulos` moved to `HerramientasSinEndpoint`. The offers list shows price lists only when one offer is read by `id`, because the list service does not return them. `movimientos_de_stock` requires `desde` and `hasta` together.
-- Not covered by tests: lots in `stock_de_articulo`, composite articles, date filtering across sucursales in different time zones, and soft-deleted sucursal zone fallback.
+
+### Test gaps closed before review (2026-12-23)
+
+- Added tests for lots and composite stock, the per-sucursal day cut, the soft-deleted sucursal, each movement filter, every tool per role, other-tenant ids, cross-tenant listings and soft-deleted area, category, brand and group.
+- Bug found and fixed: `cliente_info` listed the reliquidación consumptions oldest first while its description says newest first, so the 50-row cap would have dropped the newest.
+- `proveedor_info` with `pagina` 0 or negative reads page 1 (the service clamps it), and the 366-day maximum of `movimientos_de_stock` is enforced by `RangoDeReporte`; both now have tests.
+- Mutation evidence (each mutation made its test fail, then restored): zone resolved per company instead of per sucursal; without the `idArticulo` filter; without the `idPuntoVenta` filter; without the `desde`/`hasta` pair check; reliquidación without `Reverse`; stock without the lot tables; composite treated as a plain article.
+- During that run two mutation commands overlapped, against the one-integration-run rule, and left `ServicioDeMovimientosDeStock.cs` overwritten; it was restored from the commit and the affected mutations were run again one at a time.
+- `dotnet build`: 0 errors. Integration filter `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion`: 447 passed, 0 failed.
+- Not covered by tests: a `pagina` large enough to overflow the offset, `HayMas` in reliquidación, soft-deleted articles and families inside offers and combos, and a combos listing with components.
