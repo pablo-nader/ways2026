@@ -214,7 +214,7 @@ public sealed class HerramientasDeArticulos
                             $"presentación {presentacion ?? "(sin presentación)"} | " +
                             $"tamaño {Cantidad(articulo.Tamano)} {unidad ?? "(sin unidad de medida)"}");
                         lineas.Add(
-                            $"Tecla de atajo: {articulo.TeclaAtajo?.ToString() ?? "-"} | tiene imagen: {SiNo(articulo.TieneImagen)}");
+                            $"Nombre propio: {SiNo(articulo.NombrePersonalizado)} | tecla de atajo: {articulo.TeclaAtajo?.ToString() ?? "-"} | tiene imagen: {SiNo(articulo.TieneImagen)}");
 
                         if (await PermisoDelConector.CumpleAsync(autorizacion, http, Politicas.LecturaDeCostos))
                         {

@@ -567,6 +567,13 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
             ("ofertas_y_combos", idCombo, id => new { tipo = "combos", id }),
             ("ofertas_y_combos", ajeno.IdArticulo, id => new { tipo = "ofertas", idArticulo = id }),
             ("familias", idFamilia, id => new { idFamilia = id }),
+            ("listar_articulos", ajeno.Tenant.IdPuntoVenta,
+                id => new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = id, idListaPrecio = idListaPropia }),
+            ("listar_articulos", idListaAjena,
+                id => new
+                {
+                    vista = "grilla", conOfertaVigente = true, idPuntoVenta = propio.Tenant.IdPuntoVenta, idListaPrecio = id
+                }),
             ("catalogos", idMarca, id => new { tipo = "marcas", id }),
             ("stock_de_articulo", ajeno.Tenant.IdPuntoVenta, id => new { idArticulo, idPuntoVenta = id }),
             ("movimientos_de_stock", ajeno.Tenant.IdPuntoVenta, id => new { idPuntoVenta = id }),
@@ -611,8 +618,6 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
             familia = sembrada.Id;
         }
 
-        var listaAjena = await apoyo.IdDeLaListaGeneralAsync(ajeno.Tenant);
-        var listaPropia = await apoyo.IdDeLaListaGeneralAsync(propio.Tenant);
         await using var sesion = await AbrirAsync(propio);
 
         foreach (var filtro in new object[]
@@ -624,16 +629,6 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
             var texto = await sesion.LeerAsync(RolConocido.Admin, "listar_articulos", filtro);
             Assert.Contains("Artículos: 0 en total", texto, StringComparison.Ordinal);
             Assert.DoesNotContain("Yerba sembrada", texto, StringComparison.Ordinal);
-        }
-
-        foreach (var filtro in new object[]
-        {
-            new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = ajeno.Tenant.IdPuntoVenta, idListaPrecio = listaPropia },
-            new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = propio.Tenant.IdPuntoVenta, idListaPrecio = listaAjena }
-        })
-        {
-            var resultado = await sesion.LlamarAsync(RolConocido.Admin, "listar_articulos", filtro);
-            Assert.DoesNotContain("Yerba sembrada", resultado.Texto, StringComparison.Ordinal);
         }
     }
 
@@ -770,7 +765,7 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
             "producto Producto sembrado | variante Variante sembrada | presentación Paquete sembrado | tamaño 500",
             vendedor, StringComparison.Ordinal);
         Assert.Contains("grs", vendedor, StringComparison.Ordinal);
-        Assert.Contains("Tecla de atajo: F6 | tiene imagen: no", vendedor, StringComparison.Ordinal);
+        Assert.Contains("Nombre propio: sí | tecla de atajo: F6 | tiene imagen: no", vendedor, StringComparison.Ordinal);
         foreach (var texto in new[] { admin, supervisor })
         {
             Assert.Contains("33,75", texto, StringComparison.Ordinal);

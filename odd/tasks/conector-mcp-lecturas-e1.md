@@ -52,9 +52,9 @@ Reclasificaciones del catálogo de cobertura:
 
 Estrategia de entrega: `single-pr` (preferencia del dueño: un PR por etapa).
 
-- [ ] T1 Artículos, precios, ofertas, combos, familias, catálogos y stock, con tests. Ruta: delegada (más de 2 archivos no triviales).
-- [ ] T2 Proveedores, clientes y organización, con tests. Ruta: delegada.
-- [ ] T3 Instrucciones del servidor, catálogo de cobertura, conjunto de herramientas, paridad y `docs/07`. Ruta: delegada, mismo escritor.
+- [x] T1 Artículos, precios, ofertas, combos, familias, catálogos y stock, con tests. Ruta: delegada (más de 2 archivos no triviales).
+- [x] T2 Proveedores, clientes y organización, con tests. Ruta: delegada.
+- [x] T3 Instrucciones del servidor, catálogo de cobertura, conjunto de herramientas, paridad y `docs/07`. Ruta: delegada, mismo escritor.
 - [ ] T4 Suite de integración, judgment-day, PR y deploy.
 
 ## Criterios de aceptación
@@ -123,3 +123,14 @@ J9: el nombre de la base sale de un endpoint solo de Admin; Supervisor y Vendedo
 
 Con las correcciones: `dotnet build` 0 errores; filtro `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion` 464 de 464.
 Application no cambió en esta ronda.
+
+### Cierre de judgment-day (2026-12-23)
+
+`JUDGMENT: APPROVED` tras una ronda. La re-revisión no encontró problemas graves. Se corrigió además:
+
+- Los dos casos de `conOfertaVigente` con punto de venta y lista ajenos no probaban nada; vuelven a compararse con un id inexistente en `UnIdDeOtroTenantRespondeIgualQueUnoInexistenteEnCadaArgumento`.
+- La ficha informa si el nombre es propio o automático.
+
+Sin corregir: si la base de un artículo estuviera dada de baja, la ficha mostraría su id. La baja de una base con artículos vigentes responde 409.
+
+Filtro `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion`: 464 de 464 sobre el código final.
