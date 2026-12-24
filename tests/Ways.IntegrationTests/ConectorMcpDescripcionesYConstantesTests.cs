@@ -49,6 +49,12 @@ public partial class ConectorMcpDescripcionesYConstantesTests
             .GetField("Instrucciones", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetRawConstantValue()!;
 
+    /// <summary>El tope de página vive en una clase interna del conector.</summary>
+    private static readonly int MaximoDePagina = (int)typeof(RegistroDelConectorMcp).Assembly
+        .GetType("Ways.Api.ConectorMcp.TextosDeConsulta")!
+        .GetField("MaximoDePagina")!
+        .GetRawConstantValue()!;
+
     public static TheoryData<string, string?, string> Fragmentos()
     {
         var datos = new TheoryData<string, string?, string>
@@ -98,6 +104,12 @@ public partial class ConectorMcpDescripcionesYConstantesTests
         datos.Add(
             "organizacion", null,
             $"hasta {HerramientasDeOrganizacion.TopeDeFilas} filas, o páginas de {HerramientasDeOrganizacion.TopeDeUsuarios} usuarios");
+
+        datos.Add("proveedor_info", null, $"lista hasta {HerramientasDeTerceros.TopeDeProveedoresCandidatos} para elegir");
+        foreach (var paginada in new[] { "listar_articulos", "buscar_clientes", "proveedor_info", "organizacion" })
+        {
+            datos.Add(paginada, "pagina", $"desde 1 y hasta {MaximoDePagina}.");
+        }
 
         foreach (var ventas in new[] { "ventas_resumen", "ventas_agrupadas", "ventas_por_articulo" })
         {

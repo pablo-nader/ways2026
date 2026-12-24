@@ -4,6 +4,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Ways.Api.Seguridad;
 using Ways.Application.Articulos;
+using Ways.Application.ArticulosBase;
 using Ways.Application.Catalogos;
 using Ways.Application.Composicion;
 using Ways.Application.Precios;
@@ -46,8 +47,8 @@ public sealed class HerramientasDeArticulos
         Name = "listar_articulos", Title = "Listar artículos",
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Lista artículos del catálogo, de a páginas de 50 artículos, e informa cuántos quedan afuera. Con vista=catalogo " +
-        "(por defecto) busca por texto y por área, categoría, marca o proveedor y muestra la clasificación de cada uno. Con " +
+        "Lista artículos del catálogo, de a páginas de 50 artículos, e informa el total y si hay más páginas. Con vista=catalogo " +
+        "(por defecto) busca por texto y por área, categoría o marca y muestra la clasificación de cada uno. Con " +
         "vista=grilla muestra el precio de la lista por defecto, el stock, el proveedor y la familia, y filtra por código, " +
         "nombre, precio, proveedor, familia, stock u oferta vigente. El costo solo se muestra a Supervisor y Admin. Cada " +
         "vista rechaza los filtros de la otra. Todos los roles.")]
@@ -64,7 +65,7 @@ public sealed class HerramientasDeArticulos
         [Description("Solo vista catalogo: id de la categoría.")] int? idCategoria = null,
         [Description("Solo vista catalogo: id de la marca.")] int? idMarca = null,
         [Description("Solo vista catalogo: deja solo los artículos disponibles a la venta.")] bool? soloVendibles = null,
-        [Description("Id del proveedor.")] int? idProveedor = null,
+        [Description("Solo vista grilla: id del proveedor.")] int? idProveedor = null,
         [Description("Solo vista grilla: código del artículo.")] string? codigo = null,
         [Description("Solo vista grilla: texto del nombre.")] string? nombre = null,
         [Description("Solo vista grilla: precio mínimo.")] decimal? precioDesde = null,
@@ -79,7 +80,7 @@ public sealed class HerramientasDeArticulos
         [Description("Solo vista grilla: lista de precios de la oferta vigente.")] int? idListaPrecio = null,
         [Description("Solo vista grilla: columna de orden (codigo, nombre, costo, precio, proveedor, familia o stock).")] string? orden = null,
         [Description("Solo vista grilla: ascendente o descendente.")] string? direccion = null,
-        [Description("Número de página, desde 1.")] int pagina = 1,
+        [Description("Número de página, desde 1 y hasta 10000.")] int pagina = 1,
         CancellationToken ct = default) =>
         ResultadoDeHerramienta.EjecutarAsync(async () =>
         {
@@ -93,32 +94,26 @@ public sealed class HerramientasDeArticulos
             };
             var deGrilla = new (string, object?)[]
             {
-                ("codigo", codigo), ("nombre", nombre), ("precioDesde", precioDesde), ("precioHasta", precioHasta),
+                ("idProveedor", idProveedor), ("codigo", codigo), ("nombre", nombre), ("precioDesde", precioDesde), ("precioHasta", precioHasta),
                 ("sinProveedor", sinProveedor), ("activo", activo), ("idFamilia", idFamilia), ("sinFamilia", sinFamilia),
                 ("stock", stock), ("conOfertaVigente", conOfertaVigente), ("idPuntoVenta", idPuntoVenta),
                 ("idListaPrecio", idListaPrecio), ("orden", orden), ("direccion", direccion)
             };
-            var ajenos = (pedida == VistaCatalogo ? deGrilla : deCatalogo)
-                .Where(a => a.Item2 is not null).Select(a => a.Item1).ToList();
-            if (ajenos.Count > 0)
-            {
-                throw new ErrorDeHerramienta($"vista={pedida} no admite: {string.Join(", ", ajenos)}.");
-            }
-
-            pagina = Math.Max(pagina, 1);
+            Rechazar($"vista={pedida}", pedida == VistaCatalogo ? deGrilla : deCatalogo);
+            pagina = Pagina(pagina);
             var lineas = new List<string>();
             if (pedida == VistaCatalogo)
             {
                 var resultado = await articulos.ListarAsync(
                     busqueda: busqueda, pagina: pagina, tamanio: TopeDeArticulos, idArea: idArea, idCategoria: idCategoria,
-                    idMarca: idMarca, idProveedor: idProveedor, soloVendibles: soloVendibles ?? false, ct: ct);
+                    idMarca: idMarca, soloVendibles: soloVendibles ?? false, ct: ct);
                 var areas = await nombres.AreasAsync(ct);
                 var categorias = await nombres.CategoriasAsync(ct);
                 var marcas = await nombres.MarcasAsync(ct);
                 var conCosto = resultado.Items.Any(a => a.CostoNominal is not null);
 
                 lineas.Add($"Artículos: {resultado.Total} en total, página {pagina}.");
-                Tabla(
+                TablaPaginada(
                     lineas, "Artículos",
                     ["id", "código", "nombre", "área", "categoría", "marca", "activo", .. conCosto ? ["costo nominal"] : Array.Empty<string>()],
                     resultado.Items.Select(a => (string[])
@@ -127,7 +122,7 @@ public sealed class HerramientasDeArticulos
                         Nombre(categorias, a.IdCategoria, "(sin categoría)"), Nombre(marcas, a.IdMarca, "(sin marca)"),
                         SiNo(a.Activo), .. conCosto ? [Dinero(a.CostoNominal)] : Array.Empty<string>()
                     ]).ToList(),
-                    TopeDeArticulos, resultado.Total - (pagina - 1) * TopeDeArticulos);
+                    TopeDeArticulos, resultado.Total, pagina);
             }
             else
             {
@@ -138,7 +133,7 @@ public sealed class HerramientasDeArticulos
                 var conCosto = resultado.Items.Any(a => a.CostoNominal is not null);
 
                 lineas.Add($"Artículos: {resultado.Total} en total, página {pagina}. Lista de precios: {resultado.NombreListaPrecio ?? "(sin lista por defecto)"}.");
-                Tabla(
+                TablaPaginada(
                     lineas, "Artículos",
                     ["id", "código", "nombre", "precio", "stock", "proveedor", "familia", "activo", .. conCosto ? ["costo nominal"] : Array.Empty<string>()],
                     resultado.Items.Select(a => (string[])
@@ -148,7 +143,7 @@ public sealed class HerramientasDeArticulos
                         a.Proveedor ?? "(sin proveedor)", a.Familia ?? "(sin familia)", SiNo(a.Activo),
                         .. conCosto ? [Dinero(a.CostoNominal)] : Array.Empty<string>()
                     ]).ToList(),
-                    TopeDeArticulos, resultado.Total - (pagina - 1) * TopeDeArticulos);
+                    TopeDeArticulos, resultado.Total, pagina);
             }
 
             return string.Join(Environment.NewLine, lineas);
@@ -169,6 +164,11 @@ public sealed class HerramientasDeArticulos
         ServicioDePrecios precios,
         ServicioDeComposicion composiciones,
         ServicioDeCatalogosFiscales fiscales,
+        ServicioDeProductos productos,
+        ServicioDeVariantes variantes,
+        ServicioDePresentaciones presentaciones,
+        ServicioDeUnidadesDeMedida unidades,
+        ServicioDeArticulosBase articulosBase,
         LectorDeNombresDelConector nombres,
         ILogger<HerramientasDeArticulos> log,
         [Description("Id del artículo (el de listar_articulos o articulo_info).")] int idArticulo,
@@ -195,6 +195,32 @@ public sealed class HerramientasDeArticulos
                 {
                     case Ficha:
                         await AgregarFichaAsync(lineas, articulo, nombres, fiscales, ct);
+
+                        // El nombre de la base sale de un endpoint solo de Admin; los demás roles ven su id.
+                        var baseVisible = articulo.IdArticuloBase is { } idBase &&
+                            await PermisoDelConector.CumpleAsync(autorizacion, http, Politicas.GestionDeCatalogo)
+                                ? (await articulosBase.ListarAsync(ct)).FirstOrDefault(b => b.Id == idBase)?.Nombre
+                                : null;
+                        var presentacion = articulo.IdPresentacion is { } idPresentacion
+                            ? (await presentaciones.ListarAsync(true, ct)).FirstOrDefault(x => x.Id == idPresentacion)?.Nombre
+                            : null;
+                        var unidad = articulo.IdUnidadMedida is { } idUnidad
+                            ? (await unidades.ListarAsync(true, ct)).FirstOrDefault(x => x.Id == idUnidad)?.Abreviatura
+                            : null;
+                        lineas.Add(
+                            $"Artículo base: {baseVisible ?? (articulo.IdArticuloBase is { } soloId ? $"id {soloId}" : "(sin base)")} | " +
+                            $"producto {(articulo.IdProducto is { } idProducto ? (await productos.ListarAsync(true, ct)).FirstOrDefault(x => x.Id == idProducto)?.Nombre ?? "(sin producto)" : "(sin producto)")} | " +
+                            $"variante {(articulo.IdVariante is { } idVariante ? (await variantes.ListarAsync(true, ct)).FirstOrDefault(x => x.Id == idVariante)?.Nombre ?? "(sin variante)" : "(sin variante)")} | " +
+                            $"presentación {presentacion ?? "(sin presentación)"} | " +
+                            $"tamaño {Cantidad(articulo.Tamano)} {unidad ?? "(sin unidad de medida)"}");
+                        lineas.Add(
+                            $"Tecla de atajo: {articulo.TeclaAtajo?.ToString() ?? "-"} | tiene imagen: {SiNo(articulo.TieneImagen)}");
+
+                        if (await PermisoDelConector.CumpleAsync(autorizacion, http, Politicas.LecturaDeCostos))
+                        {
+                            AgregarCostos(lineas, articulo);
+                        }
+
                         break;
 
                     case CodigosDeBarra:
@@ -284,15 +310,13 @@ public sealed class HerramientasDeArticulos
             $"disponible a la venta: {SiNo(a.DisponibleVenta)} | disponible online: {SiNo(a.DisponibleOnline)} | " +
             $"disponible para todas las empresas: {SiNo(a.DisponibleParaTodas)}" +
             (a.DisponibleParaTodas ? string.Empty : $" (ids de empresa: {string.Join(", ", a.IdsEmpresas)})"));
-
-        if (a.CostoNominal is not null || a.CostoLista is not null)
-        {
-            lineas.Add(
-                $"Costo de lista: {Dinero(a.CostoLista)} por {a.CostoListaPor} " +
-                $"(IVA incluido: {SiNo(a.CostoListaIncluyeIva ?? false)}) | descuento del proveedor: {Cantidad(a.DescuentoProveedor)}% | " +
-                $"costo nominal: {Dinero(a.CostoNominal)} | impuesto interno: {Dinero(a.ImpuestoInterno)}");
-        }
     }
+
+    private static void AgregarCostos(List<string> lineas, ArticuloListado a) =>
+        lineas.Add(
+            $"Costo de lista: {Dinero(a.CostoLista)} por {a.CostoListaPor} " +
+            $"(IVA incluido: {SiNo(a.CostoListaIncluyeIva ?? false)}) | descuento del proveedor: {Cantidad(a.DescuentoProveedor)}% | " +
+            $"costo nominal: {Dinero(a.CostoNominal)} | impuesto interno: {Dinero(a.ImpuestoInterno)}");
 
     private static void AgregarComposicion(List<string> lineas, ComposicionDeArticulo c)
     {

@@ -208,18 +208,19 @@ retenciones de los medios de pago. Cada listado tiene un tope y avisa cuando rec
 |---|---|
 | `listar_articulos` | El catálogo de artículos, con `vista` `catalogo` o `grilla` y sus filtros; 50 por página |
 | `detalle_de_articulo` | Un artículo por `secciones`: ficha, códigos de barra y de proveedor, composición, precios, historial y sugerencia de precio |
-| `catalogos` | Una tabla de catálogo según `tipo`, o los artículos base; hasta 200 |
+| `catalogos` | Una tabla de catálogo según `tipo`, o los artículos base; hasta 200. Rechaza los argumentos que el tipo no usa |
 | `ofertas_y_combos` | Las ofertas o los combos; hasta 100 |
 | `familias` | Las familias o el detalle de una; hasta 100 filas por tabla |
 | `stock_de_articulo` | Stock por sucursal y lotes de un artículo |
 | `movimientos_de_stock` | El libro de movimientos, filtrado por artículo, punto de venta, tipo y días (en la zona de cada sucursal); 50 por defecto, hasta 100 |
-| `proveedor_info` | Por `secciones`: ficha, notas de crédito y pagos disponibles (Admin); saldo y cuenta corriente (Supervisor y Admin) |
+| `proveedor_info` | Por `secciones`: ficha, notas de crédito y pagos disponibles (Admin); saldo y cuenta corriente (Supervisor y Admin). El proveedor va por `idProveedor` o por `nombre` |
 | `buscar_clientes` | Clientes con su saldo; 30 por página |
 | `cliente_info` | Por `secciones`: ficha, cuenta corriente, ventas pendientes, recibos y reliquidación |
-| `organizacion` | Según `seccion`: puntos de venta, sucursales, parámetros, empresas, vitrina, usuarios o roles |
+| `organizacion` | Según `seccion`: puntos de venta, sucursales, parámetros, empresas, vitrina, usuarios o roles; rechaza los argumentos que la sección no usa |
 
 A diferencia de la web, el saldo y la cuenta corriente de un proveedor exigen Supervisor o Admin
-(`LecturaDeCostos`), y el margen de un grupo también.
+(`LecturaDeCostos`), y también el margen de un grupo y los parámetros `margen_minimo_costo_porcentaje` y
+`comision_porcentaje`.
 
 ### Consultas de ventas
 

@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Ways.Application.Abstracciones;
 using Ways.Domain.Clientes;
 using Ways.Domain.Compras;
+using Ways.Domain.Pagos;
+using Ways.Domain.Catalogos;
 using Ways.Domain.CuentaCorriente;
 using Ways.Domain.Usuarios;
 using Ways.Infrastructure.Multitenancy;
@@ -276,6 +278,200 @@ public class ConectorMcpLecturasDeTercerosTests(WaysApiFixture fixture) : IClass
                 primera,
                 await sesion.LeerAsync(RolConocido.Admin, "proveedor_info", new { idProveedor, secciones = cuenta, pagina }));
         }
+    }
+
+    [Fact]
+    public async Task ElSupervisorEligeElProveedorPorNombreYElVendedorNo()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-proveedor-nombre");
+        var unico = await apoyo.SembrarProveedorAsync(tenant, "Almacén Único del Sur");
+        for (var i = 0; i < 11; i++)
+        {
+            await apoyo.SembrarProveedorAsync(tenant, $"Mayorista repetido {i:00}");
+        }
+
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var saldo = new[] { "saldo" };
+
+        var porNombre = await sesion.LeerAsync(RolConocido.Supervisor, "proveedor_info", new { nombre = "unico del", secciones = saldo });
+        Assert.Contains($"Proveedor Almacén Único del Sur (id {unico})", porNombre, StringComparison.Ordinal);
+
+        var varios = await sesion.LlamarAsync(
+            RolConocido.Supervisor, "proveedor_info", new { nombre = "Mayorista", secciones = saldo });
+        Assert.True(varios.EsError);
+        Assert.Contains("coincide con 11 proveedores", varios.Texto, StringComparison.Ordinal);
+        Assert.Contains("Mayorista repetido 09; y más.", varios.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("Mayorista repetido 10", varios.Texto, StringComparison.Ordinal);
+
+        var ninguno = await sesion.LlamarAsync(
+            RolConocido.Supervisor, "proveedor_info", new { nombre = "inexistente", secciones = saldo });
+        Assert.Contains("Ningún proveedor activo coincide con 'inexistente'.", ninguno.Texto, StringComparison.Ordinal);
+
+        foreach (var argumentos in new object[]
+        {
+            new { secciones = saldo }, new { idProveedor = unico, nombre = "Único", secciones = saldo }
+        })
+        {
+            var rechazo = await sesion.LlamarAsync(RolConocido.Supervisor, "proveedor_info", argumentos);
+            Assert.True(rechazo.EsError);
+            Assert.Contains("uno solo de los dos", rechazo.Texto, StringComparison.Ordinal);
+        }
+
+        var vendedor = await sesion.LlamarAsync(
+            RolConocido.Vendedor, "proveedor_info", new { nombre = "Mayorista", secciones = saldo });
+        Assert.True(vendedor.EsError);
+        Assert.Contains("Tu rol no puede ver", vendedor.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("Mayorista repetido", vendedor.Texto, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LosParametrosDeMargenYComisionNoSeLeMuestranAlVendedor()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-parametros");
+        var idEmpresa = tenant.IdEmpresa;
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, tenant.IdTenant)))
+        {
+            var claves = new[] { "margen_minimo_costo_porcentaje", "comision_porcentaje" };
+            db.Parametros.RemoveRange(await db.Parametros.Where(p => claves.Contains(p.Clave)).ToListAsync());
+            db.Parametros.AddRange(claves.Select((clave, i) => new Parametro
+            {
+                IdTenant = tenant.IdTenant, IdEmpresa = idEmpresa, Clave = clave, Valor = i == 0 ? "41.5" : "43.5",
+                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+
+        foreach (var (clave, valor) in new[] { ("margen_minimo_costo_porcentaje", "41.5"), ("comision_porcentaje", "43.5") })
+        {
+            var argumentos = new { seccion = "parametros", idEmpresa, clave };
+            var negado = await sesion.LlamarAsync(RolConocido.Vendedor, "organizacion", argumentos);
+            Assert.True(negado.EsError, negado.Texto);
+            Assert.DoesNotContain(valor, negado.Texto, StringComparison.Ordinal);
+            Assert.Contains(valor, await sesion.LeerAsync(RolConocido.Supervisor, "organizacion", argumentos), StringComparison.Ordinal);
+        }
+
+        var listado = new { seccion = "parametros", idEmpresa };
+        var vendedor = await sesion.LeerAsync(RolConocido.Vendedor, "organizacion", listado);
+        Assert.DoesNotContain("margen_minimo", vendedor, StringComparison.Ordinal);
+        Assert.DoesNotContain("comision_porcentaje", vendedor, StringComparison.Ordinal);
+        Assert.Contains("Tu rol no ve algunos parámetros", vendedor, StringComparison.Ordinal);
+        var admin = await sesion.LeerAsync(RolConocido.Admin, "organizacion", listado);
+        Assert.Contains("comision_porcentaje | 43.5", admin, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tu rol no ve", admin, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OrganizacionRechazaLosArgumentosQueLaSeccionNoUsa()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-organizacion-argumentos");
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var idEmpresa = tenant.IdEmpresa;
+
+        foreach (var (argumentos, rechazado) in new (object, string)[]
+        {
+            (new { seccion = "puntos_de_venta", idEmpresa }, "idEmpresa"),
+            (new { seccion = "sucursales", id = 1 }, "id"),
+            (new { seccion = "parametros", idEmpresa, idPuntoVenta = tenant.IdPuntoVenta }, "idPuntoVenta"),
+            (new { seccion = "empresas", clave = "zona_horaria" }, "clave"),
+            (new { seccion = "vitrina", idEmpresa, idSucursal = 1 }, "idSucursal"),
+            (new { seccion = "usuarios", id = 1, busqueda = "a" }, "busqueda"),
+            (new { seccion = "roles", pagina = 2 }, "pagina")
+        })
+        {
+            var resultado = await sesion.LlamarAsync(RolConocido.Admin, "organizacion", argumentos);
+            Assert.True(resultado.EsError, resultado.Texto);
+            Assert.Contains($"no admite: {rechazado}.", resultado.Texto, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task LaActualizacionDePreciosSeResumeYLosHorariosNombranSuZona()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-actualizacion");
+        var idProveedor = await apoyo.SembrarProveedorAsync(tenant, "Proveedor con horarios");
+        var idCliente = await SembrarClienteAsync(tenant, 800, "Cliente actualizado");
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var idEmpleado = sesion.IdUsuario(RolConocido.Admin);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, tenant.IdTenant)))
+        {
+            MovimientoCuentaCorriente Fila(string detalle) => new()
+            {
+                IdTenant = tenant.IdTenant, IdCliente = idCliente, Fecha = DateTimeOffset.UtcNow.AddMinutes(-5),
+                IdPuntoVenta = tenant.IdPuntoVenta, IdEmpleado = idEmpleado, Tipo = TipoMovimientoCc.ActualizacionPrecios,
+                Importe = 1m, SaldoResultante = 1m, Detalle = detalle
+            };
+            db.MovimientosCuentaCorriente.AddRange(
+                Fila("""[{"IdMovimiento":1},{"IdMovimiento":2},{"IdMovimiento":3}]"""), Fila("texto ilegible {"));
+            await db.SaveChangesAsync();
+        }
+
+        var cliente = await sesion.LeerAsync(
+            RolConocido.Vendedor, "cliente_info", new { idCliente, secciones = new[] { "cuenta_corriente" } });
+        Assert.Contains("actualización de precios de 3 consumos", cliente, StringComparison.Ordinal);
+        Assert.Contains("| actualización de precios |", cliente, StringComparison.Ordinal);
+        Assert.DoesNotContain("IdMovimiento", cliente, StringComparison.Ordinal);
+        Assert.DoesNotContain("ilegible", cliente, StringComparison.Ordinal);
+        Assert.Contains("Fechas y horas en America/Argentina/Buenos_Aires.", cliente, StringComparison.Ordinal);
+
+        var proveedor = await sesion.LeerAsync(
+            RolConocido.Supervisor, "proveedor_info", new { idProveedor, secciones = new[] { "cuenta_corriente" } });
+        Assert.Contains("Fechas y horas en America/Argentina/Buenos_Aires.", proveedor, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EnElTopeDelServicioLosDisponiblesDicenAlMenosYSuOrden()
+    {
+        var apoyo = Apoyo;
+        var tenant = await apoyo.SembrarTenantAsync("lecturas-disponibles");
+        var idProveedor = await apoyo.SembrarProveedorAsync(tenant, "Proveedor con cola");
+        await using var sesion = await SesionDeLecturas.AbrirAsync(apoyo, _conector, tenant);
+        var idEmpleado = sesion.IdUsuario(RolConocido.Admin);
+
+        int idTipoNota;
+        await using (var plataforma = fixture.CrearContextoDeAplicacion(TenantActualFijo.Plataforma))
+        {
+            idTipoNota = await plataforma.TiposComprobante
+                .Where(t => t.Clase == ClaseComprobante.Compra && t.Signo < 0).Select(t => t.Id).FirstAsync();
+        }
+
+        await using (var db = fixture.CrearContextoDeAplicacion(new TenantActualFijo(ModoDeAcceso.Tenant, tenant.IdTenant)))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            for (var i = 0; i < 201; i++)
+            {
+                db.Pagos.Add(new Pago
+                {
+                    IdTenant = tenant.IdTenant, IdProveedor = idProveedor, Categoria = CategoriaPago.Proveedor,
+                    IdEmpresa = tenant.IdEmpresa, IdPuntoVenta = tenant.IdPuntoVenta, IdEmpleado = idEmpleado,
+                    OrigenFondos = OrigenFondosPago.Tesoreria, Importe = 10m, Concepto = $"Pago {i:000}", Fecha = ahora.AddMinutes(-500 + i), CreatedAt = ahora,
+                    UpdatedAt = ahora
+                });
+                db.ComprobantesCompra.Add(new ComprobanteCompra
+                {
+                    IdTenant = tenant.IdTenant, IdProveedor = idProveedor, IdTipoComprobante = idTipoNota,
+                    NumeroExterno = $"NC-{i:000}", FechaComprobante = new DateOnly(2026, 1, 1), FechaRecepcion = ahora,
+                    IdPuntoVenta = tenant.IdPuntoVenta, IdEmpleado = idEmpleado, Subtotal = 10m, DescuentoTotal = 0m,
+                    Total = 10m, Estado = EstadoCompra.Confirmada, CreatedAt = ahora, UpdatedAt = ahora
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var texto = await sesion.LeerAsync(
+            RolConocido.Admin, "proveedor_info",
+            new { idProveedor, secciones = new[] { "pagos_disponibles", "notas_de_credito" } });
+
+        Assert.Contains("Pagos con disponible (los más antiguos primero)", texto, StringComparison.Ordinal);
+        Assert.Contains("Notas de crédito disponibles (las más antiguas primero)", texto, StringComparison.Ordinal);
+        Assert.Equal(2, texto.Split("Recortado: se muestran 50 de al menos 200.").Length - 1);
     }
 
     private async Task<int> SembrarClienteAsync(ApoyoDeConsultasMcp.TenantDeVentas tenant, int numero, string nombre)

@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -11,6 +13,7 @@ using Ways.Application.CuentaCorriente;
 using Ways.Application.Pagos;
 using Ways.Application.Proveedores;
 using Ways.Domain.Common;
+using Ways.Domain.CuentaCorriente;
 using static Ways.Api.ConectorMcp.TextosDeConsulta;
 
 namespace Ways.Api.ConectorMcp;
@@ -23,6 +26,11 @@ public sealed class HerramientasDeTerceros
 {
     public const int TopeDeClientes = 30;
     public const int TopeDeMovimientos = 50;
+    public const int TopeDeProveedoresCandidatos = 10;
+
+    /// <summary>El tope que aplican los servicios de notas de crédito y pagos disponibles: con esa cantidad puede haber
+    /// más.</summary>
+    private const int TopeDelServicioDeDisponibles = 200;
 
     private const string Ficha = "ficha";
     private const string NotasDeCredito = "notas_de_credito";
@@ -54,13 +62,83 @@ public sealed class HerramientasDeTerceros
     private static DateTimeOffset Local(DateTimeOffset momento) =>
         TimeZoneInfo.ConvertTime(momento, TimeZoneInfo.FindSystemTimeZoneById(AlcanceDeListadoHttp.ZonaPorDefecto));
 
+    private static string Zona => $"Fechas y horas en {AlcanceDeListadoHttp.ZonaPorDefecto}.";
+
+    private static void TablaDeDisponibles(List<string> lineas, string titulo, string[] encabezado, IReadOnlyList<string[]> filas)
+    {
+        if (filas.Count < TopeDelServicioDeDisponibles)
+        {
+            Tabla(lineas, titulo, encabezado, filas, TopeDeMovimientos);
+            return;
+        }
+
+        Tabla(lineas, titulo, encabezado, filas.Take(TopeDeMovimientos).ToList(), TopeDeMovimientos);
+        lineas.Add($"Recortado: se muestran {TopeDeMovimientos} de al menos {filas.Count}.");
+    }
+
+    private static async Task<int> ResolverProveedorAsync(
+        ServicioDeProveedores proveedores, int? idProveedor, string? nombre, CancellationToken ct)
+    {
+        if (idProveedor is null == string.IsNullOrWhiteSpace(nombre))
+        {
+            throw new ErrorDeHerramienta("Indicá idProveedor o nombre, uno solo de los dos.");
+        }
+
+        if (idProveedor is { } id)
+        {
+            return id;
+        }
+
+        var texto = nombre!.Trim();
+        bool Coincide(string? candidato) => candidato is not null && CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+            candidato, texto, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+        var candidatos = (await proveedores.ListarOpcionesAsync(ct))
+            .Where(p => Coincide(p.RazonSocial) || Coincide(p.NombreFantasia)).ToList();
+
+        return candidatos.Count switch
+        {
+            1 => candidatos[0].Id,
+            0 => throw new ErrorDeHerramienta($"Ningún proveedor activo coincide con '{texto}'."),
+            _ => throw new ErrorDeHerramienta(
+                $"'{texto}' coincide con {candidatos.Count} proveedores; repetí la llamada con idProveedor: " +
+                string.Join("; ", candidatos.Take(TopeDeProveedoresCandidatos).Select(p => $"{p.Id} {p.NombreFantasia ?? p.RazonSocial}")) +
+                (candidatos.Count > TopeDeProveedoresCandidatos ? "; y más." : "."))
+        };
+    }
+
+    /// <summary>Una actualización de precios guarda como detalle el JSON de los consumos que cubrió.</summary>
+    private static string DetalleDeMovimiento(TipoMovimientoCc tipo, string? detalle)
+    {
+        if (tipo != TipoMovimientoCc.ActualizacionPrecios)
+        {
+            return Texto(detalle);
+        }
+
+        try
+        {
+            using var json = JsonDocument.Parse(detalle ?? string.Empty);
+            if (json.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                return $"actualización de precios de {json.RootElement.GetArrayLength()} consumos";
+            }
+        }
+        catch (JsonException)
+        {
+            // Un detalle ilegible no impide mostrar el movimiento.
+        }
+
+        return "actualización de precios";
+    }
+
     [McpServerTool(
         Name = "proveedor_info", Title = "Información de un proveedor",
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Datos de un proveedor, por secciones: ficha, notas_de_credito (disponibles para aplicar) y pagos_disponibles, solo " +
         "para administradores; saldo (con el estado de pago de cada compra) y cuenta_corriente, para Supervisor y Admin. El " +
-        "Vendedor no accede a ninguna porque muestran importes de compra. La cuenta corriente muestra el último mes, o todo " +
+        "Vendedor no accede a ninguna porque muestran importes de compra. Se indica el proveedor con idProveedor o con nombre; " +
+        "si el nombre coincide con varios, lista hasta 10 para elegir. La cuenta corriente muestra el último mes, o todo " +
         "con historico, de a páginas. Cada tabla muestra hasta 50 filas y avisa si recorta.")]
     public static Task<CallToolResult> ProveedorInfoAsync(
         IAuthorizationService autorizacion,
@@ -72,17 +150,20 @@ public sealed class HerramientasDeTerceros
         ServicioDeCuentaCorrienteDeProveedor cuenta,
         ServicioDeCatalogosFiscales fiscales,
         ILogger<HerramientasDeTerceros> log,
-        [Description("Id del proveedor (el de buscar_proveedor).")] int idProveedor,
         [Description("Secciones: ficha, notas_de_credito, pagos_disponibles, saldo o cuenta_corriente.")] string[] secciones,
+        [Description("Id del proveedor. Va este o nombre.")] int? idProveedor = null,
+        [Description("Parte del nombre o la razón social de un proveedor activo. Va este o idProveedor.")] string? nombre = null,
         [Description("Cuenta corriente: todos los movimientos en lugar del último mes.")] bool historico = false,
-        [Description("Cuenta corriente: número de página, desde 1.")] int pagina = 1,
+        [Description("Cuenta corriente: número de página, desde 1 y hasta 10000.")] int pagina = 1,
         CancellationToken ct = default) =>
         ResultadoDeHerramienta.EjecutarAsync(async () =>
         {
             var pedidas = await ExigirSeccionesAsync(autorizacion, http, secciones, null, SeccionesDeProveedor);
 
-            var p = await proveedores.ObtenerAsync(idProveedor, ct);
-            var lineas = new List<string> { $"Proveedor {p.NombreFantasia ?? p.RazonSocial} (id {p.Id})" };
+            pagina = Pagina(pagina);
+            var id = await ResolverProveedorAsync(proveedores, idProveedor, nombre, ct);
+            var p = await proveedores.ObtenerAsync(id, ct);
+            var lineas = new List<string> { $"Proveedor {p.NombreFantasia ?? p.RazonSocial} (id {p.Id})", Zona };
             foreach (var seccion in pedidas)
             {
                 switch (seccion)
@@ -102,30 +183,28 @@ public sealed class HerramientasDeTerceros
                         break;
 
                     case NotasDeCredito:
-                        var disponibles = await notas.ListarDisponiblesDelProveedorAsync(idProveedor, ct);
-                        Tabla(
-                            lineas, "Notas de crédito disponibles", ["id", "número", "fecha", "total", "disponible"],
+                        var disponibles = await notas.ListarDisponiblesDelProveedorAsync(id, ct);
+                        TablaDeDisponibles(
+                            lineas, "Notas de crédito disponibles (las más antiguas primero)", ["id", "número", "fecha", "total", "disponible"],
                             disponibles.Notas.Select(n => new[]
                             {
                                 $"{n.IdNotaDeCredito}", Texto(n.NumeroExterno), Fecha(n.FechaComprobante), Dinero(n.Total),
                                 Dinero(n.Disponible)
-                            }).ToList(),
-                            TopeDeMovimientos);
+                            }).ToList());
                         break;
 
                     case PagosDisponibles:
-                        var aplicables = await pagos.ListarPagosDisponiblesDelProveedorAsync(idProveedor, ct);
-                        Tabla(
-                            lineas, "Pagos con disponible", ["id", "fecha", "concepto", "importe", "disponible"],
+                        var aplicables = await pagos.ListarPagosDisponiblesDelProveedorAsync(id, ct);
+                        TablaDeDisponibles(
+                            lineas, "Pagos con disponible (los más antiguos primero)", ["id", "fecha", "concepto", "importe", "disponible"],
                             aplicables.Pagos.Select(x => new[]
                             {
                                 $"{x.IdPago}", Momento(Local(x.Fecha)), x.Concepto, Dinero(x.Importe), Dinero(x.Disponible)
-                            }).ToList(),
-                            TopeDeMovimientos);
+                            }).ToList());
                         break;
 
                     case Saldo:
-                        var saldo = await saldos.ObtenerAsync(idProveedor, ct);
+                        var saldo = await saldos.ObtenerAsync(id, ct);
                         lineas.Add(string.Empty);
                         lineas.Add($"Saldo: {Dinero(saldo.Saldo)}");
                         Tabla(
@@ -139,20 +218,20 @@ public sealed class HerramientasDeTerceros
 
                     case CuentaCorriente:
                         var estado = await cuenta.ObtenerEstadoDeCuentaAsync(
-                            idProveedor, null, null, historico, pagina, TopeDeMovimientos, ct: ct);
+                            id, null, null, historico, pagina, TopeDeMovimientos, ct: ct);
                         lineas.Add(string.Empty);
                         lineas.Add(
                             $"Cuenta corriente ({(historico ? "histórico" : "último mes")}): saldo {Dinero(estado.Header.Saldo)} | " +
                             $"a favor {Dinero(estado.Header.SaldoAFavor)} | disponible en pagos {Dinero(estado.Header.DisponibleEnPagos)} | " +
                             $"{estado.Total} movimientos, página {estado.Pagina}");
-                        Tabla(
+                        TablaPaginada(
                             lineas, "Movimientos", ["fecha", "tipo", "comprobante", "detalle", "importe", "saldo"],
                             estado.Items.Select(m => new[]
                             {
                                 Momento(Local(m.Fecha)), $"{m.Tipo}", Texto(m.Comprobante), Texto(m.Detalle), Dinero(m.Importe),
                                 Dinero(m.SaldoResultante)
                             }).ToList(),
-                            TopeDeMovimientos, estado.Total - (estado.Pagina - 1) * TopeDeMovimientos);
+                            TopeDeMovimientos, estado.Total, estado.Pagina);
                         break;
                 }
             }
@@ -165,7 +244,7 @@ public sealed class HerramientasDeTerceros
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Busca clientes por texto, nombre, documento o número, de a páginas de 30 clientes, con su saldo de cuenta " +
-        "corriente, e informa cuántos quedan afuera. Todos los roles.")]
+        "corriente, e informa el total y si hay más páginas. Todos los roles.")]
     public static Task<CallToolResult> BuscarClientesAsync(
         IAuthorizationService autorizacion,
         IHttpContextAccessor http,
@@ -176,25 +255,25 @@ public sealed class HerramientasDeTerceros
         [Description("Texto del número de documento.")] string? documento = null,
         [Description("Número de cliente, exacto.")] int? numero = null,
         [Description("true solo activos, false solo inactivos.")] bool? activo = null,
-        [Description("Número de página, desde 1.")] int pagina = 1,
+        [Description("Número de página, desde 1 y hasta 10000.")] int pagina = 1,
         CancellationToken ct = default) =>
         ResultadoDeHerramienta.EjecutarAsync(async () =>
         {
             await PermisoDelConector.ExigirAsync(autorizacion, http, Politicas.OperacionDePos, SinPermiso("los clientes"));
 
             var resultado = await clientes.ListarAsync(
-                busqueda, false, Math.Max(pagina, 1), TopeDeClientes,
+                busqueda, false, Pagina(pagina), TopeDeClientes,
                 new FiltrosDeClientes(numero, nombre, documento, null, null, activo), null, null, ct);
 
             var lineas = new List<string> { $"Clientes: {resultado.Total} en total, página {resultado.Pagina}." };
-            Tabla(
+            TablaPaginada(
                 lineas, "Clientes", ["id", "número", "nombre", "documento", "teléfono", "saldo", "activo"],
                 resultado.Items.Select(c => new[]
                 {
                     $"{c.Id}", $"{c.Numero}", NombreDeCliente(c), Texto(c.NumeroDocumento), Texto(c.Telefono ?? c.Celular),
                     Dinero(c.Saldo), SiNo(c.Activo)
                 }).ToList(),
-                TopeDeClientes, resultado.Total - (resultado.Pagina - 1) * TopeDeClientes);
+                TopeDeClientes, resultado.Total, resultado.Pagina);
 
             return string.Join(Environment.NewLine, lineas);
         }, log);
@@ -229,7 +308,7 @@ public sealed class HerramientasDeTerceros
             var pedidas = await ExigirSeccionesAsync(autorizacion, http, secciones, Ficha, SeccionesDeCliente);
 
             var c = await clientes.ObtenerAsync(idCliente, ct);
-            var lineas = new List<string> { $"Cliente {NombreDeCliente(c)} (id {c.Id}, número {c.Numero})" };
+            var lineas = new List<string> { $"Cliente {NombreDeCliente(c)} (id {c.Id}, número {c.Numero})", Zona };
             foreach (var seccion in pedidas)
             {
                 switch (seccion)
@@ -256,7 +335,7 @@ public sealed class HerramientasDeTerceros
                             lineas, "Movimientos", ["fecha", "tipo", "detalle", "importe", "saldo"],
                             estado.Movimientos.Select(m => new[]
                             {
-                                Momento(Local(m.Fecha)), $"{m.Tipo}", Texto(m.Detalle), Dinero(m.Importe), Dinero(m.SaldoResultante)
+                                Momento(Local(m.Fecha)), $"{m.Tipo}", DetalleDeMovimiento(m.Tipo, m.Detalle), Dinero(m.Importe), Dinero(m.SaldoResultante)
                             }).ToList(),
                             TopeDeMovimientos);
                         break;

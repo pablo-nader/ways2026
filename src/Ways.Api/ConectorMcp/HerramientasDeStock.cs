@@ -156,7 +156,7 @@ public sealed class HerramientasDeStock
                     m.Motivo.ToString().ToLowerInvariant(), Cantidad(m.Cantidad),
                     m.PuntoVenta ?? "(sin punto de venta)",
                     (m.Sucursal ?? "(sin sucursal)") +
-                        (m.IdSucursalDestino is null ? string.Empty : $" -> {m.SucursalDestino ?? "(sin sucursal)"}"),
+                        (m.IdSucursalDestino is null || m.IdSucursalDestino == m.IdSucursal ? string.Empty : $" -> {m.SucursalDestino ?? "(sin sucursal)"}"),
                     Texto(m.Lote), m.Empleado ?? "(sin usuario)", Referencia(m), Texto(m.Observaciones)
                 }).ToList(),
                 LimiteDeMovimientos, resultado.Total);

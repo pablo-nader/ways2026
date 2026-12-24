@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Ways.Api.Seguridad;
+using Ways.Application.Articulos;
 using Ways.Application.ArticulosBase;
 using Ways.Application.Catalogos;
 using Ways.Application.Clientes;
@@ -64,7 +65,7 @@ public sealed class HerramientasDeTablasDeCatalogo
         ILogger<HerramientasDeTablasDeCatalogo> log,
         [Description("Qué catálogo leer.")] string tipo,
         [Description("Id de un solo elemento. No aplica a los catálogos fiscales ni a las listas asignables.")] int? id = null,
-        [Description("Incluye los inactivos.")] bool incluirInactivos = false,
+        [Description("Incluye los inactivos al listar. No aplica a los fiscales, las listas asignables ni los artículos base.")] bool? incluirInactivos = null,
         CancellationToken ct = default) =>
         ResultadoDeHerramienta.EjecutarAsync(async () =>
         {
@@ -75,10 +76,10 @@ public sealed class HerramientasDeTablasDeCatalogo
                 await PermisoDelConector.ExigirAsync(autorizacion, http, Politicas.GestionDeCatalogo, SinPermiso(ArticulosBase));
             }
 
-            if (id is not null && pedido is ListasAsignables or CondicionesFiscales or AlicuotasDeIva or TiposDeComprobante)
-            {
-                throw new ErrorDeHerramienta($"{pedido} no admite id.");
-            }
+            var sinInactivos = pedido is ListasAsignables or CondicionesFiscales or AlicuotasDeIva or TiposDeComprobante;
+            Rechazar(
+                $"tipo={pedido}", ("id", sinInactivos ? id : null),
+                ("incluirInactivos", sinInactivos || pedido == ArticulosBase || id is not null ? incluirInactivos : null));
 
             var lineas = new List<string>();
 
@@ -86,7 +87,7 @@ public sealed class HerramientasDeTablasDeCatalogo
                 where TEntidad : Ways.Domain.Catalogos.CatalogoSimple
                 where T : ListadoDeCatalogo
                 where TAlta : AltaDeCatalogo =>
-                id is { } uno ? [await servicio.ObtenerAsync(uno, ct)] : await servicio.ListarAsync(incluirInactivos, ct);
+                id is { } uno ? [await servicio.ObtenerAsync(uno, ct)] : await servicio.ListarAsync(incluirInactivos ?? false, ct);
 
             void Simple<T>(IReadOnlyList<T> filas, string[] extra, Func<T, string[]> valores)
                 where T : ListadoDeCatalogo =>
@@ -94,7 +95,7 @@ public sealed class HerramientasDeTablasDeCatalogo
                     lineas, pedido, ["id", "nombre", "activo", "alcance", .. extra],
                     filas.Select(f => (string[])
                     [
-                        $"{f.Id}", f.Nombre, SiNo(f.Activo), f.IdEmpresa is { } empresa ? $"empresa id {empresa}" : "compartido",
+                        $"{f.Id}", f.Nombre, SiNo(f.Activo), Alcance(f.IdEmpresa),
                         .. valores(f)
                     ]).ToList(),
                     TopeDeElementos);
@@ -215,13 +216,15 @@ public sealed class HerramientasDeTablasDeCatalogo
         Name = "ofertas_y_combos", Title = "Ofertas y combos",
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Las ofertas o los combos cargados, según tipo: ofertas o combos. Con id muestra uno (una oferta, con sus " +
-        "listas de precios); con idArticulo, las ofertas de ese artículo y de su familia. Muestra hasta 100 ofertas o combos y avisa si recorta. Todos los roles.")]
+        "Las ofertas o los combos cargados, según tipo: ofertas o combos, con la empresa a la que se limitan. Con id muestra " +
+        "uno (una oferta, con sus listas de precios); con idArticulo, las ofertas de ese artículo y de su familia. Muestra " +
+        "hasta 100 ofertas o combos y avisa si recorta. Todos los roles.")]
     public static Task<CallToolResult> OfertasYCombosAsync(
         IAuthorizationService autorizacion,
         IHttpContextAccessor http,
         ServicioDeOfertas ofertas,
         ServicioDeCombos combos,
+        ServicioDeArticulos articulos,
         LectorDeNombresDelConector nombres,
         ILogger<HerramientasDeTablasDeCatalogo> log,
         [Description("ofertas o combos.")] string tipo,
@@ -242,10 +245,10 @@ public sealed class HerramientasDeTablasDeCatalogo
             {
                 IReadOnlyList<ComboListado> filas = id is { } uno ? [await combos.ObtenerAsync(uno, ct)] : await combos.ListarAsync(ct);
                 Tabla(
-                    lineas, "Combos", ["id", "código", "nombre", "precio", "activo", "online", "componentes"],
+                    lineas, "Combos", ["id", "código", "nombre", "precio", "activo", "online", "alcance", "componentes"],
                     filas.Select(c => new[]
                     {
-                        $"{c.Id}", $"{c.Codigo}", c.Nombre, Dinero(c.Precio), SiNo(c.Activo), SiNo(c.DisponibleOnline),
+                        $"{c.Id}", $"{c.Codigo}", c.Nombre, Dinero(c.Precio), SiNo(c.Activo), SiNo(c.DisponibleOnline), Alcance(c.IdEmpresa),
                         string.Join("; ", c.Componentes.Select(x =>
                             $"{Cantidad(x.Cantidad)} x {x.Nombre ?? "(sin nombre)"}" +
                             (x.IdFamilia is null ? string.Empty : " (familia)") +
@@ -263,16 +266,20 @@ public sealed class HerramientasDeTablasDeCatalogo
                 var familias = await nombres.FamiliasAsync(ct);
                 var listas = await nombres.ListasAsync(ct);
 
-                // El listado no trae las listas de precios de cada oferta; solo la lectura de una.
+                // El listado no trae las listas de precios de cada oferta; solo la lectura de una, que además no trae el
+                // nombre del artículo.
                 var conListas = id is not null;
+                var articuloDeLaOferta = conListas && filas[0].IdArticulo is { } idDeLaOferta
+                    ? await NombreDeArticuloAsync(articulos, idDeLaOferta, ct)
+                    : null;
                 Tabla(
                     lineas, "Ofertas",
-                    ["id", "nombre", "sobre", "beneficio", "cantidad mínima", "vigencia", "activa", "acumulable",
+                    ["id", "nombre", "sobre", "beneficio", "cantidad mínima", "vigencia", "activa", "acumulable", "prioridad", "online", "alcance",
                         .. conListas ? ["listas"] : Array.Empty<string>()],
                     filas.Select(o => (string[])
                     [
                         $"{o.Id}", o.Nombre,
-                        o.IdArticulo is not null ? $"artículo {o.NombreArticulo ?? "(sin artículo)"}"
+                        o.IdArticulo is not null ? $"artículo {o.NombreArticulo ?? articuloDeLaOferta ?? "(sin artículo)"}"
                             : o.IdFamilia is not null ? $"familia {Nombre(familias, o.IdFamilia, "(sin familia)")}"
                             : o.IdGrupo is not null ? $"grupo {Nombre(grupos, o.IdGrupo, "(sin grupo)")}"
                             : o.IdCategoria is not null ? $"categoría {Nombre(categorias, o.IdCategoria, "(sin categoría)")}"
@@ -282,16 +289,37 @@ public sealed class HerramientasDeTablasDeCatalogo
                             : $"{Dinero(o.ImporteFijo)} de descuento",
                         Cantidad(o.CantidadMinima) + (o.SoloMultiplos ? " (solo múltiplos)" : string.Empty),
                         Vigencia(o),
-                        SiNo(o.Activo), SiNo(o.Acumulable),
+                        SiNo(o.Activo), SiNo(o.Acumulable), $"{o.Prioridad}", SiNo(o.DisponibleOnline), Alcance(o.IdEmpresa),
                         .. conListas
-                            ? [string.Join(", ", o.IdsListas.Select(l => Nombre(listas, l, "(sin lista)")))]
+                            ? [o.IdsListas.Count == 0 ? "todas" : string.Join(", ", o.IdsListas.Select(l => Nombre(listas, l, "(sin lista)")))]
                             : Array.Empty<string>()
                     ]).ToList(),
                     TopeDeOfertas);
+                if (!conListas)
+                {
+                    lineas.Add("Las listas de precios de cada oferta solo se muestran al leer una por id.");
+                }
             }
 
             return string.Join(Environment.NewLine, lineas).Trim();
         }, log);
+
+    private static string Alcance(int? idEmpresa) => idEmpresa is { } empresa ? $"empresa id {empresa}" : "compartido";
+
+    private static async Task<string?> NombreDeArticuloAsync(ServicioDeArticulos articulos, int id, CancellationToken ct)
+    {
+        try
+        {
+            return (await articulos.ObtenerAsync(id, ct)).Nombre;
+        }
+        catch (ErrorDominio error) when (error.EstadoHttp == StatusCodes.Status404NotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Los días son ISO: 1 es lunes y 7 domingo.</summary>
+    private static readonly string[] Dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
     private static string Vigencia(OfertaListado o)
     {
@@ -308,7 +336,7 @@ public sealed class HerramientasDeTablasDeCatalogo
 
         if (o.DiasSemana.Count > 0)
         {
-            partes.Add($"días {string.Join(",", o.DiasSemana)} (0 = domingo)");
+            partes.Add(string.Join(", ", o.DiasSemana.Order().Select(d => Dias[d - 1])));
         }
 
         return partes.Count == 0 ? "siempre" : string.Join(", ", partes);

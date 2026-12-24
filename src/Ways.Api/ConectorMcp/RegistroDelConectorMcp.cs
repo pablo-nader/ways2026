@@ -48,7 +48,7 @@ public static class RegistroDelConectorMcp
         "ventas, el costo y las compras solo se muestran a Supervisor y Admin. " +
         "Para consultar los datos: listar_articulos busca en el catálogo y detalle_de_articulo abre uno por secciones; " +
         "catalogos, ofertas_y_combos y familias leen las tablas; stock_de_articulo dice cuánto hay y movimientos_de_stock " +
-        "por qué cambió; proveedor_info y cliente_info, con sus secciones, la ficha y la cuenta corriente; organizacion, " +
+        "por qué cambió; proveedor_info (por id o por nombre) y cliente_info, con sus secciones, la ficha y la cuenta corriente; organizacion, " +
         "empresas, sucursales, puntos de venta, parámetros y usuarios. El costo y el margen no se le muestran al Vendedor. " +
         "Cada listado tiene un tope y avisa cuando recorta. " +
         "Para cargar una factura de proveedor: primero contexto_de_compras (puntos de venta, percepciones por " +

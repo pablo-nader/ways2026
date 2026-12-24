@@ -215,7 +215,7 @@ internal static class CatalogoDeCoberturaDelConector
             [("GET", "/api/propuestas-asistente/")] = Excluido(MotivoDeLaBandeja),
             [("GET", "/api/propuestas-asistente/{id:int}")] = Excluido(MotivoDeLaBandeja),
             [("GET", "/api/proveedores/")] = Cubierto("buscar_proveedor"),
-            [("GET", "/api/proveedores/opciones")] = Excluido("Selector de una pantalla de la web; la misma información sale de otras herramientas."),
+            [("GET", "/api/proveedores/opciones")] = Cubierto("proveedor_info"),
             [("GET", "/api/proveedores/opciones-de-compra")] = Cubierto("contexto_de_compras"),
             [("GET", "/api/proveedores/{id:int}")] = Cubierto("proveedor_info"),
             [("GET", "/api/proveedores/{id:int}/notas-de-credito-disponibles")] = Cubierto("proveedor_info"),

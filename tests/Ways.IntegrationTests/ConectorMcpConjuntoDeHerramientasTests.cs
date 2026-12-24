@@ -62,8 +62,8 @@ public class ConectorMcpConjuntoDeHerramientasTests(WaysApiFixture fixture) : IC
             []),
         new(
             "proveedor_info", "Información de un proveedor", true, false, true, false,
-            ["historico", "idProveedor", "pagina", "secciones"],
-            ["idProveedor", "secciones"]),
+            ["historico", "idProveedor", "nombre", "pagina", "secciones"],
+            ["secciones"]),
         new(
             "buscar_clientes", "Buscar clientes", true, false, true, false,
             ["activo", "busqueda", "documento", "nombre", "numero", "pagina"],

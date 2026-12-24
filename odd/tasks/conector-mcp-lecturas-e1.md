@@ -17,7 +17,9 @@ propuestas, migraciones ni pantallas nuevas.
   la nombra, sin datos.
 - Más estricto que la web, a propósito: el saldo y la cuenta corriente de un proveedor exigen
   Supervisor o Admin, porque muestran importes de compra y Vendedor no ve costos. Lo mismo el
-  margen de los grupos y las comisiones y retenciones de los medios de pago.
+  margen de los grupos y los parámetros `margen_minimo_costo_porcentaje` y `comision_porcentaje`.
+  La cuenta, la comisión y las retenciones de los medios de pago solo las ve Admin, como en el
+  servicio que usa la web.
 - Todo resultado tiene tope constante y avisa cuando recorta. Los topes se nombran en la
   descripción y el test de paridad los ata a la constante.
 - Ninguna llama a Mercado Pago ni escribe.
@@ -62,6 +64,14 @@ Estrategia de entrega: `single-pr` (preferencia del dueño: un PR por etapa).
 - Vendedor no recibe costo, margen ni importes de compra en ninguna herramienta.
 - Un id de otro tenant responde igual que uno inexistente.
 
+## Pendientes para después
+
+- Fecha de nacimiento en la ficha del cliente.
+- Última conexión en el listado de usuarios.
+- Redes sociales de los puntos de venta.
+- Saldo pendiente por compra en la cuenta corriente del proveedor.
+- Índice para `movimientos_de_stock`.
+
 ## Evidencia
 
 ### T1–T3 (writer, 2026-12-23)
@@ -85,3 +95,31 @@ Estrategia de entrega: `single-pr` (preferencia del dueño: un PR por etapa).
 - During that run two mutation commands overlapped, against the one-integration-run rule, and left `ServicioDeMovimientosDeStock.cs` overwritten; it was restored from the commit and the affected mutations were run again one at a time.
 - `dotnet build`: 0 errors. Integration filter `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion`: 447 passed, 0 failed.
 - Not covered by tests: a `pagina` large enough to overflow the offset, `HayMas` in reliquidación, soft-deleted articles and families inside offers and combos, and a combos listing with components.
+
+### Ronda 1 de judgment-day (2026-12-23)
+
+Cada mutación se aplicó sola, se corrió el test indicado, falló (1 de 1) y se restauró el archivo.
+
+| Id | Cambio | Test | Mutación que lo rompe |
+|---|---|---|---|
+| J1 | `idProveedor` solo en la grilla | `ElProveedorFiltraSoloEnLaGrillaYElCatalogoLoRechaza` | sacarlo de la lista de argumentos ajenos al catálogo |
+| J2 | Nombre del artículo al leer una oferta por id | `OfertasYCombosMuestranAlcanceListasPrioridadDiasYElArticuloDeLaOfertaLeidaPorId` | no usar el nombre resuelto |
+| J3 | Ids ajenos reales en los filtros de `listar_articulos` | `ListarArticulosConUnFiltroDeOtroTenantNoDevuelveFilas` | no pasar `idMarca` al catálogo |
+| J4 | Alcance, "todas", prioridad y online | el de J2 | imprimir vacío en vez de "todas"; alcance fijo en combos |
+| J5 | Días con nombre (ISO, 7 = domingo) | el de J2 | correr el índice un día |
+| J6 | Actualización de precios resumida | `LaActualizacionDePreciosSeResumeYLosHorariosNombranSuZona` | devolver siempre el detalle crudo |
+| J7 | `proveedor_info` por nombre | `ElSupervisorEligeElProveedorPorNombreYElVendedorNo` | distinguir acentos; no topar los candidatos |
+| J8 | Parámetros de margen y comisión con `LecturaDeCostos` | `LosParametrosDeMargenYComisionNoSeLeMuestranAlVendedor` | invertir el control por clave; no filtrar la lista |
+| J9 | Ficha completa; impuesto y descuento sin costo cargado | `LaFichaMuestraLasCaracteristicasYLosCostosAunSinCostoCargado` | usar la política del POS; exigir costo cargado |
+| J10 | Argumentos ajenos rechazados | `CatalogosRechazaLosArgumentosQueElTipoNoUsa`, `OrganizacionRechazaLosArgumentosQueLaSeccionNoUsa` | ignorar `id` en catálogos; ignorar `clave` en organización |
+| J11 | Aviso de páginas con total y si hay más | `UnaPaginaDesbordanteSeRechazaYLaSegundaInformaElTotal` | informar el total restante |
+| J12 | "al menos 200" y el orden real | `EnElTopeDelServicioLosDisponiblesDicenAlMenosYSuOrden` | tratar 200 filas como total exacto |
+| J13 | Flecha solo si el destino difiere | `UnaTransferenciaMuestraLaFlechaSoloEnLaFilaDeOtraSucursal` | sacar la comparación |
+| J14 | Zona nombrada | el de J6 | sacar la línea de la zona en el cliente |
+| J15 | Tope de página 10000 | el de J11 | desactivar el control |
+| J16 | Regla de comisiones corregida en este documento | sin test (solo texto) | — |
+
+J9: el nombre de la base sale de un endpoint solo de Admin; Supervisor y Vendedor ven su id.
+
+Con las correcciones: `dotnet build` 0 errores; filtro `ConectorMcp|CoberturaDelConector|SuperficieDeAutorizacion` 464 de 464.
+Application no cambió en esta ronda.

@@ -7,6 +7,7 @@ using Ways.Application.Organizacion;
 using Ways.Application.Parametros;
 using Ways.Application.Usuarios;
 using Ways.Application.Vitrinas;
+using Ways.Domain.Catalogos;
 using Ways.Domain.Common;
 using static Ways.Api.ConectorMcp.TextosDeConsulta;
 
@@ -27,6 +28,10 @@ public sealed class HerramientasDeOrganizacion
     private const string Usuarios = "usuarios";
     private const string Roles = "roles";
 
+    /// <summary>Los parámetros que dejan ver márgenes o comisiones.</summary>
+    private static readonly string[] ParametrosDeCostos =
+        [ParametroConocido.MargenMinimoCostoPorcentaje.Clave, ParametroConocido.ComisionPorcentaje.Clave];
+
     private static readonly (string Seccion, string Politica)[] Secciones =
     [
         (PuntosDeVenta, Politicas.LecturaDePuntosVenta),
@@ -44,8 +49,9 @@ public sealed class HerramientasDeOrganizacion
     [Description(
         "La organización del negocio, según seccion. Para todos los roles: puntos_de_venta, sucursales y parametros (de una " +
         "empresa, con idEmpresa; con clave, el valor que rige). Solo para administradores: empresas, vitrina (con " +
-        "idEmpresa), usuarios, roles y el detalle de un punto de venta por id. Muestra hasta 100 filas, o páginas de 30 " +
-        "usuarios, y avisa si recorta.")]
+        "idEmpresa), usuarios, roles y el detalle de un punto de venta por id. Los parámetros de margen mínimo y de comisión " +
+        "solo los ven Supervisor y Admin. Cada sección rechaza los argumentos que no usa. Muestra hasta 100 filas, o páginas " +
+        "de 30 usuarios, y avisa si recorta.")]
     public static Task<CallToolResult> OrganizacionAsync(
         IAuthorizationService autorizacion,
         IHttpContextAccessor http,
@@ -61,7 +67,7 @@ public sealed class HerramientasDeOrganizacion
         [Description("Parámetros con clave: punto de venta del que se quiere el valor.")] int? idPuntoVenta = null,
         [Description("Parámetros con clave: sucursal de la que se quiere el valor.")] int? idSucursal = null,
         [Description("Usuarios: texto de búsqueda.")] string? busqueda = null,
-        [Description("Usuarios: número de página, desde 1.")] int pagina = 1,
+        [Description("Usuarios: número de página, desde 1 y hasta 10000.")] int? pagina = null,
         CancellationToken ct = default) =>
         ResultadoDeHerramienta.EjecutarAsync(async () =>
         {
@@ -70,6 +76,25 @@ public sealed class HerramientasDeOrganizacion
                 ? Politicas.GestionDeOrganizacion
                 : Secciones.Single(s => s.Seccion == pedida).Politica;
             await PermisoDelConector.ExigirAsync(autorizacion, http, politica, SinPermiso(pedida));
+
+            var porParametros = pedida == Parametros;
+            var resolviendo = porParametros && clave is not null;
+            var porUsuarios = pedida == Usuarios && id is null;
+            Rechazar(
+                $"seccion={pedida}",
+                ("id", pedida is PuntosDeVenta or Empresas or Usuarios ? null : id),
+                ("idEmpresa", porParametros || pedida is Sucursales or Vitrina ? null : idEmpresa),
+                ("clave", porParametros ? null : clave),
+                ("idPuntoVenta", resolviendo ? null : idPuntoVenta),
+                ("idSucursal", resolviendo ? null : idSucursal),
+                ("busqueda", porUsuarios ? null : busqueda),
+                ("pagina", porUsuarios ? null : pagina));
+
+            var verCostos = porParametros && await PermisoDelConector.CumpleAsync(autorizacion, http, Politicas.LecturaDeCostos);
+            if (!verCostos && clave is not null && ParametrosDeCostos.Contains(clave, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ErrorDeHerramienta(SinPermiso($"el parámetro {clave}"));
+            }
 
             var lineas = new List<string>();
             switch (pedida)
@@ -111,9 +136,13 @@ public sealed class HerramientasDeOrganizacion
                     }
                     else
                     {
+                        var configurados = await parametros.ListarAsync(empresaDeParametros, ct);
+                        var visibles = configurados
+                            .Where(p => verCostos || !ParametrosDeCostos.Contains(p.Clave, StringComparer.OrdinalIgnoreCase))
+                            .ToList();
                         Tabla(
                             lineas, "Parámetros configurados de la empresa", ["clave", "valor", "alcance"],
-                            (await parametros.ListarAsync(empresaDeParametros, ct)).Select(p => new[]
+                            visibles.Select(p => new[]
                             {
                                 p.Clave, p.Valor,
                                 p.IdPuntoVenta is { } caja ? $"punto de venta id {caja}"
@@ -121,6 +150,10 @@ public sealed class HerramientasDeOrganizacion
                                     : "empresa"
                             }).ToList(),
                             TopeDeFilas);
+                        if (visibles.Count < configurados.Count)
+                        {
+                            lineas.Add("Tu rol no ve algunos parámetros configurados: no se muestran.");
+                        }
                     }
 
                     break;
@@ -151,24 +184,21 @@ public sealed class HerramientasDeOrganizacion
                     break;
 
                 case Usuarios:
-                    IReadOnlyList<UsuarioListado> filas;
-                    int? total = null;
+                    string[] encabezado = ["id", "usuario", "mail", "rol", "estado"];
+                    static string[] Fila(UsuarioListado u) => [$"{u.Id}", u.Usuario, u.Mail, u.Rol, $"{u.Estado}"];
                     if (id is { } unUsuario)
                     {
-                        filas = [await usuarios.ObtenerAsync(unUsuario, ct)];
+                        Tabla(lineas, "Usuarios", encabezado, [Fila(await usuarios.ObtenerAsync(unUsuario, ct))], TopeDeUsuarios);
                     }
                     else
                     {
-                        var lista = await usuarios.ListarAsync(busqueda, false, Math.Max(pagina, 1), TopeDeUsuarios, ct: ct);
-                        filas = lista.Items;
-                        total = lista.Total - (lista.Pagina - 1) * TopeDeUsuarios;
+                        var lista = await usuarios.ListarAsync(busqueda, false, Pagina(pagina), TopeDeUsuarios, ct: ct);
                         lineas.Add($"Usuarios: {lista.Total} en total, página {lista.Pagina}.");
+                        TablaPaginada(
+                            lineas, "Usuarios", encabezado, lista.Items.Select(Fila).ToList(), TopeDeUsuarios, lista.Total,
+                            lista.Pagina);
                     }
 
-                    Tabla(
-                        lineas, "Usuarios", ["id", "usuario", "mail", "rol", "estado"],
-                        filas.Select(u => new[] { $"{u.Id}", u.Usuario, u.Mail, u.Rol, $"{u.Estado}" }).ToList(),
-                        TopeDeUsuarios, total);
                     break;
 
                 case Roles:

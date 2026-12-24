@@ -568,15 +568,6 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
             ("ofertas_y_combos", ajeno.IdArticulo, id => new { tipo = "ofertas", idArticulo = id }),
             ("familias", idFamilia, id => new { idFamilia = id }),
             ("catalogos", idMarca, id => new { tipo = "marcas", id }),
-            ("listar_articulos", idMarca, id => new { idMarca = id }),
-            ("listar_articulos", idMarca, id => new { vista = "catalogo", idArea = id }),
-            ("listar_articulos", idMarca, id => new { idCategoria = id }),
-            ("listar_articulos", idMarca, id => new { idProveedor = id }),
-            ("listar_articulos", idFamilia, id => new { vista = "grilla", idFamilia = id }),
-            ("listar_articulos", ajeno.Tenant.IdPuntoVenta,
-                id => new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = id, idListaPrecio = idListaPropia }),
-            ("listar_articulos", idListaAjena,
-                id => new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = propio.Tenant.IdPuntoVenta, idListaPrecio = id }),
             ("stock_de_articulo", ajeno.Tenant.IdPuntoVenta, id => new { idArticulo, idPuntoVenta = id }),
             ("movimientos_de_stock", ajeno.Tenant.IdPuntoVenta, id => new { idPuntoVenta = id }),
             ("detalle_de_articulo", idListaAjena, id => new { idArticulo, secciones = new[] { "precios" }, idListaPrecio = id }),
@@ -596,4 +587,281 @@ public class ConectorMcpLecturasDeArticulosTests(WaysApiFixture fixture) : IClas
 
     private static TenantActualFijo DeTenant(ApoyoDeConsultasMcp.TenantDeVentas tenant) =>
         new(ModoDeAcceso.Tenant, tenant.IdTenant);
+
+    [Fact]
+    public async Task ListarArticulosConUnFiltroDeOtroTenantNoDevuelveFilas()
+    {
+        var propio = await SembrarAsync("lecturas-filtros-propios");
+        var ajeno = await SembrarAsync("lecturas-filtros-ajenos");
+        var apoyo = Apoyo;
+        var area = await apoyo.SembrarAreaAsync(ajeno.Tenant, "Área del otro");
+        var categoria = await apoyo.SembrarCategoriaAsync(ajeno.Tenant, "Categoría del otro");
+        var marca = await apoyo.SembrarMarcaAsync(ajeno.Tenant, "Marca del otro");
+        var proveedor = await apoyo.SembrarProveedorAsync(ajeno.Tenant, "Proveedor del otro");
+        int familia;
+        await using (var db = fixture.CrearContextoDeAplicacion(DeTenant(ajeno.Tenant)))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            var sembrada = new Familia
+            {
+                IdTenant = ajeno.Tenant.IdTenant, Nombre = "Familia del otro", Activo = true, CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.Familias.Add(sembrada);
+            await db.SaveChangesAsync();
+            familia = sembrada.Id;
+        }
+
+        var listaAjena = await apoyo.IdDeLaListaGeneralAsync(ajeno.Tenant);
+        var listaPropia = await apoyo.IdDeLaListaGeneralAsync(propio.Tenant);
+        await using var sesion = await AbrirAsync(propio);
+
+        foreach (var filtro in new object[]
+        {
+            new { idArea = area }, new { idCategoria = categoria }, new { idMarca = marca },
+            new { vista = "grilla", idProveedor = proveedor }, new { vista = "grilla", idFamilia = familia }
+        })
+        {
+            var texto = await sesion.LeerAsync(RolConocido.Admin, "listar_articulos", filtro);
+            Assert.Contains("Artículos: 0 en total", texto, StringComparison.Ordinal);
+            Assert.DoesNotContain("Yerba sembrada", texto, StringComparison.Ordinal);
+        }
+
+        foreach (var filtro in new object[]
+        {
+            new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = ajeno.Tenant.IdPuntoVenta, idListaPrecio = listaPropia },
+            new { vista = "grilla", conOfertaVigente = true, idPuntoVenta = propio.Tenant.IdPuntoVenta, idListaPrecio = listaAjena }
+        })
+        {
+            var resultado = await sesion.LlamarAsync(RolConocido.Admin, "listar_articulos", filtro);
+            Assert.DoesNotContain("Yerba sembrada", resultado.Texto, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task ElProveedorFiltraSoloEnLaGrillaYElCatalogoLoRechaza()
+    {
+        var c = await SembrarAsync("lecturas-filtro-proveedor");
+        var apoyo = Apoyo;
+        var area = await apoyo.SembrarAreaAsync(c.Tenant, "Área de proveedores");
+        var propio = await apoyo.SembrarProveedorAsync(c.Tenant, "Proveedor elegido");
+        var otro = await apoyo.SembrarProveedorAsync(c.Tenant, "Proveedor descartado");
+        await apoyo.SembrarArticuloAsync(c.Tenant, "Del elegido", "PRV1", area, idProveedor: propio);
+        await apoyo.SembrarArticuloAsync(c.Tenant, "Del descartado", "PRV2", area, idProveedor: otro);
+        await using var sesion = await AbrirAsync(c);
+
+        var grilla = await sesion.LeerAsync(RolConocido.Admin, "listar_articulos", new { vista = "grilla", idProveedor = propio });
+        Assert.Contains("Del elegido", grilla, StringComparison.Ordinal);
+        Assert.DoesNotContain("Del descartado", grilla, StringComparison.Ordinal);
+
+        var rechazo = await sesion.LlamarAsync(RolConocido.Admin, "listar_articulos", new { idProveedor = propio });
+        Assert.True(rechazo.EsError, rechazo.Texto);
+        Assert.Contains("vista=catalogo no admite: idProveedor.", rechazo.Texto, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OfertasYCombosMuestranAlcanceListasPrioridadDiasYElArticuloDeLaOfertaLeidaPorId()
+    {
+        var c = await SembrarAsync("lecturas-ofertas-detalle");
+        var apoyo = Apoyo;
+        var area = await apoyo.SembrarAreaAsync(c.Tenant, "Área de ofertas");
+        var idDeBaja = await apoyo.SembrarArticuloAsync(c.Tenant, "Artículo retirado", "OFB1", area);
+        int idOferta, idOfertaDeBaja;
+        await using (var db = fixture.CrearContextoDeAplicacion(DeTenant(c.Tenant)))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            Oferta Nueva(string nombre, int idArticulo) => new()
+            {
+                IdTenant = c.Tenant.IdTenant, Nombre = nombre, IdArticulo = idArticulo, Porcentaje = 10m, CantidadMinima = 1m,
+                Activo = true, CreatedAt = ahora, UpdatedAt = ahora
+            };
+            var oferta = Nueva("Oferta de fin de semana", c.IdArticulo);
+            oferta.IdEmpresa = c.Tenant.IdEmpresa;
+            oferta.DiasSemana = [6, 7];
+            oferta.Prioridad = 4;
+            oferta.DisponibleOnline = false;
+            var retirada = Nueva("Oferta del retirado", idDeBaja);
+            db.Ofertas.AddRange(oferta, retirada);
+            db.Combos.Add(new Combo
+            {
+                IdTenant = c.Tenant.IdTenant, IdEmpresa = c.Tenant.IdEmpresa, Codigo = 1, Nombre = "Combo de la empresa",
+                Precio = 10m, CreatedAt = ahora, UpdatedAt = ahora
+            });
+            await db.SaveChangesAsync();
+            (idOferta, idOfertaDeBaja) = (oferta.Id, retirada.Id);
+        }
+
+        await apoyo.DarDeBajaArticuloAsync(c.Tenant, idDeBaja);
+        await using var sesion = await AbrirAsync(c);
+        var alcance = $"empresa id {c.Tenant.IdEmpresa}";
+
+        var una = await sesion.LeerAsync(RolConocido.Vendedor, "ofertas_y_combos", new { tipo = "ofertas", id = idOferta });
+        Assert.Contains("artículo Yerba sembrada", una, StringComparison.Ordinal);
+        Assert.Contains("sábado, domingo", una, StringComparison.Ordinal);
+        Assert.DoesNotContain("0 = domingo", una, StringComparison.Ordinal);
+        Assert.Contains($"| 4 | no | {alcance} | todas", una, StringComparison.Ordinal);
+
+        var retiradaLeida = await sesion.LeerAsync(
+            RolConocido.Vendedor, "ofertas_y_combos", new { tipo = "ofertas", id = idOfertaDeBaja });
+        Assert.Contains("artículo (sin artículo)", retiradaLeida, StringComparison.Ordinal);
+
+        var lista = await sesion.LeerAsync(RolConocido.Vendedor, "ofertas_y_combos", new { tipo = "ofertas" });
+        Assert.Contains($"| 4 | no | {alcance}", lista, StringComparison.Ordinal);
+        Assert.DoesNotContain("todas", lista, StringComparison.Ordinal);
+        Assert.Contains("solo se muestran al leer una por id", lista, StringComparison.Ordinal);
+
+        var combos = await sesion.LeerAsync(RolConocido.Vendedor, "ofertas_y_combos", new { tipo = "combos" });
+        Assert.Contains(alcance, combos, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LaFichaMuestraLasCaracteristicasYLosCostosAunSinCostoCargado()
+    {
+        var c = await SembrarAsync("lecturas-ficha-completa");
+        await using (var db = fixture.CrearContextoDeAplicacion(DeTenant(c.Tenant)))
+        {
+            var ahora = DateTimeOffset.UtcNow;
+            var idTenant = c.Tenant.IdTenant;
+            var producto = new Producto { IdTenant = idTenant, Nombre = "Producto sembrado", CreatedAt = ahora, UpdatedAt = ahora };
+            var variante = new Variante { IdTenant = idTenant, Nombre = "Variante sembrada", CreatedAt = ahora, UpdatedAt = ahora };
+            var presentacion = new Presentacion
+            {
+                IdTenant = idTenant, Nombre = "Paquete sembrado", CreatedAt = ahora, UpdatedAt = ahora
+            };
+            var unidad = new UnidadMedida
+            {
+                IdTenant = idTenant, Nombre = "Gramos sembrados", Abreviatura = "grs", CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.AddRange(producto, variante, presentacion, unidad);
+            await db.SaveChangesAsync();
+            var baseSembrada = new ArticuloBase
+            {
+                IdTenant = idTenant, IdProducto = producto.Id, IdVariante = variante.Id,
+                CreatedAt = ahora, UpdatedAt = ahora
+            };
+            db.ArticulosBase.Add(baseSembrada);
+            await db.SaveChangesAsync();
+            await db.Articulos.Where(a => a.Id == c.IdArticulo).ExecuteUpdateAsync(a => a
+                .SetProperty(x => x.IdArticuloBase, (int?)baseSembrada.Id)
+                .SetProperty(x => x.IdProducto, (int?)producto.Id)
+                .SetProperty(x => x.IdVariante, (int?)variante.Id)
+                .SetProperty(x => x.IdPresentacion, (int?)presentacion.Id)
+                .SetProperty(x => x.IdUnidadMedida, (int?)unidad.Id)
+                .SetProperty(x => x.Tamano, (decimal?)500m)
+                .SetProperty(x => x.UnidadVenta, UnidadVenta.Importe)
+                .SetProperty(x => x.AcumulaEnVenta, false)
+                .SetProperty(x => x.TeclaAtajo, (TeclaAtajo?)TeclaAtajo.F6)
+                .SetProperty(x => x.CostoLista, (decimal?)null)
+                .SetProperty(x => x.CostoNominal, (decimal?)null)
+                .SetProperty(x => x.DescuentoProveedor, (decimal?)12.25m)
+                .SetProperty(x => x.ImpuestoInterno, 33.75m));
+        }
+
+        await using var sesion = await AbrirAsync(c);
+        var argumentos = new { idArticulo = c.IdArticulo };
+
+        var admin = await sesion.LeerAsync(RolConocido.Admin, "detalle_de_articulo", argumentos);
+        var supervisor = await sesion.LeerAsync(RolConocido.Supervisor, "detalle_de_articulo", argumentos);
+        var vendedor = await sesion.LeerAsync(RolConocido.Vendedor, "detalle_de_articulo", argumentos);
+
+        Assert.Contains("Artículo base: Producto sembrado", admin, StringComparison.Ordinal);
+        Assert.DoesNotContain("Artículo base: Producto sembrado", vendedor, StringComparison.Ordinal);
+        Assert.Contains("Artículo base: id ", vendedor, StringComparison.Ordinal);
+        Assert.Contains(
+            "producto Producto sembrado | variante Variante sembrada | presentación Paquete sembrado | tamaño 500",
+            vendedor, StringComparison.Ordinal);
+        Assert.Contains("grs", vendedor, StringComparison.Ordinal);
+        Assert.Contains("Tecla de atajo: F6 | tiene imagen: no", vendedor, StringComparison.Ordinal);
+        foreach (var texto in new[] { admin, supervisor })
+        {
+            Assert.Contains("33,75", texto, StringComparison.Ordinal);
+            Assert.Contains("12,25%", texto, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("impuesto interno", vendedor, StringComparison.Ordinal);
+        Assert.DoesNotContain("descuento del proveedor", vendedor, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CatalogosRechazaLosArgumentosQueElTipoNoUsa()
+    {
+        var c = await SembrarAsync("lecturas-catalogos-argumentos");
+        await using var sesion = await AbrirAsync(c);
+
+        foreach (var (argumentos, rechazado) in new (object, string)[]
+        {
+            (new { tipo = "condiciones_fiscales", id = 1 }, "id"),
+            (new { tipo = "alicuotas_de_iva", incluirInactivos = true }, "incluirInactivos"),
+            (new { tipo = "articulos_base", incluirInactivos = true }, "incluirInactivos"),
+            (new { tipo = "areas", id = 1, incluirInactivos = false }, "incluirInactivos")
+        })
+        {
+            var resultado = await sesion.LlamarAsync(RolConocido.Admin, "catalogos", argumentos);
+            Assert.True(resultado.EsError, resultado.Texto);
+            Assert.Contains($"no admite: {rechazado}.", resultado.Texto, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task UnaPaginaDesbordanteSeRechazaYLaSegundaInformaElTotal()
+    {
+        var c = await SembrarAsync("lecturas-paginas");
+        var apoyo = Apoyo;
+        var area = await apoyo.SembrarAreaAsync(c.Tenant, "Área paginada");
+        for (var i = 0; i < 119; i++)
+        {
+            await apoyo.SembrarArticuloAsync(c.Tenant, $"Paginado {i:000}", $"PAG{i:000}", area);
+        }
+
+        await using var sesion = await AbrirAsync(c);
+
+        var segunda = await sesion.LeerAsync(RolConocido.Vendedor, "listar_articulos", new { pagina = 2 });
+        Assert.Contains("Recortado: se muestran 50 de 120. Hay más páginas: pedí pagina=3.", segunda, StringComparison.Ordinal);
+        var tercera = await sesion.LeerAsync(RolConocido.Vendedor, "listar_articulos", new { pagina = 3 });
+        Assert.Contains("Recortado: se muestran 20 de 120. No hay más páginas.", tercera, StringComparison.Ordinal);
+
+        foreach (var (herramienta, argumentos) in new (string, object)[]
+        {
+            ("listar_articulos", new { pagina = int.MaxValue }),
+            ("buscar_clientes", new { pagina = int.MaxValue }),
+            ("proveedor_info", new { idProveedor = 1, secciones = new[] { "cuenta_corriente" }, pagina = int.MaxValue }),
+            ("organizacion", new { seccion = "usuarios", pagina = int.MaxValue })
+        })
+        {
+            var resultado = await sesion.LlamarAsync(RolConocido.Admin, herramienta, argumentos);
+            Assert.True(resultado.EsError, resultado.Texto);
+            Assert.Contains("pagina no puede ser mayor que 10000.", resultado.Texto, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task UnaTransferenciaMuestraLaFlechaSoloEnLaFilaDeOtraSucursal()
+    {
+        var c = await SembrarAsync("lecturas-transferencia");
+        var apoyo = Apoyo;
+        var idDestino = await apoyo.SembrarPuntoVentaAsync(c.Tenant, "Caja destino");
+        await using var sesion = await AbrirAsync(c);
+        var idEmpleado = sesion.IdUsuario(RolConocido.Admin);
+
+        await using (var db = fixture.CrearContextoDeAplicacion(DeTenant(c.Tenant)))
+        {
+            var origen = await SucursalDePrueba.DeAsync(db, c.Tenant.IdPuntoVenta);
+            var destino = await SucursalDePrueba.DeAsync(db, idDestino);
+            MovimientoStock Fila(int idPuntoVenta, int idSucursal, decimal cantidad, string nota) => new()
+            {
+                IdTenant = c.Tenant.IdTenant, IdArticulo = c.IdArticulo, IdPuntoVenta = idPuntoVenta, IdSucursal = idSucursal,
+                IdPuntoVentaDestino = idDestino, IdSucursalDestino = destino, Cantidad = cantidad,
+                Motivo = MotivoStock.Transferencia, IdEmpleado = idEmpleado, Observaciones = nota,
+                CreadoEl = DateTimeOffset.UtcNow
+            };
+            db.MovimientosStock.AddRange(
+                Fila(c.Tenant.IdPuntoVenta, origen, -2m, "salida"), Fila(idDestino, destino, 2m, "entrada"));
+            await db.SaveChangesAsync();
+        }
+
+        var texto = await sesion.LeerAsync(RolConocido.Admin, "movimientos_de_stock", new { tipo = "transferencia" });
+
+        var filas = texto.Split('\n').Where(l => l.Contains("| transferencia |", StringComparison.Ordinal)).ToList();
+        Assert.Contains("->", filas.Single(f => f.Contains("salida", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain("->", filas.Single(f => f.Contains("entrada", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
 }

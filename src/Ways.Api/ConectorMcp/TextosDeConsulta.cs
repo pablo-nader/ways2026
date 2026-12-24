@@ -7,6 +7,36 @@ namespace Ways.Api.ConectorMcp;
 /// argumentos de valores cerrados y secciones con su propia política.</summary>
 internal static class TextosDeConsulta
 {
+    /// <summary>La página más alta que aceptan las herramientas paginadas: una mayor desbordaría el salto de filas.</summary>
+    public const int MaximoDePagina = 10_000;
+
+    public static int Pagina(int? pedida) => pedida > MaximoDePagina
+        ? throw new ErrorDeHerramienta($"pagina no puede ser mayor que {MaximoDePagina}.")
+        : Math.Max(pedida ?? 1, 1);
+
+    /// <summary>Como <see cref="Tabla"/>, para una página de <paramref name="tamanio"/> filas de un total mayor.</summary>
+    public static void TablaPaginada(
+        List<string> lineas, string titulo, string[] encabezado, IReadOnlyList<string[]> filas, int tamanio, int total, int pagina)
+    {
+        Tabla(lineas, titulo, encabezado, filas, tamanio);
+        if (total > filas.Count)
+        {
+            lineas.Add(
+                $"Recortado: se muestran {filas.Count} de {total}." +
+                ((long)pagina * tamanio < total ? $" Hay más páginas: pedí pagina={pagina + 1}." : " No hay más páginas."));
+        }
+    }
+
+    /// <summary>Corta la llamada si llegó algún argumento que lo pedido no usa.</summary>
+    public static void Rechazar(string pedido, params (string Argumento, object? Valor)[] ajenos)
+    {
+        var sobran = ajenos.Where(a => a.Valor is not null).Select(a => a.Argumento).ToList();
+        if (sobran.Count > 0)
+        {
+            throw new ErrorDeHerramienta($"{pedido} no admite: {string.Join(", ", sobran)}.");
+        }
+    }
+
     /// <summary>Una tabla <c>a | b | c</c> con las primeras <paramref name="tope"/> filas. Si <paramref name="total"/>
     /// (por defecto, la cantidad de filas) es mayor que lo mostrado, lo avisa.</summary>
     public static void Tabla(
